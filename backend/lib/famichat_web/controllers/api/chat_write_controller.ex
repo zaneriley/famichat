@@ -9,7 +9,7 @@ defmodule FamichatWeb.API.ChatWriteController do
     MessageRateLimiter
   }
 
-  alias Famichat.Repo
+  alias Famichat.Chat
   alias FamichatWeb.MessagingDispatch
 
   @doc """
@@ -44,7 +44,9 @@ defmodule FamichatWeb.API.ChatWriteController do
          :ok <- check_rate(conversation_id, sender),
          {:ok, row, outcome} <-
            ConversationLog.append(conversation_id, sender, entry) do
-      conversation = Repo.get!(Conversation, row.conversation_id)
+      %Conversation{} =
+        conversation = Chat.get_conversation(row.conversation_id)
+
       topic = topic_for(conversation, user_id)
       payload = MessagingDispatch.log_entry_payload(row)
 
@@ -246,7 +248,7 @@ defmodule FamichatWeb.API.ChatWriteController do
   defp fetch_conversation(conversation_id, user_id) do
     with {:ok, _uuid} <- Ecto.UUID.cast(conversation_id),
          %Conversation{} = conversation <-
-           Repo.get(Conversation, conversation_id),
+           Chat.get_conversation(conversation_id),
          :ok <-
            ConversationAccess.authorize(conversation.id, user_id, :send_message) do
       {:ok, conversation}

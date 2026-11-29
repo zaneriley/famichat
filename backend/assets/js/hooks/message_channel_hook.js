@@ -30,14 +30,18 @@ const MessageChannelHook = {
       // Auto-connect without a server-issued channel token is no longer
       // supported. The LiveView must push connect_channel with the token.
       if (this.el.dataset.autoConnect === "true") {
-        console.warn("[MessageChannel] autoConnect requires server-issued token; ignored.");
+        console.warn(
+          "[MessageChannel] autoConnect requires server-issued token; ignored.",
+        );
       }
 
       // connect_channel now carries the channel bootstrap token in its payload.
       // The token is delivered over the LiveView WebSocket — never in the DOM.
       this.handleEvent("connect_channel", ({ channel_token }) => {
         if (!channel_token) {
-          console.error("[MessageChannel] connect_channel received without channel_token");
+          console.error(
+            "[MessageChannel] connect_channel received without channel_token",
+          );
           this.pushEvent("socket_error", { reason: "missing_channel_token" });
           return;
         }
@@ -129,7 +133,9 @@ const MessageChannelHook = {
             "[MessageChannel] Dropping message without message_id",
             payload,
           );
-          this.pushEvent("message_error", { reason: "invalid_message_payload" });
+          this.pushEvent("message_error", {
+            reason: "invalid_message_payload",
+          });
           return;
         }
 
@@ -157,20 +163,23 @@ const MessageChannelHook = {
         // server decrypts for LiveView anyway.
         if (document.hidden && Notification.permission === "granted") {
           try {
-            const senderName = payload.sender_name || "Someone sent you a message";
+            const senderName =
+              payload.sender_name || "Someone sent you a message";
             const body = payload.body || "";
             const truncated =
-              body.length > 100 ? body.slice(0, 100) + "\u2026" : body;
+              body.length > 100 ? `${body.slice(0, 100)}\u2026` : body;
 
             const notification = new Notification(senderName, {
               body: truncated,
-              tag: "famichat-" + messageId,
+              tag: `famichat-${messageId}`,
             });
 
             notification.onclick = () => {
               window.focus();
               notification.close();
-              const container = document.getElementById("messages-scroll-container");
+              const container = document.getElementById(
+                "messages-scroll-container",
+              );
               if (container) container.scrollTop = container.scrollHeight;
             };
           } catch (e) {

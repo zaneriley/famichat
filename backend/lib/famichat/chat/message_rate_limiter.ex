@@ -233,21 +233,32 @@ defmodule Famichat.Chat.MessageRateLimiter do
 
   @spec normalize_window(term()) :: window() | nil
   defp normalize_window(window) when is_map(window) do
-    bucket = Map.get(window, :bucket) || Map.get(window, "bucket")
-    key = Map.get(window, :key) || Map.get(window, "key")
-    limit = Map.get(window, :limit) || Map.get(window, "limit")
-    interval = Map.get(window, :interval) || Map.get(window, "interval")
+    candidate =
+      Map.new([:bucket, :key, :limit, :interval], fn field ->
+        {field, window_field(window, field)}
+      end)
 
-    if is_atom(bucket) and is_list(key) and key != [] and
-         is_integer(limit) and limit > 0 and
-         is_integer(interval) and interval > 0 do
-      %{bucket: bucket, key: key, limit: limit, interval: interval}
-    else
-      nil
-    end
+    if valid_window?(candidate), do: candidate, else: nil
   end
 
   defp normalize_window(_), do: nil
+
+  # Accepts atom or string keys.
+  defp window_field(window, field) do
+    Map.get(window, field) || Map.get(window, Atom.to_string(field))
+  end
+
+  defp valid_window?(%{
+         bucket: bucket,
+         key: [_ | _],
+         limit: limit,
+         interval: interval
+       })
+       when is_atom(bucket) and is_integer(limit) and limit > 0 and
+              is_integer(interval) and interval > 0,
+       do: true
+
+  defp valid_window?(_candidate), do: false
 
   defp ensure_table! do
     case :ets.whereis(@table) do

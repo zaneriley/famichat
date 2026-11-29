@@ -200,22 +200,17 @@ defmodule Famichat.Auth.Passkeys.WebAuthnCryptoTest do
   defp decode_stored_cose_key(json_str) when is_binary(json_str) do
     json_str
     |> Jason.decode!()
-    |> Enum.reduce(%{}, fn {k, v}, acc ->
-      int_key = String.to_integer(k)
-
-      val =
-        if is_binary(v) do
-          case Base.decode64(v) do
-            {:ok, bin} -> bin
-            :error -> v
-          end
-        else
-          v
-        end
-
-      Map.put(acc, int_key, val)
-    end)
+    |> Map.new(fn {k, v} -> {String.to_integer(k), decode_cose_value(v)} end)
   end
+
+  defp decode_cose_value(value) when is_binary(value) do
+    case Base.decode64(value) do
+      {:ok, bin} -> bin
+      :error -> value
+    end
+  end
+
+  defp decode_cose_value(value), do: value
 
   # Issues a registration challenge and extracts handle + raw challenge bytes.
   defp issue_registration_challenge(user) do

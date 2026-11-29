@@ -28,28 +28,7 @@ defmodule FamichatWeb.API.ConversationController do
             |> json(%{error: %{code: "participant_not_found"}})
 
           {:ok, _participant} ->
-            case Chat.create_direct_conversation(
-                   current_user_id,
-                   participant_id
-                 ) do
-              {:ok, conversation} ->
-                conn
-                |> put_status(:created)
-                |> json(%{
-                  conversation_id: conversation.id,
-                  conversation_type:
-                    Atom.to_string(conversation.conversation_type)
-                })
-
-              {:error, reason} ->
-                Logger.warning(
-                  "[ConversationController] create failed: #{inspect(reason)}"
-                )
-
-                conn
-                |> put_status(:unprocessable_entity)
-                |> json(%{error: %{code: "create_failed"}})
-            end
+            create_direct(conn, current_user_id, participant_id)
         end
     end
   end
@@ -58,5 +37,26 @@ defmodule FamichatWeb.API.ConversationController do
     conn
     |> put_status(:bad_request)
     |> json(%{error: %{code: "invalid_parameters"}})
+  end
+
+  defp create_direct(conn, current_user_id, participant_id) do
+    case Chat.create_direct_conversation(current_user_id, participant_id) do
+      {:ok, conversation} ->
+        conn
+        |> put_status(:created)
+        |> json(%{
+          conversation_id: conversation.id,
+          conversation_type: Atom.to_string(conversation.conversation_type)
+        })
+
+      {:error, reason} ->
+        Logger.warning(
+          "[ConversationController] create failed: #{inspect(reason)}"
+        )
+
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{error: %{code: "create_failed"}})
+    end
   end
 end

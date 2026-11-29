@@ -424,4 +424,178 @@ defmodule Famichat.Chat do
       attrs
     )
   end
+
+  ## Read helpers for the web layer
+  #
+  # The web layer must not call `Famichat.Repo`. These functions are the
+  # queries it needs.
+
+  alias Famichat.Chat.{
+    ConversationParticipant,
+    ConversationQueries,
+    ConversationSummary,
+    Message,
+    UserReadCursor
+  }
+
+  alias Famichat.Accounts.HouseholdMembership
+
+  @doc "Returns the conversation with the given id, or `nil`."
+  @spec get_conversation(Ecto.UUID.t()) :: Conversation.t() | nil
+  def get_conversation(id), do: Repo.get(Conversation, id)
+
+  @doc "Returns the family with the given id, or `nil`."
+  @spec get_family(Ecto.UUID.t()) :: Family.t() | nil
+  def get_family(id), do: Repo.get(Family, id)
+
+  @doc "Returns `true` when the user is a member of the conversation."
+  @spec conversation_member?(Conversation.t(), Ecto.UUID.t()) :: boolean()
+  def conversation_member?(%Conversation{} = conversation, user_id) do
+    conversation
+    |> ConversationQueries.members()
+    |> where([u], u.id == ^user_id)
+    |> Repo.exists?()
+  end
+
+  @doc """
+  Returns the `message_seq` of a message in a conversation, or `nil` when the
+  conversation has no such message.
+  """
+  @spec message_seq(Ecto.UUID.t(), Ecto.UUID.t()) :: integer() | nil
+  def message_seq(conversation_id, message_id) do
+    from(m in Message,
+      where: m.id == ^message_id and m.conversation_id == ^conversation_id,
+      select: m.message_seq
+    )
+    |> Repo.one()
+  end
+
+  @doc """
+  Moves the user's read cursor for a conversation forward to `message_seq`.
+  The cursor never moves backward.
+  """
+  @spec advance_read_cursor(Ecto.UUID.t(), Ecto.UUID.t(), pos_integer()) ::
+          :ok | {:error, :cursor_write_failed}
+  def advance_read_cursor(user_id, conversation_id, message_seq) do
+    sql = """
+    INSERT INTO user_read_cursors (user_id, conversation_id, last_acked_seq, updated_at)
+    VALUES ($1, $2, $3, $4)
+    ON CONFLICT (user_id, conversation_id)
+    DO UPDATE SET
+      last_acked_seq = GREATEST(user_read_cursors.last_acked_seq, EXCLUDED.last_acked_seq),
+      updated_at = EXCLUDED.updated_at
+    """
+
+    # Raw SQL parameters require binary UUIDs, not string representations.
+    {:ok, user_id_bin} = Ecto.UUID.dump(user_id)
+    {:ok, conv_id_bin} = Ecto.UUID.dump(conversation_id)
+    params = [user_id_bin, conv_id_bin, message_seq, DateTime.utc_now()]
+
+    case Repo.query(sql, params) do
+      {:ok, _result} -> :ok
+      {:error, _reason} -> {:error, :cursor_write_failed}
+    end
+  end
+
+  @doc "Returns a map of conversation id to its summary."
+  @spec conversation_summaries([Ecto.UUID.t()]) :: %{
+          Ecto.UUID.t() => ConversationSummary.t()
+        }
+  def conversation_summaries([]), do: %{}
+
+  def conversation_summaries(conversation_ids) do
+    from(cs in ConversationSummary,
+      where: cs.conversation_id in ^conversation_ids,
+      select: {cs.conversation_id, cs}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc "Returns a map of conversation id to the user's read cursor."
+  @spec read_cursors(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
+          Ecto.UUID.t() => UserReadCursor.t()
+        }
+  def read_cursors(_user_id, []), do: %{}
+
+  def read_cursors(user_id, conversation_ids) do
+    from(urc in UserReadCursor,
+      where:
+        urc.user_id == ^user_id and urc.conversation_id in ^conversation_ids,
+      select: {urc.conversation_id, urc}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc "Loads the sender of a message."
+  @spec preload_sender(Message.t()) :: Message.t()
+  def preload_sender(%Message{} = message), do: Repo.preload(message, :sender)
+
+  @doc """
+  Returns the conversations in a family that the user can see, newest first:
+  those where the user is a participant, plus the family conversation.
+  """
+  @spec list_family_conversations(Ecto.UUID.t(), Ecto.UUID.t()) :: [
+          Conversation.t()
+        ]
+  def list_family_conversations(user_id, family_id) do
+    explicit_ids =
+      from p in ConversationParticipant,
+        join: c in Conversation,
+        on: c.id == p.conversation_id,
+        where: p.user_id == ^user_id and c.family_id == ^family_id,
+        select: p.conversation_id
+
+    implicit_ids =
+      from c in Conversation,
+        join: m in HouseholdMembership,
+        on: m.family_id == c.family_id,
+        where:
+          c.conversation_type == :family and
+            m.user_id == ^user_id and
+            c.family_id == ^family_id,
+        select: c.id
+
+    query =
+      from c in Conversation,
+        distinct: true,
+        where:
+          c.id in subquery(explicit_ids) or
+            c.id in subquery(implicit_ids),
+        order_by: [desc: c.inserted_at]
+
+    Repo.all(query)
+  end
+
+  @doc "Returns `%{id, username}` for each member of a family except one user."
+  @spec list_other_family_members(Ecto.UUID.t(), Ecto.UUID.t()) :: [
+          %{id: Ecto.UUID.t(), username: String.t() | nil}
+        ]
+  def list_other_family_members(family_id, user_id) do
+    from(u in User,
+      join: m in HouseholdMembership,
+      on: m.user_id == u.id,
+      where: m.family_id == ^family_id and u.id != ^user_id,
+      select: %{id: u.id, username: u.username}
+    )
+    |> Repo.all()
+  end
+
+  @doc "Returns each family with its member count, oldest first."
+  @spec list_families_with_member_counts() :: [map()]
+  def list_families_with_member_counts do
+    from(f in Family,
+      left_join: m in assoc(f, :memberships),
+      group_by: f.id,
+      select: %{
+        id: f.id,
+        name: f.name,
+        member_count: count(m.id),
+        inserted_at: f.inserted_at
+      },
+      order_by: [asc: f.inserted_at]
+    )
+    |> Repo.all()
+  end
 end

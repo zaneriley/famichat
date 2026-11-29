@@ -3,7 +3,7 @@ defmodule FamichatWeb.MessagingDispatch do
 
   alias Famichat.Accounts.User
   alias Famichat.Chat.{Message, MessageRateLimiter, MessageService}
-  alias Famichat.Repo
+  alias Famichat.Chat
 
   @encryption_metadata_fields ~w(version_tag encryption_flag key_id)
 
@@ -15,7 +15,7 @@ defmodule FamichatWeb.MessagingDispatch do
       # Preload sender here so build_broadcast_payload can include sender_name
       # without a separate DB query. This is a web-layer concern (presentation
       # data for notifications), not a Chat domain concern.
-      message = Repo.preload(message, :sender)
+      message = Chat.preload_sender(message)
       {:ok, build_broadcast_payload(message, device_id)}
     else
       {:error, reason} ->

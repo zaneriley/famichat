@@ -3,7 +3,7 @@ const CopyToClipboardHook = {
     this.el.addEventListener("click", () => {
       const value = this.el.dataset.copyValue;
 
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (navigator.clipboard?.writeText) {
         navigator.clipboard
           .writeText(value)
           .then(() => {
@@ -39,6 +39,6 @@ const CopyToClipboardHook = {
     } finally {
       document.body.removeChild(textarea);
     }
-  }
+  },
 };
 export default CopyToClipboardHook;

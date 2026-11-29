@@ -113,29 +113,7 @@ defmodule FamichatWeb.AuthLive.InviteLive do
         {:ok, assign_accept_step(socket, payload, registration_token)}
 
       {:error, :used} ->
-        # Reconnect after the invite was already consumed (AUDIT-010). Recover
-        # payload and re-issue a registration token without re-consuming.
-        case Onboarding.peek_invite(token) do
-          {:ok, payload, registration_token} ->
-            {:ok, assign_accept_step(socket, payload, registration_token)}
-
-          {:error, :already_completed} ->
-            {:ok, mount_invalid(socket, :already_completed)}
-
-          {:error, reason} ->
-            Logger.warning(
-              "[InviteLive] Invite consumed but registration incomplete — invitee may be stuck",
-              invite_error: reason
-            )
-
-            :telemetry.execute(
-              [:famichat, :invite, :abandoned],
-              %{count: 1},
-              %{reason: reason}
-            )
-
-            {:ok, mount_invalid(socket, reason)}
-        end
+        recover_used_invite(token, socket)
 
       {:error, :expired} ->
         {:ok, mount_invalid(socket, :expired)}
@@ -152,6 +130,32 @@ defmodule FamichatWeb.AuthLive.InviteLive do
         )
 
         {:ok, mount_invalid(socket, :unknown)}
+    end
+  end
+
+  # Reconnect after the invite was already consumed (AUDIT-010). Recover
+  # payload and re-issue a registration token without re-consuming.
+  defp recover_used_invite(token, socket) do
+    case Onboarding.peek_invite(token) do
+      {:ok, payload, registration_token} ->
+        {:ok, assign_accept_step(socket, payload, registration_token)}
+
+      {:error, :already_completed} ->
+        {:ok, mount_invalid(socket, :already_completed)}
+
+      {:error, reason} ->
+        Logger.warning(
+          "[InviteLive] Invite consumed but registration incomplete — invitee may be stuck",
+          invite_error: reason
+        )
+
+        :telemetry.execute(
+          [:famichat, :invite, :abandoned],
+          %{count: 1},
+          %{reason: reason}
+        )
+
+        {:ok, mount_invalid(socket, reason)}
     end
   end
 

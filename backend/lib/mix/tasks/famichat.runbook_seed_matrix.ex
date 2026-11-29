@@ -342,29 +342,28 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
     participant_ids
     |> Enum.uniq()
     |> Enum.reduce_while(:ok, fn user_id, :ok ->
-      case Repo.get_by(ConversationParticipant,
-             conversation_id: conversation_id,
-             user_id: user_id
-           ) do
-        %ConversationParticipant{} ->
-          {:cont, :ok}
-
-        nil ->
-          changeset =
-            ConversationParticipant.changeset(%ConversationParticipant{}, %{
-              conversation_id: conversation_id,
-              user_id: user_id
-            })
-
-          case Repo.insert(changeset) do
-            {:ok, _participant} -> {:cont, :ok}
-            {:error, reason} -> {:halt, {:error, reason}}
-          end
+      case ensure_group_participant(conversation_id, user_id) do
+        :ok -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
-    |> case do
-      :ok -> :ok
-      {:error, reason} -> {:error, reason}
+  end
+
+  defp ensure_group_participant(conversation_id, user_id) do
+    attrs = %{conversation_id: conversation_id, user_id: user_id}
+
+    case Repo.get_by(ConversationParticipant, attrs) do
+      %ConversationParticipant{} ->
+        :ok
+
+      nil ->
+        %ConversationParticipant{}
+        |> ConversationParticipant.changeset(attrs)
+        |> Repo.insert()
+        |> case do
+          {:ok, _participant} -> :ok
+          {:error, reason} -> {:error, reason}
+        end
     end
   end
 

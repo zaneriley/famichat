@@ -82,27 +82,8 @@ defmodule Famichat.Auth.Sessions do
         )
       end
 
-      Repo.transaction(fn ->
-        with {:ok, normalized} <- DeviceStore.normalize_info(device_info),
-             {:ok, device} <-
-               DeviceStore.upsert(
-                 user,
-                 normalized,
-                 should_remember?,
-                 @refresh_ttl
-               ),
-             {:ok, tokens, _user_id, updated_device} <-
-               issue_session_tokens(user, device) do
-          telemetry(:start, %{
-            user_id: user.id,
-            device_id: updated_device.device_id,
-            remembered: should_remember?
-          })
-
-          tokens
-        else
-          {:error, reason} -> Repo.rollback(reason)
-        end
+      Repo.transact(fn ->
+        open_session(user, device_info, should_remember?)
       end)
     end
   end
@@ -209,6 +190,22 @@ defmodule Famichat.Auth.Sessions do
     {:ok, _device} = DeviceStore.end_session(device)
     telemetry(:end, %{user_id: device.user_id, device_id: device.device_id})
     {:ok, :ended}
+  end
+
+  defp open_session(user, device_info, should_remember?) do
+    with {:ok, normalized} <- DeviceStore.normalize_info(device_info),
+         {:ok, device} <-
+           DeviceStore.upsert(user, normalized, should_remember?, @refresh_ttl),
+         {:ok, tokens, _user_id, updated_device} <-
+           issue_session_tokens(user, device) do
+      telemetry(:start, %{
+        user_id: user.id,
+        device_id: updated_device.device_id,
+        remembered: should_remember?
+      })
+
+      {:ok, tokens}
+    end
   end
 
   # Reject users that are not yet fully active. Pending users have no passkey

@@ -58,28 +58,7 @@ defmodule FamichatWeb.Plugs.LocaleRedirection do
       # If the URL already contains a supported locale, no redirection is needed
       locale_from_url in @supported_locales ->
         log(:debug, "Supported locale #{locale_from_url} found in URL.")
-
-        # First-run gate: if no users exist, redirect to setup page.
-        remaining = conn.assigns[:path_without_locale] || "/"
-        bootstrapped? = FirstRun.bootstrapped?()
-
-        incomplete_bootstrap? =
-          bootstrapped? and incomplete_bootstrap_available?()
-
-        if (not bootstrapped? or incomplete_bootstrap?) and
-             remaining not in ["/setup", "/setup/"] do
-          log(
-            :info,
-            "First-run detected — redirecting to /#{locale_from_url}/setup"
-          )
-
-          conn
-          |> put_session(SessionKeys.redirect_count(), 0)
-          |> redirect(to: "/#{locale_from_url}/setup")
-          |> halt()
-        else
-          put_session(conn, SessionKeys.redirect_count(), 0)
-        end
+        apply_first_run_gate(conn, locale_from_url)
 
       # Check if it's a single segment path that's not a locale
       String.split(path, "/", trim: true) |> length() == 1 and
@@ -97,27 +76,49 @@ defmodule FamichatWeb.Plugs.LocaleRedirection do
           "Unsupported or missing locale in URL, redirecting to user locale."
         )
 
-        # Generate possible redirect paths with the user's locale
-        redirect_paths = build_path_with_locale(path, user_locale)
+        redirect_to_user_locale(conn, path, user_locale)
+    end
+  end
 
-        # Find the first valid path from the generated redirect paths
-        valid_path =
-          Enum.find(redirect_paths, fn path ->
-            valid_route?(conn, path)
-          end)
+  # First-run gate: if setup is not complete, redirect to the setup page.
+  defp apply_first_run_gate(conn, locale) do
+    remaining = conn.assigns[:path_without_locale] || "/"
 
-        case valid_path do
-          nil ->
-            log(:debug, "No valid route found after adding locale.")
+    if setup_required?() and remaining not in ["/setup", "/setup/"] do
+      log(:info, "First-run detected — redirecting to /#{locale}/setup")
 
-            raise Phoenix.Router.NoRouteError,
-              conn: conn,
-              router: FamichatWeb.Router
+      conn
+      |> put_session(SessionKeys.redirect_count(), 0)
+      |> redirect(to: "/#{locale}/setup")
+      |> halt()
+    else
+      put_session(conn, SessionKeys.redirect_count(), 0)
+    end
+  end
 
-          path ->
-            put_session(conn, SessionKeys.redirect_count(), 0)
-            |> redirect_to_locale(path, user_locale)
-        end
+  defp setup_required? do
+    not FirstRun.bootstrapped?() or incomplete_bootstrap_available?()
+  end
+
+  defp redirect_to_user_locale(conn, path, user_locale) do
+    # Find the first valid path among the paths built with the user's locale
+    valid_path =
+      path
+      |> build_path_with_locale(user_locale)
+      |> Enum.find(&valid_route?(conn, &1))
+
+    case valid_path do
+      nil ->
+        log(:debug, "No valid route found after adding locale.")
+
+        raise Phoenix.Router.NoRouteError,
+          conn: conn,
+          router: FamichatWeb.Router
+
+      path ->
+        conn
+        |> put_session(SessionKeys.redirect_count(), 0)
+        |> redirect_to_locale(path, user_locale)
     end
   end
 

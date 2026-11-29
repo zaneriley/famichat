@@ -171,81 +171,16 @@ defmodule Famichat.Chat.ConversationService do
               where:
                 c.direct_key == ^direct_key and c.conversation_type == ^:direct
 
-          case repo.one(query) do
-            nil -> {:ok, nil}
-            conv -> {:ok, conv}
-          end
+          {:ok, repo.one(query)}
         end)
         |> Ecto.Multi.run(:create, fn repo, %{existing: existing} ->
-          if existing do
-            {:ok, existing}
-          else
-            attrs = %{
-              family_id: family_id,
-              conversation_type: :direct,
-              direct_key: direct_key,
-              metadata: %{}
-            }
-
-            changeset = Conversation.create_changeset(%Conversation{}, attrs)
-            repo.insert(changeset)
-          end
+          ensure_direct_conversation(repo, existing, family_id, direct_key)
         end)
         |> Ecto.Multi.run(:participants, fn repo, %{create: conversation} ->
-          # Check if participants already exist
-          query =
-            from p in ConversationParticipant,
-              where: p.conversation_id == ^conversation.id,
-              select: p.user_id
-
-          existing_participant_ids = repo.all(query)
-
-          # Create participants for each user not already in the conversation
-          user_ids = [user1_id, user2_id] |> Enum.uniq()
-
-          result =
-            user_ids
-            |> Enum.reject(fn user_id ->
-              user_id in existing_participant_ids
-            end)
-            |> Enum.map(fn user_id ->
-              %ConversationParticipant{}
-              |> ConversationParticipant.changeset(%{
-                conversation_id: conversation.id,
-                user_id: user_id
-              })
-              |> repo.insert()
-            end)
-            |> Enum.all?(fn
-              {:ok, _participant} -> true
-              _ -> false
-            end)
-
-          if result do
-            {:ok, conversation}
-          else
-            {:error, :participant_creation_failed}
-          end
+          ensure_direct_participants(repo, conversation, [user1_id, user2_id])
         end)
-        |> Ecto.Multi.run(:summary, fn repo,
-                                       %{
-                                         create: conversation,
-                                         existing: existing
-                                       } ->
-          if existing do
-            # Conversation already existed, summary should already exist too.
-            {:ok, :skipped}
-          else
-            member_count = [user1_id, user2_id] |> Enum.uniq() |> length()
-
-            repo.insert(%ConversationSummary{
-              conversation_id: conversation.id,
-              conversation_type: Atom.to_string(conversation.conversation_type),
-              member_count: member_count,
-              latest_message_seq: 0,
-              last_message_at: nil
-            })
-          end
+        |> Ecto.Multi.run(:summary, fn repo, changes ->
+          ensure_direct_summary(repo, changes, [user1_id, user2_id])
         end)
         |> Ecto.Multi.run(:preload, fn repo, %{participants: conversation} ->
           {:ok, repo.preload(conversation, :explicit_users)}
@@ -448,8 +383,7 @@ defmodule Famichat.Chat.ConversationService do
           )
 
           # Return a generic error or the specific reason if appropriate
-          error_atom = if is_atom(reason), do: reason, else: :transaction_failed
-          {:error, error_atom}
+          {:error, transaction_error_atom(reason)}
 
         # Catch potential Ecto.Changeset errors if Repo.transaction returns it directly
         {:error, changeset} when is_struct(changeset, Ecto.Changeset) ->
@@ -493,21 +427,7 @@ defmodule Famichat.Chat.ConversationService do
       fn ->
         result =
           with_group_privileges_lock(conversation_id, fn ->
-            with {:ok, conversation} <-
-                   fetch_group_conversation(conversation_id),
-                 :ok <-
-                   ensure_target_user_assignable(conversation, target_user_id),
-                 {:ok, true} <-
-                   admin_in_conversation?(conversation_id, granted_by_id) do
-              insert_admin_privilege(
-                conversation_id,
-                target_user_id,
-                granted_by_id
-              )
-            else
-              {:ok, false} -> {:error, :not_admin}
-              error -> error
-            end
+            locked_assign_admin(conversation_id, target_user_id, granted_by_id)
           end)
 
         {result, Map.put(metadata, :result, result_status(result))}
@@ -580,21 +500,7 @@ defmodule Famichat.Chat.ConversationService do
       fn ->
         result =
           with_group_privileges_lock(conversation_id, fn ->
-            with {:ok, conversation} <-
-                   fetch_group_conversation(conversation_id),
-                 :ok <-
-                   ensure_target_user_assignable(conversation, target_user_id),
-                 {:ok, true} <-
-                   admin_in_conversation?(conversation_id, granted_by_id) do
-              update_or_insert_member(
-                conversation,
-                target_user_id,
-                granted_by_id
-              )
-            else
-              {:ok, false} -> {:error, :not_admin}
-              error -> error
-            end
+            locked_assign_member(conversation_id, target_user_id, granted_by_id)
           end)
 
         {result, Map.put(metadata, :result, result_status(result))}
@@ -603,6 +509,88 @@ defmodule Famichat.Chat.ConversationService do
   end
 
   # Private helper functions
+  defp ensure_direct_conversation(_repo, %Conversation{} = existing, _, _),
+    do: {:ok, existing}
+
+  defp ensure_direct_conversation(repo, nil, family_id, direct_key) do
+    attrs = %{
+      family_id: family_id,
+      conversation_type: :direct,
+      direct_key: direct_key,
+      metadata: %{}
+    }
+
+    repo.insert(Conversation.create_changeset(%Conversation{}, attrs))
+  end
+
+  # Creates a participant row for each user who is not in the conversation yet.
+  defp ensure_direct_participants(repo, conversation, user_ids) do
+    query =
+      from p in ConversationParticipant,
+        where: p.conversation_id == ^conversation.id,
+        select: p.user_id
+
+    existing_participant_ids = repo.all(query)
+
+    all_inserted? =
+      user_ids
+      |> Enum.uniq()
+      |> Enum.reject(&(&1 in existing_participant_ids))
+      |> Enum.map(fn user_id ->
+        %ConversationParticipant{}
+        |> ConversationParticipant.changeset(%{
+          conversation_id: conversation.id,
+          user_id: user_id
+        })
+        |> repo.insert()
+      end)
+      |> Enum.all?(&match?({:ok, _participant}, &1))
+
+    if all_inserted? do
+      {:ok, conversation}
+    else
+      {:error, :participant_creation_failed}
+    end
+  end
+
+  defp ensure_direct_summary(repo, %{existing: nil, create: conversation}, ids) do
+    repo.insert(%ConversationSummary{
+      conversation_id: conversation.id,
+      conversation_type: Atom.to_string(conversation.conversation_type),
+      member_count: ids |> Enum.uniq() |> length(),
+      latest_message_seq: 0,
+      last_message_at: nil
+    })
+  end
+
+  # Conversation already existed, summary should already exist too.
+  defp ensure_direct_summary(_repo, _changes, _ids), do: {:ok, :skipped}
+
+  defp transaction_error_atom(reason) when is_atom(reason), do: reason
+  defp transaction_error_atom(_reason), do: :transaction_failed
+
+  defp locked_assign_admin(conversation_id, target_user_id, granted_by_id) do
+    with {:ok, conversation} <- fetch_group_conversation(conversation_id),
+         :ok <- ensure_target_user_assignable(conversation, target_user_id),
+         {:ok, true} <- admin_in_conversation?(conversation_id, granted_by_id) do
+      insert_admin_privilege(conversation_id, target_user_id, granted_by_id)
+    else
+      {:ok, false} -> {:error, :not_admin}
+      error -> error
+    end
+  end
+
+  defp locked_assign_member(conversation_id, target_user_id, granted_by_id) do
+    with {:ok, conversation} <- fetch_group_conversation(conversation_id),
+         :ok <- ensure_target_user_assignable(conversation, target_user_id),
+         {:ok, true} <- admin_in_conversation?(conversation_id, granted_by_id) do
+      update_or_insert_member(conversation, target_user_id, granted_by_id)
+    else
+      {:ok, false} -> {:error, :not_admin}
+      error -> error
+    end
+  end
+
   defp fetch_group_conversation(conversation_id) do
     case Repo.get(Conversation, conversation_id) do
       nil ->

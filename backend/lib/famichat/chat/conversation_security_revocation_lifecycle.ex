@@ -135,8 +135,8 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
     }
 
     if conversation_count > sync_fanout_limit do
-      # TODO(mls-revocation): hand off to an async worker (for example Oban)
-      # instead of failing when fanout exceeds the synchronous safety limit.
+      # Fanout above the synchronous safety limit fails. There is no async
+      # worker (for example Oban) to hand the work to yet.
       {:error, :async_required,
        %{
          reason: :fanout_limit_exceeded,
@@ -144,29 +144,9 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
          sync_fanout_limit: sync_fanout_limit
        }}
     else
-      case Repo.transaction(fn ->
-             Enum.reduce_while(
-               conversation_ids,
-               initial_summary(),
-               fn conversation_id, acc ->
-                 case stage_for_conversation(
-                        conversation_id,
-                        revocation_ref,
-                        stage_attrs,
-                        proposal_ref
-                      ) do
-                   {:ok, summary_update} ->
-                     {:cont, merge_summary(acc, summary_update)}
-
-                   {:error, code, details} ->
-                     Repo.rollback(
-                       {code,
-                        Map.put(details, :conversation_id, conversation_id)}
-                     )
-                 end
-               end
-             )
-           end) do
+      conversation_ids
+      |> stage_all_conversations(revocation_ref, stage_attrs, proposal_ref)
+      |> case do
         {:ok, summary} ->
           {:ok,
            %{
@@ -186,6 +166,31 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
           {:error, code, details}
       end
     end
+  end
+
+  # One transaction for all conversations: the first failure rolls back all.
+  defp stage_all_conversations(
+         conversation_ids,
+         revocation_ref,
+         stage_attrs,
+         proposal_ref
+       ) do
+    Repo.transaction(fn ->
+      Enum.reduce(conversation_ids, initial_summary(), fn conversation_id,
+                                                          acc ->
+        conversation_id
+        |> stage_for_conversation(revocation_ref, stage_attrs, proposal_ref)
+        |> summary_update_or_rollback(conversation_id)
+        |> then(&merge_summary(acc, &1))
+      end)
+    end)
+  end
+
+  defp summary_update_or_rollback({:ok, summary_update}, _conversation_id),
+    do: summary_update
+
+  defp summary_update_or_rollback({:error, code, details}, conversation_id) do
+    Repo.rollback({code, Map.put(details, :conversation_id, conversation_id)})
   end
 
   defp stage_for_conversation(
@@ -288,26 +293,27 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
       fetch(attrs, :committed_epoch) || fetch(attrs, :recovered_epoch) ||
         fetch(attrs, :epoch)
 
-    cond do
-      is_integer(value) and value >= 0 ->
-        {:ok, value}
+    parse_committed_epoch(value)
+  end
 
-      is_binary(value) ->
-        case Integer.parse(value) do
-          {parsed, ""} when parsed >= 0 ->
-            {:ok, parsed}
+  defp parse_committed_epoch(value) when is_integer(value) and value >= 0,
+    do: {:ok, value}
 
-          _ ->
-            {:error, :invalid_input, %{reason: :invalid_committed_epoch}}
-        end
+  defp parse_committed_epoch(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {parsed, ""} when parsed >= 0 ->
+        {:ok, parsed}
 
-      is_nil(value) ->
-        {:error, :invalid_input, %{reason: :missing_committed_epoch}}
-
-      true ->
+      _ ->
         {:error, :invalid_input, %{reason: :invalid_committed_epoch}}
     end
   end
+
+  defp parse_committed_epoch(nil),
+    do: {:error, :invalid_input, %{reason: :missing_committed_epoch}}
+
+  defp parse_committed_epoch(_value),
+    do: {:error, :invalid_input, %{reason: :invalid_committed_epoch}}
 
   defp normalize_error_code(attrs) do
     value = fetch(attrs, :error_code)

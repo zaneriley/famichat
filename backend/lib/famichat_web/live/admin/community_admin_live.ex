@@ -17,12 +17,9 @@ defmodule FamichatWeb.AdminLive.CommunityAdminLive do
 
   require Logger
 
-  alias Famichat.Accounts.User
   alias Famichat.Auth.Onboarding
-  alias Famichat.Chat.Family
-  alias Famichat.Repo
-
-  import Ecto.Query, only: [from: 2]
+  alias Famichat.Auth.Identity
+  alias Famichat.Chat
 
   @impl true
   def mount(_params, _session, socket) do
@@ -156,7 +153,7 @@ defmodule FamichatWeb.AdminLive.CommunityAdminLive do
         setup_url =
           "#{base_url()}#{locale_path(socket, "/families/start/#{token}")}"
 
-        family = Repo.get(Family, family_id)
+        family = Chat.get_family(family_id)
 
         {:noreply,
          socket
@@ -209,29 +206,10 @@ defmodule FamichatWeb.AdminLive.CommunityAdminLive do
     {:noreply, assign(socket, :copy_failed, false)}
   end
 
-  defp check_admin_status(user_id) do
-    Repo.exists?(
-      from(u in User,
-        where:
-          u.id == ^user_id and u.community_admin == true and u.status == :active
-      )
-    )
-  end
+  defp check_admin_status(user_id),
+    do: Identity.active_community_admin?(user_id)
 
-  defp list_families do
-    from(f in Family,
-      left_join: m in assoc(f, :memberships),
-      group_by: f.id,
-      select: %{
-        id: f.id,
-        name: f.name,
-        member_count: count(m.id),
-        inserted_at: f.inserted_at
-      },
-      order_by: [asc: f.inserted_at]
-    )
-    |> Repo.all()
-  end
+  defp list_families, do: Chat.list_families_with_member_counts()
 
   defp base_url do
     FamichatWeb.Endpoint.url()
