@@ -241,28 +241,15 @@ defmodule FamichatWeb.MessageTestController do
     end
   end
 
+  # A "self" conversation can omit the id. Every other type needs a UUID.
   defp validate_conversation_id(details, params) do
-    case Map.get(params, "conversation_type") do
-      "self" ->
-        case Map.get(params, "conversation_id") do
-          nil ->
-            details
+    id = Map.get(params, "conversation_id")
+    optional? = Map.get(params, "conversation_type") == "self"
 
-          id ->
-            case Ecto.UUID.cast(id) do
-              {:ok, _uuid} ->
-                details
-
-              :error ->
-                Map.put(details, "conversation_id", "must be a valid UUID")
-            end
-        end
-
-      _ ->
-        case Ecto.UUID.cast(Map.get(params, "conversation_id")) do
-          {:ok, _uuid} -> details
-          :error -> Map.put(details, "conversation_id", "must be a valid UUID")
-        end
+    cond do
+      optional? and is_nil(id) -> details
+      match?({:ok, _uuid}, Ecto.UUID.cast(id)) -> details
+      true -> Map.put(details, "conversation_id", "must be a valid UUID")
     end
   end
 

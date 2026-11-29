@@ -100,13 +100,11 @@ defmodule FamichatWeb.LiveHelpers do
       end
 
     user_locale =
-      cond do
-        url_locale in @supported_locales -> url_locale
-        existing_locale in @supported_locales -> existing_locale
-        session_locale in @supported_locales -> session_locale
-        db_locale in @supported_locales -> db_locale
-        true -> @default_locale
-      end
+      Enum.find(
+        [url_locale, existing_locale, session_locale, db_locale],
+        @default_locale,
+        &(&1 in @supported_locales)
+      )
 
     Gettext.put_locale(FamichatWeb.Gettext, user_locale)
 

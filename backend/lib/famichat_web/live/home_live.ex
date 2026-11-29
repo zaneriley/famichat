@@ -608,39 +608,7 @@ defmodule FamichatWeb.HomeLive do
     if socket.assigns.conversation_id != nil do
       {:noreply, socket}
     else
-      user_id = socket.assigns.user_id
-      family_id = socket.assigns.active_family_id
-
-      case get_user_conversations(user_id, family_id) do
-        {:ok, [conversation | _]} ->
-          conv_type = Atom.to_string(conversation.conversation_type)
-          family_members = load_family_members(family_id, user_id)
-
-          page_title =
-            case family_members do
-              [other] -> other.username
-              _ -> socket.assigns.family && socket.assigns.family.name
-            end
-
-          result_socket =
-            socket
-            |> assign(
-              conversation_id: conversation.id,
-              conversation_type: conv_type,
-              show_welcome_prompt: false,
-              family_members: family_members
-            )
-            |> maybe_inject_welcome_message(conversation.id, user_id)
-            |> load_messages(conversation.id, user_id)
-            |> assign_page_metadata(page_title)
-
-          send(self(), :auto_connect)
-
-          {:noreply, result_socket}
-
-        _ ->
-          {:noreply, socket}
-      end
+      {:noreply, open_first_conversation(socket)}
     end
   end
 
@@ -655,6 +623,43 @@ defmodule FamichatWeb.HomeLive do
   end
 
   ## -- Welcome message injection ---------------------------------------------
+
+  # Opens the user's first conversation when a new member makes one available.
+  defp open_first_conversation(socket) do
+    user_id = socket.assigns.user_id
+    family_id = socket.assigns.active_family_id
+
+    case get_user_conversations(user_id, family_id) do
+      {:ok, [conversation | _]} ->
+        conv_type = Atom.to_string(conversation.conversation_type)
+        family_members = load_family_members(family_id, user_id)
+
+        page_title =
+          case family_members do
+            [other] -> other.username
+            _ -> socket.assigns.family && socket.assigns.family.name
+          end
+
+        result_socket =
+          socket
+          |> assign(
+            conversation_id: conversation.id,
+            conversation_type: conv_type,
+            show_welcome_prompt: false,
+            family_members: family_members
+          )
+          |> maybe_inject_welcome_message(conversation.id, user_id)
+          |> load_messages(conversation.id, user_id)
+          |> assign_page_metadata(page_title)
+
+        send(self(), :auto_connect)
+
+        result_socket
+
+      _ ->
+        socket
+    end
+  end
 
   defp maybe_inject_welcome_message(socket, conversation_id, user_id) do
     case socket.assigns[:pending_welcome_message] do

@@ -126,37 +126,7 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
          |> assign(:username, username)}
 
       true ->
-        case Onboarding.complete_family_setup(socket.assigns.token, %{
-               "username" => username
-             }) do
-          {:ok, %{user: user, passkey_register_token: token}} ->
-            {:noreply,
-             socket
-             |> assign(:step, :passkey)
-             |> assign(:username, username)
-             |> assign(:user_id, user.id)
-             |> assign(:passkey_register_token, token)
-             |> assign(:error, nil)}
-
-          {:error, :used_setup_token} ->
-            {:noreply, assign(socket, step: :invalid, error: :used)}
-
-          {:error, :expired_setup_token} ->
-            {:noreply, assign(socket, step: :invalid, error: :expired)}
-
-          {:error, :username_taken} ->
-            {:noreply,
-             socket
-             |> assign(:error, :username_taken)
-             |> assign(:username, username)}
-
-          {:error, reason} ->
-            Logger.warning(
-              "[FamilySetupLive] complete_family_setup error: #{inspect(reason)}"
-            )
-
-            {:noreply, assign(socket, :error, :unexpected)}
-        end
+        {:noreply, complete_setup(socket, username)}
     end
   end
 
@@ -269,4 +239,36 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
   defp error_message({:recoverable, msg}) when is_binary(msg), do: msg
   defp error_message({:fatal, msg}) when is_binary(msg), do: msg
   defp error_message(_), do: gettext("Something went wrong.")
+
+  defp complete_setup(socket, username) do
+    case Onboarding.complete_family_setup(socket.assigns.token, %{
+           "username" => username
+         }) do
+      {:ok, %{user: user, passkey_register_token: token}} ->
+        socket
+        |> assign(:step, :passkey)
+        |> assign(:username, username)
+        |> assign(:user_id, user.id)
+        |> assign(:passkey_register_token, token)
+        |> assign(:error, nil)
+
+      {:error, :used_setup_token} ->
+        assign(socket, step: :invalid, error: :used)
+
+      {:error, :expired_setup_token} ->
+        assign(socket, step: :invalid, error: :expired)
+
+      {:error, :username_taken} ->
+        socket
+        |> assign(:error, :username_taken)
+        |> assign(:username, username)
+
+      {:error, reason} ->
+        Logger.warning(
+          "[FamilySetupLive] complete_family_setup error: #{inspect(reason)}"
+        )
+
+        assign(socket, :error, :unexpected)
+    end
+  end
 end
