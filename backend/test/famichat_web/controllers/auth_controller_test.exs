@@ -405,6 +405,46 @@ defmodule FamichatWeb.AuthControllerTest do
     assert otp_verify_resp["user_id"]
   end
 
+  test "otp verify rejects a device id that belongs to another user",
+       %{conn: conn, admin: admin, admin_session: admin_session} do
+    conn = put_req_header(conn, "content-type", @json)
+
+    other_user =
+      ChatFixtures.user_fixture(%{
+        email: "device-rebind@example.test",
+        username: "device_rebind_user"
+      })
+
+    before = Repo.get_by!(UserDevice, device_id: admin_session.device_id)
+    assert before.user_id == admin.id
+
+    otp_conn =
+      post(conn, ~p"/api/v1/auth/otp/request", %{email: other_user.email})
+
+    assert json_response(otp_conn, 202)["status"] == "accepted"
+    otp_token = otp_conn |> get_resp_header("x-test-token") |> List.first()
+    refute is_nil(otp_token)
+
+    verify_conn =
+      post(conn, ~p"/api/v1/auth/otp/verify", %{
+        email: other_user.email,
+        code: otp_token,
+        device_id: admin_session.device_id
+      })
+
+    assert json_response(verify_conn, 409) == %{
+             "error" => %{"code" => "device_id_conflict"}
+           }
+
+    assert Repo.get_by!(UserDevice, device_id: admin_session.device_id) ==
+             before
+
+    assert {:ok, %{user_id: owner_id}} =
+             Sessions.verify_access_token(admin_session.access_token)
+
+    assert owner_id == admin.id
+  end
+
   test "missing required params return 400 invalid_parameters instead of 500",
        %{
          conn: conn,
