@@ -64,7 +64,7 @@ The words client, conversation log, roster, and gap are defined in [ia-lexicon.m
 
 These are deferred until after phase 3. See the "Deferred" list in ADR 013.
 
-- Commit validation on the server
+- Commit validation on the server (first step after phase 2, before other families join)
 - History for a new device
 - A recovery phrase and a per-person key
 - Log retention and removal of stale devices
