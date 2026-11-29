@@ -48,7 +48,7 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 | `key_packages` | New table. One row per KeyPackage that a client uploads. |
 | `user_devices` | New columns for the MLS client on that device. |
 | `conversations` | New column `security_epoch`. |
-| `messages` | Content is bytes. New fields: kind (`message` or `commit`), epoch, sender device id, client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes. |
+| `messages` | Plain rows keep `content` until phase 3. New fields: kind (`plain`, `application` or `commit`), ciphertext, epoch, sender device id, client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes. |
 
 ### The conversation log
 
