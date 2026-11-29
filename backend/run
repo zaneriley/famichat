@@ -3232,12 +3232,12 @@ function ci:lint {
     elixir:compile:check
     elixir:format:check
     elixir:security-check
-    elixir:lint || echo "credo: pre-existing issues (advisory)"
+    elixir:lint
     rust:lint
     # shellcheck disable=SC2119
     rust:deny
-    js:fix:check || echo "js:fix:check: pre-existing issues (advisory)"
-    css:lint:check || echo "css:lint:check: pre-existing issues (advisory)"
+    js:fix:check
+    css:lint:check
 }
 
 function ci:security-check {

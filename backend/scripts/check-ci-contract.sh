@@ -110,6 +110,10 @@ require_function_body_match "${run_file}" 'rust:verify' 'rust:deny' 'backend/run
 require_function_body_match "${run_file}" 'ci:lint' 'ci:tooling-test' 'backend/run ci:lint does not include the tooling test suite'
 require_function_body_match "${run_file}" 'ci:lint' 'rust:lint' 'backend/run ci:lint does not include rust:lint'
 require_function_body_absent "${run_file}" 'ci:lint' 'rust:lint || echo "rust:lint: pre-existing clippy issues (advisory)"' 'backend/run still treats Rust lint as advisory'
+require_function_body_match "${run_file}" 'ci:lint' 'elixir:lint' 'backend/run ci:lint does not include Credo (elixir:lint)'
+require_function_body_match "${run_file}" 'ci:lint' 'js:fix:check' 'backend/run ci:lint does not include Biome (js:fix:check)'
+require_function_body_match "${run_file}" 'ci:lint' 'css:lint:check' 'backend/run ci:lint does not include stylelint (css:lint:check)'
+require_function_body_absent "${run_file}" 'ci:lint' '(advisory)' 'backend/run ci:lint still treats a lint check as advisory'
 require_function_body_match "${run_file}" 'ci:test' 'wasm:check' 'backend/run ci:test no longer runs wasm:check'
 require_function_body_match "${run_file}" 'ci:test' 'rust:test' 'backend/run ci:test no longer runs rust:test'
 

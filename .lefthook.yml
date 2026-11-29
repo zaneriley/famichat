@@ -41,13 +41,15 @@ pre-push:
       priority: 3
       root: "backend/"
       run: ./run elixir:format:check
-    # Credo is not here because main has open Credo issues and CI treats it as
-    # advisory. Add `./run elixir:lint` when those are fixed.
     compile_check_elixir:
       priority: 4
       root: "backend/"
       run: ./run elixir:compile:check
-    test_elixir:
+    lint_elixir:
       priority: 5
+      root: "backend/"
+      run: ./run elixir:lint
+    test_elixir:
+      priority: 6
       root: "backend/"
       run: ./run elixir:test
