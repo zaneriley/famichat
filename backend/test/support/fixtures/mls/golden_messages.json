@@ -1,0 +1,84 @@
+{
+  "cipher_suite": 1,
+  "conversation_id": "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+  "generator": "backend/infra/mls_wasm/examples/golden_messages.rs",
+  "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+  "key_package": {
+    "bytes": "AAEABQABAAEgxfKonmfKkrLB3OBs4EGbdYbFyDf/IWC7ol6anLRyuxMgascyZ9lz8s2QluBw7iVPommMmpJd5XWTG+udyre6LAAgaIXYX1wZTVTYt5mI7lsKIA+sYHmpkkYWzV/1xHRBpYoAAQpib2ItZGV2aWNlAgABAgABAAACAAEBAAAAAGsLpqwAAAAAa3pyvABAQP1CpsH4Y48izYhsbZmaZtfWABFSo2lRifYDDYHUhMpX5EBLf5nJLPLs8ABtIW2VH8S/ZC1M+38vflxAxiQLBQgAQECxkf3Pmn35rBU1dIX/WEqMnAuyzELiVOM1uLSOPp+g+baiITsWr2lo0eKNaIGupR4C+w5lfE1SPA3h5hdwaK0J",
+    "credential_identity": "bob-device",
+    "credential_type": 1,
+    "not_after": 1803186876,
+    "signature_key": "aIXYX1wZTVTYt5mI7lsKIA+sYHmpkkYWzV/1xHRBpYo=",
+    "wire_format": "key_package"
+  },
+  "last_resort_key_package": {
+    "bytes": "AAEABQABAAEgC4xRyoENc/Kf+d3wDs4v7ustapSPDzEzoRLRcBKMGmwg4k4Bhs4wD/CI2akVC1/Aj4K38046CqI2I6YBFZiyHSwgaIXYX1wZTVTYt5mI7lsKIA+sYHmpkkYWzV/1xHRBpYoAAQpib2ItZGV2aWNlAgABAgABAgAKAAIAAQEAAAAAawumrAAAAABrenK8AEBACf4+irZNRLaRa3Xp0cZL+Aj4kLD5MXbEjBdGuHYytgVvpQDRjC3Cpw26weztvJy3qjqj/DZ42IxwKY1GOwdPAQMACgBAQEGNM7z3FLAB4+YG2i7SPX3ycsH0moxnstzDtM3UpP+8ZPOcF+SyjFkRtjq1EmN9tvAXksVNWFbUbSB9nEhv4QY=",
+    "credential_identity": "bob-device",
+    "signature_key": "aIXYX1wZTVTYt5mI7lsKIA+sYHmpkkYWzV/1xHRBpYo=",
+    "wire_format": "key_package"
+  },
+  "messages": [
+    {
+      "authenticated_data_bytes": 0,
+      "bytes": "AAEAARAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAABAAAAAAADQRkBAAEAAQABIMXyqJ5nypKywdzgbOBBm3WGxcg3/yFgu6Jempy0crsTIGrHMmfZc/LNkJbgcO4lT6JpjJqSXeV1kxvrncq3uiwAIGiF2F9cGU1U2LeZiO5bCiAPrGB5qZJGFs1f9cR0QaWKAAEKYm9iLWRldmljZQIAAQIAAQAAAgABAQAAAABrC6asAAAAAGt6crwAQED9QqbB+GOPIs2IbG2ZmmbX1gARUqNpUYn2Aw2B1ITKV+RAS3+ZySzy7PAAbSFtlR/Ev2QtTPt/L35cQMYkCwUIAEBAsZH9z5p9+awVNXSF/1hKjJwLssxC4lTjNbi0jj6foPm2oiE7Fq9paNHijWiBrqUeAvsOZXxNUjwN4eYXcGitCQEgvEVJ4gtvglABu1UGmi0EQzFU09iUcd2SgdhiCYEqaXMgewl5wpoIuQ9QEgUsv5IDyIOjV+PmS4/rPnrP5A/6hmwAAQxhbGljZS1kZXZpY2UCAAECAAEAAAIAAQMgEHdhYRDRo4iwdo/HDbt18OC4TEtkjMehukizCfaskkMAQECdGLhd3HB5I3gOv/BOZJgbNW+fbiZ3g6X7I9zCwFZkVMYb0V/lLns+WXhxFS+i6Wv6utilCJKPVPGu+ohITR4BIiC5T6vxN5VuhGERMOPhOt5jUTL9wSAz3DkEuD7k1iVYaABAQNiHvNOQ8A6xvT64iWsGWIoR5x9TyMT+KBAuq3gFF4lx9149eyitKx9hHTjtWKtngOyZNWqYZ6NGervlbWbcoQYgNa1L+a1n9mQ/tcV92snUi5MyFmT4eCbnO+ad3K+N0bggfpfXAXqQms0ValZTb0EK7sYrEBFyEBM33Zs2nnxM/5E=",
+      "content_type": "commit",
+      "epoch": 0,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "commit",
+      "name": "commit that adds a device",
+      "wire_format": "public_message"
+    },
+    {
+      "authenticated_data_bytes": 0,
+      "bytes": "AAEAAhAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAEBABxrRUnT+PEQxkDU3xtRzLho2ovV0i2RhIjB3nEkQGuD7aTuK1sc0rWm2Awqk8Reh31fUSrJ744UQEbql/SKZdh/E1L34e0lIdlI7G6dfMTFH5STcnQPW8za7I+CwTetTGhW15Uyvu0VWgYT6R2qxbSyMduwRkZAMYD3U/HCPOwFX+BRcVEY+sjMPQ==",
+      "content_type": "application",
+      "epoch": 1,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "application",
+      "name": "application message",
+      "wire_format": "private_message"
+    },
+    {
+      "authenticated_data_bytes": 80,
+      "bytes": "AAEAAhAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAEBQFClpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpRzp5NEC8jRk/DRe2bJCG1SNj7j5Sr0EJp++BYGAQGvAdWm9r8h09cXBz7JW3qjubfVZkzjkh+w36Bf+lHlhQ/+uTTbC+kaKkDlmDTJupPmoiK+xNFQjuJn4VKY9gaXM0yGqvYt9aehSZ39GjakkIiJMgOMSAatfRjmDkwkV44sGisLwlu6391TLDw==",
+      "content_type": "application",
+      "epoch": 1,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "application",
+      "name": "application message with long authenticated data",
+      "wire_format": "private_message"
+    },
+    {
+      "authenticated_data_bytes": 80,
+      "bytes": "AAEAARAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAEBAAAAAEBQpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaUDBwEAAwAAAAEBIAlISzQKwFPYCOojPs2HKmi3NAZiDFYyoEqNkSGu3GAAIHsJecKaCLkPUBIFLL+SA8iDo1fj5kuP6z56z+QP+oZsAAEMYWxpY2UtZGV2aWNlAgABAgABAAACAAEDAABAQLwn5EY6r9yr2wyFSVGJdLs42w+KklFXyAEmHYHZWpfkacMKZrgmkp4oMln5BC9DLcBu9VMCL5VVq9V7zHkSKgAAQECZYTDBhJWsIwUN4QSuXF8hpR97+S977XxAWVcfLbKz31aEOTZ1yiSGZXPuBFOTGpywzRrmCihpHZXloSc3DAkEIByVg6KBYnFJlvxAhu7ifi6TUIe6IAbGvKtWt8WNHIcwINfHNeAFqSvIr/wlYkOsceaVjvYxjQnst/OwSad5PLSu",
+      "content_type": "commit",
+      "epoch": 1,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "commit",
+      "name": "commit that removes a device, with long authenticated data",
+      "wire_format": "public_message"
+    },
+    {
+      "authenticated_data_bytes": 0,
+      "bytes": "AAEAAhAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAIBABwdBXCAFnmbBWUY3nCFxUTX8T6lbiDaYFyeJBmdQGvvxX3V+Bgoa90QqdMj5a1mj0zjcaD4bavenBta4jg3M2OHl7VTH4oL/w12XBJxH4W+Z2HYMAwT7rxU4OgNlTg4Al3KJ5IBZpHCJwKaxCsL5vGnU5mnDjneEOvWHKFVbGAVp8aAOmXVfNspJw==",
+      "content_type": "application",
+      "epoch": 2,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "application",
+      "name": "application message after a removal",
+      "wire_format": "private_message"
+    }
+  ],
+  "openmls": "0.10.0-rc.1",
+  "plain_text_marker": "golden plain text marker",
+  "sender_key_package": {
+    "bytes": "AAEABQABAAEg7oM5WjmAf1QeUIn5m5VsoezPJB8G+tPI0XQoe7AXYUogKF1TtuiH2dSp5ng+Jz2RXt9buy0Z7j+F1W2OwSlzQFQgewl5wpoIuQ9QEgUsv5IDyIOjV+PmS4/rPnrP5A/6hmwAAQxhbGljZS1kZXZpY2UCAAECAAEAAAIAAQEAAAAAawumrAAAAABrenK8AEBAXT2DUGSMHbLkq9sTgceUhrP5OXyfRrG0n4qoTFZdQHVKfCHo52yCzh7ZoxTVsL7+Log1sO/croFEBQdm65e4BwBAQOCoAoaRjiyBPAhpol4vB1gfXQkPM8gFDakzAsVBvEhmBp6ldFlWkoynMjIqWoC17Bvyoik+/gUeJGTsHT8BywA=",
+    "credential_identity": "alice-device",
+    "signature_key": "ewl5wpoIuQ9QEgUsv5IDyIOjV+PmS4/rPnrP5A/6hmw=",
+    "wire_format": "key_package"
+  },
+  "welcome": {
+    "bytes": "AAEAAwABQJggAKBdQcHLnSu1dXqFKrj1CkWhz95cn8WvzVlHVrxxJNAgOMZltqGs/T9KG9yMRqS0bswMaoCHFKdFa82OMmXw51VAVAqcYj5pVnWD7DSVaq42CGhk43EgIcDoE6IX9onSwD8rZyZtv+xHfn2BQE8Ra5ckJDKyVoqoOIm2Q6WiUjzc8+ZT+vpm7PSiR5WcXPC4q+4H8m7dZEJ3utBl/7UCouaS/rOYb6Rpi6a409GxHjzXqhGZ+9Sy7hG9FXyQf2XyjsL6ZvWgqG2/p03hO0U1ixSAalQk8JVzGL35SL3mH4Y1a6ii3TCTA5GsT9epLMAbeC4kUZK7HO9qJRPc7TBzqPnR0W7AkPDkGFc2ZpikDk6GAxiVcKHhNZI3QztaQDwytB0FD3eUSPqwILOKW1cUFYcuc3e7k5HvMMyTarXtPmBOPkHCKUYxqS9GGvXWgcLhQhSrJfGahli6KSRFMyGYjPWNYsfvo7T2tfxRHu72/NMR4kpKfuqYOxp/G+KP+xMlblj6QbIYS5T0gJXezmMhIgpr0sO+g8vHXMGNG3/Uo+oGdTET06XxOr0L+Du74M7rvuKqOQdZcoJsIjYbh+Xra/iSY/lXuE2FfMtXbOsB40ylTWZUTXrrsFdZxm1G2I5AKG+B6cD7CFPo5M9XOZ6I325RWTdNVDcPXldqYnslYkte5KyEfuzpuhP4kv9ofmNmt6m1SY/5n2yt82pFOz6jwQ/SYLQ8A9U79dlwUSJhwfBtB9QV0nuVIROXPr1r+eJsMFKkau3f+U8TG+Gprg/6Opk9+nxRAIQsgK1BwnAi/CGBt8D6YsiQCD46rnPdIe/qc2vyowgAKZSkIEt2+/UqUe048iNAYDWLYP3ohLy4im6gcFZfEfh/jQDNSW9coGMuEkiMe8zcOqKeYAm9NL8Kntc5ZavK7J+IG6fsfgW46uXn9SV2dGkNU9hip8BJVUQuF8HfBvC0pG//QGcclmvidCeG6wUKAVkv9V9JTYGySpD1ccbjTkchpeK5MtWRRpIIZUpial09PsPtcKGIZhZu3w==",
+    "wire_format": "welcome"
+  }
+}

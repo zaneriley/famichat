@@ -1,0 +1,452 @@
+defmodule Famichat.Chat.KeyPackages do
+  @moduledoc """
+  KeyPackages: a device uploads them, and a member of a conversation claims
+  one for each device it wants to add (ADR 013).
+
+  The first upload of a device also sets the MLS credential and the signature
+  key of that device. They are read from the KeyPackage itself, and they do not
+  change afterwards: an upload with another signature key or credential is
+  refused.
+
+  A KeyPackage is given once. When a device has none left, its last-resort
+  KeyPackage is given, again and again, until the device uploads more.
+
+  The server does not check the signature of a KeyPackage. It reads the clear
+  fields only (`Famichat.Chat.MlsHeader`).
+  """
+  import Ecto.Query
+
+  alias Famichat.Accounts.UserDevice
+
+  alias Famichat.Chat.{
+    ConversationAccess,
+    KeyPackage,
+    MlsHeader,
+    Roster
+  }
+
+  alias Famichat.Repo
+
+  # MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519, the one cipher suite of
+  # version 1.
+  @cipher_suite 0x0001
+
+  @max_bytes 16_384
+  @max_per_upload 100
+  @max_per_claim 100
+
+  @typedoc "The authenticated user and device."
+  @type sender :: %{user_id: Ecto.UUID.t(), device_id: String.t()}
+
+  @typedoc "How many KeyPackages a device has left."
+  @type supply :: %{available: non_neg_integer(), last_resort: boolean()}
+
+  @typedoc """
+  What a claim gives for one device. `key_package` is `nil` when the device
+  has no KeyPackage that can be given.
+  """
+  @type claimed :: %{
+          device_id: String.t(),
+          key_package: binary() | nil,
+          last_resort: boolean()
+        }
+
+  @type publish_error ::
+          {:error, :device_not_active}
+          | {:error, :signature_key_mismatch}
+          | {:error, {:invalid, atom(), atom()}}
+          | {:error, {:too_large, atom(), pos_integer()}}
+
+  @doc "The largest accepted size of one KeyPackage in bytes."
+  @spec max_bytes() :: pos_integer()
+  def max_bytes, do: @max_bytes
+
+  @doc """
+  Stores KeyPackages of the authenticated device.
+
+  `key_packages` are given once each. `last_resort`, when present, replaces
+  the last-resort KeyPackage of the device. Each one is the bytes of an
+  MLSMessage that holds a KeyPackage.
+  """
+  @spec publish(sender(), [binary()], binary() | nil) ::
+          {:ok, supply()} | publish_error()
+  def publish(sender, key_packages, last_resort \\ nil)
+
+  def publish(
+        %{user_id: user_id, device_id: device_id},
+        key_packages,
+        last_resort
+      )
+      when is_list(key_packages) do
+    metadata = %{
+      device_id: device_id,
+      count: length(key_packages),
+      last_resort: is_binary(last_resort),
+      size: Enum.sum(for b <- key_packages, is_binary(b), do: byte_size(b))
+    }
+
+    :telemetry.span([:famichat, :key_packages, :publish], metadata, fn ->
+      result = do_publish(user_id, device_id, key_packages, last_resort)
+      {result, Map.put(metadata, :result, result_name(result))}
+    end)
+  end
+
+  def publish(_sender, _key_packages, _last_resort),
+    do: {:error, {:invalid, :key_packages, :format}}
+
+  @doc """
+  Returns how many KeyPackages the authenticated device has left, so that it
+  knows when to upload more.
+  """
+  @spec supply(sender()) :: {:ok, supply()} | {:error, :device_not_active}
+  def supply(%{user_id: user_id, device_id: device_id}) do
+    with {:ok, _device} <- Roster.active_device(user_id, device_id) do
+      {:ok, supply_of(device_id)}
+    end
+  end
+
+  @doc """
+  Claims one KeyPackage for each of `device_ids`, to add them to a
+  conversation.
+
+  The caller must be a member of the conversation and every device must be in
+  its roster. For each device one unclaimed, unexpired KeyPackage is given and
+  marked as claimed (those of an earlier upload first). When none is left, the last-resort KeyPackage
+  is given and stays.
+  """
+  @spec claim(Ecto.UUID.t(), sender(), [String.t()]) ::
+          {:ok, [claimed()]}
+          | {:error, :not_found}
+          | {:error, :device_not_active}
+          | {:error, {:not_in_roster, [String.t()]}}
+          | {:error, {:invalid, :device_ids, :format}}
+  def claim(
+        conversation_id,
+        %{user_id: user_id, device_id: device_id},
+        device_ids
+      ) do
+    metadata = %{
+      conversation_id: conversation_id,
+      device_id: device_id,
+      requested: if(is_list(device_ids), do: length(device_ids), else: 0)
+    }
+
+    :telemetry.span([:famichat, :key_packages, :claim], metadata, fn ->
+      result = do_claim(conversation_id, user_id, device_id, device_ids)
+      {result, Map.merge(metadata, claim_metadata(result))}
+    end)
+  end
+
+  # -- Publish ----------------------------------------------------------------
+
+  defp do_publish(user_id, device_id, key_packages, last_resort) do
+    with {:ok, _device} <- Roster.active_device(user_id, device_id),
+         :ok <- upload_size(key_packages, last_resort),
+         {:ok, read} <- read_all(key_packages, :key_packages),
+         {:ok, read_last_resort} <- read_last_resort(last_resort),
+         {:ok, client} <- one_client(read ++ read_last_resort) do
+      now = DateTime.utc_now()
+
+      Repo.transaction(fn ->
+        enrol_and_store(device_id, client, read, read_last_resort, now)
+      end)
+    end
+  end
+
+  defp enrol_and_store(device_id, client, read, read_last_resort, now) do
+    case enrol(device_id, client) do
+      :ok ->
+        store(device_id, read, now)
+        store_last_resort(device_id, read_last_resort, now)
+        supply_of(device_id)
+
+      {:error, reason} ->
+        Repo.rollback(reason)
+    end
+  end
+
+  defp upload_size(key_packages, last_resort) do
+    cond do
+      length(key_packages) > @max_per_upload ->
+        {:error, {:invalid, :key_packages, :too_many}}
+
+      key_packages == [] and is_nil(last_resort) ->
+        {:error, {:invalid, :key_packages, :missing}}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp read_last_resort(nil), do: {:ok, []}
+  defp read_last_resort(bytes), do: read_all([bytes], :last_resort)
+
+  defp read_all(key_packages, field) do
+    now = System.os_time(:second)
+
+    Enum.reduce_while(key_packages, {:ok, []}, fn bytes, {:ok, read} ->
+      case read_one(bytes, field, now) do
+        {:ok, key_package} -> {:cont, {:ok, [key_package | read]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, read} -> {:ok, Enum.reverse(read)}
+      error -> error
+    end
+  end
+
+  defp read_one(bytes, field, _now) when not is_binary(bytes),
+    do: {:error, {:invalid, field, :format}}
+
+  defp read_one(bytes, field, _now) when byte_size(bytes) > @max_bytes,
+    do: {:error, {:too_large, field, @max_bytes}}
+
+  defp read_one(bytes, field, now) do
+    case MlsHeader.read_key_package(bytes) do
+      {:ok, %{cipher_suite: suite}} when suite != @cipher_suite ->
+        {:error, {:invalid, field, :cipher_suite}}
+
+      {:ok, %{not_after: not_after}} when not_after <= now ->
+        {:error, {:invalid, field, :expired}}
+
+      {:ok, key_package} ->
+        case DateTime.from_unix(key_package.not_after) do
+          {:ok, expires_at} ->
+            {:ok,
+             key_package
+             |> Map.put(:bytes, bytes)
+             |> Map.put(:expires_at, %{expires_at | microsecond: {0, 6}})}
+
+          {:error, _reason} ->
+            {:error, {:invalid, field, :lifetime}}
+        end
+
+      {:error, reason} ->
+        {:error, {:invalid, field, reason}}
+    end
+  end
+
+  # All KeyPackages of one upload belong to one client.
+  defp one_client([first | rest]) do
+    client = Map.take(first, [:signature_key, :credential])
+
+    if Enum.all?(rest, &(Map.take(&1, [:signature_key, :credential]) == client)) do
+      {:ok, client}
+    else
+      {:error, :signature_key_mismatch}
+    end
+  end
+
+  # Sets the MLS client of the device on its first upload. Afterwards the
+  # signature key and the credential must stay the same. The row lock makes
+  # two first uploads of one device run one after the other.
+  defp enrol(device_id, %{signature_key: signature_key, credential: credential}) do
+    device =
+      Repo.one!(
+        from d in UserDevice,
+          where: d.device_id == ^device_id,
+          lock: "FOR NO KEY UPDATE"
+      )
+
+    case device do
+      %UserDevice{mls_signature_key: nil} ->
+        device
+        |> Ecto.Changeset.change(
+          mls_signature_key: signature_key,
+          mls_credential: credential
+        )
+        |> Repo.update!()
+
+        :ok
+
+      %UserDevice{
+        mls_signature_key: ^signature_key,
+        mls_credential: ^credential
+      } ->
+        :ok
+
+      %UserDevice{} ->
+        {:error, :signature_key_mismatch}
+    end
+  end
+
+  defp store(_device_id, [], _now), do: :ok
+
+  defp store(device_id, read, now) do
+    rows = Enum.map(read, &row(device_id, &1, false, now))
+
+    # The same bytes are stored once (index key_packages_device_id_bytes_index).
+    Repo.insert_all(KeyPackage, rows, on_conflict: :nothing)
+    :ok
+  end
+
+  defp store_last_resort(_device_id, [], _now), do: :ok
+
+  defp store_last_resort(device_id, [read], now) do
+    Repo.delete_all(
+      from k in KeyPackage,
+        where:
+          k.device_id == ^device_id and k.last_resort and
+            k.bytes != ^read.bytes
+    )
+
+    Repo.insert_all(KeyPackage, [row(device_id, read, true, now)],
+      on_conflict: {:replace, [:last_resort, :updated_at]},
+      conflict_target: {:unsafe_fragment, "(device_id, sha256(bytes))"}
+    )
+
+    :ok
+  end
+
+  defp row(device_id, read, last_resort, now) do
+    %{
+      id: Ecto.UUID.generate(),
+      device_id: device_id,
+      bytes: read.bytes,
+      last_resort: last_resort,
+      expires_at: read.expires_at,
+      inserted_at: now,
+      updated_at: now
+    }
+  end
+
+  defp supply_of(device_id) do
+    now = DateTime.utc_now()
+
+    unexpired =
+      from k in KeyPackage,
+        where: k.device_id == ^device_id and k.expires_at > ^now
+
+    %{
+      available:
+        Repo.aggregate(
+          from(k in unexpired,
+            where: is_nil(k.claimed_at) and not k.last_resort
+          ),
+          :count
+        ),
+      last_resort: Repo.exists?(from k in unexpired, where: k.last_resort)
+    }
+  end
+
+  # -- Claim ------------------------------------------------------------------
+
+  defp do_claim(conversation_id, user_id, device_id, device_ids) do
+    with :ok <- claim_format(device_ids),
+         {:ok, _device} <- Roster.active_device(user_id, device_id),
+         {:ok, conversation} <-
+           ConversationAccess.fetch_for_member(conversation_id, user_id),
+         :ok <- in_roster(conversation, device_ids) do
+      now = DateTime.utc_now()
+
+      claimed =
+        device_ids
+        |> Enum.sort()
+        |> Map.new(&{&1, claim_one(&1, now)})
+
+      {:ok, Enum.map(device_ids, &Map.fetch!(claimed, &1))}
+    end
+  end
+
+  defp claim_format(device_ids) do
+    if is_list(device_ids) and device_ids != [] and
+         length(device_ids) <= @max_per_claim and
+         Enum.all?(device_ids, &(is_binary(&1) and &1 != "")) and
+         Enum.uniq(device_ids) == device_ids do
+      :ok
+    else
+      {:error, {:invalid, :device_ids, :format}}
+    end
+  end
+
+  defp in_roster(conversation, device_ids) do
+    roster = conversation |> Roster.devices() |> MapSet.new(& &1.device_id)
+
+    case Enum.reject(device_ids, &MapSet.member?(roster, &1)) do
+      [] -> :ok
+      missing -> {:error, {:not_in_roster, missing}}
+    end
+  end
+
+  # One KeyPackage that can still be given, from the earliest upload. The claims for one device
+  # run one after the other (the advisory lock in `claim_one/2`), so each claim
+  # sees what the one before it took.
+  @claim_sql """
+  UPDATE key_packages
+     SET claimed_at = $2, updated_at = $2
+   WHERE id = (
+           SELECT id
+             FROM key_packages
+            WHERE device_id = $1
+              AND claimed_at IS NULL
+              AND NOT last_resort
+              AND expires_at > $2
+            ORDER BY inserted_at, id
+            LIMIT 1
+         )
+  RETURNING bytes
+  """
+
+  # A row lock on the candidate KeyPackage is not enough: a second claim that
+  # waits for it finds the row taken when it wakes, and would wrongly fall
+  # back to the last-resort KeyPackage while others are left. So the claims
+  # for one device take a transaction-level advisory lock on the device id.
+  defp claim_one(device_id, now) do
+    {:ok, claimed} =
+      Repo.transaction(fn -> claim_under_lock(device_id, now) end)
+
+    claimed
+  end
+
+  defp claim_under_lock(device_id, now) do
+    Repo.query!(
+      "SELECT pg_advisory_xact_lock(hashtext('key_packages:' || $1))",
+      [device_id]
+    )
+
+    case Repo.query!(@claim_sql, [device_id, now]) do
+      %Postgrex.Result{rows: [[bytes]]} ->
+        %{device_id: device_id, key_package: bytes, last_resort: false}
+
+      %Postgrex.Result{rows: []} ->
+        last_resort = last_resort_of(device_id, now)
+
+        %{
+          device_id: device_id,
+          key_package: last_resort,
+          last_resort: is_binary(last_resort)
+        }
+    end
+  end
+
+  defp last_resort_of(device_id, now) do
+    Repo.one(
+      from k in KeyPackage,
+        where:
+          k.device_id == ^device_id and k.last_resort and k.expires_at > ^now,
+        select: k.bytes
+    )
+  end
+
+  # -- Telemetry: ids, sizes and counts only, never bytes --------------------
+
+  defp result_name({:ok, _}), do: :ok
+  defp result_name({:error, {reason, _field, _detail}}), do: reason
+  defp result_name({:error, reason}), do: reason
+
+  defp claim_metadata({:ok, claimed}) do
+    %{
+      result: :ok,
+      given: Enum.count(claimed, &is_binary(&1.key_package)),
+      last_resort: Enum.count(claimed, & &1.last_resort)
+    }
+  end
+
+  defp claim_metadata({:error, {reason, _detail}}), do: %{result: reason}
+
+  defp claim_metadata({:error, {reason, _field, _detail}}),
+    do: %{result: reason}
+
+  defp claim_metadata({:error, reason}), do: %{result: reason}
+end

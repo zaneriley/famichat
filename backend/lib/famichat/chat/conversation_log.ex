@@ -1,0 +1,424 @@
+defmodule Famichat.Chat.ConversationLog do
+  @moduledoc """
+  The conversation log: the one ordered list of messages and commits of a
+  conversation (ADR 013).
+
+  The server is an MLS delivery service. It stores and orders bytes it cannot
+  read. `append/3` checks who sends, reads the clear MLS header, and inserts
+  the row. The database decides the order and applies the epoch rules (trigger
+  `messages_accept_log_entry`):
+
+    * a conversation accepts one commit for each epoch;
+    * a message is accepted only for the current epoch;
+    * a message is not accepted while a revoked device is still in the group.
+
+  There is one error for all of them: `stale`. It carries the current epoch and
+  the roster, so that the client can read the log, catch up, and try again.
+
+  The server does not check a commit cryptographically yet (ADR 013,
+  "Deferred"). It trusts the `welcome_device_ids` and `removed_device_ids` that
+  the sender states for a commit.
+  """
+  import Ecto.Query
+
+  alias Famichat.Accounts.UserDevice
+
+  alias Famichat.Chat.{
+    Conversation,
+    ConversationAccess,
+    Message,
+    MlsHeader,
+    Roster
+  }
+
+  alias Famichat.Repo
+
+  # SQLSTATE that the trigger `messages_accept_log_entry` raises.
+  @stale_sqlstate "MLS01"
+
+  @max_bytes %{application: 65_536, commit: 262_144, welcome: 262_144}
+  @max_device_ids 256
+  @max_page 100
+
+  @typedoc "Who sends: the authenticated user and device."
+  @type sender :: %{user_id: Ecto.UUID.t(), device_id: String.t()}
+
+  @typedoc """
+  An entry to append. `ciphertext` and `welcome` are raw bytes. The device
+  lists are only for a commit.
+  """
+  @type entry :: %{
+          required(:kind) => :application | :commit,
+          required(:ciphertext) => binary(),
+          required(:client_message_id) => String.t(),
+          optional(:welcome) => binary() | nil,
+          optional(:welcome_device_ids) => [String.t()],
+          optional(:removed_device_ids) => [String.t()]
+        }
+
+  @typedoc "What a client needs to catch up."
+  @type state :: %{
+          security_epoch: pos_integer() | nil,
+          roster: [Roster.entry()]
+        }
+
+  @type append_error ::
+          {:error, :not_found}
+          | {:error, :device_not_active}
+          | {:error, :device_not_enrolled}
+          | {:error, {:too_large, atom(), pos_integer()}}
+          | {:error, {:invalid, atom(), atom()}}
+          | {:error, :stale, state()}
+
+  @doc """
+  The largest accepted size in bytes of an application message, a commit or a
+  Welcome.
+  """
+  @spec max_bytes(:application | :commit | :welcome) :: pos_integer()
+  def max_bytes(part), do: Map.fetch!(@max_bytes, part)
+
+  @doc """
+  Appends an application message or a commit to the log of a conversation.
+
+  Returns `{:ok, row, :appended}`, or `{:ok, row, :repeated}` when the same
+  device already sent this `client_message_id`: the stored row comes back and
+  nothing is inserted.
+
+  The epoch of the row is the epoch read from the MLS header.
+  """
+  @spec append(Ecto.UUID.t(), sender(), entry()) ::
+          {:ok, Message.t(), :appended | :repeated} | append_error()
+  def append(conversation_id, %{user_id: user_id, device_id: device_id}, entry) do
+    metadata = %{
+      conversation_id: conversation_id,
+      sender_device_id: device_id,
+      kind: Map.get(entry, :kind),
+      size: size(Map.get(entry, :ciphertext)),
+      welcome_size: size(Map.get(entry, :welcome))
+    }
+
+    :telemetry.span([:famichat, :conversation_log, :append], metadata, fn ->
+      result = do_append(conversation_id, user_id, device_id, entry)
+      {result, Map.merge(metadata, result_metadata(result))}
+    end)
+  end
+
+  @doc """
+  Returns the current epoch and the roster of a conversation, for a member.
+  """
+  @spec state(Ecto.UUID.t(), Ecto.UUID.t()) ::
+          {:ok, state()} | {:error, :not_found}
+  def state(conversation_id, user_id) do
+    with {:ok, conversation} <- member_conversation(conversation_id, user_id) do
+      {:ok, state_of(conversation)}
+    end
+  end
+
+  @doc """
+  Returns the commit rows of a conversation that carry a Welcome for the
+  device, in log order, after the position `:after` (a `message_seq`).
+  """
+  @spec welcomes(Ecto.UUID.t(), sender(), keyword()) ::
+          {:ok, [Message.t()]} | {:error, :not_found | :device_not_active}
+  def welcomes(
+        conversation_id,
+        %{user_id: user_id, device_id: device_id},
+        opts \\ []
+      ) do
+    after_seq = Keyword.get(opts, :after, 0)
+    limit = opts |> Keyword.get(:limit, @max_page) |> min(@max_page)
+
+    with {:ok, _device} <- Roster.active_device(user_id, device_id),
+         {:ok, conversation} <- member_conversation(conversation_id, user_id) do
+      rows =
+        Repo.all(
+          from m in Message,
+            where:
+              m.conversation_id == ^conversation.id and m.kind == :commit and
+                ^device_id in m.welcome_device_ids and
+                m.message_seq > ^after_seq,
+            order_by: [asc: m.message_seq],
+            limit: ^limit
+        )
+
+      :telemetry.execute(
+        [:famichat, :conversation_log, :welcomes],
+        %{count: length(rows)},
+        %{conversation_id: conversation.id, device_id: device_id}
+      )
+
+      {:ok, rows}
+    end
+  end
+
+  @doc """
+  Returns whether a database error is the rejection of the trigger
+  `messages_accept_log_entry`.
+  """
+  @spec stale_error?(Exception.t()) :: boolean()
+  def stale_error?(%Postgrex.Error{postgres: %{pg_code: @stale_sqlstate}}),
+    do: true
+
+  def stale_error?(_error), do: false
+
+  # -- Append -----------------------------------------------------------------
+
+  defp do_append(conversation_id, user_id, device_id, entry) do
+    with {:ok, kind} <- kind(entry),
+         {:ok, client_message_id} <- client_message_id(entry),
+         {:ok, ciphertext} <- bytes(entry, :ciphertext, kind),
+         {:ok, device} <- Roster.active_device(user_id, device_id),
+         :ok <- enrolled(device),
+         {:ok, conversation} <- member_conversation(conversation_id, user_id),
+         {:ok, epoch} <- epoch_from_header(kind, ciphertext, conversation),
+         {:ok, commit_fields} <- commit_fields(kind, entry) do
+      attrs =
+        Map.merge(commit_fields, %{
+          conversation_id: conversation.id,
+          sender_id: user_id,
+          sender_device_id: device_id,
+          kind: kind,
+          ciphertext: ciphertext,
+          epoch: epoch,
+          client_message_id: client_message_id
+        })
+
+      case stored(conversation.id, device_id, client_message_id) do
+        %Message{} = row -> {:ok, row, :repeated}
+        nil -> insert(conversation, attrs)
+      end
+    end
+  end
+
+  defp insert(conversation, attrs) do
+    case insert_row(attrs) do
+      {:ok, row} ->
+        {:ok, row, :appended}
+
+      # Two sends of one client message id raced. The other one is stored: by
+      # now the epoch may have moved (stale) or the unique index refused the
+      # row.
+      {:error, reason} ->
+        case stored(
+               conversation.id,
+               attrs.sender_device_id,
+               attrs.client_message_id
+             ) do
+          %Message{} = row -> {:ok, row, :repeated}
+          nil -> rejected(reason, conversation)
+        end
+    end
+  end
+
+  defp insert_row(attrs) do
+    attrs
+    |> Message.log_entry_changeset()
+    |> Repo.insert()
+  rescue
+    error in Postgrex.Error ->
+      if stale_error?(error) do
+        {:error, :stale}
+      else
+        reraise error, __STACKTRACE__
+      end
+  end
+
+  defp rejected(:stale, conversation) do
+    {:error, :stale, state_of(Repo.get!(Conversation, conversation.id))}
+  end
+
+  defp rejected(%Ecto.Changeset{}, _conversation),
+    do: {:error, {:invalid, :entry, :rejected}}
+
+  defp stored(conversation_id, device_id, client_message_id) do
+    Repo.one(
+      from m in Message,
+        where:
+          m.conversation_id == ^conversation_id and
+            m.sender_device_id == ^device_id and
+            m.client_message_id == ^client_message_id
+    )
+  end
+
+  defp state_of(%Conversation{} = conversation) do
+    %{
+      security_epoch: conversation.security_epoch,
+      roster: Roster.devices(conversation)
+    }
+  end
+
+  # -- Checks -----------------------------------------------------------------
+
+  defp kind(%{kind: kind}) when kind in [:application, :commit], do: {:ok, kind}
+  defp kind(_entry), do: {:error, {:invalid, :kind, :unknown}}
+
+  defp client_message_id(%{client_message_id: id})
+       when is_binary(id) and byte_size(id) in 1..64 do
+    if String.printable?(id) do
+      {:ok, id}
+    else
+      {:error, {:invalid, :client_message_id, :format}}
+    end
+  end
+
+  defp client_message_id(_entry),
+    do: {:error, {:invalid, :client_message_id, :format}}
+
+  defp bytes(entry, field, limit_name) do
+    case Map.get(entry, field) do
+      value when is_binary(value) and byte_size(value) > 0 ->
+        limit = max_bytes(limit_name)
+
+        if byte_size(value) <= limit do
+          {:ok, value}
+        else
+          {:error, {:too_large, field, limit}}
+        end
+
+      _ ->
+        {:error, {:invalid, field, :missing}}
+    end
+  end
+
+  defp enrolled(%UserDevice{} = device) do
+    if Roster.enrolled?(device), do: :ok, else: {:error, :device_not_enrolled}
+  end
+
+  defp member_conversation(conversation_id, user_id),
+    do: ConversationAccess.fetch_for_member(conversation_id, user_id)
+
+  # The clear MLS header must agree with the request. The MLS group id of a
+  # conversation is the 16 bytes of its id. A commit is a PublicMessage that a
+  # member sends (version 1 has no external commit); an application message is
+  # a PrivateMessage. Version 1 has no standalone proposal.
+  defp epoch_from_header(kind, ciphertext, %Conversation{id: conversation_id}) do
+    group_id = Ecto.UUID.dump!(conversation_id)
+
+    case {kind, MlsHeader.read_framed(ciphertext)} do
+      {_kind, {:error, reason}} ->
+        {:error, {:invalid, :ciphertext, reason}}
+
+      {_kind, {:ok, %{group_id: other}}} when other != group_id ->
+        {:error, {:invalid, :ciphertext, :wrong_group}}
+
+      {:commit,
+       {:ok,
+        %{
+          wire_format: :public_message,
+          content_type: :commit,
+          sender_type: :member,
+          epoch: epoch
+        }}} ->
+        {:ok, epoch}
+
+      {:application,
+       {:ok,
+        %{
+          wire_format: :private_message,
+          content_type: :application,
+          epoch: epoch
+        }}} ->
+        {:ok, epoch}
+
+      {_kind, {:ok, _header}} ->
+        {:error, {:invalid, :ciphertext, :wrong_kind}}
+    end
+  end
+
+  defp commit_fields(:application, entry) do
+    if Map.get(entry, :welcome) in [nil, ""] and
+         Map.get(entry, :welcome_device_ids, []) == [] and
+         Map.get(entry, :removed_device_ids, []) == [] do
+      {:ok, %{}}
+    else
+      {:error, {:invalid, :welcome, :only_for_commit}}
+    end
+  end
+
+  defp commit_fields(:commit, entry) do
+    with {:ok, added} <- device_ids(entry, :welcome_device_ids),
+         {:ok, removed} <- device_ids(entry, :removed_device_ids),
+         {:ok, welcome} <- welcome(entry, added),
+         :ok <- known_devices(added, :welcome_device_ids),
+         :ok <- known_devices(removed, :removed_device_ids) do
+      {:ok,
+       %{
+         welcome: welcome,
+         welcome_device_ids: added,
+         removed_device_ids: removed
+       }}
+    end
+  end
+
+  defp device_ids(entry, field) do
+    ids = Map.get(entry, field) || []
+
+    if is_list(ids) and length(ids) <= @max_device_ids and
+         Enum.all?(ids, &(is_binary(&1) and &1 != "")) and
+         Enum.uniq(ids) == ids do
+      {:ok, ids}
+    else
+      {:error, {:invalid, field, :format}}
+    end
+  end
+
+  # A Welcome is present exactly when the commit adds a device.
+  defp welcome(entry, added) do
+    case {Map.get(entry, :welcome), added} do
+      {empty, []} when empty in [nil, ""] ->
+        {:ok, nil}
+
+      {empty, _added} when empty in [nil, ""] ->
+        {:error, {:invalid, :welcome, :missing}}
+
+      {_welcome, []} ->
+        {:error, {:invalid, :welcome_device_ids, :missing}}
+
+      {_welcome, _added} ->
+        with {:ok, welcome} <- bytes(entry, :welcome, :welcome),
+             :ok <- welcome_wire_format(welcome) do
+          {:ok, welcome}
+        end
+    end
+  end
+
+  defp welcome_wire_format(welcome) do
+    case MlsHeader.wire_format(welcome) do
+      {:ok, :welcome} -> :ok
+      {:ok, _other} -> {:error, {:invalid, :welcome, :wrong_kind}}
+      {:error, reason} -> {:error, {:invalid, :welcome, reason}}
+    end
+  end
+
+  defp known_devices([], _field), do: :ok
+
+  defp known_devices(ids, field) do
+    known =
+      Repo.aggregate(
+        from(d in UserDevice, where: d.device_id in ^ids),
+        :count
+      )
+
+    if known == length(ids) do
+      :ok
+    else
+      {:error, {:invalid, field, :unknown_device}}
+    end
+  end
+
+  # -- Telemetry: ids, sizes and epochs only, never bytes --------------------
+
+  defp size(value) when is_binary(value), do: byte_size(value)
+  defp size(_value), do: 0
+
+  defp result_metadata({:ok, %Message{} = row, outcome}),
+    do: %{result: outcome, epoch: row.epoch, message_seq: row.message_seq}
+
+  defp result_metadata({:error, :stale, state}),
+    do: %{result: :stale, security_epoch: state.security_epoch}
+
+  defp result_metadata({:error, {reason, field, _detail}}),
+    do: %{result: reason, field: field}
+
+  defp result_metadata({:error, reason}), do: %{result: reason}
+end
