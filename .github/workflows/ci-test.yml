@@ -45,7 +45,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Elixir and OTP
         uses: erlef/setup-beam@v1
@@ -60,7 +60,7 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Cache Mix dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             backend/deps
@@ -71,7 +71,7 @@ jobs:
             ${{ runner.os }}-mix-
 
       - name: Cache Rust build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             backend/infra/target
