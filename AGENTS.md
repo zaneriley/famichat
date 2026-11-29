@@ -57,7 +57,8 @@ These rules exist because agents repeatedly committed broken code that was never
 
 ## Architecture Rules
 
-- Read `docs/NOW.md` before starting any task — it contains the current known bugs and what's been built
+- Read `docs/NOW.md` before starting any task — it states the current direction, the four phases, and the known gaps
+- Read `docs/decisions/013-server-is-an-mls-delivery-service.md` (ADR 013) before any encryption work. The server is an MLS delivery service and all keys live on devices. There is no Svelte client and no server-side MLS NIF; ADR 011 and ADR 012 are superseded
 - Read `docs/SPEC.md` for product intent — don't build features marked as deferred or L3+
 - Read `docs/BACKLOG.md` for tracked issues — check if your work is already tracked before starting
 - Throwaway LiveViews (auth, onboarding) must stay tightly coupled — no abstractions, no shared components beyond what already exists
@@ -67,7 +68,7 @@ These rules exist because agents repeatedly committed broken code that was never
 - **Never cross context boundaries with direct `Repo` calls.** If you need to create a `Chat.Family` from `Auth.Onboarding`, call `Chat.create_family/1` — do not call `Repo.insert(Family.changeset(...))` directly.
 - The ownership map is in `docs/ia-boundary-guardrails.md`. When in doubt, check it.
 - Run `cd backend && ./run docs:boundary-check` after any change that touches schemas or context modules. Zero violations is the gate.
-- Naming must match `docs/ia-lexicon.md`. Use `family` not `household`, `passkey` not `credential`, `community` not `server`. The lexicon is the canonical source.
+- Naming must match `docs/ia-lexicon.md`. Use `family` not `household`, `passkey` not `credential` (for sign-in; an MLS credential is a different thing and keeps its MLS name), `community` not `server`. The lexicon is the canonical source.
 
 ### LiveView Authorization
 
@@ -83,7 +84,7 @@ These rules exist because agents repeatedly committed broken code that was never
 
 - **Read `docs/brand-positioning.md` before writing any user-facing copy.** Headings, button labels, helper text, error messages — everything.
 - Use "Sign in" not "Log in", "Set up" not "Create", "name" not "username".
-- No corporate speak. Warm and familial. No E2EE claims in user-facing copy (server is trust anchor at MLP).
+- No corporate speak. Warm and familial. No E2EE claims in user-facing copy (messages are plain text on the server until phase 3 of ADR 013 ends). Never show an MLS word (KeyPackage, Welcome, commit, epoch, credential) to a person.
 
 ### Config and Branding Consistency
 
@@ -181,7 +182,7 @@ The script is a bash Taskfile. Each top-level `function` is a subcommand. `./run
 | `mix test` | Host mix, wrong environment | `cd backend && ./run elixir:test` |
 | `cd backend && ./run cmd mix compile --warnings-as-errors` | Don't compile manually — hot reload handles it | Don't. Just save the file. |
 | `cargo test` | Host cargo, wrong toolchain | `cd backend && ./run rust:test` |
-| `cargo fmt --manifest-path infra/mls_nif/Cargo.toml --all` | Host cargo | `cd backend && ./run rust:fmt` |
+| `cargo fmt --manifest-path infra/Cargo.toml --all` | Host cargo | `cd backend && ./run rust:fmt` |
 
 ### Critical rules for agents
 
@@ -189,4 +190,4 @@ The script is a bash Taskfile. Each top-level `function` is a subcommand. `./run
 2. **Never run bare `mix` on the host** — it won't have the right Elixir/OTP version or env vars
 3. **`db:reset` is destructive** — it drops both `famichat` and `famichat_test` databases, re-runs migrations, and restarts containers. Don't run without user confirmation.
 4. **Hot reload is active** — Elixir file changes are picked up automatically. Don't restart the server or recompile manually after editing `.ex`/`.heex` files.
-5. **Rust changes require `./run rust:fmt && ./run rust:clippy && ./run rust:test`** — the Rust NIF is not hot-reloaded
+5. **Rust changes require `./run rust:fmt && ./run rust:clippy && ./run rust:test`** — Rust code is not hot-reloaded

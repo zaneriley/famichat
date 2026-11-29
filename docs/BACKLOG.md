@@ -4,6 +4,8 @@
 
 Open work only. Completed items → [BACKLOG-ARCHIVE.md](BACKLOG-ARCHIVE.md). Resolved decisions and cut items → [DECISIONS.md](DECISIONS.md).
 
+> **Warning (2026-11-29): this backlog needs a new triage.** The direction changed. Read [ADR 013](decisions/013-server-is-an-mls-delivery-service.md) and [NOW.md](NOW.md) first. The Svelte single-page application plan (ADR 012) is dropped, and the server-side MLS NIF is deleted. Every item below that mentions SPA, Svelte, SvelteKit, `frontend/`, `SpaController`, Capacitor, Dexie, Comlink, a crypto worker, the NIF, or a `.tmp/2026-03-20-spa-*` source comes from the dropped plan. Do not build those items. They stay listed only until someone sorts them into "cut" or "still needed under ADR 013".
+
 ---
 
 ## Format
