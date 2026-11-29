@@ -90,7 +90,6 @@ run_file="${backend_dir}/run"
 toolchain_file="${backend_dir}/rust-toolchain.toml"
 workspace_cargo="${backend_dir}/infra/Cargo.toml"
 wasm_cargo="${backend_dir}/infra/mls_wasm/Cargo.toml"
-nif_toolchain_file="${backend_dir}/infra/mls_nif/rust-toolchain.toml"
 dockerfile="${backend_dir}/Dockerfile"
 lint_workflow="${repo_root}/.github/workflows/lint.yml"
 test_workflow="${repo_root}/.github/workflows/ci-test.yml"
@@ -116,9 +115,6 @@ require_function_body_match "${run_file}" 'ci:test' 'rust:test' 'backend/run ci:
 
 require_match "${toolchain_file}" 'channel = "1.100.1"' 'root rust-toolchain.toml is not pinned to 1.100.1'
 require_match "${toolchain_file}" 'targets = ["wasm32-unknown-unknown"]' 'root rust-toolchain.toml does not provision the wasm target'
-if [[ -e "${nif_toolchain_file}" ]]; then
-  fail 'nested mls_nif rust-toolchain.toml still exists and can drift from the root toolchain pin'
-fi
 
 require_match "${workspace_cargo}" '[profile.release.package.mls_wasm]' 'workspace Cargo.toml is missing the mls_wasm release override'
 require_match "${workspace_cargo}" 'opt-level = "z"' 'workspace Cargo.toml is missing the mls_wasm opt-level override'

@@ -64,7 +64,7 @@ RUN apt-get update \
 
 USER elixir
 
-# Install Rust toolchain for Rustler/OpenMLS development and validation loops.
+# Install Rust toolchain for the OpenMLS WASM crate (infra/mls_wasm) checks.
 ENV RUSTUP_HOME="/home/elixir/.rustup" \
     CARGO_HOME="/home/elixir/.cargo" \
     PATH="/home/elixir/.cargo/bin:${PATH}"

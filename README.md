@@ -76,7 +76,6 @@ By default, the application binds to `127.0.0.1:8001`. You will need to route yo
    ```bash
    openssl rand -base64 64   # SECRET_KEY_BASE
    openssl rand -base64 32   # UNIQUE_CONVERSATION_KEY_SALT
-   openssl rand -base64 32   # MLS_SNAPSHOT_HMAC_KEY
    openssl rand -base64 32   # FAMICHAT_VAULT_KEY
    openssl rand -base64 32   # POSTGRES_PASSWORD
    ```
@@ -130,7 +129,6 @@ By default, the application binds to `127.0.0.1:8001`. You will need to route yo
    ```bash
    openssl rand -base64 64   # SECRET_KEY_BASE
    openssl rand -base64 32   # UNIQUE_CONVERSATION_KEY_SALT
-   openssl rand -base64 32   # MLS_SNAPSHOT_HMAC_KEY
    openssl rand -base64 32   # FAMICHAT_VAULT_KEY
    openssl rand -base64 32   # POSTGRES_PASSWORD
    ```
