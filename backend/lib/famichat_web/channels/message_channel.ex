@@ -104,21 +104,18 @@ defmodule FamichatWeb.MessageChannel do
   """
 
   use Phoenix.Channel
-  import Ecto.Query
   require Logger
+
+  alias Famichat.Chat
 
   alias Famichat.Chat.{
     Conversation,
     ConversationSecurityPolicy,
-    ConversationQueries,
-    Message,
     Self
   }
 
   alias Famichat.Auth.{Identity, Sessions}
   alias FamichatWeb.MessagingDispatch
-
-  alias Famichat.Repo
 
   @encryption_metadata_fields ~w(version_tag encryption_flag key_id)
   @default_perf_budget 200
@@ -158,47 +155,49 @@ defmodule FamichatWeb.MessageChannel do
 
       {:error, %{reason: "unauthorized"}}
     else
-      case ensure_socket_device_active(socket) do
-        :ok ->
-          topic_parts = String.split(rest, ":")
-          Logger.debug("Topic parts: #{inspect(topic_parts)}")
-
-          case topic_parts do
-            ["self", topic_user_id] ->
-              handle_self_join(
-                socket,
-                user_id,
-                topic_user_id,
-                measurements
-              )
-
-            # Type-aware format - conversation type and ID
-            [type, id] when type in ["direct", "group", "family"] ->
-              handle_type_aware_join(socket, type, id, user_id, measurements)
-
-            # Invalid format
-            _ ->
-              Logger.warning("Invalid topic format: #{inspect(topic_parts)}")
-
-              emit_join_telemetry(measurements, %{
-                user_id: user_id,
-                status: :error,
-                error_reason: :invalid_topic_format
-              })
-
-              {:error, %{reason: "invalid_topic_format"}}
-          end
-
-        {:error, reason} ->
-          emit_join_telemetry(measurements, %{
-            user_id: user_id,
-            status: :error,
-            error_reason: reason
-          })
-
-          {:error, %{reason: reason_to_string(reason)}}
-      end
+      join_as_user(socket, user_id, rest, measurements)
     end
+  end
+
+  defp join_as_user(socket, user_id, rest, measurements) do
+    case ensure_socket_device_active(socket) do
+      :ok ->
+        topic_parts = String.split(rest, ":")
+        Logger.debug("Topic parts: #{inspect(topic_parts)}")
+        join_topic(socket, user_id, topic_parts, measurements)
+
+      {:error, reason} ->
+        emit_join_telemetry(measurements, %{
+          user_id: user_id,
+          status: :error,
+          error_reason: reason
+        })
+
+        {:error, %{reason: reason_to_string(reason)}}
+    end
+  end
+
+  defp join_topic(socket, user_id, ["self", topic_user_id], measurements) do
+    handle_self_join(socket, user_id, topic_user_id, measurements)
+  end
+
+  # Type-aware format - conversation type and ID
+  defp join_topic(socket, user_id, [type, id], measurements)
+       when type in ["direct", "group", "family"] do
+    handle_type_aware_join(socket, type, id, user_id, measurements)
+  end
+
+  # Invalid format
+  defp join_topic(_socket, user_id, topic_parts, measurements) do
+    Logger.warning("Invalid topic format: #{inspect(topic_parts)}")
+
+    emit_join_telemetry(measurements, %{
+      user_id: user_id,
+      status: :error,
+      error_reason: :invalid_topic_format
+    })
+
+    {:error, %{reason: "invalid_topic_format"}}
   end
 
   defp handle_self_join(socket, user_id, topic_user_id, measurements) do
@@ -291,84 +290,37 @@ defmodule FamichatWeb.MessageChannel do
     )
   end
 
+  # A good send replies `{:ok, %{message_id, message_seq, client_message_id}}`
+  # after the message is stored. The reply is the sender's proof of the send.
+  # A send that repeats a `client_message_id` stores nothing, replies with the
+  # stored message, and is not broadcast again.
   @impl true
   def handle_in("new_msg", %{"body" => _body} = payload, socket) do
-    case ensure_socket_device_active(socket) do
-      :ok ->
-        start_time = System.monotonic_time()
+    with :ok <- ensure_socket_device_active(socket),
+         start_time = System.monotonic_time(),
+         {:ok, type, id} <- topic_context(socket),
+         {:ok, broadcast_payload, status} <-
+           dispatch_new_message(payload, socket, id),
+         :ok <- ensure_socket_device_active(socket) do
+      measurements = compute_measurements(start_time)
+      metadata = new_message_metadata(payload, socket, type, id)
 
-        case topic_context(socket) do
-          {:ok, type, id} ->
-            message_params =
-              build_message_params(
-                payload,
-                socket.assigns.user_id,
-                id
-              )
+      case broadcast_new_message(
+             socket,
+             broadcast_payload,
+             status,
+             measurements,
+             metadata
+           ) do
+        :ok ->
+          {:reply, {:ok, send_reply(broadcast_payload)}, socket}
 
-            case MessagingDispatch.send_message(
-                   message_params,
-                   socket.assigns.device_id
-                 ) do
-              {:ok, broadcast_payload} ->
-                case ensure_socket_device_active(socket) do
-                  :ok ->
-                    measurements = compute_measurements(start_time)
-
-                    message_size =
-                      if is_binary(payload["body"]) do
-                        byte_size(payload["body"])
-                      else
-                        0
-                      end
-
-                    metadata = %{
-                      user_id: socket.assigns.user_id,
-                      conversation_type: type,
-                      conversation_id: id,
-                      message_size: message_size,
-                      encryption_status:
-                        if(Map.get(payload, "encryption_flag"),
-                          do: "enabled",
-                          else: "disabled"
-                        )
-                    }
-
-                    case Phoenix.PubSub.broadcast(
-                           Famichat.PubSub,
-                           socket.topic,
-                           %Phoenix.Socket.Broadcast{
-                             topic: socket.topic,
-                             event: "new_msg",
-                             payload: broadcast_payload
-                           }
-                         ) do
-                      :ok ->
-                        emit_broadcast_telemetry(measurements, metadata)
-                        {:noreply, socket}
-
-                      {:error, reason} ->
-                        Logger.error("PubSub broadcast failed",
-                          topic: socket.topic,
-                          reason: inspect(reason)
-                        )
-
-                        {:reply, {:error, %{reason: "broadcast_failed"}},
-                         socket}
-                    end
-
-                  {:error, reason} ->
-                    {:reply, {:error, %{reason: reason_to_string(reason)}},
-                     socket}
-                end
-
-              {:error, reason} ->
-                {:reply, {:error, message_send_error_payload(reason)}, socket}
-            end
-
-          {:error, reason} ->
-            {:reply, {:error, %{reason: reason_to_string(reason)}}, socket}
-        end
+        {:error, :broadcast_failed} ->
+          {:reply, {:error, %{reason: "broadcast_failed"}}, socket}
+      end
+    else
+      {:send_error, reason} ->
+        {:reply, {:error, message_send_error_payload(reason)}, socket}
 
       {:error, reason} ->
         {:reply, {:error, %{reason: reason_to_string(reason)}}, socket}
@@ -408,6 +360,105 @@ defmodule FamichatWeb.MessageChannel do
   @impl true
   def handle_in("message_ack", payload, socket) do
     handle_message_ack(payload, socket)
+  end
+
+  defp dispatch_new_message(payload, socket, conversation_id) do
+    with {:ok, client_message_id} <- cast_client_message_id(payload),
+         message_params =
+           payload
+           |> build_message_params(socket.assigns.user_id, conversation_id)
+           |> put_client_message_id(client_message_id),
+         {:ok, broadcast_payload, status} <-
+           MessagingDispatch.send_message_once(
+             message_params,
+             socket.assigns.device_id
+           ) do
+      {:ok, broadcast_payload, status}
+    else
+      {:error, reason} -> {:send_error, reason}
+    end
+  end
+
+  defp cast_client_message_id(%{"client_message_id" => value})
+       when is_binary(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, uuid} -> {:ok, uuid}
+      :error -> {:error, :invalid_client_message_id}
+    end
+  end
+
+  defp cast_client_message_id(%{"client_message_id" => nil}), do: {:ok, nil}
+
+  defp cast_client_message_id(%{"client_message_id" => _other}),
+    do: {:error, :invalid_client_message_id}
+
+  defp cast_client_message_id(_payload), do: {:ok, nil}
+
+  defp put_client_message_id(params, nil), do: params
+
+  defp put_client_message_id(params, client_message_id),
+    do: Map.put(params, :client_message_id, client_message_id)
+
+  defp send_reply(broadcast_payload) do
+    %{
+      message_id: broadcast_payload["message_id"],
+      message_seq: broadcast_payload["message_seq"],
+      client_message_id: broadcast_payload["client_message_id"]
+    }
+  end
+
+  defp new_message_metadata(payload, socket, type, id) do
+    message_size =
+      if is_binary(payload["body"]), do: byte_size(payload["body"]), else: 0
+
+    encryption_status =
+      if Map.get(payload, "encryption_flag"), do: "enabled", else: "disabled"
+
+    %{
+      user_id: socket.assigns.user_id,
+      conversation_type: type,
+      conversation_id: id,
+      message_size: message_size,
+      encryption_status: encryption_status
+    }
+  end
+
+  # A repeated send was broadcast when it was first stored.
+  defp broadcast_new_message(
+         _socket,
+         _payload,
+         :duplicate,
+         _measurements,
+         _meta
+       ),
+       do: :ok
+
+  defp broadcast_new_message(
+         socket,
+         broadcast_payload,
+         :new,
+         measurements,
+         metadata
+       ) do
+    broadcast = %Phoenix.Socket.Broadcast{
+      topic: socket.topic,
+      event: "new_msg",
+      payload: broadcast_payload
+    }
+
+    case Phoenix.PubSub.broadcast(Famichat.PubSub, socket.topic, broadcast) do
+      :ok ->
+        emit_broadcast_telemetry(measurements, metadata)
+        :ok
+
+      {:error, reason} ->
+        Logger.error("PubSub broadcast failed",
+          topic: socket.topic,
+          reason: inspect(reason)
+        )
+
+        {:error, :broadcast_failed}
+    end
   end
 
   @impl true
@@ -467,6 +518,7 @@ defmodule FamichatWeb.MessageChannel do
 
   defp message_send_error({:rate_limited, _retry_in}), do: "rate_limited"
   defp message_send_error({:missing_fields, _missing}), do: "invalid_message"
+  defp message_send_error(:invalid_client_message_id), do: "invalid_message"
   defp message_send_error(:not_participant), do: "unauthorized"
   defp message_send_error(:wrong_family), do: "unauthorized"
 
@@ -498,118 +550,82 @@ defmodule FamichatWeb.MessageChannel do
   # Private helper function that processes message acknowledgments.
   # See the @doc for handle_in("message_ack") for full documentation.
   defp handle_message_ack(payload, socket) do
-    case ensure_socket_device_active(socket) do
-      :ok ->
-        start_time = System.monotonic_time()
+    with :ok <- ensure_socket_device_active(socket),
+         start_time = System.monotonic_time(),
+         {:ok, type, conversation_id} <- topic_context(socket) do
+      user_id = socket.assigns.user_id
+      message_seq = extract_acked_seq(payload, conversation_id)
+      result = record_ack(user_id, conversation_id, message_seq)
 
-        case topic_context(socket) do
-          {:ok, type, conversation_id} ->
-            user_id = socket.assigns.user_id
-            message_seq = extract_acked_seq(payload, conversation_id)
+      Logger.info(
+        "[MessageChannel] Message acknowledgment: " <>
+          "conversation_type=#{type} " <>
+          "conversation_id=#{conversation_id} " <>
+          "user_id=#{user_id} " <>
+          "message_seq=#{inspect(message_seq)} " <>
+          "cursor_write=#{inspect(result)}"
+      )
 
-            result =
-              if is_integer(message_seq) and message_seq > 0 do
-                upsert_read_cursor(user_id, conversation_id, message_seq)
-              else
-                :ok
-              end
+      emit_ack_telemetry(compute_measurements(start_time), %{
+        user_id: user_id,
+        conversation_type: type,
+        conversation_id: conversation_id,
+        message_seq: message_seq
+      })
 
-            measurements = compute_measurements(start_time)
-
-            metadata = %{
-              user_id: user_id,
-              conversation_type: type,
-              conversation_id: conversation_id,
-              message_seq: message_seq
-            }
-
-            Logger.info(
-              "[MessageChannel] Message acknowledgment: " <>
-                "conversation_type=#{type} " <>
-                "conversation_id=#{conversation_id} " <>
-                "user_id=#{user_id} " <>
-                "message_seq=#{inspect(message_seq)} " <>
-                "cursor_write=#{inspect(result)}"
-            )
-
-            emit_ack_telemetry(measurements, metadata)
-
-            {:reply, :ok, socket}
-
-          {:error, reason} ->
-            {:reply, {:error, %{reason: reason_to_string(reason)}}, socket}
-        end
-
+      {:reply, :ok, socket}
+    else
       {:error, reason} ->
         {:reply, {:error, %{reason: reason_to_string(reason)}}, socket}
     end
   end
 
+  defp record_ack(user_id, conversation_id, message_seq)
+       when is_integer(message_seq) and message_seq > 0,
+       do: upsert_read_cursor(user_id, conversation_id, message_seq)
+
+  defp record_ack(_user_id, _conversation_id, _message_seq), do: :ok
+
   # Extracts the message_seq from the ack payload.
   # New clients send "message_seq" directly.
   # Old/transitional clients send "message_id" (UUID); look up the seq.
-  defp extract_acked_seq(payload, conversation_id) do
-    case Map.get(payload, "message_seq") do
-      seq when is_integer(seq) and seq > 0 ->
-        seq
+  defp extract_acked_seq(%{"message_seq" => seq}, _conversation_id)
+       when is_integer(seq) and seq > 0,
+       do: seq
 
+  defp extract_acked_seq(%{"message_seq" => seq}, _conversation_id)
+       when not is_nil(seq),
+       do: nil
+
+  defp extract_acked_seq(%{"message_id" => message_id}, conversation_id)
+       when not is_nil(message_id),
+       do: acked_seq_for_message(conversation_id, message_id)
+
+  defp extract_acked_seq(_payload, _conversation_id), do: nil
+
+  defp acked_seq_for_message(conversation_id, message_id) do
+    case Chat.message_seq(conversation_id, message_id) do
       nil ->
-        case Map.get(payload, "message_id") do
-          nil ->
-            nil
+        Logger.warning(
+          "[MessageChannel] Ack message_id lookup failed: " <>
+            "message_id=#{message_id} conversation_id=#{conversation_id}"
+        )
 
-          message_id ->
-            case from(m in Message,
-                   where:
-                     m.id == ^message_id and
-                       m.conversation_id == ^conversation_id,
-                   select: m.message_seq
-                 )
-                 |> Repo.one() do
-              nil ->
-                Logger.warning(
-                  "[MessageChannel] Ack message_id lookup failed: " <>
-                    "message_id=#{message_id} conversation_id=#{conversation_id}"
-                )
-
-                nil
-
-              seq ->
-                seq
-            end
-        end
-
-      _ ->
         nil
+
+      seq ->
+        seq
     end
   end
 
   defp upsert_read_cursor(user_id, conversation_id, message_seq) do
-    now = DateTime.utc_now()
-
-    sql = """
-    INSERT INTO user_read_cursors (user_id, conversation_id, last_acked_seq, updated_at)
-    VALUES ($1, $2, $3, $4)
-    ON CONFLICT (user_id, conversation_id)
-    DO UPDATE SET
-      last_acked_seq = GREATEST(user_read_cursors.last_acked_seq, EXCLUDED.last_acked_seq),
-      updated_at = EXCLUDED.updated_at
-    """
-
-    # Raw SQL parameters require binary UUIDs, not string representations.
-    {:ok, user_id_bin} = Ecto.UUID.dump(user_id)
-    {:ok, conv_id_bin} = Ecto.UUID.dump(conversation_id)
-
-    case Repo.query(sql, [user_id_bin, conv_id_bin, message_seq, now]) do
-      {:ok, _result} ->
+    case Chat.advance_read_cursor(user_id, conversation_id, message_seq) do
+      :ok ->
         :ok
 
       {:error, reason} ->
-        Logger.error(
-          "[MessageChannel] Failed to upsert read cursor: #{inspect(reason)}"
-        )
-
-        {:error, :cursor_write_failed}
+        Logger.error("[MessageChannel] Failed to upsert read cursor: #{reason}")
+        {:error, reason}
     end
   end
 
@@ -664,7 +680,7 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   defp fetch_conversation(id) do
-    case Repo.get(Conversation, id) do
+    case Chat.get_conversation(id) do
       %Conversation{} = conversation ->
         {:ok, conversation}
 
@@ -690,13 +706,9 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   defp authorize_conversation(conversation, user, _type) do
-    authorized? =
-      conversation
-      |> ConversationQueries.members()
-      |> where([u], u.id == ^user.id)
-      |> Repo.exists?()
-
-    if authorized?, do: :ok, else: {:error, :unauthorized}
+    if Chat.conversation_member?(conversation, user.id),
+      do: :ok,
+      else: {:error, :unauthorized}
   end
 
   defp ensure_conversation_type(

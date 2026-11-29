@@ -260,6 +260,9 @@
         data-conversation-type={@conversation_type}
         data-conversation-id={@conversation_id}
         data-user-id={@user_id}
+        data-channel-state={
+          if @channel_joined, do: "joined", else: "connecting"
+        }
       >
         <header class="ac-header flex items-center justify-between gap-sm p-md">
           <.typography tag="h1" size="2xl" color="main">
@@ -444,7 +447,6 @@
         <div
           id="messages-scroll-container"
           class="flex grow flex-col gap-lg overflow-y-auto p-md pb-xl"
-          phx-update="stream"
         >
           <%= if is_nil(@last_seen_message_id) do %>
             <div
@@ -482,58 +484,122 @@
                   end}
                 <% end %>
               </.typography>
-              <.typography tag="p" size="2xs" color="deemphasized" class="mt-sm">
+              <.typography
+                tag="p"
+                size="2xs"
+                color="deemphasized"
+                class="mt-sm"
+              >
                 {gettext(
                   "Messages here don't show when they've been read — just write naturally."
                 )}
               </.typography>
             </div>
           <% end %>
-          <%= for {dom_id, message} <- @streams.messages do %>
+          <div
+            id="messages-list"
+            class="flex flex-col gap-lg empty:hidden"
+            phx-update="stream"
+          >
+            <%= for {dom_id, message} <- @streams.messages do %>
+              <div
+                id={dom_id}
+                data-role="message"
+                data-send-state="sent"
+                data-client-id={message.client_message_id}
+                class={[
+                  "flex max-w-[85%] flex-col",
+                  cond do
+                    message.system_message -> "self-center items-center"
+                    message.outgoing -> "self-end items-end"
+                    true -> "self-start items-start"
+                  end
+                ]}
+              >
+                <div class="mb-1.5 flex items-baseline gap-2 px-1">
+                  <%!-- sender_name renders the resolved username; "Family Member" is a fallback when sender record is not preloaded --%>
+                  <.typography tag="span" size="sm" color="main">
+                    {message.sender_name}
+                  </.typography>
+                  <.typography tag="span" size="xs" color="deemphasized">
+                    {Calendar.strftime(message.timestamp, "%H:%M")}
+                  </.typography>
+                </div>
+                <div class={[
+                  "ac-chat-bubble !p-4 !text-[1.05rem] !leading-relaxed shadow-xs",
+                  cond do
+                    message.system_message ->
+                      "rounded-md border border-[var(--color-brown-200)] bg-white/70"
+
+                    message.outgoing ->
+                      "ac-chat-bubble-outgoing !bg-orange-50/80 !border-orange-100/50"
+
+                    true ->
+                      "ac-chat-bubble-incoming !bg-white !border-transparent"
+                  end
+                ]}>
+                  <.typography tag="p" size="md" color="main">
+                    {message.body}
+                  </.typography>
+                </div>
+              </div>
+            <% end %>
+          </div>
+          <%!-- Messages this person sent that the server list does not show
+          yet. The MessageChannel hook fills this from its outbox, so it also
+          works while the page is offline. --%>
+          <div
+            id="outbox"
+            class="flex flex-col gap-lg empty:hidden"
+            phx-update="ignore"
+            aria-live="polite"
+          >
+          </div>
+          <template id="outbox-entry-template">
             <div
-              id={dom_id}
-              class={[
-                "flex max-w-[85%] flex-col",
-                cond do
-                  message.system_message -> "self-center items-center"
-                  message.outgoing -> "self-end items-end"
-                  true -> "self-start items-start"
-                end
-              ]}
+              class="flex max-w-[85%] flex-col self-end items-end"
+              data-role="message"
+              data-send-state="pending"
             >
-              <div class="mb-1.5 flex items-baseline gap-2 px-1">
-                <%!-- sender_name renders the resolved username; "Family Member" is a fallback when sender record is not preloaded --%>
-                <.typography tag="span" size="sm" color="main">
-                  {message.sender_name}
-                </.typography>
-                <.typography tag="span" size="xs" color="deemphasized">
-                  {Calendar.strftime(message.timestamp, "%H:%M")}
+              <div class="ac-chat-bubble ac-chat-bubble-outgoing !p-4 !text-[1.05rem] !leading-relaxed shadow-xs !bg-orange-50/80 !border-orange-100/50 opacity-70">
+                <.typography tag="p" size="md" color="main">
+                  <span data-outbox-body></span>
                 </.typography>
               </div>
-              <div class={[
-                "ac-chat-bubble !p-4 !text-[1.05rem] !leading-relaxed shadow-xs",
-                cond do
-                  message.system_message ->
-                    "rounded-md border border-[var(--color-brown-200)] bg-white/70"
-
-                  message.outgoing ->
-                    "ac-chat-bubble-outgoing !bg-orange-50/80 !border-orange-100/50"
-
-                  true ->
-                    "ac-chat-bubble-incoming !bg-white !border-transparent"
-                end
-              ]}>
-                <.typography tag="p" size="md" color="main">
-                  {message.body}
+              <div data-outbox-when="pending" class="flex px-1">
+                <.typography tag="span" size="xs" color="deemphasized">
+                  {gettext("Sending…")}
                 </.typography>
+              </div>
+              <div
+                data-outbox-when="failed"
+                class="flex items-baseline gap-2 px-1"
+                hidden
+              >
+                <.typography tag="span" size="xs" color="deemphasized">
+                  {gettext("This didn't send.")}
+                </.typography>
+                <button type="button" data-outbox-action="retry">
+                  <.typography tag="span" size="xs" color="main">
+                    {gettext("Try again")}
+                  </.typography>
+                </button>
+                <button type="button" data-outbox-action="discard">
+                  <.typography tag="span" size="xs" color="deemphasized">
+                    {gettext("Remove")}
+                  </.typography>
+                </button>
               </div>
             </div>
-          <% end %>
+          </template>
         </div>
 
         <div class="ac-input-area shrink-0 p-md pb-xl">
+          <%!-- The MessageChannel hook handles this form: it reads the text
+          from the input at submit. Do not add phx-submit or phx-change, and
+          do not disable the button from a server copy of the text. --%>
           <form
-            phx-submit="send-message"
+            id="message-form"
             class="relative flex items-center gap-sm rounded-full bg-white p-2 shadow-xs border border-[var(--color-brown-200)] focus-within:border-[var(--color-brown-500)] focus-within:ring-1 focus-within:ring-[var(--color-brown-500)] transition-all"
           >
             <input
@@ -545,19 +611,14 @@
                   do: gettext("Say hello…"),
                   else: gettext("Type a message…")
               }
-              value={@current_message}
-              phx-keyup="update-message"
-              phx-debounce="100"
               name="value"
               autocomplete="off"
+              phx-update="ignore"
             />
             <button
               id="send-message-button"
               type="submit"
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-brown-600)] text-[var(--color-brown-50)] transition-colors disabled:opacity-50 disabled:bg-[var(--color-brown-200)] disabled:text-[var(--color-brown-400)] hover:bg-[var(--color-brown-700)]"
-              disabled={
-                !@channel_joined or String.trim(@current_message || "") == ""
-              }
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-brown-600)] text-[var(--color-brown-50)] transition-colors hover:bg-[var(--color-brown-700)]"
             >
               <Heroicons.paper_airplane solid class="h-5 w-5 -ml-0.5" />
             </button>

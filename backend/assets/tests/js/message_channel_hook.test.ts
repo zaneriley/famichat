@@ -15,6 +15,8 @@ type HookContext = {
   userId: string;
   disconnect: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;
+  tell: ReturnType<typeof vi.fn>;
+  seenMessageIds: Set<string>;
   topicFor: typeof MessageChannelHook.topicFor;
 };
 
@@ -36,6 +38,8 @@ function buildContext(
     userId: "user-1",
     disconnect: vi.fn(),
     connect: vi.fn(),
+    tell: vi.fn(),
+    seenMessageIds: new Set(),
     topicFor: MessageChannelHook.topicFor,
     ...overrides,
   };
@@ -73,8 +77,69 @@ describe("MessageChannelHook", () => {
 
     MessageChannelHook.updated.call(context);
 
+    // The hook leaves the old topic and asks the LiveView for a new token.
+    // It cannot connect by itself: the token comes from the server.
     expect(context.disconnect).toHaveBeenCalledTimes(1);
-    expect(context.connect).toHaveBeenCalledTimes(1);
+    expect(context.tell).toHaveBeenCalledWith("connect-channel", {});
+    expect(context.connect).not.toHaveBeenCalled();
     expect(context.conversationId).toBe("conv-2");
+  });
+});
+
+describe("MessageChannelHook when the outbox cannot load", () => {
+  it("puts the waiting text back in the box and tells the page", () => {
+    const input = { value: "" };
+    const context = {
+      waiting: [
+        { type: "restore", entries: [] },
+        { type: "submit", cid: "a", body: "first" },
+        { type: "submit", cid: "b", body: "second" },
+      ],
+      outboxFailed: false,
+      el: { querySelector: () => input },
+      tell: vi.fn(),
+    };
+
+    MessageChannelHook.outboxDidNotLoad.call(context);
+
+    expect(input.value).toBe("first second");
+    expect(context.waiting).toEqual([]);
+    expect(context.outboxFailed).toBe(true);
+    expect(context.tell).toHaveBeenCalledWith("socket_error", {
+      reason: "outbox_unavailable",
+    });
+  });
+
+  it("holds an event until the outbox is loaded and drops none", async () => {
+    const { ready } = await import("../../js/outbox.js");
+    await ready;
+    const context = {
+      waiting: [],
+      outboxFailed: false,
+      outbox: { entries: [], online: false },
+      saveStoredEntries: vi.fn(),
+      renderOutbox: vi.fn(),
+      settleShown: vi.fn(),
+      sendEntry: vi.fn(),
+    };
+
+    MessageChannelHook.dispatch.call(context, {
+      type: "submit",
+      cid: "a",
+      body: "hello",
+    });
+    MessageChannelHook.dispatch.call(context, { type: "online" });
+
+    expect(context.outbox.entries.map((entry) => entry.status)).toEqual([
+      "sending",
+    ]);
+    expect(context.sendEntry).toHaveBeenCalledWith({
+      type: "send",
+      cid: "a",
+      body: "hello",
+    });
+    expect(context.saveStoredEntries).toHaveBeenLastCalledWith([
+      { cid: "a", body: "hello", status: "sending" },
+    ]);
   });
 });

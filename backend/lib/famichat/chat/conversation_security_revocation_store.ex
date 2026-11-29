@@ -81,34 +81,38 @@ defmodule Famichat.Chat.ConversationSecurityRevocationStore do
           {:ok, {:started, to_payload(record)}}
 
         {:error, %Changeset{} = changeset} ->
-          if unique_revocation_ref_conflict?(changeset) do
-            case load_by_ref(conversation_id, revocation_ref) do
-              {:ok, record} ->
-                with :ok <-
-                       ensure_subject_consistency(
-                         record,
-                         subject_type,
-                         subject_id
-                       ) do
-                  {:ok, {:existing, record}}
-                end
-
-              {:error, code, details} ->
-                {:error, code, details}
-            end
-          else
-            {:error, :invalid_input,
-             %{
-               reason: :invalid_revocation_record,
-               operation: :start_or_load
-             }}
-          end
+          load_after_conflict(changeset, conversation_id, revocation_ref, {
+            subject_type,
+            subject_id
+          })
       end
     end
   end
 
   def start_or_load(_conversation_id, _revocation_ref, _attrs) do
     {:error, :invalid_input, %{reason: :invalid_start_or_load_input}}
+  end
+
+  # The insert failed. If the revocation ref is already taken, the record is
+  # an earlier one for the same request: load it and check the subject.
+  defp load_after_conflict(
+         changeset,
+         conversation_id,
+         revocation_ref,
+         {subject_type, subject_id}
+       ) do
+    if unique_revocation_ref_conflict?(changeset) do
+      with {:ok, record} <- load_by_ref(conversation_id, revocation_ref),
+           :ok <- ensure_subject_consistency(record, subject_type, subject_id) do
+        {:ok, {:existing, record}}
+      end
+    else
+      {:error, :invalid_input,
+       %{
+         reason: :invalid_revocation_record,
+         operation: :start_or_load
+       }}
+    end
   end
 
   @spec mark_pending_commit(Ecto.UUID.t(), map()) ::

@@ -118,13 +118,7 @@ defmodule Famichat.Auth.Onboarding do
           {:ok, :locked}
         end)
         |> Ecto.Multi.run(:check_admin, fn repo, _changes ->
-          count = repo.one(from u in User, select: count(u.id))
-
-          if count > 0 do
-            {:error, :admin_exists}
-          else
-            {:ok, :no_admin}
-          end
+          ensure_no_users(repo)
         end)
         |> Ecto.Multi.insert(
           :family,
@@ -400,43 +394,47 @@ defmodule Famichat.Auth.Onboarding do
       nil ->
         {:error, :invalid}
 
-      %Famichat.Accounts.UserToken{expires_at: expires_at} = token ->
-        cond do
-          DateTime.compare(expires_at, DateTime.utc_now()) == :lt ->
-            {:error, :expired}
+      %Famichat.Accounts.UserToken{} = token ->
+        peek_stored_invite(token)
+    end
+  end
 
-          invite_already_completed?(token.id) ->
-            {:error, :already_completed}
+  defp peek_stored_invite(%Famichat.Accounts.UserToken{} = token) do
+    cond do
+      DateTime.compare(token.expires_at, DateTime.utc_now()) == :lt ->
+        {:error, :expired}
 
-          true ->
-            payload =
-              token.payload
-              |> sanitize_invite_payload()
-              |> maybe_put_inviter_username(
-                Map.get(token.payload, "inviter_id")
-              )
+      invite_already_completed?(token.id) ->
+        {:error, :already_completed}
 
-            reg_token_result =
-              sign_invite_registration_token(%{
-                "invite_token_id" => token.id,
-                "family_id" =>
-                  token.payload["household_id"] || token.payload["family_id"],
-                "role" => token.payload["role"],
-                "email_ciphertext" =>
-                  Map.get(token.payload, "email_ciphertext"),
-                "email_fingerprint" =>
-                  Map.get(token.payload, "email_fingerprint"),
-                "inviter_id" => Map.get(token.payload, "inviter_id")
-              })
+      true ->
+        reissue_invite_registration(token)
+    end
+  end
 
-            case reg_token_result do
-              registration_token when is_binary(registration_token) ->
-                {:ok, payload, registration_token}
+  defp reissue_invite_registration(%Famichat.Accounts.UserToken{} = token) do
+    payload =
+      token.payload
+      |> sanitize_invite_payload()
+      |> maybe_put_inviter_username(Map.get(token.payload, "inviter_id"))
 
-              _ ->
-                {:error, :reinvite_needed}
-            end
-        end
+    reg_token_result =
+      sign_invite_registration_token(%{
+        "invite_token_id" => token.id,
+        "family_id" =>
+          token.payload["household_id"] || token.payload["family_id"],
+        "role" => token.payload["role"],
+        "email_ciphertext" => Map.get(token.payload, "email_ciphertext"),
+        "email_fingerprint" => Map.get(token.payload, "email_fingerprint"),
+        "inviter_id" => Map.get(token.payload, "inviter_id")
+      })
+
+    case reg_token_result do
+      registration_token when is_binary(registration_token) ->
+        {:ok, payload, registration_token}
+
+      _ ->
+        {:error, :reinvite_needed}
     end
   end
 
@@ -504,52 +502,17 @@ defmodule Famichat.Auth.Onboarding do
            RateLimit.check(@invite_complete_bucket, rate_key,
              limit: 5,
              interval: Tokens.default_ttl(:invite_registration)
-           ) do
-      case Repo.transaction(fn ->
-             # Consume the registration token inside the transaction so that
-             # a concurrent request with the same token either wins the consume
-             # or sees {:error, :used} from the fetch above (after commit).
-             with {:ok, _} <- Tokens.consume(reg_token_record),
-                  {:ok, family} <-
-                    fetch_family(claims["household_id"] || claims["family_id"]),
-                  {:ok, user} <-
-                    find_or_create_pending_user(
-                      claims,
-                      attrs,
-                      reg_token_record.id
-                    ),
-                  {:ok, _membership} <-
-                    Households.upsert_membership(
-                      user.id,
-                      family.id,
-                      claims["role"]
-                    ),
-                  {:ok, %IssuedToken{raw: register_token}} <-
-                    Tokens.issue(:passkey_registration, %{"user_id" => user.id},
-                      user_id: user.id
-                    ) do
-               emit_onboarding_event(:invite_completed, %{
-                 household_id: family.id,
-                 user_id: user.id,
-                 invite_id: claims["invite_token_id"]
-               })
-
-               %{user: user, passkey_register_token: register_token}
-             else
-               {:error, reason} -> Repo.rollback(reason)
-             end
+           ),
+         {:ok, result} <-
+           Repo.transact(fn ->
+             register_invited_user(reg_token_record, claims, attrs)
            end) do
-        {:ok, result} ->
-          schedule_direct_conversation_creation(
-            Map.get(claims, "inviter_id"),
-            result.user.id
-          )
+      schedule_direct_conversation_creation(
+        Map.get(claims, "inviter_id"),
+        result.user.id
+      )
 
-          {:ok, result}
-
-        {:error, reason} ->
-          {:error, reason}
-      end
+      {:ok, result}
     else
       {:fetch, {:error, :invalid}} ->
         {:error, :invalid_registration_token}
@@ -569,6 +532,32 @@ defmodule Famichat.Auth.Onboarding do
   end
 
   def complete_registration(_, _), do: {:error, :invalid_registration}
+
+  # Runs inside the transaction of complete_registration/2. The registration
+  # token is consumed here so that a concurrent request with the same token
+  # either wins the consume or sees {:error, :used} from the fetch (after
+  # commit). An error result rolls the transaction back.
+  defp register_invited_user(reg_token_record, claims, attrs) do
+    with {:ok, _} <- Tokens.consume(reg_token_record),
+         {:ok, family} <-
+           fetch_family(claims["household_id"] || claims["family_id"]),
+         {:ok, user} <-
+           find_or_create_pending_user(claims, attrs, reg_token_record.id),
+         {:ok, _membership} <-
+           Households.upsert_membership(user.id, family.id, claims["role"]),
+         {:ok, %IssuedToken{raw: register_token}} <-
+           Tokens.issue(:passkey_registration, %{"user_id" => user.id},
+             user_id: user.id
+           ) do
+      emit_onboarding_event(:invite_completed, %{
+        household_id: family.id,
+        user_id: user.id,
+        invite_id: claims["invite_token_id"]
+      })
+
+      {:ok, %{user: user, passkey_register_token: register_token}}
+    end
+  end
 
   @doc """
   Re-issues a `passkey_registration` token for an existing user who does not
@@ -823,44 +812,46 @@ defmodule Famichat.Auth.Onboarding do
       nil ->
         {:error, :invalid}
 
-      %Famichat.Accounts.UserToken{expires_at: expires_at} = token ->
-        cond do
-          DateTime.compare(expires_at, DateTime.utc_now()) == :lt ->
-            {:error, :expired}
+      %Famichat.Accounts.UserToken{} = token ->
+        peek_stored_family_setup(token)
+    end
+  end
 
-          family_setup_already_completed?(token.payload) ->
-            {:error, :already_completed}
+  defp peek_stored_family_setup(%Famichat.Accounts.UserToken{} = token) do
+    cond do
+      DateTime.compare(token.expires_at, DateTime.utc_now()) == :lt ->
+        {:error, :expired}
 
-          true ->
-            # Check if a pending user was already created for this token
-            pending_user = Repo.get_by(User, registration_token_id: token.id)
+      family_setup_already_completed?(token.payload) ->
+        {:error, :already_completed}
 
-            result = %{payload: token.payload}
+      true ->
+        # Check if a pending user was already created for this token
+        pending_user = Repo.get_by(User, registration_token_id: token.id)
+        family_setup_peek_result(token.payload, pending_user)
+    end
+  end
 
-            result =
-              if pending_user do
-                # Re-issue passkey registration token for the pending user
-                case reissue_passkey_token(pending_user.id) do
-                  {:ok, passkey_token} ->
-                    Map.merge(result, %{
-                      user: pending_user,
-                      passkey_register_token: passkey_token
-                    })
+  defp family_setup_peek_result(payload, nil), do: {:ok, %{payload: payload}}
 
-                  {:error, :already_registered} ->
-                    # Passkey exists but family_setup_already_completed? returned
-                    # false — edge case, treat as completed.
-                    nil
+  defp family_setup_peek_result(payload, %User{} = pending_user) do
+    # Re-issue passkey registration token for the pending user
+    case reissue_passkey_token(pending_user.id) do
+      {:ok, passkey_token} ->
+        {:ok,
+         %{
+           payload: payload,
+           user: pending_user,
+           passkey_register_token: passkey_token
+         }}
 
-                  {:error, _} ->
-                    result
-                end
-              else
-                result
-              end
+      {:error, :already_registered} ->
+        # Passkey exists but family_setup_already_completed? returned
+        # false — edge case, treat as completed.
+        {:error, :already_completed}
 
-            if result, do: {:ok, result}, else: {:error, :already_completed}
-        end
+      {:error, _} ->
+        {:ok, %{payload: payload}}
     end
   end
 
@@ -899,30 +890,9 @@ defmodule Famichat.Auth.Onboarding do
              limit: 3,
              interval: Tokens.default_ttl(:family_setup)
            ) do
-      case Repo.transaction(fn ->
-             with {:ok, _} <- Tokens.consume(token_record),
-                  {:ok, family} <- fetch_family(claims["family_id"]),
-                  {:ok, user} <-
-                    create_pending_family_admin(claims, attrs, token_record.id),
-                  {:ok, _membership} <-
-                    Households.add_member(family.id, user.id, :admin),
-                  {:ok, %IssuedToken{raw: register_token}} <-
-                    Tokens.issue(:passkey_registration, %{"user_id" => user.id},
-                      user_id: user.id
-                    ) do
-               emit_onboarding_event(:family_setup_completed, %{
-                 family_id: family.id,
-                 user_id: user.id
-               })
-
-               %{user: user, passkey_register_token: register_token}
-             else
-               {:error, reason} -> Repo.rollback(reason)
-             end
-           end) do
-        {:ok, result} -> {:ok, result}
-        {:error, reason} -> {:error, reason}
-      end
+      Repo.transact(fn ->
+        set_up_family_admin(token_record, claims, attrs)
+      end)
     else
       {:fetch, {:error, :invalid}} -> {:error, :invalid_setup_token}
       {:fetch, {:error, :expired}} -> {:error, :expired_setup_token}
@@ -1133,20 +1103,27 @@ defmodule Famichat.Auth.Onboarding do
 
       # Note: confirmed_at is NOT set here. It is set in maybe_activate_pending_user/1
       # inside passkeys.ex after passkey registration succeeds.
-      %User{}
-      |> User.changeset(user_attrs)
-      |> Repo.insert()
-      |> case do
-        {:ok, user} ->
-          {:ok, user}
+      insert_pending_user(user_attrs)
+    end
+  end
 
-        {:error, %Ecto.Changeset{} = cs} ->
-          if username_taken?(cs) do
-            {:error, :username_taken}
-          else
-            {:error, cs}
-          end
-      end
+  defp insert_pending_user(user_attrs) do
+    case %User{} |> User.changeset(user_attrs) |> Repo.insert() do
+      {:ok, user} ->
+        {:ok, user}
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        if username_taken?(cs),
+          do: {:error, :username_taken},
+          else: {:error, cs}
+    end
+  end
+
+  defp ensure_no_users(repo) do
+    if repo.one(from u in User, select: count(u.id)) > 0 do
+      {:error, :admin_exists}
+    else
+      {:ok, :no_admin}
     end
   end
 
@@ -1295,6 +1272,28 @@ defmodule Famichat.Auth.Onboarding do
     end
   end
 
+  # Runs inside the transaction of complete_family_setup/2. An error result
+  # rolls the transaction back.
+  defp set_up_family_admin(token_record, claims, attrs) do
+    with {:ok, _} <- Tokens.consume(token_record),
+         {:ok, family} <- fetch_family(claims["family_id"]),
+         {:ok, user} <-
+           create_pending_family_admin(claims, attrs, token_record.id),
+         {:ok, _membership} <-
+           Households.add_member(family.id, user.id, :admin),
+         {:ok, %IssuedToken{raw: register_token}} <-
+           Tokens.issue(:passkey_registration, %{"user_id" => user.id},
+             user_id: user.id
+           ) do
+      emit_onboarding_event(:family_setup_completed, %{
+        family_id: family.id,
+        user_id: user.id
+      })
+
+      {:ok, %{user: user, passkey_register_token: register_token}}
+    end
+  end
+
   defp create_pending_family_admin(claims, attrs, token_id) do
     username =
       Map.get(attrs, "username") || Map.get(attrs, :username)
@@ -1313,18 +1312,7 @@ defmodule Famichat.Auth.Onboarding do
               Famichat.Accounts.CommunityScope.default_id()
         }
 
-        %User{}
-        |> User.changeset(user_attrs)
-        |> Repo.insert()
-        |> case do
-          {:ok, user} ->
-            {:ok, user}
-
-          {:error, %Ecto.Changeset{} = cs} ->
-            if username_taken?(cs),
-              do: {:error, :username_taken},
-              else: {:error, cs}
-        end
+        insert_pending_user(user_attrs)
     end
   end
 

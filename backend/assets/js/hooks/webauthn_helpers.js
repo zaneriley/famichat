@@ -83,7 +83,9 @@ export function base64urlToBuffer(b64url) {
  */
 export function getCsrfToken() {
   return (
-    document.querySelector("meta[name='csrf-token']")?.getAttribute("content") || ""
+    document
+      .querySelector("meta[name='csrf-token']")
+      ?.getAttribute("content") || ""
   );
 }
 
@@ -100,10 +102,14 @@ export function getCsrfToken() {
 export function friendlyWebAuthnError(err) {
   if (!err) return "Something went wrong. Try again.";
   const name = err.name || "";
-  if (name === "NotAllowedError") return "Passkey setup was cancelled or timed out. Tap the button to try again.";
-  if (name === "NotSupportedError") return "Your browser doesn't support passkeys. Try Safari, Chrome, or Edge.";
+  if (name === "NotAllowedError")
+    return "Passkey setup was cancelled or timed out. Tap the button to try again.";
+  if (name === "NotSupportedError")
+    return "Your browser doesn't support passkeys. Try Safari, Chrome, or Edge.";
   if (name === "AbortError") return "Passkey setup was interrupted. Try again.";
-  if (name === "InvalidStateError") return "A passkey is already set up on this device.";
-  if (name === "SecurityError") return "Something went wrong connecting securely. Try a different browser or check your URL.";
+  if (name === "InvalidStateError")
+    return "A passkey is already set up on this device.";
+  if (name === "SecurityError")
+    return "Something went wrong connecting securely. Try a different browser or check your URL.";
   return "Something went wrong with passkey setup. Try again.";
 }

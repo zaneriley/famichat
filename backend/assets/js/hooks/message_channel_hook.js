@@ -1,100 +1,318 @@
 import { Socket } from "phoenix";
+import { initialState, isReady, ready, step } from "../outbox";
 
 /**
- * MessageChannelHook - Phoenix LiveView Hook for connecting to MessageChannel
+ * MessageChannelHook - connects the chat page to the Phoenix MessageChannel.
  *
- * This hook establishes a socket connection to the Phoenix MessageChannel from
- * the client side, which is the proper architectural approach. It handles:
+ * Send path: the hook reads the text from the input when the form is
+ * submitted, puts it in the outbox (`../outbox.js`), and pushes it on the
+ * channel with a client message id. The server replies after it has stored
+ * the message. No reply means the hook sends the same id again, so a message
+ * is never lost and never stored twice. The LiveView is not in the send path.
  *
- * 1. Socket connection and authentication
- * 2. Channel joining with appropriate params
- * 3. Message sending/receiving
- * 4. Pushing events back to the LiveView
+ * Receive path: the channel pushes `new_msg`; the hook hands it to the
+ * LiveView, which shows messages in `message_seq` order.
  */
+
+const SEND_TIMEOUT_MS = 10_000;
+const STORAGE_PREFIX = "famichat:outbox";
+
+// crypto.randomUUID needs a secure context. A home server on plain HTTP is
+// not one, and crypto.getRandomValues works there.
+export function newClientMessageId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0"));
+  return [
+    hex.slice(0, 4).join(""),
+    hex.slice(4, 6).join(""),
+    hex.slice(6, 8).join(""),
+    hex.slice(8, 10).join(""),
+    hex.slice(10, 16).join(""),
+  ].join("-");
+}
+
 const MessageChannelHook = {
   mounted() {
-    console.log("[MessageChannel] Hook mounted", { el: this.el.id });
+    this.conversationType = this.el.dataset.conversationType || "direct";
+    this.conversationId = this.el.dataset.conversationId || "";
+    this.userId = this.el.dataset.userId || "";
 
-    try {
-      // Get configuration from data attributes
-      this.conversationType = this.el.dataset.conversationType || "direct";
-      this.conversationId = this.el.dataset.conversationId || "";
-      this.userId = this.el.dataset.userId || "";
+    this.socket = null;
+    this.channel = null;
+    this.channelToken = null;
+    this.connected = false;
+    this.seenMessageIds = new Set();
+    this.notificationPromptRequested = false;
+    this.outbox = initialState();
+    this.waiting = [];
+    this.outboxFailed = false;
+    ready.then(
+      () => {
+        const waiting = this.waiting;
+        this.waiting = [];
+        for (const event of waiting) this.dispatch(event);
+      },
+      () => this.outboxDidNotLoad(),
+    );
 
-      // Initialize connection state
-      this.channel = null;
-      this.connected = false;
-      this.seenMessageIds = new Set();
-      this.notificationPromptRequested = false;
-
-      // Auto-connect without a server-issued channel token is no longer
-      // supported. The LiveView must push connect_channel with the token.
-      if (this.el.dataset.autoConnect === "true") {
-        console.warn("[MessageChannel] autoConnect requires server-issued token; ignored.");
+    // The token arrives over the LiveView WebSocket. It is never in the DOM.
+    this.handleEvent("connect_channel", ({ channel_token }) => {
+      if (!channel_token) {
+        this.tell("socket_error", { reason: "missing_channel_token" });
+        return;
       }
+      this.connect(channel_token);
+    });
+    this.handleEvent("disconnect_channel", () => this.disconnect());
+    // Other pages (the developer test page) ask the hook to send a text.
+    this.handleEvent("send_message", ({ body }) => this.submitText(body));
 
-      // connect_channel now carries the channel bootstrap token in its payload.
-      // The token is delivered over the LiveView WebSocket — never in the DOM.
-      this.handleEvent("connect_channel", ({ channel_token }) => {
-        if (!channel_token) {
-          console.error("[MessageChannel] connect_channel received without channel_token");
-          this.pushEvent("socket_error", { reason: "missing_channel_token" });
+    this.onSubmit = (event) => {
+      if (event.target.id !== "message-form") return;
+      // The hook owns this form. The LiveView must not also handle it.
+      event.preventDefault();
+      event.stopPropagation();
+
+      const input = event.target.querySelector("#message-input");
+      if (!input) return;
+      // Rule 1 of the outbox: read the text from the input itself, now.
+      const text = input.value;
+      if (text.trim() === "") return;
+      if (this.outboxFailed) {
+        // Nothing can send. The text stays in the box, and the page says so.
+        this.tell("socket_error", { reason: "outbox_unavailable" });
+        return;
+      }
+      input.value = "";
+      this.submitText(text);
+    };
+    this.el.addEventListener("submit", this.onSubmit, true);
+
+    this.onClick = (event) => {
+      const button = event.target.closest("[data-outbox-action]");
+      if (!button) return;
+      const entry = button.closest("[data-client-id]");
+      if (!entry) return;
+      this.dispatch({
+        type: button.dataset.outboxAction,
+        cid: entry.dataset.clientId,
+      });
+    };
+    this.el.addEventListener("click", this.onClick);
+
+    // An entry leaves the outbox when the server list shows it.
+    const list = this.el.querySelector("#messages-list");
+    if (list && typeof MutationObserver === "function") {
+      this.listObserver = new MutationObserver(() => this.settleShown());
+      this.listObserver.observe(list, { childList: true });
+    }
+
+    this.dispatch({ type: "restore", entries: this.loadStoredEntries() });
+  },
+
+  // -- Outbox ---------------------------------------------------------------
+
+  submitText(text) {
+    if (typeof text !== "string" || text.trim() === "") return;
+    this.dispatch({
+      type: "submit",
+      cid: newClientMessageId(),
+      body: text.trim(),
+      at: Date.now(),
+    });
+  },
+
+  // The browser could not load the outbox. Never hold a text out of sight:
+  // put the texts that waited back in the box and tell the page.
+  outboxDidNotLoad() {
+    this.outboxFailed = true;
+    const texts = this.waiting
+      .filter((event) => event.type === "submit")
+      .map((event) => event.body);
+    this.waiting = [];
+    const input = this.el.querySelector("#message-input");
+    if (input && texts.length > 0) {
+      input.value = [...texts, input.value].filter(Boolean).join(" ");
+    }
+    this.tell("socket_error", { reason: "outbox_unavailable" });
+  },
+
+  // The outbox is WebAssembly and loads in a few milliseconds. An event that
+  // comes before that waits here, in order. No event is lost.
+  dispatch(event) {
+    if (this.outboxFailed) return;
+    if (!isReady()) {
+      this.waiting.push(event);
+      return;
+    }
+    const { state, effects, stored } = step(this.outbox, event);
+    this.outbox = state;
+    this.saveStoredEntries(stored);
+    this.renderOutbox();
+    for (const effect of effects) {
+      if (effect.type === "send") this.sendEntry(effect);
+    }
+    this.settleShown();
+  },
+
+  sendEntry({ cid, body }) {
+    const channel = this.channel;
+    if (!channel || !this.connected) {
+      this.dispatch({ type: "offline" });
+      return;
+    }
+
+    // A reply that comes after the channel was replaced is not for us.
+    const current = () => this.channel === channel;
+
+    channel
+      .push("new_msg", { body, client_message_id: cid }, SEND_TIMEOUT_MS)
+      .receive("ok", (reply) => {
+        if (!current()) return;
+        this.dispatch({ type: "ack", cid });
+        // The LiveView fetches the message if the broadcast did not reach it.
+        this.tell("message_stored", { message_seq: reply.message_seq });
+      })
+      .receive("error", (reply) => {
+        if (!current()) return;
+        if (reply.reason === "rate_limited") {
+          // The server said when to try again. Keep the place in the queue.
+          const waitMs = Math.max(1, Number(reply.retry_in) || 1) * 1000;
+          setTimeout(() => {
+            if (current()) this.dispatch({ type: "timeout", cid });
+          }, waitMs);
           return;
         }
-        this.connect(channel_token);
+        this.dispatch({ type: "reject", cid, reason: reply.reason });
+        this.tell("message_error", { reason: reply.reason });
+      })
+      .receive("timeout", () => {
+        if (current()) this.dispatch({ type: "timeout", cid });
       });
-      this.handleEvent("disconnect_channel", () => this.disconnect());
-      this.handleEvent("send_message", (payload) => this.sendMessage(payload));
+  },
 
-      console.log("[MessageChannel] Hook initialized", {
-        conversationType: this.conversationType,
-        conversationId: this.conversationId,
-        userId: this.userId,
-      });
-    } catch (error) {
-      console.error("[MessageChannel] Error during hook mount:", error);
+  // The server list marks each message with its client message id.
+  settleShown() {
+    const list = this.el.querySelector("#messages-list");
+    if (!list) return;
+
+    for (const entry of this.outbox.entries) {
+      if (list.querySelector(`[data-client-id="${CSS.escape(entry.cid)}"]`)) {
+        this.dispatch({ type: "shown", cid: entry.cid });
+        return;
+      }
     }
   },
 
+  renderOutbox() {
+    const container = this.el.querySelector("#outbox");
+    const template = this.el.querySelector("#outbox-entry-template");
+    if (!container || !template) return;
+
+    const nodes = this.outbox.entries.map((entry) => {
+      const node = template.content.firstElementChild.cloneNode(true);
+      const failed = entry.status === "failed";
+      node.dataset.clientId = entry.cid;
+      node.dataset.sendState = failed ? "failed" : "pending";
+      node.querySelector("[data-outbox-body]").textContent = entry.body;
+      for (const part of node.querySelectorAll("[data-outbox-when]")) {
+        part.hidden = (part.dataset.outboxWhen === "failed") !== failed;
+      }
+      return node;
+    });
+
+    container.replaceChildren(...nodes);
+
+    const scroller = document.getElementById("messages-scroll-container");
+    if (scroller && nodes.length > 0)
+      scroller.scrollTop = scroller.scrollHeight;
+  },
+
+  // Each entry has its own storage key, so two tabs of one person cannot
+  // overwrite each other's entries.
+  storagePrefix() {
+    return `${STORAGE_PREFIX}:${this.userId}:${this.conversationId}:`;
+  },
+
+  loadStoredEntries() {
+    try {
+      const prefix = this.storagePrefix();
+      const entries = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (!key?.startsWith(prefix)) continue;
+        const entry = JSON.parse(window.localStorage.getItem(key));
+        if (entry && typeof entry.body === "string") {
+          entries.push({ ...entry, cid: key.slice(prefix.length) });
+        }
+      }
+      return entries.sort((a, b) => (a.at || 0) - (b.at || 0));
+    } catch (_error) {
+      return [];
+    }
+  },
+
+  saveStoredEntries(stored) {
+    try {
+      const prefix = this.storagePrefix();
+      const keep = new Map(stored.map((entry) => [prefix + entry.cid, entry]));
+      for (const key of this.storedKeys || []) {
+        if (!keep.has(key)) window.localStorage.removeItem(key);
+      }
+      for (const [key, { body, at, status, reason }] of keep) {
+        const value = JSON.stringify({ body, at, status, reason });
+        if (window.localStorage.getItem(key) !== value) {
+          window.localStorage.setItem(key, value);
+        }
+      }
+      this.storedKeys = new Set(keep.keys());
+    } catch (_error) {
+      // Storage can be off (private mode). The outbox then lives in memory.
+    }
+  },
+
+  // -- Connection -----------------------------------------------------------
+
   connect(channelToken) {
     try {
-      console.log("[MessageChannel] Connecting...");
+      // A new token replaces the old connection. Never keep two.
+      this.teardown();
+      this.channelToken = channelToken;
 
-      // channelToken is a short-lived bootstrap token delivered over the
-      // LiveView WebSocket. It is used exactly once to authenticate the
-      // Phoenix Socket connection. The access token is never placed in the DOM.
-      this.socket = new Socket("/socket", {
-        params: { token: channelToken },
+      // The token lives for one minute. `params` is a function so that each
+      // reconnect uses the newest token the LiveView gave us.
+      const socket = new Socket("/socket", {
+        params: () => ({ token: this.channelToken }),
       });
+      this.socket = socket;
+      socket.connect();
 
-      // Connect to the socket
-      this.socket.connect();
-
-      // Log connection status
-      this.socket.onOpen(() => {
-        console.log("[MessageChannel] Socket connected");
+      socket.onError(() => {
+        if (this.socket === socket) this.connectionLost();
       });
-
-      this.socket.onError((error) => {
-        console.error("[MessageChannel] Socket error:", error);
-        this.pushEvent("socket_error", { reason: "connection_error" });
+      socket.onClose(() => {
+        if (this.socket === socket) this.connectionLost();
       });
 
       const topic = this.topicFor(this.conversationType, this.conversationId);
-      console.log("[MessageChannel] Joining topic:", topic);
+      const channel = socket.channel(topic, {});
+      this.channel = channel;
 
-      // Join the channel
-      this.channel = this.socket.channel(topic, {});
+      channel.onError(() => {
+        if (this.channel === channel) this.connectionLost();
+      });
 
-      this.channel
+      channel
         .join()
-        .receive("ok", (response) => {
-          console.log("[MessageChannel] Joined successfully", response);
+        .receive("ok", () => {
+          if (this.channel !== channel) return;
           this.connected = true;
 
-          // Request notification permission once per hook lifecycle (requires prior user gesture).
-          // Placed here so the prompt only appears after authentication,
-          // not on login/setup pages where a "Block" tap is permanent.
+          // Ask once, and only after sign-in: a "Block" answer is permanent.
           if (
             "Notification" in window &&
             Notification.permission === "default" &&
@@ -104,139 +322,126 @@ const MessageChannelHook = {
             this.notificationPromptRequested = true;
           }
 
-          // Notify the LiveView that we've connected
-          this.pushEvent("channel_joined", {
-            topic: topic,
-          });
+          this.tell("channel_joined", { topic });
+          this.dispatch({ type: "online" });
         })
         .receive("error", (response) => {
-          console.error("[MessageChannel] Failed to join", response);
-
-          // Notify the LiveView about the error
-          this.pushEvent("join_error", {
+          if (this.channel !== channel) return;
+          this.tell("join_error", {
             reason: response.reason || "unknown_error",
           });
         });
 
-      // Listen for new messages
-      this.channel.on("new_msg", (payload) => {
-        console.log("[MessageChannel] Received message", payload);
+      channel.on("new_msg", (payload) => this.receiveMessage(payload));
 
-        const messageId = payload.message_id;
-
-        if (typeof messageId !== "string" || messageId.trim() === "") {
-          console.warn(
-            "[MessageChannel] Dropping message without message_id",
-            payload,
-          );
-          this.pushEvent("message_error", { reason: "invalid_message_payload" });
-          return;
-        }
-
-        if (this.seenMessageIds.has(messageId)) {
-          return;
-        }
-
-        this.seenMessageIds.add(messageId);
-
-        // Send the message to the LiveView
-        this.pushEvent("message_received", {
-          body: payload.body || "",
-          timestamp: new Date().toISOString(),
-          outgoing: false,
-          user_id: payload.user_id || "unknown",
-          device_id: payload.device_id || null,
-          encrypted: payload.encryption_flag || false,
-          message_id: messageId,
-          sender_name: payload.sender_name || null,
-        });
-
-        // Browser notification when tab is not focused.
-        // TODO: At L3 (E2EE), replace body with generic "New message" to prevent
-        // plaintext exposure in OS notifications. Currently acceptable at L1 because
-        // server decrypts for LiveView anyway.
-        if (document.hidden && Notification.permission === "granted") {
-          try {
-            const senderName = payload.sender_name || "Someone sent you a message";
-            const body = payload.body || "";
-            const truncated =
-              body.length > 100 ? body.slice(0, 100) + "\u2026" : body;
-
-            const notification = new Notification(senderName, {
-              body: truncated,
-              tag: "famichat-" + messageId,
-            });
-
-            notification.onclick = () => {
-              window.focus();
-              notification.close();
-              const container = document.getElementById("messages-scroll-container");
-              if (container) container.scrollTop = container.scrollHeight;
-            };
-          } catch (e) {
-            console.warn("[MessageChannel] Notification failed:", e);
-          }
-        }
-
-        // Send acknowledgment to the server
-        // This implements the client ACK mechanism required by Story 7.5.2.3
-        this.sendAcknowledgment(messageId);
-      });
-
-      this.channel.on("security_state", (payload) => {
-        this.pushEvent("security_state_update", {
+      channel.on("security_state", (payload) => {
+        this.tell("security_state_update", {
           reason: payload.reason || "unknown",
           action: payload.action || null,
         });
       });
     } catch (error) {
       console.error("[MessageChannel] Error during connect:", error);
-      this.pushEvent("socket_error", { reason: "initialization_error" });
+      this.tell("socket_error", { reason: "initialization_error" });
     }
+  },
+
+  // The connection dropped. Phoenix reconnects by itself. Queue what was in
+  // flight and get a fresh token for the reconnect.
+  connectionLost() {
+    if (this.connected) {
+      this.connected = false;
+      this.dispatch({ type: "offline" });
+      this.tell("channel_left", {});
+    }
+    this.tell("channel-token", {}, (reply) => {
+      if (reply?.channel_token) this.channelToken = reply.channel_token;
+    });
+  },
+
+  // Push an event to the LiveView, if the LiveView is connected. When it is
+  // not, it remounts on reconnect and reads its state from the server again.
+  tell(event, payload, onReply) {
+    if (this.liveSocket && !this.liveSocket.isConnected()) return;
+    try {
+      const result = this.pushEvent(event, payload, onReply);
+      if (result && typeof result.catch === "function") result.catch(() => {});
+    } catch (_error) {
+      // The LiveView went away between the check and the push.
+    }
+  },
+
+  receiveMessage(payload) {
+    const messageId = payload.message_id;
+
+    if (typeof messageId !== "string" || messageId.trim() === "") {
+      this.tell("message_error", { reason: "invalid_message_payload" });
+      return;
+    }
+
+    if (this.seenMessageIds.has(messageId)) return;
+    this.seenMessageIds.add(messageId);
+
+    this.tell("message_received", {
+      body: payload.body || "",
+      timestamp: payload.inserted_at || new Date().toISOString(),
+      user_id: payload.user_id || "unknown",
+      device_id: payload.device_id || null,
+      encrypted: payload.encryption_flag || false,
+      message_id: messageId,
+      message_seq: payload.message_seq ?? null,
+      client_message_id: payload.client_message_id || null,
+      sender_name: payload.sender_name || null,
+    });
+
+    // Browser notification when the tab is not focused.
+    // TODO: At L3 (E2EE), replace body with generic "New message" to prevent
+    // plaintext exposure in OS notifications.
+    if (document.hidden && Notification.permission === "granted") {
+      try {
+        const senderName = payload.sender_name || "Someone sent you a message";
+        const body = payload.body || "";
+        const truncated = body.length > 100 ? `${body.slice(0, 100)}…` : body;
+
+        const notification = new Notification(senderName, {
+          body: truncated,
+          tag: `famichat-${messageId}`,
+        });
+
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+          const container = document.getElementById(
+            "messages-scroll-container",
+          );
+          if (container) container.scrollTop = container.scrollHeight;
+        };
+      } catch (error) {
+        console.warn("[MessageChannel] Notification failed:", error);
+      }
+    }
+
+    this.sendAcknowledgment(messageId, payload.message_seq);
+  },
+
+  // Drop the connection without a word to the LiveView.
+  teardown() {
+    const { channel, socket } = this;
+    this.channel = null;
+    this.socket = null;
+    this.connected = false;
+    if (channel) channel.leave();
+    if (socket) socket.disconnect();
   },
 
   disconnect() {
-    if (this.channel) {
-      this.channel.leave().receive("ok", () => {
-        console.log("[MessageChannel] Left channel");
-        this.connected = false;
-
-        // Notify the LiveView that we've disconnected
-        this.pushEvent("channel_left", {});
-      });
-    }
-
-    if (this.socket) {
-      this.socket.disconnect();
-    }
-
-    this.connected = false;
-    this.channel = null;
-    this.socket = null;
-  },
-
-  sendMessage(payload) {
-    if (this.connected && this.channel) {
-      console.log("[MessageChannel] Sending message", payload);
-
-      // Push the new message to the channel
-      this.channel
-        .push("new_msg", payload)
-        .receive("ok", () => {
-          console.log("[MessageChannel] Message sent successfully");
-        })
-        .receive("error", (err) => {
-          console.error("[MessageChannel] Failed to send message", err);
-          this.pushEvent("message_error", { reason: err.reason });
-        });
-    } else {
-      console.error("[MessageChannel] Cannot send message - not connected");
-      this.pushEvent("message_error", { reason: "not_connected" });
-    }
+    const wasConnected = this.connected;
+    this.teardown();
+    this.dispatch({ type: "offline" });
+    if (wasConnected) this.tell("channel_left", {});
   },
 
   updated() {
-    // Check if conversation parameters have changed
     const newType = this.el.dataset.conversationType || this.conversationType;
     const newId = this.el.dataset.conversationId || "";
     const newUserId = this.el.dataset.userId || "";
@@ -252,46 +457,31 @@ const MessageChannelHook = {
     this.conversationId = newId;
     this.userId = newUserId;
 
-    // If conversation parameters changed and we're connected, reconnect.
-    // We disconnect and request a new channel token from the server via the
-    // connect-channel event — the server will push connect_channel with a
-    // fresh token. We do not call connect() directly here because we no longer
-    // have the token available in the hook after the initial connect.
+    // The conversation changed: leave, and ask the LiveView for a new token.
     if (this.connected && nextTopic !== previousTopic) {
-      console.log("[MessageChannel] Conversation changed, reconnecting");
       this.disconnect();
       this.seenMessageIds.clear();
-      this.pushEvent("connect-channel", {});
+      this.tell("connect-channel", {});
     }
   },
 
   destroyed() {
-    // Clean up when the element is removed
-    this.disconnect();
+    this.el.removeEventListener("submit", this.onSubmit, true);
+    this.el.removeEventListener("click", this.onClick);
+    if (this.listObserver) this.listObserver.disconnect();
+    this.teardown();
   },
 
-  // New method to send message acknowledgments
-  sendAcknowledgment(messageId) {
-    if (this.connected && this.channel) {
-      console.log(
-        "[MessageChannel] Sending acknowledgment for message:",
-        messageId,
-      );
+  sendAcknowledgment(messageId, messageSeq) {
+    if (!this.connected || !this.channel) return;
 
-      // Push the acknowledgment to the channel
-      this.channel
-        .push("message_ack", { message_id: messageId })
-        .receive("ok", () => {
-          console.log("[MessageChannel] Acknowledgment sent successfully");
-        })
-        .receive("error", (err) => {
-          console.error("[MessageChannel] Failed to send acknowledgment", err);
-        });
-    } else {
-      console.error(
-        "[MessageChannel] Cannot send acknowledgment - not connected",
-      );
-    }
+    const payload = Number.isInteger(messageSeq)
+      ? { message_seq: messageSeq }
+      : { message_id: messageId };
+
+    this.channel.push("message_ack", payload).receive("error", (error) => {
+      console.error("[MessageChannel] Failed to send acknowledgment", error);
+    });
   },
 
   topicFor(type, id, userId = this.userId) {

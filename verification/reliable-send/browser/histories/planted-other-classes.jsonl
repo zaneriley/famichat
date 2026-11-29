@@ -1,0 +1,19 @@
+// Hand-made. One planted fault per remaining class, to show each rule fires.
+{"type":"invoke","f":"submit","op":"a1","user":"A","tab":"A1","text":"a1 acked then gone"}
+{"type":"ok","f":"submit","op":"a1"}
+{"type":"invoke","f":"submit","op":"a2","user":"A","tab":"A1","text":"a2 retried twice"}
+{"type":"ok","f":"submit","op":"a2"}
+{"type":"invoke","f":"submit","op":"a3","user":"A","tab":"A1","text":"a3 first"}
+{"type":"invoke","f":"submit","op":"a4","user":"A","tab":"A1","text":"a4 second"}
+{"type":"ok","f":"submit","op":"a3"}
+{"type":"ok","f":"submit","op":"a4"}
+{"type":"invoke","f":"submit","op":"b1","user":"B","tab":"B1","text":"b1 shown failed"}
+{"type":"fail","f":"submit","op":"b1"}
+{"type":"invoke","f":"submit","op":"b2","user":"B","tab":"B1","text":"b2 what I typed","client_id":"cid-b2"}
+{"type":"ok","f":"submit","op":"b2"}
+{"type":"invoke","f":"submit","op":"b3","user":"B","tab":"B1","text":"b3 never leaves"}
+{"type":"invoke","f":"submit","op":"a5","user":"A","tab":"A1","text":"a5 after b2 was shown sent"}
+{"type":"ok","f":"submit","op":"a5"}
+{"type":"ok","f":"read-view","view":"A1","user":"A","settled":true,"final":true,"composer":"","items":[{"sender":"A","text":"a2 retried twice","state":"sent"},{"sender":"A","text":"a2 retried twice","state":"sent"},{"sender":"A","text":"a4 second","state":"sent"},{"sender":"A","text":"a3 first","state":"sent"},{"sender":"B","text":"b1 shown failed","state":"sent"},{"sender":"A","text":"a5 after b2 was shown sent","state":"sent"},{"sender":"B","text":"something else","state":"sent"},{"sender":"B","text":"ghost","state":"sent"}]}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":true,"final":true,"composer":"","items":[{"sender":"A","text":"a2 retried twice","state":"sent"},{"sender":"A","text":"a3 first","state":"sent"},{"sender":"A","text":"a4 second","state":"sent"},{"sender":"B","text":"b3 never leaves","state":"pending"}]}
+{"type":"ok","f":"read-log","settled":true,"final":true,"items":[{"seq":1,"sender":"A","text":"a2 retried twice"},{"seq":2,"sender":"A","text":"a2 retried twice"},{"seq":3,"sender":"A","text":"a4 second"},{"seq":4,"sender":"A","text":"a3 first"},{"seq":5,"sender":"B","text":"b1 shown failed"},{"seq":6,"sender":"A","text":"a5 after b2 was shown sent"},{"seq":7,"sender":"B","text":"something else","client_id":"cid-b2"},{"seq":8,"sender":"B","text":"ghost"}]}

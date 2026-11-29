@@ -1,17 +1,14 @@
 defmodule FamichatWeb.API.ChatReadController do
   use FamichatWeb, :controller
-  import Ecto.Query
 
-  alias Famichat.Repo
+  alias Famichat.Chat
 
   alias Famichat.Chat.{
     Conversation,
     ConversationAccess,
     ConversationService,
-    ConversationSummary,
     ConversationVisibilityService,
-    MessageService,
-    UserReadCursor
+    MessageService
   }
 
   def index_me_conversations(
@@ -26,8 +23,8 @@ defmodule FamichatWeb.API.ChatReadController do
     conversation_ids = Enum.map(conversations, & &1.id)
 
     # Batch-load summaries and cursors in two queries rather than N+1.
-    summaries = load_conversation_summaries(conversation_ids)
-    cursors = load_user_cursors(user_id, conversation_ids)
+    summaries = Chat.conversation_summaries(conversation_ids)
+    cursors = Chat.read_cursors(user_id, conversation_ids)
 
     data =
       conversations
@@ -210,29 +207,6 @@ defmodule FamichatWeb.API.ChatReadController do
         String.replace(acc, "%{#{key}}", to_string(value))
       end)
     end)
-  end
-
-  defp load_conversation_summaries([]), do: %{}
-
-  defp load_conversation_summaries(conversation_ids) do
-    from(cs in ConversationSummary,
-      where: cs.conversation_id in ^conversation_ids,
-      select: {cs.conversation_id, cs}
-    )
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  defp load_user_cursors(_user_id, []), do: %{}
-
-  defp load_user_cursors(user_id, conversation_ids) do
-    from(urc in UserReadCursor,
-      where:
-        urc.user_id == ^user_id and urc.conversation_id in ^conversation_ids,
-      select: {urc.conversation_id, urc}
-    )
-    |> Repo.all()
-    |> Map.new()
   end
 
   defp not_found(conn) do

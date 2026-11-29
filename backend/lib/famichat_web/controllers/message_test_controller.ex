@@ -12,7 +12,7 @@ defmodule FamichatWeb.MessageTestController do
 
   alias Famichat.Chat.{Conversation, ConversationAccess, Message, Self}
   alias FamichatWeb.MessagingDispatch
-  alias Famichat.Repo
+  alias Famichat.Chat
 
   @type_map %{
     "self" => :self,
@@ -241,28 +241,15 @@ defmodule FamichatWeb.MessageTestController do
     end
   end
 
+  # A "self" conversation can omit the id. Every other type needs a UUID.
   defp validate_conversation_id(details, params) do
-    case Map.get(params, "conversation_type") do
-      "self" ->
-        case Map.get(params, "conversation_id") do
-          nil ->
-            details
+    id = Map.get(params, "conversation_id")
+    optional? = Map.get(params, "conversation_type") == "self"
 
-          id ->
-            case Ecto.UUID.cast(id) do
-              {:ok, _uuid} ->
-                details
-
-              :error ->
-                Map.put(details, "conversation_id", "must be a valid UUID")
-            end
-        end
-
-      _ ->
-        case Ecto.UUID.cast(Map.get(params, "conversation_id")) do
-          {:ok, _uuid} -> details
-          :error -> Map.put(details, "conversation_id", "must be a valid UUID")
-        end
+    cond do
+      optional? and is_nil(id) -> details
+      match?({:ok, _uuid}, Ecto.UUID.cast(id)) -> details
+      true -> Map.put(details, "conversation_id", "must be a valid UUID")
     end
   end
 
@@ -349,28 +336,24 @@ defmodule FamichatWeb.MessageTestController do
          },
          user_id
        ) do
-    case Repo.get(Conversation, conversation_id) do
-      %Conversation{} = conversation ->
-        case ConversationAccess.authorize(
-               conversation.id,
-               user_id,
-               :send_message
-             ) do
-          :ok ->
-            if conversation.conversation_type == conversation_type do
-              {:ok, conversation}
-            else
-              {:error, :validation,
-               %{"conversation_type" => "does not match conversation"}}
-            end
-
-          {:error, _reason} ->
-            {:error, :not_found}
-        end
-
-      nil ->
-        {:error, :not_found}
+    with %Conversation{} = conversation <-
+           Chat.get_conversation(conversation_id),
+         :ok <-
+           ConversationAccess.authorize(conversation.id, user_id, :send_message),
+         :ok <- ensure_type_matches(conversation, conversation_type) do
+      {:ok, conversation}
+    else
+      {:error, :validation, _details} = error -> error
+      _not_found_or_unauthorized -> {:error, :not_found}
     end
+  end
+
+  defp ensure_type_matches(%Conversation{conversation_type: type}, type),
+    do: :ok
+
+  defp ensure_type_matches(_conversation, _expected_type) do
+    {:error, :validation,
+     %{"conversation_type" => "does not match conversation"}}
   end
 
   defp validate_self_owner_target(_actual_id, nil), do: :ok

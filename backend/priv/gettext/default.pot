@@ -1120,3 +1120,18 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Messages here don't show when they've been read — just write naturally."
 msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Sending…"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "This didn't send."
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Remove"
+msgstr ""

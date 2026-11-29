@@ -22,22 +22,18 @@ defmodule Famichat.Chat.Self do
   def get_or_create(user_id) when is_binary(user_id) do
     with {:ok, _user} <- fetch_user(user_id),
          {:ok, family_id} <- family_id_for_user(user_id) do
-      Repo.transaction(fn ->
-        with :ok <- lock_user_scope(user_id),
-             {:ok, conversation} <- resolve_or_create(user_id, family_id) do
-          Repo.preload(conversation, :explicit_users)
-        else
-          {:error, reason} -> Repo.rollback(reason)
-        end
-      end)
-      |> case do
-        {:ok, conversation} -> {:ok, conversation}
-        {:error, reason} -> {:error, reason}
-      end
+      Repo.transact(fn -> locked_get_or_create(user_id, family_id) end)
     end
   end
 
   def get_or_create(_), do: {:error, :user_not_found}
+
+  defp locked_get_or_create(user_id, family_id) do
+    with :ok <- lock_user_scope(user_id),
+         {:ok, conversation} <- resolve_or_create(user_id, family_id) do
+      {:ok, Repo.preload(conversation, :explicit_users)}
+    end
+  end
 
   defp fetch_user(user_id) do
     case Repo.get(User, user_id) do

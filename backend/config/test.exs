@@ -13,6 +13,7 @@ config :logger, :console,
   format: "$time $metadata[$level] $message\n",
   metadata: [
     :request_id,
+    :user_id,
     :changeset,
     :topic,
     :reason,

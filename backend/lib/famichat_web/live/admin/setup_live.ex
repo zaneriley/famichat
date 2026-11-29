@@ -32,16 +32,13 @@ defmodule FamichatWeb.AdminLive.SetupLive do
 
   require Logger
 
-  import Ecto.Query, only: [from: 2]
-
   @recoverable_codes ~w(cancelled aborted network passkey_registration_failed
                         challenge_failed invalid_challenge expired used)
 
   alias Famichat.Accounts.FirstRun
-  alias Famichat.Accounts.User
   alias Famichat.Auth.Onboarding
   alias Famichat.Auth.Passkeys
-  alias Famichat.Repo
+  alias Famichat.Auth.Identity
 
   @impl true
   def mount(_params, _session, socket) do
@@ -100,29 +97,7 @@ defmodule FamichatWeb.AdminLive.SetupLive do
         # are in the ":issue_invite" step — passkey just registered but first
         # invite not yet generated. Resume that step instead of booting them
         # to /login (which was the P0 reconnect-redirect bug).
-        case Onboarding.fetch_admin_awaiting_first_invite() do
-          {:ok, user, family} ->
-            {:ok,
-             socket
-             |> setup_socket(:issue_invite)
-             |> assign(:admin_user_id, user.id)
-             |> assign(:family_id, family.id)
-             |> assign(:username, user.username)}
-
-          {:error, :not_found} ->
-            # Neither incomplete bootstrap nor awaiting invite. Determine whether
-            # this is a fresh install (count == 0) or a fully-bootstrapped instance.
-            count = Repo.one(from(u in User, select: count(u.id)))
-
-            if count == 0 do
-              {:ok, setup_socket(socket, :bootstrap)}
-            else
-              {:ok,
-               socket
-               |> setup_socket(:already_bootstrapped)
-               |> push_navigate(to: locale_path(socket, "/login"))}
-            end
-        end
+        mount_awaiting_invite_or_fresh(socket)
     end
   rescue
     e in [Ecto.ConstraintError, DBConnection.ConnectionError, Postgrex.Error] ->
@@ -137,6 +112,34 @@ defmodule FamichatWeb.AdminLive.SetupLive do
          :error_message,
          gettext("Something went wrong loading this page.")
        )}
+  end
+
+  defp mount_awaiting_invite_or_fresh(socket) do
+    case Onboarding.fetch_admin_awaiting_first_invite() do
+      {:ok, user, family} ->
+        {:ok,
+         socket
+         |> setup_socket(:issue_invite)
+         |> assign(:admin_user_id, user.id)
+         |> assign(:family_id, family.id)
+         |> assign(:username, user.username)}
+
+      {:error, :not_found} ->
+        # Neither incomplete bootstrap nor awaiting invite. Determine whether
+        # this is a fresh install (count == 0) or a fully-bootstrapped instance.
+        mount_fresh_or_bootstrapped(socket)
+    end
+  end
+
+  defp mount_fresh_or_bootstrapped(socket) do
+    if Identity.count_users() == 0 do
+      {:ok, setup_socket(socket, :bootstrap)}
+    else
+      {:ok,
+       socket
+       |> setup_socket(:already_bootstrapped)
+       |> push_navigate(to: locale_path(socket, "/login"))}
+    end
   end
 
   defp setup_socket(socket, step) do

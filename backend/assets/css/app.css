@@ -45,6 +45,26 @@
   gap: var(--grid-gutter);
 }
 
+* {
+  font-variation-settings:
+    "wght" var(--font-wght),
+    "wdth" var(--font-wdth);
+  font-feature-settings:
+    "fina" 1,
+    "kern" 1,
+    "liga" 1,
+    "onum" 1,
+    "zero" 1,
+    "ss05" 1,
+    "ss01" 1;
+  font-synthesis: none;
+
+  /* Optical spacing trim is off. The old lines here (`leading-trim: both` and
+     `text-box-trim: both`) were not valid CSS, so no browser applied them.
+     To turn the trim on, add `text-box-trim: trim-both` and check the layout. */
+  text-box-edge: cap alphabetic;
+}
+
 .col-span-12-children > * {
   grid-column: span 12;
 }
@@ -56,24 +76,17 @@ body {
   hanging-punctuation: allow-end last; /* Safari only */
 }
 
-* {
-  font-variation-settings: "wght" var(--font-wght), "wdth" var(--font-wdth);
-  font-feature-settings: "fina" 1, "kern" 1, "liga" 1, "onum" 1, "zero" 1,
-    "ss05" 1, "ss01" 1;
-  font-synthesis: none;
-  /* Optical spacing trim for improved line-height alignment with gap-based layouts */
-  leading-trim: both;
-  text-box-trim: both;
-  text-box-edge: cap alphabetic;
-}
-
 .dropcap {
   display: block;
   float: left;
   text-align: left;
   text-transform: uppercase;
   line-height: 0.7;
-  font-size: calc(3em + 2rem); /* em is # of lines, rem is # of line-height units between lines */
+  font-size: calc(
+    3em +
+    2rem
+  ); /* em is # of lines, rem is # of line-height units between lines */
+
   margin-top: 0.11em; /* magic unit, needs to be computed somehow */
   margin-right: var(--space-1xs);
   font-style: normal;
@@ -82,6 +95,7 @@ body {
 html[lang="ja"] * {
   line-height: var(--cjk-lh) !important;
 }
+
 @supports (text-justify: inter-character) {
   .text-justify {
     text-align: justify;

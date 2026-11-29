@@ -357,17 +357,18 @@ defmodule Famichat.Auth.Passkeys do
       }
 
       case Repo.insert(Passkey.changeset(%Passkey{}, attrs)) do
-        {:ok, passkey} ->
-          with {:ok, _user} <- maybe_activate_pending_user(user),
-               :ok <- finalize_challenge(challenge_ctx) do
-            emit_passkey_event(:register, %{user_id: user.id})
-            _ = Identity.sync_enrollment_requirement(user)
-            {:ok, passkey}
-          end
-
-        error ->
-          error
+        {:ok, passkey} -> complete_registration(passkey, user, challenge_ctx)
+        error -> error
       end
+    end
+  end
+
+  defp complete_registration(passkey, user, challenge_ctx) do
+    with {:ok, _user} <- maybe_activate_pending_user(user),
+         :ok <- finalize_challenge(challenge_ctx) do
+      emit_passkey_event(:register, %{user_id: user.id})
+      _ = Identity.sync_enrollment_requirement(user)
+      {:ok, passkey}
     end
   end
 
@@ -1044,21 +1045,19 @@ defmodule Famichat.Auth.Passkeys do
         {:error, :missing_field}
 
       value when is_binary(value) ->
-        # Browsers send base64url (uses - and _). Try url-safe first, then
-        # fall back to standard base64 for any server-generated values.
-        case Base.url_decode64(value, padding: false) do
-          {:ok, decoded} ->
-            {:ok, decoded}
-
-          :error ->
-            case Base.decode64(value, padding: false) do
-              {:ok, decoded} -> {:ok, decoded}
-              :error -> {:error, :invalid_field}
-            end
-        end
+        decode_base64_value(value)
 
       _ ->
         {:error, :invalid_field}
+    end
+  end
+
+  # Browsers send base64url (uses - and _). Try url-safe first, then fall
+  # back to standard base64 for any server-generated values.
+  defp decode_base64_value(value) do
+    with :error <- Base.url_decode64(value, padding: false),
+         :error <- Base.decode64(value, padding: false) do
+      {:error, :invalid_field}
     end
   end
 

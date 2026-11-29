@@ -1,18 +1,13 @@
 defmodule FamichatWeb.HomeLive do
   use FamichatWeb, :live_view
-  import Ecto.Query
   require Logger
 
   alias Famichat.Auth.{Identity, Sessions}
 
-  alias Famichat.Chat.{
-    Conversation,
-    ConversationParticipant
-  }
-
-  alias Famichat.Accounts.{FamilyContext, HouseholdMembership, User}
+  alias Famichat.Accounts.FamilyContext
   alias Famichat.Auth.Onboarding
-  alias Famichat.Repo
+  alias Famichat.Auth.Households
+  alias Famichat.Chat
 
   @impl true
   def mount(params, session, socket) do
@@ -142,7 +137,6 @@ defmodule FamichatWeb.HomeLive do
     assign(socket,
       channel_joined: false,
       conversation_type: nil,
-      current_message: "",
       user_id: user.id,
       device_id: device_id,
       test_username: nil,
@@ -181,32 +175,7 @@ defmodule FamichatWeb.HomeLive do
   defp ensure_token_valid(_), do: {:error, :missing_token}
 
   defp get_user_conversations(user_id, family_id) do
-    explicit_ids =
-      from p in ConversationParticipant,
-        join: c in Conversation,
-        on: c.id == p.conversation_id,
-        where: p.user_id == ^user_id and c.family_id == ^family_id,
-        select: p.conversation_id
-
-    implicit_ids =
-      from c in Conversation,
-        join: m in HouseholdMembership,
-        on: m.family_id == c.family_id,
-        where:
-          c.conversation_type == :family and
-            m.user_id == ^user_id and
-            c.family_id == ^family_id,
-        select: c.id
-
-    query =
-      from c in Conversation,
-        distinct: true,
-        where:
-          c.id in subquery(explicit_ids) or
-            c.id in subquery(implicit_ids),
-        order_by: [desc: c.inserted_at]
-
-    {:ok, Repo.all(query)}
+    {:ok, Chat.list_family_conversations(user_id, family_id)}
   rescue
     e in Ecto.QueryError ->
       Logger.error(
@@ -238,7 +207,6 @@ defmodule FamichatWeb.HomeLive do
        no_family: true,
        channel_joined: false,
        conversation_type: nil,
-       current_message: "",
        topic: nil,
        security_reason: nil,
        security_action: nil,
@@ -323,38 +291,49 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
+  # A page that still runs the old script (loaded before a deploy) pushes
+  # these two events. The text comes from the submitted form, never from a
+  # server copy of the input: that copy was the cause of dropped messages.
   @impl true
-  def handle_event("update-message", %{"value" => message}, socket) do
-    {:noreply, assign(socket, current_message: message)}
-  end
+  def handle_event("update-message", _params, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("send-message", _params, socket) do
-    message_body =
-      socket.assigns.current_message |> to_string() |> String.trim()
-
-    cond do
-      message_body == "" ->
-        {:noreply, socket}
-
-      socket.assigns.channel_joined ->
-        payload = %{
-          "body" => message_body,
-          "user_id" => socket.assigns.user_id
-        }
-
-        {:noreply,
-         socket
-         |> push_event("send_message", payload)
-         |> assign(current_message: "", error_message: nil)}
-
-      true ->
-        {:noreply,
-         assign(socket,
-           error_message: gettext("Still connecting. Try again in a moment.")
-         )}
+  def handle_event("send-message", %{"value" => text}, socket)
+      when is_binary(text) do
+    case String.trim(text) do
+      "" -> {:noreply, socket}
+      body -> {:noreply, push_event(socket, "send_message", %{"body" => body})}
     end
   end
+
+  def handle_event("send-message", _params, socket), do: {:noreply, socket}
+
+  # The browser hook asks for a fresh channel token when its connection
+  # dropped. The token lives for one minute, so a reconnect needs a new one.
+  @impl true
+  def handle_event("channel-token", _params, socket) do
+    case Sessions.issue_channel_token(
+           socket.assigns.user_id,
+           socket.assigns.device_id,
+           socket.id
+         ) do
+      {:ok, channel_token} ->
+        {:reply, %{channel_token: channel_token}, socket}
+
+      {:error, _reason} ->
+        {:reply, %{}, socket}
+    end
+  end
+
+  # The hook got the server's reply for a message this person sent. Fetch it
+  # from the log if the broadcast did not bring it.
+  @impl true
+  def handle_event("message_stored", %{"message_seq" => seq}, socket)
+      when is_integer(seq) do
+    {:noreply, catch_up_to(socket, seq)}
+  end
+
+  def handle_event("message_stored", _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_event("sign-out", _params, socket) do
@@ -439,23 +418,7 @@ defmodule FamichatWeb.HomeLive do
        |> assign(error_message: nil)
        |> put_system_notice("A message could not be displayed.")}
     else
-      received_message = %{
-        id: "msg-#{message_id}",
-        body: Map.get(payload, "body", ""),
-        timestamp:
-          case DateTime.from_iso8601(payload["timestamp"]) do
-            {:ok, datetime, _offset} -> datetime
-            _error -> DateTime.utc_now()
-          end,
-        outgoing: payload["user_id"] == socket.assigns.user_id,
-        system_message: false,
-        sender_name: sender_name_for_payload(payload, socket.assigns)
-      }
-
-      {:noreply,
-       socket
-       |> assign(last_seen_message_id: message_id)
-       |> stream_insert(:messages, received_message)}
+      {:noreply, show_received(socket, payload, message_id)}
     end
   end
 
@@ -638,39 +601,7 @@ defmodule FamichatWeb.HomeLive do
     if socket.assigns.conversation_id != nil do
       {:noreply, socket}
     else
-      user_id = socket.assigns.user_id
-      family_id = socket.assigns.active_family_id
-
-      case get_user_conversations(user_id, family_id) do
-        {:ok, [conversation | _]} ->
-          conv_type = Atom.to_string(conversation.conversation_type)
-          family_members = load_family_members(family_id, user_id)
-
-          page_title =
-            case family_members do
-              [other] -> other.username
-              _ -> socket.assigns.family && socket.assigns.family.name
-            end
-
-          result_socket =
-            socket
-            |> assign(
-              conversation_id: conversation.id,
-              conversation_type: conv_type,
-              show_welcome_prompt: false,
-              family_members: family_members
-            )
-            |> maybe_inject_welcome_message(conversation.id, user_id)
-            |> load_messages(conversation.id, user_id)
-            |> assign_page_metadata(page_title)
-
-          send(self(), :auto_connect)
-
-          {:noreply, result_socket}
-
-        _ ->
-          {:noreply, socket}
-      end
+      {:noreply, open_first_conversation(socket)}
     end
   end
 
@@ -684,7 +615,112 @@ defmodule FamichatWeb.HomeLive do
     {:noreply, socket}
   end
 
+  ## -- Order of shown messages -------------------------------------------------
+  #
+  # The page shows messages in `message_seq` order, which is the order of the
+  # conversation log. Broadcasts can arrive out of order (two people send at
+  # the same moment) or not at all (the connection dropped). So a broadcast is
+  # shown directly only when it is the next one in the log. In all other cases
+  # the page reads the missing part from the log.
+
+  defp show_received(socket, payload, message_id) do
+    last = last_seen_seq(socket)
+
+    case payload["message_seq"] do
+      seq when is_integer(seq) and seq == last + 1 ->
+        socket
+        |> assign(last_seen_message_id: seq)
+        |> stream_insert(:messages, %{
+          id: "msg-#{message_id}",
+          body: Map.get(payload, "body", ""),
+          timestamp: payload_timestamp(payload),
+          outgoing: payload["user_id"] == socket.assigns.user_id,
+          system_message: false,
+          sender_name: sender_name_for_payload(payload, socket.assigns),
+          client_message_id: payload["client_message_id"]
+        })
+
+      seq when is_integer(seq) and seq <= last ->
+        socket
+
+      seq when is_integer(seq) ->
+        catch_up_to(socket, seq)
+
+      _no_seq ->
+        sync_incremental_messages(
+          socket,
+          socket.assigns.conversation_id,
+          socket.assigns.user_id
+        )
+    end
+  end
+
+  defp catch_up_to(socket, seq) do
+    if seq > last_seen_seq(socket) do
+      sync_incremental_messages(
+        socket,
+        socket.assigns.conversation_id,
+        socket.assigns.user_id
+      )
+    else
+      socket
+    end
+  end
+
+  defp last_seen_seq(socket) do
+    case socket.assigns.last_seen_message_id do
+      seq when is_integer(seq) -> seq
+      _ -> 0
+    end
+  end
+
+  defp payload_timestamp(payload) do
+    with timestamp when is_binary(timestamp) <- payload["timestamp"],
+         {:ok, datetime, _offset} <- DateTime.from_iso8601(timestamp) do
+      datetime
+    else
+      _ -> DateTime.utc_now()
+    end
+  end
+
   ## -- Welcome message injection ---------------------------------------------
+
+  # Opens the user's first conversation when a new member makes one available.
+  defp open_first_conversation(socket) do
+    user_id = socket.assigns.user_id
+    family_id = socket.assigns.active_family_id
+
+    case get_user_conversations(user_id, family_id) do
+      {:ok, [conversation | _]} ->
+        conv_type = Atom.to_string(conversation.conversation_type)
+        family_members = load_family_members(family_id, user_id)
+
+        page_title =
+          case family_members do
+            [other] -> other.username
+            _ -> socket.assigns.family && socket.assigns.family.name
+          end
+
+        result_socket =
+          socket
+          |> assign(
+            conversation_id: conversation.id,
+            conversation_type: conv_type,
+            show_welcome_prompt: false,
+            family_members: family_members
+          )
+          |> maybe_inject_welcome_message(conversation.id, user_id)
+          |> load_messages(conversation.id, user_id)
+          |> assign_page_metadata(page_title)
+
+        send(self(), :auto_connect)
+
+        result_socket
+
+      _ ->
+        socket
+    end
+  end
 
   defp maybe_inject_welcome_message(socket, conversation_id, user_id) do
     case socket.assigns[:pending_welcome_message] do
@@ -718,13 +754,7 @@ defmodule FamichatWeb.HomeLive do
   ## -- Family data loading ---------------------------------------------------
 
   defp load_family_members(family_id, current_user_id) do
-    from(u in User,
-      join: m in HouseholdMembership,
-      on: m.user_id == u.id,
-      where: m.family_id == ^family_id and u.id != ^current_user_id,
-      select: %{id: u.id, username: u.username}
-    )
-    |> Repo.all()
+    Chat.list_other_family_members(family_id, current_user_id)
   rescue
     e ->
       Logger.error(
@@ -735,13 +765,7 @@ defmodule FamichatWeb.HomeLive do
   end
 
   defp load_is_admin(user_id, family_id) do
-    case Repo.get_by(HouseholdMembership,
-           user_id: user_id,
-           family_id: family_id
-         ) do
-      %{role: :admin} -> true
-      _ -> false
-    end
+    Households.member_role(family_id, user_id) == {:ok, :admin}
   end
 
   defp load_messages(socket, nil, _user_id) do
@@ -764,7 +788,8 @@ defmodule FamichatWeb.HomeLive do
               timestamp: msg.inserted_at,
               outgoing: msg.sender_id == user_id,
               system_message: false,
-              sender_name: sender_name_for_record(msg, user_id)
+              sender_name: sender_name_for_record(msg, user_id),
+              client_message_id: msg.client_message_id
             }
           end)
 
@@ -789,10 +814,10 @@ defmodule FamichatWeb.HomeLive do
            conversation_id,
            opts
          ) do
-      {:ok, %{messages: [], next_cursor: _next_cursor}} ->
+      {:ok, %{messages: []}} ->
         socket
 
-      {:ok, %{messages: messages, next_cursor: next_cursor}} ->
+      {:ok, %{messages: messages, next_cursor: next_cursor} = page} ->
         updated_socket =
           Enum.reduce(messages, socket, fn msg, acc ->
             stream_insert(acc, :messages, %{
@@ -801,19 +826,30 @@ defmodule FamichatWeb.HomeLive do
               timestamp: msg.inserted_at,
               outgoing: msg.sender_id == user_id,
               system_message: false,
-              sender_name: sender_name_for_record(msg, user_id)
+              sender_name: sender_name_for_record(msg, user_id),
+              client_message_id: msg.client_message_id
             })
           end)
 
-        assign(updated_socket,
-          last_seen_message_id:
-            next_cursor || socket.assigns.last_seen_message_id
-        )
+        updated_socket =
+          assign(updated_socket,
+            last_seen_message_id:
+              next_cursor || socket.assigns.last_seen_message_id
+          )
+
+        # More than one page was missed: read on until the end of the log.
+        if page.has_more and is_integer(next_cursor) do
+          sync_incremental_messages(updated_socket, conversation_id, user_id)
+        else
+          updated_socket
+        end
 
       {:error, _reason} ->
         socket
     end
   end
+
+  defp sync_incremental_messages(socket, _conversation_id, _user_id), do: socket
 
   defp put_system_notice(socket, body) do
     stream_insert(socket, :messages, %{
@@ -822,7 +858,8 @@ defmodule FamichatWeb.HomeLive do
       timestamp: DateTime.utc_now(),
       outgoing: false,
       system_message: true,
-      sender_name: "System"
+      sender_name: "System",
+      client_message_id: nil
     })
   end
 
