@@ -380,7 +380,8 @@ defmodule FamichatWeb.AuthController do
   def refresh_session(conn, %{
         "device_id" => device_id,
         "refresh_token" => refresh_token
-      }) do
+      })
+      when is_binary(device_id) and is_binary(refresh_token) do
     case Sessions.refresh_session(device_id, refresh_token) do
       {:ok, tokens} ->
         json(conn, tokens)

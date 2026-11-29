@@ -145,6 +145,85 @@ defmodule FamichatWeb.StableDeviceIdTest do
     end
   end
 
+  describe "refresh with a token that is not the current one" do
+    test "a reused token ends the session, keeps the device and its id",
+         %{conn: conn, user: user} do
+      {conn, first} = otp_sign_in(conn, user)
+      device_id = first["device_id"]
+
+      rotated =
+        build_conn()
+        |> post(~p"/api/v1/auth/sessions/refresh", %{
+          device_id: device_id,
+          refresh_token: first["refresh_token"]
+        })
+        |> json_response(200)
+
+      assert %{"error" => %{"code" => "invalid_refresh"}} =
+               build_conn()
+               |> post(~p"/api/v1/auth/sessions/refresh", %{
+                 device_id: device_id,
+                 refresh_token: first["refresh_token"]
+               })
+               |> json_response(401)
+
+      assert %UserDevice{revoked_at: nil, refresh_token_hash: nil} =
+               Repo.get_by!(UserDevice, device_id: device_id)
+
+      assert {:error, _} =
+               Sessions.verify_access_token(rotated["access_token"])
+
+      assert %{"error" => %{"code" => "invalid_refresh"}} =
+               build_conn()
+               |> post(~p"/api/v1/auth/sessions/refresh", %{
+                 device_id: device_id,
+                 refresh_token: rotated["refresh_token"]
+               })
+               |> json_response(401)
+
+      {_conn, again} = otp_sign_in(conn, user)
+      assert again["device_id"] == device_id
+    end
+
+    test "a value that is no token of the session changes nothing",
+         %{conn: conn, user: user} do
+      {_conn, session} = otp_sign_in(conn, user)
+      device_id = session["device_id"]
+
+      assert %{"error" => %{"code" => "invalid_refresh"}} =
+               build_conn()
+               |> post(~p"/api/v1/auth/sessions/refresh", %{
+                 device_id: device_id,
+                 refresh_token: "not-a-token-of-this-session"
+               })
+               |> json_response(401)
+
+      assert %UserDevice{revoked_at: nil} =
+               Repo.get_by!(UserDevice, device_id: device_id)
+
+      assert {:ok, %{device_id: ^device_id}} =
+               Sessions.verify_access_token(session["access_token"])
+
+      assert %{"refresh_token" => _} =
+               build_conn()
+               |> post(~p"/api/v1/auth/sessions/refresh", %{
+                 device_id: device_id,
+                 refresh_token: session["refresh_token"]
+               })
+               |> json_response(200)
+    end
+
+    test "null values are refused, not a server error", %{conn: conn} do
+      assert %{"error" => %{"code" => "invalid_parameters"}} =
+               conn
+               |> post(~p"/api/v1/auth/sessions/refresh", %{
+                 device_id: nil,
+                 refresh_token: nil
+               })
+               |> json_response(400)
+    end
+  end
+
   describe "the three sign-in routes" do
     test "passkey register, passkey assert and OTP verify share one device id",
          %{conn: conn, user: user} do
