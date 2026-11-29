@@ -288,7 +288,6 @@ defmodule Famichat.Chat do
     to: ConversationService
 
   alias Famichat.Chat.Conversation
-  alias Famichat.Chat.ConversationSecurityKeyPackagePolicy
   alias Famichat.Chat.ConversationSecurityRecoveryLifecycle
   alias Famichat.Chat.ConversationSecurityRevocationLifecycle
   alias Famichat.Chat.ConversationVisibilityService
@@ -346,47 +345,6 @@ defmodule Famichat.Chat do
         ]
   def list_visible_conversations(user_id, opts \\ []) do
     ConversationVisibilityService.list_visible_conversations(user_id, opts)
-  end
-
-  @doc """
-  Ensures durable key-package inventory exists for the client identity and replenishes if below threshold.
-  """
-  @spec ensure_conversation_security_key_packages(String.t(), keyword()) ::
-          {:ok, map()} | {:error, atom(), map()}
-  def ensure_conversation_security_key_packages(client_id, opts \\ []) do
-    ConversationSecurityKeyPackagePolicy.ensure_inventory(client_id, opts)
-  end
-
-  @doc """
-  Consumes one key package for the client identity and enforces replenish policy.
-  """
-  @spec consume_conversation_security_key_package(String.t(), keyword()) ::
-          {:ok, map()} | {:error, atom(), map()}
-  def consume_conversation_security_key_package(client_id, opts \\ []) do
-    ConversationSecurityKeyPackagePolicy.consume_key_package(client_id, opts)
-  end
-
-  @doc """
-  Rotates stale key packages for one client identity.
-  """
-  @spec rotate_stale_conversation_security_key_package_inventory(
-          String.t(),
-          keyword()
-        ) :: {:ok, map()} | {:error, atom(), map()}
-  def rotate_stale_conversation_security_key_package_inventory(
-        client_id,
-        opts \\ []
-      ) do
-    ConversationSecurityKeyPackagePolicy.rotate_stale_inventory(client_id, opts)
-  end
-
-  @doc """
-  Rotates stale key packages across client identities using policy defaults.
-  """
-  @spec rotate_stale_conversation_security_key_package_inventories(keyword()) ::
-          {:ok, map()} | {:error, atom(), map()}
-  def rotate_stale_conversation_security_key_package_inventories(opts \\ []) do
-    ConversationSecurityKeyPackagePolicy.rotate_stale_inventories(opts)
   end
 
   @doc """
