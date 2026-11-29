@@ -15,9 +15,9 @@ jobs:
     env:
       RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
     outputs:
-      release_created: ${{ steps.release.outputs.release_created || steps.release_skip.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name || steps.release_skip.outputs.tag_name }}
-      prerelease: ${{ steps.release.outputs.prerelease || steps.release_skip.outputs.prerelease }}
+      release_created: ${{ steps.release.outputs['backend--release_created'] || steps.release_skip.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs['backend--tag_name'] || steps.release_skip.outputs.tag_name }}
+      prerelease: ${{ steps.release.outputs['backend--prerelease'] || steps.release_skip.outputs.prerelease }}
     steps:
       - name: Skip when release token is unavailable
         if: ${{ env.RELEASE_PLEASE_TOKEN == '' }}
@@ -28,20 +28,13 @@ jobs:
           echo "tag_name=" >> "${GITHUB_OUTPUT}"
           echo "prerelease=" >> "${GITHUB_OUTPUT}"
 
-      - uses: google-github-actions/release-please-action@v3
+      # Settings live in release-please-config.json and
+      # .release-please-manifest.json at the repository root.
+      - uses: googleapis/release-please-action@v5
         if: ${{ env.RELEASE_PLEASE_TOKEN != '' }}
         id: release
         with:
-          release-type: elixir
-          package-name: zane-riley-famichat
-          version-file: "backend/mix.exs"
-          prerelease: true
           token: ${{ env.RELEASE_PLEASE_TOKEN }}
-          changelog-types: '[
-            {"type":"feat","section":"Features","hidden":false},
-            {"type":"fix","section":"Bug Fixes","hidden":false},
-            {"type":"docs","section":"Documentation","hidden":false},
-            {"type":"chore","section":"Miscellaneous","hidden":false}]'
 
   build-and-push:
     needs: release-please

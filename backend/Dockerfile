@@ -13,17 +13,20 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential \
   && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man \
   && apt-get clean \
-  # Node 25+ images no longer ship Yarn, so install Yarn classic explicitly
-  && npm install -g yarn@1.22.22 \
   # Update node user and group IDs and set ownership
   && groupmod -g "${GID}" node && usermod -u "${UID}" -g "${GID}" node \
   && mkdir -p /node_modules && chown node:node -R /node_modules /app
 
+# Install JS dependencies into /node_modules, outside /app, so the compose
+# bind mount (.:/app) can't hide them. Node, esbuild and Tailwind resolve
+# packages by walking up from /app/assets, which reaches /node_modules.
+COPY --chown=node:node assets/package.json assets/package-lock.json /
+
 USER node
 
-# Copy package.json and yarn files and install dependencies
-COPY --chown=node:node assets/package.json assets/*yarn* ./
-RUN yarn install && yarn cache clean
+WORKDIR /
+RUN npm ci --no-audit --no-fund && npm cache clean --force
+WORKDIR /app/assets
 
 ARG NODE_ENV="production"
 ENV NODE_ENV="${NODE_ENV}" \
@@ -35,7 +38,7 @@ COPY --chown=node:node . ..
 
 # Conditionally build assets based on NODE_ENV
 RUN if [ "${NODE_ENV}" != "development" ]; then \
-  /app/run yarn:build:js && /app/run yarn:build:css; else mkdir -p /app/priv/static; fi
+  /app/run npm:build:js && /app/run npm:build:css; else mkdir -p /app/priv/static; fi
 
 ###############################################################################
 

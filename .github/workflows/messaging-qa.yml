@@ -90,6 +90,23 @@ jobs:
           jq '{run_id, outcome, critical_failures, blocked_failures, global_failures}' \
             "${report}"
 
+      - name: Show fast QA evidence on failure
+        if: failure()
+        run: |
+          dir=".tmp/_qa_messaging/${QA_RUN_ID}"
+          if [ -d "${dir}" ]; then
+            ls -la "${dir}"
+            for f in "${dir}"/*; do
+              [ -f "${f}" ] || continue
+              echo "::group::${f}"
+              tail -n 80 "${f}"
+              echo "::endgroup::"
+            done
+          fi
+          echo "::group::web container logs"
+          (cd backend && docker compose logs --no-color --tail 200 web) || true
+          echo "::endgroup::"
+
       - name: Upload fast QA artifacts
         if: always()
         uses: actions/upload-artifact@v7
@@ -158,6 +175,23 @@ jobs:
           fi
           jq '{run_id, outcome, canonical_flow, canonical_flow_coverage, recovery_rejoin_contract, critical_failures, blocked_failures, global_failures}' \
             "${report}"
+
+      - name: Show deep QA evidence on failure
+        if: failure()
+        run: |
+          dir=".tmp/_qa_messaging/${QA_RUN_ID}"
+          if [ -d "${dir}" ]; then
+            ls -la "${dir}"
+            for f in "${dir}"/*; do
+              [ -f "${f}" ] || continue
+              echo "::group::${f}"
+              tail -n 80 "${f}"
+              echo "::endgroup::"
+            done
+          fi
+          echo "::group::web container logs"
+          (cd backend && docker compose logs --no-color --tail 200 web) || true
+          echo "::endgroup::"
 
       - name: Upload deep QA artifacts
         if: always()

@@ -19,7 +19,7 @@ jobs:
           fetch-depth: 0 # Fetch all history for deep scan
 
       - name: "Run Gitleaks scan"
-        uses: "gitleaks/gitleaks-action@v2"
+        uses: "gitleaks/gitleaks-action@v3"
         env:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
           # Optional: Gitleaks config file path, if you have one
