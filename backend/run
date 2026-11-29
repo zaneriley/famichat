@@ -2769,7 +2769,8 @@ function _qa_messaging_run {
 
   if [[ "${mode}" == "deep" ]]; then
     coverage_status="PASS"
-    if ! elixir:test:coverage test/famichat_web/integration/canonical_messaging_flow_test.exs \
+    if ! elixir:test:coverage \
+      test/famichat_web/integration/canonical_messaging_flow_test.exs \
       > "${output_root}/canonical_flow_coverage.txt" 2>&1; then
       coverage_status="FAIL"
     fi
@@ -2831,7 +2832,7 @@ function _qa_messaging_run {
 
   # ---------------------------------------------------------------------------
   # G2 — Coverage snapshot gate
-  # Parses [TOTAL] line from canonical_flow_coverage.txt produced by
+  # Parses the Total row from canonical_flow_coverage.txt produced by
   # elixir:test:coverage during deep runs. Gate passes when >= 80.0%.
   # In fast/non-deep runs the coverage file is absent; gate is SKIP.
   # ---------------------------------------------------------------------------
@@ -2840,8 +2841,10 @@ function _qa_messaging_run {
 
   if [[ -f "${output_root}/canonical_flow_coverage.txt" ]]; then
     local _raw_pct
-    _raw_pct=$(grep '^\[TOTAL\]' "${output_root}/canonical_flow_coverage.txt" \
-      | grep -oP '[0-9]+\.[0-9]+' | head -1 || true)
+    # mix test --cover prints a "  61.54% | Total" summary row.
+    _raw_pct=$(grep -E '\|[[:space:]]*Total[[:space:]]*$' \
+      "${output_root}/canonical_flow_coverage.txt" \
+      | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
     if [[ -n "${_raw_pct}" ]]; then
       coverage_snapshot_pct="${_raw_pct}"
       coverage_snapshot_gate=$(awk "BEGIN { print (${_raw_pct} >= 80.0) ? \"PASS\" : \"FAIL\" }")
@@ -3311,38 +3314,8 @@ function qa:messaging:deep {
 }
 
 function elixir:test:coverage {
-  echo "GITHUB_EVENT_PATH: $GITHUB_EVENT_PATH"
-  
-  if [ -z "$GITHUB_EVENT_PATH" ]; then
-    echo "Running coverage locally without GitHub Actions environment"
-    _dc -e "MIX_ENV=test" web mix coveralls "${@}"
-  else
-    echo "Running coverage in GitHub Actions environment"
-    
-    if [ -z "$COVERALLS_REPO_TOKEN" ]; then
-      echo "Error: COVERALLS_REPO_TOKEN is not set"
-      exit 1
-    fi
-
-    BRANCH=${GITHUB_REF#refs/heads/}
-    SHA=$GITHUB_SHA
-    COMMITTER=$GITHUB_ACTOR
-
-    _dc -e "MIX_ENV=test" \
-       -e "GITHUB_TOKEN=${GITHUB_TOKEN}" \
-       web mix coveralls.post \
-         --token "$COVERALLS_REPO_TOKEN" \
-         --branch "$BRANCH" \
-         --sha "$SHA" \
-         --committer "$COMMITTER" \
-         --name "GitHub Actions" \
-         "${@}"
-  fi
-}
-
-function elixir:test:coverage:details {
-  # Get test coverage details
-  _dc -e "MIX_ENV=test" web mix coveralls.detail "${@}"
+  # Coverage with the built-in cover tool (excoveralls was removed in 8fd6ead).
+  _dc -e "MIX_ENV=test" web mix test --cover "${@}"
 }
 
 function elixir:static-analysis {
@@ -3611,32 +3584,32 @@ function js:test:ui {
   _dc js npx vitest --ui
 }
 
-function yarn:add {
-  # Install a JS package
-  _build_run_down js yarn add "$@"
+function npm:add {
+  # Install a JS package and update package-lock.json
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm install "$@" && cp /package.json /package-lock.json /app/assets/' _ "$@"
 }
 
-function yarn:install {
-  # Install yarn dependencies and write lock file
-  _build_run_down js yarn install
+function npm:install {
+  # Install JS dependencies and refresh package-lock.json
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm install && cp /package-lock.json /app/assets/'
 }
 
-function yarn:upgrade {
-  # Update a JS package
-  _build_run_down js yarn upgrade "$@"
+function npm:update {
+  # Update JS packages within their semver ranges
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm update "$@" && cp /package.json /package-lock.json /app/assets/' _ "$@"
 }
 
-function yarn:remove {
-  # Install yarn dependencies and write lock file
-  _build_run_down js yarn remove "$@"
+function npm:remove {
+  # Remove a JS package and update package-lock.json
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm uninstall "$@" && cp /package.json /package-lock.json /app/assets/' _ "$@"
 }
 
-function yarn:outdated {
+function npm:outdated {
   # List any installed packages that are outdated
-  _dc js yarn outdated
+  _dc js bash -c 'cd / && npm outdated'
 }
 
-function yarn:build:js {
+function npm:build:js {
   # Build JS assets, this is meant to be run from within the assets container
   mkdir -p ../priv/static/js
   node esbuild.config.mjs
@@ -3646,7 +3619,7 @@ function yarn:build:js {
 # CSS
 # -----------------------------------------------------------------------------
 
-function yarn:build:css {
+function npm:build:css {
   # Build CSS assets, this is meant to be run from within the assets container
   local args=()
 
@@ -3676,7 +3649,7 @@ function css:lint:check {
 
 function assets:font-metrics {
   # Run the 'assets:font-metrics' script within the js container
-  _dc js yarn assets:font-metrics
+  _dc js npm run assets:font-metrics
 }
 
 # -----------------------------------------------------------------------------
@@ -3766,6 +3739,40 @@ function db:backup {
   fi
 }
 
+function db:restore {
+  # Load a SQL dump from ./.backups/ into an empty database. Use it for a
+  # Postgres major upgrade: run db:backup on the old version, switch versions,
+  # start only postgres (docker compose up -d postgres) so the new volume is
+  # empty, run db:restore with that file, then start the rest of the stack.
+  #
+  # Usage: ./run db:restore ./.backups/backup-YYYYMMDD-HHMMSS.sql
+
+  local backup_file="${1:-}"
+  if [[ -z "${backup_file}" || ! -f "${backup_file}" ]]; then
+    echo "db:restore: pass the path to a .sql file from db:backup" >&2
+    return 1
+  fi
+
+  if ! docker compose ps postgres 2>/dev/null | grep -qE "running|Up"; then
+    echo "db:restore: postgres is not running. Start it with: docker compose up -d postgres" >&2
+    return 1
+  fi
+
+  local pg_user pg_db pg_password
+  pg_user="$(grep -E '^(export )?POSTGRES_USER=' .env 2>/dev/null \
+    | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
+  pg_db="$(grep -E '^(export )?POSTGRES_DB=' .env 2>/dev/null \
+    | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
+  pg_password="$(grep -E '^(export )?POSTGRES_PASSWORD=' .env 2>/dev/null \
+    | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
+  pg_user="${pg_user:-famichat}"
+  pg_db="${pg_db:-${pg_user}}"
+
+  echo "Restoring ${backup_file} into '${pg_db}'..."
+  docker compose exec -T -e PGPASSWORD="${pg_password}" postgres \
+    psql -v ON_ERROR_STOP=1 -U "${pg_user}" "${pg_db}" < "${backup_file}"
+}
+
 function db:reset {
   # Nuke the postgres volume and re-run migrations. No Docker rebuild needed.
   # A backup is saved to ./.backups/ automatically before deletion if postgres is reachable.
@@ -3787,7 +3794,7 @@ function db:reset {
   project_name="$(grep -E '^(export )?COMPOSE_PROJECT_NAME=' .env 2>/dev/null \
     | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
   project_name="${project_name:-$(basename "$(pwd)")}"
-  local volume_name="${project_name}_postgres"
+  local volume_name="${project_name}_postgres18"
 
   if ! "${force}"; then
     printf '\nThis will permanently delete all data in '\''%s'\'' and start fresh.\n' "${volume_name}"

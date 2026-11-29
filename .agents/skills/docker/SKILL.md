@@ -3,14 +3,14 @@ name: docker
 description: >
   Docker-based development environment rules. Use when running backend commands,
   building assets, or troubleshooting container issues. All commands must go
-  through the ./run script — never run mix, yarn, or npm directly on the host.
+  through the ./run script — never run mix or npm directly on the host.
 ---
 
 # Docker Environment Rules
 
 ## Core Rule
 
-All operations must go through the project's `./run` script. Direct `mix`, `yarn`,
+All operations must go through the project's `./run` script. Direct `mix`,
 or `npm` commands on the host will fail or have unexpected effects.
 
 ## Command Mapping
@@ -21,14 +21,14 @@ or `npm` commands on the host will fail or have unexpected effects.
 | `mix format` | `./run elixir:format` |
 | `mix assets.deploy` | `./run mix assets.deploy` |
 | `npm install` | Use ./run equivalent |
-| `yarn build` | `./run yarn:build:css` or `./run yarn:build:js` |
+| `npm run build` | `./run npm:build:css` or `./run npm:build:js` |
 
 ## Troubleshooting Assets
 
 ### CSS/Tailwind Issues
 
 When utilities are missing:
-- Never edit Tailwind config directly — use `./run yarn:build:css`
+- Never edit Tailwind config directly — use `./run npm:build:css`
 - Full CSS rebuild: `./run mix assets.deploy`
 - Font issues: `./run assets:font-metrics`
 

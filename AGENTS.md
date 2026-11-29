@@ -135,7 +135,7 @@ These docs form the project's constraint system. Agents must read them before ma
 
 **Location:** `backend/run` — all commands run from `backend/` directory.
 
-The app runs in Docker. **Never run `mix`, `cargo`, `psql`, or `yarn` directly on the host.** Everything goes through `./run`, which dispatches to `docker compose exec web <command>`.
+The app runs in Docker. **Never run `mix`, `cargo`, `psql`, or `npm` directly on the host.** Everything goes through `./run`, which dispatches to `docker compose exec web <command>`.
 
 ### How it works
 
