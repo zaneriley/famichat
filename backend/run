@@ -2769,7 +2769,8 @@ function _qa_messaging_run {
 
   if [[ "${mode}" == "deep" ]]; then
     coverage_status="PASS"
-    if ! elixir:test:coverage test/famichat_web/integration/canonical_messaging_flow_test.exs \
+    if ! elixir:test:coverage \
+      test/famichat_web/integration/canonical_messaging_flow_test.exs \
       > "${output_root}/canonical_flow_coverage.txt" 2>&1; then
       coverage_status="FAIL"
     fi
@@ -2831,7 +2832,7 @@ function _qa_messaging_run {
 
   # ---------------------------------------------------------------------------
   # G2 — Coverage snapshot gate
-  # Parses [TOTAL] line from canonical_flow_coverage.txt produced by
+  # Parses the Total row from canonical_flow_coverage.txt produced by
   # elixir:test:coverage during deep runs. Gate passes when >= 80.0%.
   # In fast/non-deep runs the coverage file is absent; gate is SKIP.
   # ---------------------------------------------------------------------------
@@ -2840,8 +2841,10 @@ function _qa_messaging_run {
 
   if [[ -f "${output_root}/canonical_flow_coverage.txt" ]]; then
     local _raw_pct
-    _raw_pct=$(grep '^\[TOTAL\]' "${output_root}/canonical_flow_coverage.txt" \
-      | grep -oP '[0-9]+\.[0-9]+' | head -1 || true)
+    # mix test --cover prints a "  61.54% | Total" summary row.
+    _raw_pct=$(grep -E '\|[[:space:]]*Total[[:space:]]*$' \
+      "${output_root}/canonical_flow_coverage.txt" \
+      | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
     if [[ -n "${_raw_pct}" ]]; then
       coverage_snapshot_pct="${_raw_pct}"
       coverage_snapshot_gate=$(awk "BEGIN { print (${_raw_pct} >= 80.0) ? \"PASS\" : \"FAIL\" }")
@@ -3311,38 +3314,8 @@ function qa:messaging:deep {
 }
 
 function elixir:test:coverage {
-  echo "GITHUB_EVENT_PATH: $GITHUB_EVENT_PATH"
-  
-  if [ -z "$GITHUB_EVENT_PATH" ]; then
-    echo "Running coverage locally without GitHub Actions environment"
-    _dc -e "MIX_ENV=test" web mix coveralls "${@}"
-  else
-    echo "Running coverage in GitHub Actions environment"
-    
-    if [ -z "$COVERALLS_REPO_TOKEN" ]; then
-      echo "Error: COVERALLS_REPO_TOKEN is not set"
-      exit 1
-    fi
-
-    BRANCH=${GITHUB_REF#refs/heads/}
-    SHA=$GITHUB_SHA
-    COMMITTER=$GITHUB_ACTOR
-
-    _dc -e "MIX_ENV=test" \
-       -e "GITHUB_TOKEN=${GITHUB_TOKEN}" \
-       web mix coveralls.post \
-         --token "$COVERALLS_REPO_TOKEN" \
-         --branch "$BRANCH" \
-         --sha "$SHA" \
-         --committer "$COMMITTER" \
-         --name "GitHub Actions" \
-         "${@}"
-  fi
-}
-
-function elixir:test:coverage:details {
-  # Get test coverage details
-  _dc -e "MIX_ENV=test" web mix coveralls.detail "${@}"
+  # Coverage with the built-in cover tool (excoveralls was removed in 8fd6ead).
+  _dc -e "MIX_ENV=test" web mix test --cover "${@}"
 }
 
 function elixir:static-analysis {
