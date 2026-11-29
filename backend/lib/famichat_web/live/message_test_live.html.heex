@@ -146,7 +146,7 @@
           >
           </div>
         </div>
-        <p class="flex-grow text-2xs color-deemphasized flex items-center text-[#ae8c59]">
+        <p class="grow text-2xs color-deemphasized flex items-center text-[#ae8c59]">
           <%= if @channel_joined do %>
             <Heroicons.signal solid class="h-md w-md mr-1xs text-[#45bd7f]" />
             <span class="font-medium">Connected to: {@topic}</span>
@@ -177,7 +177,7 @@
                 <select
                   id="conversation-type"
                   name="value"
-                  class="ml-2 rounded-2xl border-2 border-[#cea569] px-3 py-2 bg-[#fdf6e3] text-[#5c5c3d] focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-none ac-card"
+                  class="ml-2 rounded-2xl border-2 border-[#cea569] px-3 py-2 bg-[#fdf6e3] text-[#5c5c3d] focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden ac-card"
                   data-channel-joined={@channel_joined}
                 >
                   <option value="self" selected={@conversation_type == "self"}>
@@ -207,7 +207,7 @@
               <input
                 type="text"
                 id="conversation-id"
-                class="ml-2 rounded-2xl border-2 border-[#cea569] px-3 py-2 bg-[#fdf6e3] text-[#5c5c3d] focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-none w-full max-w-xs ac-card"
+                class="ml-2 rounded-2xl border-2 border-[#cea569] px-3 py-2 bg-[#fdf6e3] text-[#5c5c3d] focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden w-full max-w-xs ac-card"
                 value={@conversation_id}
                 phx-blur="update-conversation-id"
                 disabled={@conversation_type == "self"}
@@ -244,7 +244,7 @@
         <!-- Messages Container -->
         <div
           id="messages-container"
-          class="rounded-3xl p-md border-2 border-[#cea569] bg-[#fdf6e3] flex-grow overflow-y-auto mb-3 ac-card"
+          class="rounded-3xl p-md border-2 border-[#cea569] bg-[#fdf6e3] grow overflow-y-auto mb-3 ac-card"
           style="max-height: calc(100vh - 320px);"
         >
           <%= if Enum.empty?(@messages) do %>
@@ -269,7 +269,7 @@
                   id={"message-#{message_id(message)}"}
                   class="p-4 rounded-3xl bg-[#f9e8b3] border-2 border-[#cea569] ac-message-bubble ml-2"
                 >
-                  <div class="flex-grow">
+                  <div class="grow">
                     <p class="text-[#ae8c59] text-xs mb-1 font-medium">
                       {Calendar.strftime(message.timestamp, "%H:%M:%S")}
                       <%= if Map.get(message, :encrypted, false) do %>
@@ -288,10 +288,10 @@
         <!-- Encryption Options -->
         <div class="mb-3">
           <details class="group bg-[#f9e8b3] rounded-2xl border-2 border-[#cea569] overflow-hidden ac-card">
-            <summary class="flex items-center p-md cursor-pointer hover:bg-[#f7e1a2] focus:outline-none transition-colors">
+            <summary class="flex items-center p-md cursor-pointer hover:bg-[#f7e1a2] focus:outline-hidden transition-colors">
               <Heroicons.lock_closed
                 solid
-                class="h-md w-md text-[#825d29] bg-[#f1c97a] h-6 w-6 rounded-full flex items-center justify-center mr-1xs shadow-sm"
+                class="h-md w-md text-[#825d29] bg-[#f1c97a] h-6 w-6 rounded-full flex items-center justify-center mr-1xs shadow-xs"
               />
               <.typography
                 tag="span"
@@ -327,7 +327,7 @@
                   <input
                     type="text"
                     id="key-id"
-                    class="w-full rounded-xl border-2 border-[#cea569] p-md bg-[#fdf6e3] text-[#5c5c3d] shadow-sm focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-none disabled:opacity-50 disabled:bg-[#f0ecd8]"
+                    class="w-full rounded-xl border-2 border-[#cea569] p-md bg-[#fdf6e3] text-[#5c5c3d] shadow-xs focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden disabled:opacity-50 disabled:bg-[#f0ecd8]"
                     value={@key_id}
                     disabled={!@encryption_enabled}
                     phx-blur="update-key-id"
@@ -340,7 +340,7 @@
                   <input
                     type="text"
                     id="version-tag"
-                    class="w-full rounded-xl border-2 border-[#cea569] p-md bg-[#fdf6e3] text-[#5c5c3d] shadow-sm focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-none disabled:opacity-50 disabled:bg-[#f0ecd8]"
+                    class="w-full rounded-xl border-2 border-[#cea569] p-md bg-[#fdf6e3] text-[#5c5c3d] shadow-xs focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden disabled:opacity-50 disabled:bg-[#f0ecd8]"
                     value={@version_tag}
                     disabled={!@encryption_enabled}
                     phx-blur="update-version-tag"
@@ -353,11 +353,11 @@
         </div>
         <!-- Message Input -->
         <div class="mb-md p-md bg-[#f9e8b3] rounded-3xl border-2 border-[#cea569] flex items-end gap-md ac-card">
-          <div class="flex-grow relative">
+          <div class="grow relative">
             <textarea
               id="message-input"
               placeholder="What's on your mind? 💭"
-              class="w-full rounded-2xl border-2 border-[#cea569] p-3 pr-10 bg-[#fdf6e3] text-[#5c5c3d] min-h-[42px] max-h-md2 resize-y focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-none disabled:opacity-50 disabled:bg-[#f0ecd8] transition-all ac-card"
+              class="w-full rounded-2xl border-2 border-[#cea569] p-3 pr-10 bg-[#fdf6e3] text-[#5c5c3d] min-h-[42px] max-h-md2 resize-y focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden disabled:opacity-50 disabled:bg-[#f0ecd8] transition-all ac-card"
               value={@current_message}
               disabled={!@channel_joined}
               phx-keyup="update-message"
@@ -416,20 +416,20 @@
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <span class="text-xs text-[#ae8c59]">Key ID:</span>
-                <div class="bg-[#f1f0e4] px-2 py-1 rounded text-sm font-mono overflow-x-auto">
+                <div class="bg-[#f1f0e4] px-2 py-1 rounded-sm text-sm font-mono overflow-x-auto">
                   {@key_id || "N/A"}
                 </div>
               </div>
               <div>
                 <span class="text-xs text-[#ae8c59]">Version Tag:</span>
-                <div class="bg-[#f1f0e4] px-2 py-1 rounded text-sm font-mono overflow-x-auto">
+                <div class="bg-[#f1f0e4] px-2 py-1 rounded-sm text-sm font-mono overflow-x-auto">
                   {@version_tag || "N/A"}
                 </div>
               </div>
             </div>
             <div class="mt-2">
               <span class="text-xs text-[#ae8c59]">Encryption Algorithm:</span>
-              <div class="bg-[#f1f0e4] px-2 py-1 rounded text-sm font-mono">
+              <div class="bg-[#f1f0e4] px-2 py-1 rounded-sm text-sm font-mono">
                 AES-256-GCM
               </div>
             </div>

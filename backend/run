@@ -3650,12 +3650,13 @@ function yarn:build:css {
   if [ "${NODE_ENV:-}" == "production" ]; then
     args=(--minify)
   else
-    args=(--watch)
+    # "always" keeps the Tailwind v4 watcher alive without a TTY (compose)
+    args=(--watch=always)
   fi
 
-  # Added --output=standalone to disable PurgeCSS and include all Tailwind classes
+  # Sources, safelist and the JS config are declared in css/app.css
   mkdir -p ../priv/static/css
-  tailwindcss --postcss --output=standalone -i css/app.css -o ../priv/static/css/app.css "${args[@]}"
+  tailwindcss -i css/app.css -o ../priv/static/css/app.css "${args[@]}"
 }
 
 function css:lint {
