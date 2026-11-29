@@ -4,6 +4,8 @@ Resolved decisions and explicitly rejected items. Reference document — answers
 
 ---
 
+> **Note (2026-11-29):** [ADR 013](decisions/013-server-is-an-mls-delivery-service.md) changed the direction. The Svelte single-page application plan (ADR 012) is dropped. Entries below that mention the SPA, Capacitor, or wasm-pack record history. They are not current decisions. Dated notes under an entry say what changed.
+
 ## Resolved decisions
 
 - [x] Decide: commit to local-first persistent storage as SPA default before scaffold — DECIDED: persistent IndexedDB with encryption-at-rest; ephemeral makes search/previews/offline impossible → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | P0-dogfood | agent:consensus
@@ -21,9 +23,12 @@ Resolved decisions and explicitly rejected items. Reference document — answers
 - [x] Decide: remove `cache: disabled: true` entirely from prod.exs, not decouple rate limiting — RESOLVED: `Famichat.Cache` is only backing auth rate limiting, so preserving the dead flag adds coupling without user value → .tmp/2026-03-10-delivery-and-deployment/round-1/consensus.md | agent:consensus
 - [x] Decide: should `./run setup` prompt for optional customizations or keep minimal? — RESOLVED: no new surface; warm errors in runtime.exs only for L1; wizard/check-config deferred to P2 → .tmp/2026-03-11-config-ux/round-1/consensus.md | agent:consensus
 - [x] Decide: encrypt message bodies at rest in IndexedDB — DECIDED: AES-256-GCM, same wrapping key infra as MLS state → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
+  - **Note (2026-11-29):** Version 1 does not encrypt the browser store. Encryption of the store returns later with a key derived from a passkey. See the "Deferred" list in [ADR 013](decisions/013-server-is-an-mls-delivery-service.md).
 - [x] Decide: cold-start key access model — DECIDED: instant open (persistent CryptoKey); optional passkey/biometric as wishlist → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
 - [x] Decide: server-side ciphertext retention — DECIDED: short (30 days / all-device ACK); local store is canonical → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
+  - **Note (2026-11-29):** Version 1 has no log retention rule. Log retention is deferred in ADR 013.
 - [x] Decide: recovery phrase model — DECIDED: 12-word phrase for L3; social recovery (1-2 family members) as wishlist for L4+ → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
+  - **Note (2026-11-29):** Version 1 has no recovery phrase. The recovery phrase and a per-person key are deferred in ADR 013.
 - [x] Decide: move `Famichat.Chat.Family` schema to `Famichat.Accounts`? — RESOLVED: no; Family stays in Chat for L1; adding Accounts→Chat dep creates a cycle; FamilyContext cross-boundary reach is documented and accepted → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
 - [x] Decide: enforce `Famichat.Auth` facade or accept direct sub-module access? — RESOLVED: accept direct sub-module access; facade has zero callers; 8 Auth sub-boundaries work as independent top-level boundaries → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
 - [x] Decide: Capacitor 7 or 8 — RESOLVED: Capacitor 7 per ADR 012; SPM plugin support confirmed → .tmp/2026-03-20-spa-readiness/round-1/consensus.md | agent:spa-readiness

@@ -15,12 +15,8 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
   @endpoint FamichatWeb.Endpoint
 
   setup do
-    previous_enforcement = Application.get_env(:famichat, :mls_enforcement)
-
     previous_rate_limiter_config =
       Application.get_env(:famichat, MessageRateLimiter)
-
-    Application.put_env(:famichat, :mls_enforcement, false)
 
     Application.put_env(:famichat, MessageRateLimiter,
       windows: [
@@ -45,7 +41,6 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     on_exit(fn ->
       MessageRateLimiter.reset_for_test()
       restore_env(MessageRateLimiter, previous_rate_limiter_config)
-      restore_env(:mls_enforcement, previous_enforcement)
     end)
 
     family = ChatFixtures.family_fixture()
@@ -173,11 +168,6 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     subscribe_to_send_ms = t3 - t2
     send_to_receive_ms = t4 - t3
 
-    # MLS is disabled in tests (mls_enforcement: false); record near-zero cost.
-    # The snapshot persist is included in the send phase (HTTP 201 means persisted).
-    mls_encrypt_ms = 0
-    snapshot_persist_ms = subscribe_to_send_ms
-
     total_ms = t4 - t0
 
     timing_json =
@@ -185,8 +175,6 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
         auth_to_subscribe_ms: auth_to_subscribe_ms,
         subscribe_to_send_ms: subscribe_to_send_ms,
         send_to_receive_ms: send_to_receive_ms,
-        mls_encrypt_ms: mls_encrypt_ms,
-        snapshot_persist_ms: snapshot_persist_ms,
         total_ms: total_ms
       })
 

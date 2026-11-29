@@ -1,6 +1,6 @@
 # Famichat IA Lexicon
 
-**Last Updated**: 2026-03-20
+**Last Updated**: 2026-11-29
 **Scope**: Canonical product and engineering terms used across roadmap, architecture, and sprint docs.
 
 ---
@@ -22,7 +22,9 @@
    - An admin scoped to a single family: invites members, approves pending devices, manages that family's participation.
    - Note: the code uses `household` here (`Famichat.Auth.Households`, `HouseholdMembership`, `revoke_all_for_household`). This is a legacy naming artifact, not a canonical product term.
 5. `neighborhood`
-   - Deferred product framing. Not used in the MLP. Do not introduce this term in new product or engineering docs until dogfood proves it is understood by users.
+   - Approved for documents (decided 2026-11-29). The target scale is neighborhood-scale: several families on one deployment. Use the word in product and engineering documents to describe that scale.
+   - Not approved for the interface. Do not show `neighborhood` to a person in any screen, label, or message. The interface says `family`.
+   - This replaces the earlier rule that deferred the word in all documents.
 
 ---
 
@@ -33,6 +35,7 @@
 1. `conversation security state`
    - The durable security state needed to encrypt/decrypt messages for a conversation.
    - This wording is the default in product-facing docs.
+   - Under ADR 013 this state lives only on devices, inside the client core. The server holds none of it.
 
 1. `family setup link`
    - The canonical term for the URL generated from a `:family_setup` token. Used when a community admin creates a new family and shares the link privately with the intended first family admin. Do not use "family invite link" (which conflates it with the member invite flow).
@@ -40,98 +43,103 @@
 
 ### Engineering Language
 
-1. `conversation security state record`
-   - Durable engineering record used to persist and restore conversation security state.
-2. `MLS protocol state`
-   - Protocol-qualified term for implementation details when the active protocol is MLS.
-3. `state conflict`
+1. `state conflict`
    - An optimistic-lock write conflict where persisted state changed before the current write completed.
-4. `fail-closed recovery`
+2. `fail-closed recovery`
    - Recovery behavior that returns explicit errors instead of silently falling back to plaintext or stale state.
-5. `boot context`
-   - The session-scoped data payload delivered to the SPA at cold start. Contains `user_id`, `username`, `device_id`, `locale`, `active_family_id`, `active_family_name`, `channel_token`. Assembled by `FamichatWeb.BootContext.for_conn/1` (Web-layer aggregator). Delivered via HTML `<script>` embed on first load (zero round-trip) and `GET /api/v1/boot` for refresh/Capacitor cold start. The JS global `window.__FAMICHAT_BOOT__` is an implementation detail; components use `getBootContext()` from `$lib/auth/boot.ts`.
-6. `channel_token`
-   - A short-lived Phoenix.Token authorizing WebSocket channel joins. Issued by `POST /api/v1/auth/channel_tokens` (plural). The internal token kind atom is `:channel_token`. The signing salt `"channel_bootstrap_v1"` is preserved for backward compatibility. Replaces `channel_bootstrap_token`.
-7. `SPA shell page`
-   - The server-rendered HTML page served by `SpaController` at `/app/*`. Contains the `<script>` tag with boot context, CSS/JS asset links, and locale-switching logic. Loads before Svelte mounts. Use "SPA shell page" in docs, not "boot page."
-8. `session_terminated`
-   - Channel event delivered via `system:user:{user_id}` when a device's session is ended (revocation, admin action). Replaces the proposed `device_revoked` event name, which collides with MLS group revocation. Payload includes `reason` field (`"device_revoked"`, `"user_revoked"`).
-9. `ApiAuth`
-   - `FamichatWeb.Plugs.ApiAuth`. Authenticates API requests by checking the session cookie first (same-origin SPA), falling back to Bearer header (Capacitor). Replaces the proposed `CookieOrBearerAuth` name. Delegates to `Sessions.verify_access_token/1`.
-10. `SpaCSPHeader`
-    - `FamichatWeb.Plugs.SpaCSPHeader`. Scoped CSP plug for the `:spa` pipeline only. Adds `wasm-unsafe-eval` to `script-src` and `worker-src 'self' blob:`. Must not be applied globally — LiveView paths do not need WASM permissions.
+3. `channel_token`
+   - A short-lived Phoenix.Token authorizing WebSocket channel joins. The internal token kind atom is `:channel_token`. The signing salt `"channel_bootstrap_v1"` is preserved for backward compatibility. Replaces `channel_bootstrap_token`.
+4. `stale`
+   - The one error the server returns when a client sends a commit or a message for an old epoch. The client reads the conversation log, catches up, and tries again.
 
 ---
 
-## Policy Terms (New)
+## MLS Terms (decided 2026-11-29, ADR 013)
+
+Authority: [ADR 013](decisions/013-server-is-an-mls-delivery-service.md).
+
+### Use MLS words as they are
+
+Use the words from RFC 9420 without translation. Do not invent a Famichat word for an MLS thing.
+
+1. `KeyPackage`
+   - A signed, single-use object that a client publishes so that others can add it to a group. In code: `key_package`, `key_packages`, `KeyPackage`.
+2. `Welcome`
+   - The message that lets a newly added client join a group.
+3. `commit`
+   - The message that changes a group (add, remove, update) and starts a new epoch.
+4. `epoch`
+   - The version number of a group's state. Each commit moves the group to the next epoch.
+5. `credential`
+   - The identity that an MLS member presents inside a group. This is the MLS meaning only. For sign-in, the word stays `passkey`; never call a passkey a credential.
+
+### Four words of our own
+
+1. `client`
+   - The MLS member on one device. One device is one client. A person with two devices has two clients.
+   - This is the MLS meaning of the word. Do not use `client` to mean "the browser" or "the front end" in general.
+2. `conversation log`
+   - The one ordered list of messages and commits for a conversation. The server keeps it. It uses the existing `message_seq`.
+3. `roster`
+   - The list of devices that should be in a conversation. The server knows it from memberships and devices.
+4. `gap`
+   - A difference between the roster and the MLS group. Any member client that sees a gap closes it with a commit. The server does not push a task.
+
+### Related names
+
+1. `client core`
+   - The one Rust crate that holds all keys and all MLS state on a device: `famichat_mls_core` (today `backend/infra/mls_wasm`). It builds as WASM for the browser and as native code for tests.
+2. `message pane`
+   - The small TypeScript part of the browser interface that loads the client core and encrypts, decrypts, and shows messages.
+3. `MLS delivery service`
+   - The role of the server. It stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text.
+
+### Rules
+
+1. MLS nouns are allowed in Chat code names. `Famichat.Chat` may have `key_packages`, `KeyPackage`, `welcome`, `commit`, `epoch`, and `security_epoch` in table, module, function, and field names. The earlier rule that banned `key_package` in Chat-facing names is withdrawn.
+2. The interface never shows an MLS word to a person. No KeyPackage, Welcome, commit, epoch, credential, client, roster, or gap in any screen, label, error message, or notification. This rule has no exception.
+3. `client inventory` is retired. Do not use `conversation security client inventory`, `client inventory entry`, or `client inventory policy` in new documents or code. Say `KeyPackage` and `key_packages`.
+
+---
+
+## Policy Terms
 
 1. `conversation security policy`
    - Chat-domain policy that decides whether a conversation requires encrypted message handling and fail-closed behavior.
 2. `conversation security requirement`
    - The policy decision outcome for a conversation context (`required` or `not_required`).
 3. Requirement-decision policy module: `Famichat.Chat.ConversationSecurityPolicy`.
-4. Current client-inventory lifecycle policy module (legacy implementation name): `Famichat.Chat.ConversationSecurityKeyPackagePolicy`.
-5. Planned client-inventory lifecycle policy rename target: `Famichat.Chat.ConversationSecurityClientInventoryPolicy`.
-6. Compatibility note: legacy API wording like `requires_encryption?/1` can remain for compatibility, but docs should describe this as conversation security policy behavior.
-
-## Client Inventory Terms
-
-1. `conversation security client inventory`
-   - Chat-owned pool of one-time cryptographic intro objects used to add/re-add clients safely.
-2. `client inventory entry`
-   - One consumable entry from that inventory.
-3. `conversation security client inventory policy`
-   - Policy/lifecycle boundary for ensure, consume, and stale-rotation behavior of client inventory.
-   - Current implementation module: `ConversationSecurityKeyPackagePolicy`
-   - Planned module rename target: `ConversationSecurityClientInventoryPolicy`
-4. Mechanism note: `key_package` remains valid in MLS adapter/internal payload terminology, but not as a Chat-facing boundary/API noun.
+4. Compatibility note: legacy API wording like `requires_encryption?/1` can remain for compatibility, but docs should describe this as conversation security policy behavior.
 
 ---
 
 ## Ownership Terms
 
-1. `Famichat.Chat` is the write owner for durable conversation security state.
-2. `Famichat.Crypto.MLS` and `backend/infra/mls_nif` are crypto adapters only and do not own persistence tables.
-3. `Famichat.Chat.MessageService` orchestrates state load/persist through Chat-owned boundaries.
-4. `FamichatWeb.BootContext` is the Web-layer aggregator for SPA boot data. It depends on Auth and Accounts but does not belong to either — it lives in the Web layer to avoid circular dependencies.
-5. `FamichatWeb.Plugs.ApiAuth` handles SPA/Capacitor API authentication. Delegates to `Famichat.Auth.Sessions.verify_access_token/1`.
+1. `Famichat.Chat` owns the MLS delivery service: KeyPackages, the conversation log, and the roster. There is no new context for this.
+2. The client core on each device owns all private keys and all MLS group state. The server cannot read or overwrite it.
+3. The server holds no MLS private state.
 
 ---
 
-## Client Bounded Context
+## Retired Terms
 
-The **Client** is the trust boundary peer to the server. It holds private key material in IndexedDB, maintains MLS epoch state the server cannot overwrite, and controls two persistent stores. "Client" wins over "Browser" (too platform-specific — Capacitor runs in a WebView), "Device" (collides with Auth domain `device`), and "Frontend" (directory name, not a domain concept).
+These terms come from two dropped plans: the server-side MLS NIF and the Svelte single-page application (ADR 011, ADR 012). Do not use them in new documents or code. Old code and old documents may still contain them until phase 0 of ADR 013 is done.
 
-### Client-Side Modules
+From the server-side MLS path:
 
-1. `ConversationCrypto`
-   - Domain-facing crypto interface for components. File: `frontend/src/lib/crypto/conversation-crypto.ts`. Interface: `encrypt(conversationId, plaintext)`, `decrypt(conversationId, ciphertext)`, `restoreSession(conversationId)`, `decryptBatch(conversationId, ciphertexts)`. Components import `ConversationCrypto` only — never `CryptoWorkerManager` or `MlsWorkerApi`.
-2. `CryptoWorkerManager`
-   - Lifecycle owner of the WASM Web Worker. File: `frontend/src/lib/crypto/crypto-worker-manager.ts`. Owns worker spawn, restart, health check, `initWrappingKey`. Non-conversation operations live here, not on `ConversationCrypto`.
-3. `MlsWorkerApi`
-   - Protocol-level Comlink contract running inside the Web Worker. The client-side analog of `Famichat.Crypto.MLS`. Components must not import this directly.
-4. Import hierarchy: `ConversationCrypto` > `CryptoWorkerManager` > `MlsWorkerApi`. This mirrors the server-side pattern where `MessageService` (domain) is distinct from `Famichat.Crypto.MLS` (adapter).
+1. `conversation security client inventory`, `client inventory entry`, `conversation security client inventory policy` — say `KeyPackage` and `key_packages`.
+2. `ConversationSecurityKeyPackagePolicy` and the planned name `ConversationSecurityClientInventoryPolicy`.
+3. `conversation security state record`, `MLS protocol state`, `ConversationSecurityState`, `ConversationSecurityStateStore`, and the table `conversation_security_states` — the server no longer keeps conversation security state.
+4. `Famichat.Crypto.MLS` and `backend/infra/mls_nif` — deleted.
+5. `session snapshot` — was already a compatibility-only term.
 
-### Client-Side Stores
+From the Svelte plan (none of these were built):
 
-1. `famichat_mls_keystore`
-   - IndexedDB database for MLS signing keys and group state. The `mls` prefix is intentional: the store is exclusively MLS content, and renaming a deployed IndexedDB database requires a data migration. This asymmetry with the server-side naming guardrail (which discourages `mls` prefixes on Chat-owned modules) is acceptable and documented.
-2. `famichat_messages`
-   - IndexedDB database for decrypted message cache, conversation previews, and sync cursors. Managed by Dexie.js.
-
-### Web-Layer Modules (Server-Side, Supporting Client)
-
-1. `FamichatWeb.BootContext`
-   - Web-layer aggregator that assembles the boot context payload. Depends on `Sessions` (Auth) and `FamilyContext` (Accounts). Lives in the Web layer because it crosses domain boundaries — `Sessions` must not depend on `Accounts`.
-2. `FamichatWeb.SystemChannel`
-   - Phoenix Channel on `system:user:{user_id}` for lifecycle events. Delivers `session_terminated` with `reason` payload. `handle_out` filters by `device_id` so only the target device receives the event.
-
----
-
-## Migration Language Policy
-
-1. `session snapshot` is a compatibility-only term and must not be used as the primary canonical label in new docs.
-2. Existing metadata-envelope wording should be marked transitional until dedicated state-store migration is complete.
+1. `boot context`, `FamichatWeb.BootContext`, `SPA shell page`, `SpaController`, `SpaCSPHeader`, `ApiAuth`.
+2. `FamichatWeb.SystemChannel` and the `session_terminated` event.
+3. `ConversationCrypto`, `CryptoWorkerManager`, `MlsWorkerApi`.
+4. `famichat_mls_keystore` and `famichat_messages` as browser store names. The client core decides its store layout in phase 1.
+5. "Client" as the name of a bounded context that means the whole browser application. `client` now has the MLS meaning above.
 
 ---
 
@@ -140,26 +148,10 @@ The **Client** is the trust boundary peer to the server. It holds private key ma
 1. Avoid `ConversationEncryptionPolicy` as the primary boundary name (too crypto-implementation-centric for Chat-domain policy).
 2. Avoid `ConversationTypePolicy` for security-only decisions (too broad and likely to absorb unrelated type rules).
 3. Avoid `message security state` when referring to durable group/session state; use `conversation security state`.
-4. Avoid protocol-coupled store naming such as `MLSStateStore`; use `ConversationSecurityStateStore` and keep protocol as data.
-5. Treat `ConversationSecurityKeyPackagePolicy` as a legacy implementation name until rename migration is complete; avoid introducing additional `key_package`-based Chat boundary names.
-6. Target name for migration: `ConversationSecurityClientInventoryPolicy`.
-7. Avoid `key_package` in new Chat-facing module/function names; keep `key_package` terminology scoped to `Famichat.Crypto.MLS` and internal inventory payload fields.
-8. Enforcement command: `cd backend && ./run docs:boundary-check` (see `docs/ia-boundary-guardrails.md`).
-9. Avoid `CookieOrBearerAuth` as a plug name — renamed to `ApiAuth`; names the capability, not the mechanism.
-10. Avoid `CryptoService` as a client-side interface name — the `Service` suffix implies domain authority; use `ConversationCrypto` for the domain interface and `MlsWorkerApi` for the protocol interface.
-11. Avoid `WorkerSupervisor` for the WASM worker lifecycle manager — collides with OTP `Supervisor`; use `CryptoWorkerManager`.
-12. Avoid `boot token` / `boot_token` / `__boot_token` in new documents — superseded by `boot context`; the `sessionStorage.__boot_token` handoff from ADR 012 is replaced by cookie-based auth + `FamichatWeb.BootContext`.
-13. Avoid `channel_bootstrap_token` — canonical term is `channel_token`; endpoint is `POST /api/v1/auth/channel_tokens`.
-14. Avoid `device_revoked` as a channel event name — collides with MLS group revocation; use `session_terminated` for the system channel event.
-
----
-
-## Naming Contract (Planned Sprint 9 Hardening)
-
-1. Table: `conversation_security_states`
-2. Schema module: `Famichat.Chat.ConversationSecurityState`
-3. Store boundary module: `Famichat.Chat.ConversationSecurityStateStore`
-4. Protocol remains data, not boundary naming (for example: `protocol = "mls"`).
+4. Avoid `client inventory` in any form; use `KeyPackage` and `key_packages`.
+5. Avoid `channel_bootstrap_token` — canonical term is `channel_token`.
+6. Avoid any MLS word in text that a person sees.
+7. Enforcement command: `cd backend && ./run docs:boundary-check` (see `docs/ia-boundary-guardrails.md`). Note: on 2026-11-29 the script still carries rules from the dropped plans. See the note in `docs/ia-boundary-guardrails.md`.
 
 ---
 

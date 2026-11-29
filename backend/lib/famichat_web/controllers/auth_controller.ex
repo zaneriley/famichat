@@ -296,6 +296,9 @@ defmodule FamichatWeb.AuthController do
         |> put_status(:not_found)
         |> json(%{error: %{code: "user_not_found"}})
 
+      {:error, :device_owner_mismatch} ->
+        device_owner_mismatch(conn, "passkey_register")
+
       {:error, reason} ->
         unexpected_error(
           conn,
@@ -377,6 +380,9 @@ defmodule FamichatWeb.AuthController do
         conn
         |> put_status(:too_many_requests)
         |> json(%{error: %{code: "rate_limited", retry_in: retry_in}})
+
+      {:error, :device_owner_mismatch} ->
+        device_owner_mismatch(conn, "passkey_assert")
 
       {:error, reason} ->
         unexpected_error(
@@ -571,6 +577,9 @@ defmodule FamichatWeb.AuthController do
               refresh_token: session.refresh_token,
               device_id: session.device_id
             })
+
+          {:error, :device_owner_mismatch} ->
+            device_owner_mismatch(conn, "verify_otp")
 
           {:error, reason} ->
             unexpected_error(conn, "verify_otp", reason, "session_start_failed")
@@ -767,6 +776,19 @@ defmodule FamichatWeb.AuthController do
     conn
     |> put_status(:unprocessable_entity)
     |> json(%{error: %{code: code}})
+  end
+
+  # A device id belongs to one user forever. A session start that presents a
+  # device id already bound to another user is rejected; no session is issued
+  # and the existing device row is left untouched.
+  defp device_owner_mismatch(conn, context) do
+    Logger.warning(
+      "[AuthController] #{context} rejected: device id belongs to another user"
+    )
+
+    conn
+    |> put_status(:conflict)
+    |> json(%{error: %{code: "device_id_conflict"}})
   end
 
   defp throttle!(conn, bucket, key, limit, interval) do

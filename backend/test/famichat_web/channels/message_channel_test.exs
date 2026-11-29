@@ -15,7 +15,6 @@ defmodule FamichatWeb.MessageChannelTest do
 
   alias Famichat.ChatFixtures
   alias Famichat.Repo
-  alias Famichat.TestSupport.MLS.RecoveryGateAdapter
   alias FamichatWeb.MessageChannel
   alias FamichatWeb.UserSocket
 
@@ -894,30 +893,6 @@ defmodule FamichatWeb.MessageChannelTest do
       refute_broadcast "new_msg", _
     end
 
-    test "returns explicit recovery_required when conversation security state must be recovered",
-         %{socket: socket} do
-      previous_adapter = Application.get_env(:famichat, :mls_adapter)
-      previous_enforcement = Application.get_env(:famichat, :mls_enforcement)
-
-      Application.put_env(:famichat, :mls_adapter, RecoveryGateAdapter)
-      Application.put_env(:famichat, :mls_enforcement, true)
-
-      on_exit(fn ->
-        restore_env(:mls_adapter, previous_adapter)
-        restore_env(:mls_enforcement, previous_enforcement)
-      end)
-
-      ref = push(socket, "new_msg", %{"body" => "requires recovery"})
-
-      assert_reply ref, :error, %{
-        reason: "recovery_required",
-        action: "recover_conversation_security_state",
-        recovery_reason: "missing_group_state"
-      }
-
-      refute_broadcast "new_msg", _
-    end
-
     @doc """
     Tests handling of messages with invalid topic format.
 
@@ -1639,9 +1614,6 @@ defmodule FamichatWeb.MessageChannelTest do
   defp token_for_user(user, opts \\ []) do
     issue_access_token(user, opts).access_token
   end
-
-  defp restore_env(key, nil), do: Application.delete_env(:famichat, key)
-  defp restore_env(key, value), do: Application.put_env(:famichat, key, value)
 
   defp maybe_put_direct_key(attrs, :direct, family_id, [user1_id, user2_id | _]) do
     direct_key =

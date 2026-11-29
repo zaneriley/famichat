@@ -1,0 +1,127 @@
+# ADR 013: The Server Is an MLS Delivery Service
+
+**Date**: 2026-11-29
+**Status**: Accepted
+**Supersedes**: [ADR 011](011-frontend-and-client-platform-strategy.md) (Frontend and Client Platform Strategy), [ADR 012](012-spa-wasm-client-architecture.md) (SPA + WASM Client Architecture), and `docs/E2EE_INTEGRATION.md` (removed)
+**Builds on**: [ADR 010](010-mls-first-for-neighborhood-scale.md) (MLS-first direction)
+
+---
+
+## Context
+
+Famichat is not end-to-end encrypted today. The server can read every message.
+
+The old plan had two parts. Both are dropped.
+
+1. **A server-side Rust NIF that holds MLS state** (`backend/infra/mls_nif` and its Elixir modules). The server held the private keys of both sender and receiver. That is not end-to-end encryption. Adding and removing members never worked. This path is deleted.
+2. **A Svelte single-page application** that would replace the message screens (ADR 011, ADR 012). No Svelte code exists in the repository. The plan added a second front end, a second build, and a long list of plumbing work before one encrypted message could be sent.
+
+The target scale is still neighborhood-scale: several families on one deployment (ADR 010). MLS (RFC 9420) still fits.
+
+## Decision
+
+Famichat gets real end-to-end encryption with MLS. Keys live on devices. The server is an MLS delivery service.
+
+### Protocol
+
+- MLS, RFC 9420, with OpenMLS 0.9.2.
+- Cipher suite `0x0001` (`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`).
+- One MLS member per device. A person with two devices is two members.
+
+### The client core
+
+- All keys and all MLS state live on the device, in one Rust crate: the client core, `famichat_mls_core`.
+- Today that crate is `backend/infra/mls_wasm`. It will be renamed later.
+- The crate builds as WASM for the browser and as native code for tests.
+- A small TypeScript message pane in the browser loads the client core. It encrypts, decrypts, and shows messages.
+- There is no Svelte and no single-page application. Elixir/Phoenix stays. LiveView keeps sign-in, lists, settings, and admin.
+
+### The server
+
+The server stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key. It never holds plain text.
+
+Server work lives inside the existing `Famichat.Chat` context. There is no new context.
+
+| Where | Change |
+|---|---|
+| `key_packages` | New table. One row per KeyPackage that a client uploads. |
+| `user_devices` | New columns for the MLS client on that device. |
+| `conversations` | New column `security_epoch`. |
+| `messages` | Content is bytes. New fields: kind (`message` or `commit`), epoch, sender device id, client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes. |
+
+### The conversation log
+
+- Commits and messages share one ordered log per conversation. The log uses the existing `message_seq`.
+- The server accepts one commit per epoch.
+- The server rejects anything sent for an old epoch. There is one error for this: `stale`. The client then reads the log, catches up, and tries again.
+
+### Roster and gap
+
+- The roster is the list of devices that should be in a conversation. The server knows it from memberships and devices.
+- A gap is a difference between the roster and the MLS group.
+- Any member client that sees a gap closes it with a commit. It adds the missing devices and removes the extra ones.
+- The server does not push a task to do this.
+
+### Plain text path
+
+- The fake server MLS path (the NIF crate and its Elixir modules) is deleted now.
+- Plain text messaging stays as the only temporary path until the browser client works. Then it is deleted too.
+- Until then, Famichat must not claim end-to-end encryption anywhere.
+
+### Vocabulary
+
+- Use MLS words as they are: KeyPackage, Welcome, commit, epoch, credential.
+- Add four words of our own: **client** (the MLS member on one device), **conversation log**, **roster**, **gap**.
+- MLS nouns are allowed in Chat code names.
+- The interface never shows an MLS word to a person.
+- Definitions live in [ia-lexicon.md](../ia-lexicon.md).
+
+## Phases
+
+| Phase | Work | Gate |
+|---|---|---|
+| 0. Clear the ground | Delete the fake server MLS path. Fix known auth defects. Correct the documents. | The repository no longer describes or contains the old plan. |
+| 1. Client core | Build `famichat_mls_core`. | Three native test devices create a group, add, send, remove, and commit at the same time. A device crashes between save and send and recovers. |
+| 2. Server | Build the delivery service inside `Famichat.Chat`. | Test devices exchange messages through Phoenix. A marker search finds no plain text in the database. |
+| 3. Browser message pane | Build the TypeScript pane. Then delete the plain text path. | Two browsers on two machines exchange messages that the server cannot read. |
+
+## Consequences
+
+**Good**
+
+- A person who controls the server or the database cannot read messages.
+- One Rust crate holds all cryptography. Native tests can prove it before any browser work starts.
+- The server change is small: one table and some columns in a context that already exists.
+- One front end. No second build system.
+
+**Costs**
+
+- The server cannot make previews, search message text, or count anything that needs message content.
+- A device that loses its store loses its keys and its history. Version 1 does not fix this.
+- A new device sees no earlier messages in version 1.
+- Commits are sent as public MLS handshake messages, so the server can read which devices a commit adds and removes. Messages stay encrypted. This was decided on 2026-11-29 so that the server can check commits later without a change of wire format.
+- Until the validator step is done, the server does not check commits. A member client that misbehaves can break a group for the other members. It cannot read anything it should not read.
+- Version 1 does not encrypt the browser store. Someone who can read the browser profile on a device can read that device's keys and messages.
+- Until phase 3 ends, messages are plain text on the server.
+
+## Deferred
+
+These are not in version 1. Do not build them yet.
+
+- Commit validation on the server. This is the first step after phase 2: one Rust NIF that holds the public group state of each conversation and checks each commit before the server orders it. It must be done before other families join.
+- History for a new device.
+- A recovery phrase and a per-person key.
+- Log retention and removal of stale devices.
+- Key renewal.
+- Browser store encryption with a key derived from a passkey.
+- More than one tab.
+- A device that joins by itself with an external commit.
+- A post-quantum cipher suite.
+- Interoperability tests and fuzzing.
+- A native client.
+
+## References
+
+1. RFC 9420, The Messaging Layer Security (MLS) Protocol: https://www.rfc-editor.org/info/rfc9420
+2. RFC 9750, The Messaging Layer Security (MLS) Architecture: https://www.rfc-editor.org/info/rfc9750
+3. Full design document (revision 2): https://claude.ai/artifact/6YTXJ6nRUx8GLzVmnfSje5

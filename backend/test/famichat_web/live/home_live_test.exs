@@ -9,10 +9,8 @@ defmodule FamichatWeb.HomeLiveTest do
 
   setup do
     Famichat.Accounts.FirstRun.force_bootstrapped!()
-    previous = Application.get_env(:famichat, :mls_enforcement, false)
 
     on_exit(fn ->
-      Application.put_env(:famichat, :mls_enforcement, previous)
       Famichat.Accounts.FirstRun.reset_cache()
     end)
 
@@ -62,8 +60,27 @@ defmodule FamichatWeb.HomeLiveTest do
     end
 
     test "redirects to login when an invalid token is provided", %{conn: conn} do
+      conn =
+        conn
+        |> Plug.Test.init_test_session(%{})
+        |> Plug.Conn.put_session(SessionKeys.access_token(), "invalid-token")
+
+      assert {:error, {:live_redirect, %{to: "/en/login"}}} = live(conn, "/en")
+    end
+
+    test "a valid access token in the query string does not authenticate", %{
+      conn: conn
+    } do
+      {auth_conn, _user, session} = authenticated_conn(conn)
+
+      # The token is genuinely valid: the same token in the session mounts.
+      assert {:ok, _view, _html} = live(auth_conn, "/en")
+
+      assert {:ok, _claims} = Sessions.verify_access_token(session.access_token)
+
+      # Without a session, the same token in the URL must be ignored.
       assert {:error, {:live_redirect, %{to: "/en/login"}}} =
-               live(conn, "/en?token=invalid-token")
+               live(conn, "/en?token=#{session.access_token}")
     end
 
     @tag known_failure:
@@ -83,28 +100,6 @@ defmodule FamichatWeb.HomeLiveTest do
 
       assert has_element?(view, "#messages-msg-msg-123")
       assert render(view) =~ "hello from other device"
-    end
-
-    @tag known_failure:
-           "B7: spike UI render_hook does not reflect stream inserts in test (2026-03-21)"
-    test "does not render raw MLS wire payload in spike UI", %{conn: conn} do
-      Application.put_env(:famichat, :mls_enforcement, true)
-      {auth_conn, _user, _session} = authenticated_conn(conn)
-      {:ok, view, _html} = live(auth_conn, "/en")
-
-      raw_hex_payload = String.duplicate("ab", 70)
-
-      payload = %{
-        "message_id" => "missing-message-id",
-        "body" => raw_hex_payload,
-        "timestamp" => "2026-02-27T00:00:00Z",
-        "user_id" => "other-user"
-      }
-
-      _ = render_hook(view, "message_received", payload)
-
-      refute render(view) =~ raw_hex_payload
-      assert render(view) =~ "[Encrypted MLS payload]"
     end
 
     @tag known_failure:
@@ -162,16 +157,9 @@ defmodule FamichatWeb.HomeLiveTest do
           })
 
           render_hook(view, "revoke-target-device", %{})
-          render_hook(view, "update-recovery-ref", %{"value" => "ref-1"})
-          render_hook(view, "recover-conversation-security-state", %{})
-          render_hook(view, "reset-conversation-security-state", %{})
         end)
 
       assert log =~ "Refused dev-only event revoke-target-device"
-      assert log =~ "Refused dev-only event reset-conversation-security-state"
-
-      assert log =~
-               "Refused dev-only event recover-conversation-security-state"
 
       refute device_revoked?(user, session)
       assert Process.alive?(view.pid)

@@ -5,17 +5,6 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
   alias Famichat.Chat.{ConversationVisibilityService, MessageService}
   alias Famichat.ChatFixtures
 
-  setup do
-    previous = Application.get_env(:famichat, :mls_enforcement, false)
-    Application.put_env(:famichat, :mls_enforcement, false)
-
-    on_exit(fn ->
-      Application.put_env(:famichat, :mls_enforcement, previous)
-    end)
-
-    :ok
-  end
-
   setup %{conn: conn} do
     family = ChatFixtures.family_fixture()
 

@@ -11,13 +11,15 @@ defmodule FamichatWeb.HomeLive do
   }
 
   alias Famichat.Accounts.{FamilyContext, HouseholdMembership, User}
-  alias Famichat.Chat
   alias Famichat.Auth.Onboarding
   alias Famichat.Repo
 
   @impl true
   def mount(params, session, socket) do
-    token = session["access_token"] || params["token"]
+    # The access token is read from the server-side session only. It must
+    # never be accepted from the query string: URLs end up in browser history,
+    # proxy logs and Referer headers.
+    token = session["access_token"]
     candidate_family_id = params["switch_family"] || session["active_family_id"]
 
     with {:ok, {user_id, device_id}} <- ensure_token_valid(token),
@@ -152,11 +154,7 @@ defmodule FamichatWeb.HomeLive do
       security_reason: nil,
       security_action: nil,
       revoke_target: params["revoke_target"] |> to_string() |> String.trim(),
-      recovery_ref: default_recovery_ref(),
-      recovery_last_status: nil,
       last_seen_message_id: nil,
-      mls_enforcement_enabled:
-        Application.get_env(:famichat, :mls_enforcement, false),
       dev_mode: Application.get_env(:famichat, :environment) == :dev,
       show_welcome_prompt: false,
       welcome_message: "",
@@ -245,10 +243,7 @@ defmodule FamichatWeb.HomeLive do
        security_reason: nil,
        security_action: nil,
        revoke_target: "",
-       recovery_ref: nil,
-       recovery_last_status: nil,
        last_seen_message_id: nil,
-       mls_enforcement_enabled: false,
        dev_mode: false,
        show_welcome_prompt: false,
        welcome_message: "",
@@ -263,10 +258,7 @@ defmodule FamichatWeb.HomeLive do
   # client can push any event name, so the server must also refuse them.
   @dev_only_events ~w(
     update-revoke-target
-    update-recovery-ref
     revoke-target-device
-    reset-conversation-security-state
-    recover-conversation-security-state
   )
 
   @impl true
@@ -449,7 +441,7 @@ defmodule FamichatWeb.HomeLive do
     else
       received_message = %{
         id: "msg-#{message_id}",
-        body: resolve_display_body(payload, socket.assigns),
+        body: Map.get(payload, "body", ""),
         timestamp:
           case DateTime.from_iso8601(payload["timestamp"]) do
             {:ok, datetime, _offset} -> datetime
@@ -561,10 +553,6 @@ defmodule FamichatWeb.HomeLive do
     {:noreply, assign(socket, revoke_target: target)}
   end
 
-  defp handle_dev_event("update-recovery-ref", %{"value" => ref}, socket) do
-    {:noreply, assign(socket, recovery_ref: ref)}
-  end
-
   defp handle_dev_event("revoke-target-device", _params, socket) do
     target = socket.assigns.revoke_target |> to_string() |> String.trim()
 
@@ -589,74 +577,6 @@ defmodule FamichatWeb.HomeLive do
                gettext("Device %{device} not found for this user.",
                  device: target
                )
-           )}
-      end
-    end
-  end
-
-  defp handle_dev_event("reset-conversation-security-state", _params, socket) do
-    case Chat.delete_conversation_security_state(socket.assigns.conversation_id) do
-      :ok ->
-        {:noreply,
-         socket
-         |> assign(
-           error_message: nil,
-           security_reason: nil,
-           security_action: nil,
-           recovery_last_status: "conversation_security_state reset"
-         )
-         |> put_system_notice(
-           "Conversation security state reset. Next send may require recovery."
-         )}
-
-      {:error, :invalid_input, details} ->
-        {:noreply,
-         assign(
-           socket,
-           error_message: "Reset failed: #{inspect(details)}"
-         )}
-    end
-  end
-
-  defp handle_dev_event("recover-conversation-security-state", _params, socket) do
-    recovery_ref = socket.assigns.recovery_ref |> to_string() |> String.trim()
-
-    if recovery_ref == "" do
-      {:noreply,
-       assign(socket,
-         error_message: "Enter a recovery ref before recovering."
-       )}
-    else
-      case Chat.recover_conversation_security_state(
-             socket.assigns.conversation_id,
-             recovery_ref,
-             %{
-               rejoin_token:
-                 "spike-rejoin-#{System.unique_integer([:positive])}"
-             }
-           ) do
-        {:ok, result} ->
-          description =
-            if result.idempotent do
-              "Recovery replay accepted (idempotent) for #{result.recovery_ref}."
-            else
-              "Recovery completed at epoch #{result.recovered_epoch} (ref #{result.recovery_ref})."
-            end
-
-          {:noreply,
-           socket
-           |> assign(
-             error_message: nil,
-             security_reason: nil,
-             security_action: nil,
-             recovery_last_status: description
-           )
-           |> put_system_notice(description)}
-
-        {:error, reason} ->
-          {:noreply,
-           assign(socket,
-             error_message: "Recovery failed: #{inspect(reason)}"
            )}
       end
     end
@@ -824,10 +744,6 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
-  defp default_recovery_ref do
-    "spike-recovery-#{System.unique_integer([:positive])}"
-  end
-
   defp load_messages(socket, nil, _user_id) do
     socket
     |> stream(:messages, [], reset: true)
@@ -910,44 +826,6 @@ defmodule FamichatWeb.HomeLive do
     })
   end
 
-  defp resolve_display_body(payload, assigns) do
-    body = Map.get(payload, "body", "")
-    message_id = Map.get(payload, "message_id")
-
-    if assigns.mls_enforcement_enabled and encrypted_wire_payload?(body) do
-      fetch_decrypted_body(assigns.conversation_id, message_id) ||
-        "[Encrypted MLS payload]"
-    else
-      body
-    end
-  end
-
-  defp encrypted_wire_payload?(value) when is_binary(value) do
-    String.match?(value, ~r/\A[0-9a-fA-F]{120,}\z/)
-  end
-
-  defp encrypted_wire_payload?(_), do: false
-
-  defp fetch_decrypted_body(conversation_id, message_id)
-       when is_binary(conversation_id) and is_binary(message_id) do
-    case Famichat.Chat.MessageService.get_conversation_messages(conversation_id,
-           limit: 50
-         ) do
-      {:ok, messages} ->
-        messages
-        |> Enum.find(fn message -> message.id == message_id end)
-        |> case do
-          nil -> nil
-          message -> message.content
-        end
-
-      _ ->
-        nil
-    end
-  end
-
-  defp fetch_decrypted_body(_conversation_id, _message_id), do: nil
-
   defp sender_name_for_record(msg, user_id) do
     cond do
       msg.sender_id == user_id ->
@@ -974,29 +852,17 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
-  defp message_error_text("recovery_required"),
-    do: gettext("Something went wrong with this session. Try refreshing.")
-
   defp message_error_text("device_revoked"),
     do: gettext("This device has been removed. Please sign in again.")
 
   defp message_error_text("revoked"),
     do: gettext("This device has been removed. Please sign in again.")
 
-  defp message_error_text("pending_proposals"),
-    do: gettext("Setting things up. This should only take a moment.")
-
   defp message_error_text(_reason),
     do: gettext("Something went wrong. Try refreshing.")
 
-  defp security_action_for_reason("recovery_required"),
-    do: "recover_conversation_security_state"
-
   defp security_action_for_reason("device_revoked"), do: "reauth_required"
   defp security_action_for_reason("revoked"), do: "reauth_required"
-
-  defp security_action_for_reason("pending_proposals"),
-    do: "wait_for_pending_commit"
 
   defp security_action_for_reason(_), do: nil
 
@@ -1006,23 +872,11 @@ defmodule FamichatWeb.HomeLive do
   defp reason_to_string(reason), do: inspect(reason)
 
   # Human-friendly labels for security state banners shown to end users.
-  defp security_reason_display("recovery_required"),
-    do: gettext("Something needs attention. Try refreshing.")
-
   defp security_reason_display("device_revoked"),
     do: gettext("This device has been removed. Please sign in again.")
 
   defp security_reason_display("revoked"),
     do: gettext("This device has been removed. Please sign in again.")
-
-  defp security_reason_display("epoch_too_low"),
-    do: gettext("Your session is out of date. Try refreshing.")
-
-  defp security_reason_display("epoch_too_high"),
-    do: gettext("Your session is out of date. Try refreshing.")
-
-  defp security_reason_display("pending_proposals"),
-    do: gettext("Setting things up. This should only take a moment.")
 
   defp security_reason_display(_),
     do: gettext("Something needs attention. Try refreshing.")

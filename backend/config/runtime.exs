@@ -11,7 +11,6 @@ if config_env() == :prod do
     SECRET_KEY_BASE
     POSTGRES_PASSWORD
     UNIQUE_CONVERSATION_KEY_SALT
-    MLS_SNAPSHOT_HMAC_KEY
     WEBAUTHN_ORIGIN
     WEBAUTHN_RP_ID
     FAMICHAT_VAULT_KEY
@@ -177,53 +176,6 @@ unique_conversation_key_salt =
 
 config :famichat, :unique_conversation_key_salt, unique_conversation_key_salt
 
-# ── MLS snapshot HMAC key ──────────────────────────────────────────
-
-mls_snapshot_hmac_key_raw =
-  case {config_env(), System.get_env("MLS_SNAPSHOT_HMAC_KEY")} do
-    {:prod, nil} ->
-      # Unreachable after batch check.
-      raise "MLS_SNAPSHOT_HMAC_KEY is required in production"
-
-    {_, nil} ->
-      # Deterministic 32-byte key for dev/test only. DO NOT use in production.
-      "famichat-dev-snapshot-hmac-key!!"
-
-    {_, value} ->
-      value
-  end
-
-mls_snapshot_hmac_key =
-  case Base.decode64(mls_snapshot_hmac_key_raw) do
-    {:ok, decoded} when byte_size(decoded) >= 32 ->
-      decoded
-
-    {:ok, decoded} ->
-      raise """
-
-      ── MLS_SNAPSHOT_HMAC_KEY too short ──────────────────────────────
-
-      Decoded to #{byte_size(decoded)} bytes, need at least 32.
-      Generate with: openssl rand -base64 32
-      """
-
-    :error ->
-      # Not base64 — treat as raw bytes.
-      if byte_size(mls_snapshot_hmac_key_raw) >= 32 do
-        mls_snapshot_hmac_key_raw
-      else
-        raise """
-
-        ── MLS_SNAPSHOT_HMAC_KEY invalid ──────────────────────────────────
-
-        Not valid base64 and too short for raw bytes (#{byte_size(mls_snapshot_hmac_key_raw)} bytes, need 32+).
-        Generate with: openssl rand -base64 32
-        """
-      end
-  end
-
-config :famichat, :mls_snapshot_hmac_key, mls_snapshot_hmac_key
-
 # ── WebAuthn ───────────────────────────────────────────────────────
 
 webauthn_origin =
@@ -277,26 +229,6 @@ config :famichat, :webauthn,
   origin: webauthn_origin,
   rp_id: webauthn_rp_id,
   rp_name: webauthn_rp_name
-
-# ── MLS enforcement (optional) ─────────────────────────────────────
-# Skip env-var override in test — test.exs pins mls_enforcement: false,
-# and tests that need enforcement opt in explicitly via Application.put_env.
-
-if config_env() != :test do
-  case System.get_env("FAMICHAT_MLS_ENFORCEMENT") do
-    nil ->
-      :ok
-
-    value ->
-      enabled? =
-        value
-        |> String.trim()
-        |> String.downcase()
-        |> then(&(&1 in ["1", "true", "yes", "on"]))
-
-      config :famichat, mls_enforcement: enabled?
-  end
-end
 
 # ── Public registration ──────────────────────────────────────────
 # Controls whether strangers can create new families via /families/new.

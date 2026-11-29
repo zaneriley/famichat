@@ -34,12 +34,6 @@ if [ -d "/app/releases" ] && [ -f "/app/bin/famichat" ]; then
     export RELEASE_VSN
     export RELEASE_ROOT=/app
     
-    log "Verifying NIF load..."
-    if ! /app/bin/famichat eval "Famichat.Crypto.MLS.nif_health()" > /dev/null; then
-        log "Error: NIF health check failed — .so may be missing or incompatible with CPU architecture"
-        exit 1
-    fi
-
     log "Running database migrations..."
     if ! /app/bin/famichat eval "Famichat.Release.migrate()"; then
         log "Error: Database migration failed"

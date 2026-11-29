@@ -7,9 +7,7 @@ defmodule FamichatWeb.MessagingGapContractTest do
   import Plug.Conn, only: [put_req_header: 3]
 
   alias Famichat.Auth.Sessions
-  alias Famichat.Chat
   alias Famichat.ChatFixtures
-  alias Famichat.TestSupport.MLS.RecoveryGateAdapter
   alias FamichatWeb.{MessageChannel, UserSocket}
 
   @endpoint FamichatWeb.Endpoint
@@ -19,17 +17,6 @@ defmodule FamichatWeb.MessagingGapContractTest do
 
     on_exit(fn ->
       Process.flag(:trap_exit, previous_trap_exit)
-    end)
-
-    previous_adapter = Application.get_env(:famichat, :mls_adapter)
-    previous_enforcement = Application.get_env(:famichat, :mls_enforcement)
-
-    Application.put_env(:famichat, :mls_adapter, RecoveryGateAdapter)
-    Application.put_env(:famichat, :mls_enforcement, true)
-
-    on_exit(fn ->
-      restore_env(:mls_adapter, previous_adapter)
-      restore_env(:mls_enforcement, previous_enforcement)
     end)
 
     family = ChatFixtures.family_fixture()
@@ -56,20 +43,6 @@ defmodule FamichatWeb.MessagingGapContractTest do
 
     {:ok, sender_session} = start_session(sender, "sender")
     {:ok, receiver_session} = start_session(receiver, "receiver")
-
-    recovery_ref = "gap-recovery-#{System.unique_integer([:positive])}"
-
-    assert {:ok, recovery} =
-             Chat.recover_conversation_security_state(
-               conversation.id,
-               recovery_ref,
-               %{
-                 rejoin_token:
-                   "gap-rejoin-#{System.unique_integer([:positive])}"
-               }
-             )
-
-    assert recovery.status == :completed
 
     {:ok,
      %{
@@ -196,7 +169,4 @@ defmodule FamichatWeb.MessagingGapContractTest do
       remember_device?: true
     )
   end
-
-  defp restore_env(key, nil), do: Application.delete_env(:famichat, key)
-  defp restore_env(key, value), do: Application.put_env(:famichat, key, value)
 end

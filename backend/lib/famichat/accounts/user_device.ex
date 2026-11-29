@@ -54,8 +54,25 @@ defmodule Famichat.Accounts.UserDevice do
       :revoked_at
     ])
     |> validate_required([:user_id, :device_id])
+    |> validate_owner_immutable()
     |> validate_string_field(:user_agent, required: false, max: 512)
     |> validate_string_field(:ip, required: false, max: 45)
     |> unique_constraint(:device_id)
+  end
+
+  # A device id belongs to one user forever: once the row has an owner, no
+  # changeset may move it to another user. The database enforces the same
+  # rule with the `user_devices_user_id_immutable` trigger.
+  defp validate_owner_immutable(%Ecto.Changeset{data: %{user_id: nil}} = cs),
+    do: cs
+
+  defp validate_owner_immutable(%Ecto.Changeset{} = changeset) do
+    case fetch_change(changeset, :user_id) do
+      {:ok, _new_user_id} ->
+        add_error(changeset, :user_id, "cannot be changed once set")
+
+      :error ->
+        changeset
+    end
   end
 end

@@ -173,7 +173,7 @@ jobs:
             echo "Deep messaging QA summary unavailable because the gate report was not written."
             exit 0
           fi
-          jq '{run_id, outcome, canonical_flow, canonical_flow_coverage, recovery_rejoin_contract, critical_failures, blocked_failures, global_failures}' \
+          jq '{run_id, outcome, canonical_flow, canonical_flow_coverage, critical_failures, blocked_failures, global_failures}' \
             "${report}"
 
       - name: Show deep QA evidence on failure
