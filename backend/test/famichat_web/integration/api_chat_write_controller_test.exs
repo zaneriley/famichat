@@ -67,7 +67,7 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
     conversation: conversation,
     topic: topic
   } do
-    {:ok, receiver_socket} = connect(UserSocket, %{"token" => receiver_token})
+    {:ok, receiver_socket} = connect_with_access_token(receiver_token)
 
     {:ok, _reply, _channel} =
       subscribe_and_join(receiver_socket, MessageChannel, topic)

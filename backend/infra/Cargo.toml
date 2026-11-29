@@ -6,7 +6,9 @@ resolver = "2"
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
+# Do not set panic = "abort" here. mls_nif runs inside the BEAM, and Rustler
+# and the crate's own catch_unwind calls can only turn a panic into an error
+# when panics unwind. With "abort", one panic stops the whole server.
 
 [profile.release.package.mls_wasm]
 opt-level = "z"

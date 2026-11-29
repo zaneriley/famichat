@@ -39,10 +39,10 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
     {:ok, receiver_session} = start_session(receiver, "receiver")
 
     {:ok, sender_socket} =
-      connect(UserSocket, %{"token" => sender_session.access_token})
+      connect_with_access_token(sender_session.access_token)
 
     {:ok, receiver_socket} =
-      connect(UserSocket, %{"token" => receiver_session.access_token})
+      connect_with_access_token(receiver_session.access_token)
 
     topic = "message:direct:#{conversation.id}"
 

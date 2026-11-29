@@ -1,53 +1,53 @@
+# A hook must fail when its check fails. Do not append `|| true` to a step and
+# do not end a step with `exit 0` after an error.
+#
+# Every step runs from backend/, where docker-compose.yml and ./run are.
+
 pre-commit:
   piped: true
   commands:
     start_containers:
       priority: 1
+      root: "backend/"
       run: docker compose up -d
     wait_for_web:
       priority: 2
-      run: for i in $(seq 1 30); do if curl -s http://localhost:8001/up > /dev/null 2>&1; then echo "Web service is up!"; exit 0; fi; echo "Waiting for web service... (attempt $i)"; sleep 1; done; echo "Web service did not come up in time"; exit 0
+      run: for i in $(seq 1 30); do if curl -fs http://localhost:8001/up > /dev/null 2>&1; then echo "Web service is up!"; exit 0; fi; echo "Waiting for web service... (attempt $i)"; sleep 1; done; echo "Web service did not come up in time"; exit 1
     format_elixir:
       priority: 3
+      root: "backend/"
       glob: "*.{ex,exs}"
-      run: cd $(git rev-parse --show-toplevel)/backend && ./run mix format "$(echo {staged_files} | tr ' ' ',')" || true
+      run: ./run mix format {staged_files}
+      stage_fixed: true
     format_js:
+      priority: 4
+      # Biome runs from backend/assets, so the staged paths are relative to it.
+      root: "backend/assets/"
       glob: "*.{js,jsx,ts,tsx}"
-      run: cd $(git rev-parse --show-toplevel)/backend && ./run js:fix || true
+      run: cd .. && ./run js:fix {staged_files}
+      stage_fixed: true
 
-pre-push-check:
-  parallel: false
+pre-push:
+  piped: true
   commands:
-    check_web_container:
-      run: docker ps --filter name=famichat-web-1 --quiet
-      glob: ""
-    check_js_container:
-      run: docker ps --filter name=famichat-js-1 --quiet
-      glob: ""
-    check_css_container:
-      run: docker ps --filter name=famichat-css-1 --quiet
-      glob: ""
     start_containers:
       priority: 1
+      root: "backend/"
       run: docker compose up -d
     wait_for_web:
       priority: 2
-      run: for i in $(seq 1 30); do if curl -s http://localhost:8001/up > /dev/null 2>&1; then echo "Web service is up!"; exit 0; fi; echo "Waiting for web service... (attempt $i)"; sleep 1; done; echo "Web service did not come up in time"; exit 0
-      glob: ""
+      run: for i in $(seq 1 30); do if curl -fs http://localhost:8001/up > /dev/null 2>&1; then echo "Web service is up!"; exit 0; fi; echo "Waiting for web service... (attempt $i)"; sleep 1; done; echo "Web service did not come up in time"; exit 1
     format_check_elixir:
-      glob: "*.{ex,exs}"
-      run: cd $(git rev-parse --show-toplevel)/backend && ./run mix format || true
-    lint_elixir:
-      glob: "*.{ex,exs}"
-      run: cd $(git rev-parse --show-toplevel)/backend && ./run mix credo || true
+      priority: 3
+      root: "backend/"
+      run: ./run elixir:format:check
+    # Credo is not here because main has open Credo issues and CI treats it as
+    # advisory. Add `./run elixir:lint` when those are fixed.
+    compile_check_elixir:
+      priority: 4
+      root: "backend/"
+      run: ./run elixir:compile:check
     test_elixir:
-      glob: "*.{ex,exs}"
-      run: cd $(git rev-parse --show-toplevel)/backend && ./run test || true
-    stop_containers:
-      run: if [ -n "$(lefthook exec check_web_container)" ] && [ -n "$(lefthook exec check_js_container)" ]; then docker compose down; fi
-
-pre-push:
-  parallel: false
-  commands:
-    run_checks:
-      run: lefthook run pre-push-check
+      priority: 5
+      root: "backend/"
+      run: ./run elixir:test

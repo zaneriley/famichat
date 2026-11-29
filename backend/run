@@ -878,7 +878,16 @@ if (!WebSocketImpl) {
   process.exit(1);
 }
 
-const ws = new WebSocketImpl(url);
+// The server refuses an access token in the URL. Move the `token` query
+// param into the x-famichat-access-token request header.
+const wsUrl = new URL(url);
+const accessToken = wsUrl.searchParams.get("token");
+wsUrl.searchParams.delete("token");
+const wsOptions = accessToken
+  ? {headers: {"x-famichat-access-token": accessToken}}
+  : undefined;
+
+const ws = new WebSocketImpl(wsUrl.toString(), wsOptions);
 
 scheduleClose(preReadyTimeoutMs);
 
