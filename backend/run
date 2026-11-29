@@ -2829,6 +2829,8 @@ function ci:check-contract {
 function ci:tooling-test {
     # Validate the required Rust check commands against fixture crates.
     bash test/tooling/rust_required_checks_test.sh
+    # Prove that ci:lint fails when Credo, Biome or stylelint fails.
+    bash test/tooling/lint_gates_blocking_test.sh
 }
 
 function wasm:build {
