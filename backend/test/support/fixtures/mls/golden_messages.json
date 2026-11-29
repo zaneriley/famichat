@@ -1,0 +1,72 @@
+{
+  "cipher_suite": 1,
+  "conversation_id": "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+  "generator": "backend/infra/mls_wasm/examples/golden_messages.rs",
+  "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+  "key_package": {
+    "bytes": "AAEABQABAAEgHoBiq4Og7C/f3qoUSU9yxubXSoYxtFT9rOoTsXsPGFcgANBvFCkVaD7eIRKkrIxLTzO9kumsuMG2X2YSMTbS0HEgCAjvjntX3Oq9YRMhA1qTiceawtoznI/EcgB711AgwEgAAQpib2ItZGV2aWNlAgABAgABAAACAAEBAAAAAGsLop4AAAAAa3purgBAQFg1qsshz2GF7jtth9L5l5yV0Gi3D0bXzt+vq1nBvLJzcabmJnirFMcp2RkRMwVD5r3WVo0vXu0WRLE1QKB3VwMAQECEv0kM18KrQpCgeUXn078OifrQ27LFgx/wa1rFENZUSlOcjDNvFVrHrweTRVgcD5ObxnTjdIbBNfZ+imTJDM4P",
+    "credential_identity": "bob-device",
+    "credential_type": 1,
+    "not_after": 1803185838,
+    "signature_key": "CAjvjntX3Oq9YRMhA1qTiceawtoznI/EcgB711AgwEg=",
+    "wire_format": "key_package"
+  },
+  "messages": [
+    {
+      "authenticated_data_bytes": 0,
+      "bytes": "AAEAARAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAABAAAAAAADQRkBAAEAAQABIB6AYquDoOwv396qFElPcsbm10qGMbRU/azqE7F7DxhXIADQbxQpFWg+3iESpKyMS08zvZLprLjBtl9mEjE20tBxIAgI7457V9zqvWETIQNak4nHmsLaM5yPxHIAe9dQIMBIAAEKYm9iLWRldmljZQIAAQIAAQAAAgABAQAAAABrC6KeAAAAAGt6bq4AQEBYNarLIc9hhe47bYfS+ZecldBotw9G187fr6tZwbyyc3Gm5iZ4qxTHKdkZETMFQ+a91laNL17tFkSxNUCgd1cDAEBAhL9JDNfCq0KQoHlF59O/Don60NuyxYMf8GtaxRDWVEpTnIwzbxVax68Hk0VYHA+Tm8Z043SGwTX2fopkyQzODwEg74YrT/VaIQxRVZHC3Vs9iUoP/VfJgbLyavTBOAHsdW4gGbJ/Hp9eArDbV6ZnGNw9v4glBM+vPxxYk//judNvwOUAAQxhbGljZS1kZXZpY2UCAAECAAEAAAIAAQMggxArY26YpcqZ5pOtJ0RGkJCiBlveXlXU/urrkljNWUkAQEAkjCyH0S1e8dAdle3mmR0ReKFS880ve67hERqFyIoDWr0Tm0OOg+ZqfncfpeTWPzXYy+oWCdviuZp2LYUgxQwDIiCZJqSXzell7U/PgCsn3+vNDR8Xg2LbgaYE+g8WbRHQKQBAQKeQhWE8qbsOyzxy462hmRozao8KViASJokGfI6Qld7xmZDqdE9DNmiOtuBw2R3Rzs2XXzRpuC2lP6NQE5gAYQggXoctdvUEkle/07K6jxh/SVE34JLm7AV5TaPhvCj+yjUgJsOmIrVOnSxvfUS/nTKx/naD+OClkkrE63/6WsbqliA=",
+      "content_type": "commit",
+      "epoch": 0,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "commit",
+      "name": "commit that adds a device",
+      "wire_format": "public_message"
+    },
+    {
+      "authenticated_data_bytes": 0,
+      "bytes": "AAEAAhAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAEBABwBDcl/FoY0FhBjVhC4O/Ddd6nYKz7UWb3qQOGGQGt528jLninEGcT0ECiNRjx2dqRwfFQd1M7H4z08cstFw8vZ9xEK8qdksVgPfiGuqVat/BMvY09hfAi+OnVZVdoCus3O3lX4sknBt1JpfU3crwwvVI/yQVTSmC9P2bsrK0NpVWkpHPhN1yW+kA==",
+      "content_type": "application",
+      "epoch": 1,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "application",
+      "name": "application message",
+      "wire_format": "private_message"
+    },
+    {
+      "authenticated_data_bytes": 80,
+      "bytes": "AAEAAhAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAEBQFClpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpRwfjdzqHyKwUoVn08kcdLMh29HW7KTTpE2KiStqQGvR7D91lbvff1BJcJS9QbR/f7PvTKMb736dZ3Ct2Q/xxY3wED8jdfaI/484uwZ0OH0BgDMOPATH1qyrvE7A6aCEmDkk3gn9qKqjM1SLMhwYzta5RfG3BMcj5bnxWLUZvhEOkeBcvRI/qCUSjw==",
+      "content_type": "application",
+      "epoch": 1,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "application",
+      "name": "application message with long authenticated data",
+      "wire_format": "private_message"
+    },
+    {
+      "authenticated_data_bytes": 80,
+      "bytes": "AAEAARAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAEBAAAAAEBQpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaUDBwEAAwAAAAEBIP5QbiH8XWcr3wu1ofcAm5H3dBu3mMprDSeLQDe9cuxqIBmyfx6fXgKw21emZxjcPb+IJQTPrz8cWJP/47nTb8DlAAEMYWxpY2UtZGV2aWNlAgABAgABAAACAAEDAABAQN120j8MRAiCpTQrEVKDJ2Qv2MI9ZvDEvVsozRo7MsljMSOtU3X7D7SiDeN/9Lf+svybcEmig5VniK8qhwc2pgMAQEAsSRiGjFm1VgsrZV5mWs/5Wl6MTF1b4zcwaBK4BnN1txEvX7EhRcVCtAOVeyZ1yPdK36KCfQlXZA2ITUH0casCIDzEJhTNnjG0Xiw3RThE6EMG/jRfxxoTFfn2IuM7NZYFIOKLWNO41CW3XOyGxxWrN6sP8hc5Wsj2PGuOd2FtN4t1",
+      "content_type": "commit",
+      "epoch": 1,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "commit",
+      "name": "commit that removes a device, with long authenticated data",
+      "wire_format": "public_message"
+    },
+    {
+      "authenticated_data_bytes": 0,
+      "bytes": "AAEAAhAPHi08S1pJeIaVpLPC0eD5AAAAAAAAAAIBAByITvUx8YsBFmAFL8pPpiBc+qc3Gq8p7GfxF9O+QGtB6PvqQab/hdu1yDUlIhSgj8bTIGB/8IU7qn9WnrSf3IiXG6dEiyLcIfhkEdkeRaOZQJu1PFUMijbCVkRQ9h0i4XhkSnrxFzVYnKgOB/dBQDAhnM69fbiG/dr4D2lMU4UqJXCUU5rF6I6oRA==",
+      "content_type": "application",
+      "epoch": 2,
+      "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
+      "kind": "application",
+      "name": "application message after a removal",
+      "wire_format": "private_message"
+    }
+  ],
+  "openmls": "0.10.0-rc.1",
+  "plain_text_marker": "golden plain text marker",
+  "welcome": {
+    "bytes": "AAEAAwABQJggzQkYqSHiqgUBW0RXB8ydT0AVnuIeviOKJ8n/stP3Fb0gH+AXRxlxdXTEMQdAmRIyVvDtrrRE6Kw+EApwqFWFDUNAVMg+ZiL6lxAZ87nk5NmsLQgLb2naeMi4JHpN58Cq4IQA9K54rKayeGJkZvhpjSPLIGIDxE6EyHTxsTH2h4+pIs22XKlo+kayVoj+PdhQOxm/d/hqCkJ34D0eTLQl2SRUVWqapXPqDTqCzoY2b8YAG4UMeAi7E6QvXXJNmqggQ2OWmsQrgS3Qelf78cR/k9dIBqgOqPc4vknhCzTtyGTy/qb4k+a1nJkku7nsSI8Aed+hL4wNBq1ibyb4JvRoEPzIqlntSG26H9IzmbDcSWpVRvoyfp4So/1JWhC7EXPdYFs6HfDESsqeDLRMDwDaQheRQr5V9KS6T1zIitRiALTzwX9Mj+r4NfUkns7Tvne759NRAyRvUfA1Xnb50zqpakRyx6hjqIfegBXVr8ZO7fJBC9Q46YzbflTxX68PA+oUlqEOn9YS948Sk+e2JdHLPaC4kktMpRzQ/ppwl7G8/K1mT7N4ZTMgkspZ1TpejZj63dlQKW5D8yeFVQp1nJ3UAoisC5HlkGeH7k4tZp6diwdVLdQ/sAnWfF9rF02/3ifWqkk9Ch0UZFlX9S5P//N6P8H+OvSGKmaUGz3jaO4Zisvi8cq3dMa+v0Qtw3mr149l5CWzKM+kyF5jxH6/sVlGh94GEj4kFrBbzt69vcWpB98+0MIiwkSGUzvhqpF+UrrkoEMyltxn6YRBPiENQiX8uLPA9At6ftzGTisuS7RSpf8DhoOp44+1XwTJzt+wz95I+NoIiB4MehE89aqe4okSIAwD9H0DPqUiOccUzn4yV4rt+Q0Uw0tb4oox0hGN2EOTvHfGhQka2S4F9aerUXMSfBmUixKur9JvoEURjfo/0PEdahSIhtG7gEno3IE5JG79xTuGja8r5mdLJc+G3t//upH2JhjpGPyH9AYaXkUyXk78q4K9RyDHzo+/FvHUtoBN8TxK9EWwtGOMVPuMKai9eA==",
+    "wire_format": "welcome"
+  }
+}
