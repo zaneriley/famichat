@@ -364,11 +364,9 @@ mod proofs {
         c3_key_packages: C3, 0, Input::KeyPackages(any_set());
         c3_retry: C3, 0, Input::Retry;
         // C4, for each input that can send a message.
-        // Not proved by Kani: C4 for a message row with one unsent message.
-        // The solver ran out of memory (14 GB) or time (9 minutes). The
-        // test below and the exhaustive search check this case.
+        // C4 for a message row with one unsent message is the large proof
+        // after this list.
         c4_commit_row: C4, 1, Input::Row(any_row_of(true));
-        c4_message_row_one_unsent: C4, 1, Input::Row(any_row_of(false));
         c4_stale: C4, 1, any_stale();
         c4_roster: C4, 1, Input::Roster(any_roster());
         c4_send: C4, 0, Input::Send(any_message_id());
@@ -384,6 +382,15 @@ mod proofs {
         c9_log_row: C9, 0, Input::Row(any_row());
         shape_log_row: Shape, 0, Input::Row(any_row());
         shape_welcome: Shape, 0, any_welcome();
+    }
+
+    // A large proof: the solver needs about 17 GB of memory and 200 s. A
+    // usual CI machine does not have that memory, so the proof runs only
+    // with the feature `large-proofs`. The stable test and the exhaustive
+    // search check this case on each run.
+    #[cfg(feature = "large-proofs")]
+    proofs! {
+        c4_message_row_one_unsent: C4, 1, Input::Row(any_row_of(false));
     }
 }
 

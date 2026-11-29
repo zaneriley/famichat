@@ -82,7 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     # 29 proofs, one after the other. They took 46 minutes on a 4-core
     # machine. One proof can need several GB of memory, so they do not run
-    # at the same time.
+    # at the same time. One more proof (c4_message_row_one_unsent) needs
+    # about 17 GB, so it is behind the feature `large-proofs` and does not
+    # run here. Run it on a larger machine with `--features large-proofs`.
     timeout-minutes: 120
 
     steps:

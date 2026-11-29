@@ -23,6 +23,11 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 base64 = "0.23"
 
+[features]
+# Turns on the Kani proofs that need more memory than a usual CI machine has
+# (about 17 GB). It changes nothing in a usual build.
+large-proofs = []
+
 # Test-only crates for the simulator in tests/support/sim. They are not part of
 # a production or wasm build. Each version is the one already in Cargo.lock.
 [dev-dependencies]
