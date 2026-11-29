@@ -2148,6 +2148,115 @@ defmodule Measure.Claims do
     end
   end
 
+  # -- 14. A reused refresh token ends the session, the device stays ----------
+
+  defp refresh(device_id, refresh_token) do
+    HTTP.call(:post, "#{@api}/auth/sessions/refresh",
+      json: %{"device_id" => device_id, "refresh_token" => refresh_token}
+    )
+  end
+
+  defp revoked?(ctx, device_id) do
+    case DB.query!(
+           ctx.admin,
+           "SELECT revoked_at IS NOT NULL FROM user_devices WHERE device_id = $1",
+           [device_id || ""]
+         ) do
+      %{rows: [[value]]} -> value
+      _ -> :no_such_device
+    end
+  end
+
+  def refresh_reuse(ctx) do
+    [e, f] = for label <- ~w(eve fay), do: Seed.user(ctx.family, label)
+    jar = HTTP.new_jar()
+
+    # Claims 8 and 9 used up the sign-in rate limit of this address. The
+    # counters are reset here (in this process), so that the sign-ins below
+    # are answered.
+    Famichat.Cache.clear()
+
+    # One rotation, then a value that is no token of this session.
+    s1 = sign_in(e, jar)
+    rotated = refresh(s1.device_id, s1.refresh)
+    new_access = rotated.json["access_token"]
+    new_refresh = rotated.json["refresh_token"]
+    garbage = refresh(s1.device_id, "not-a-token-of-this-session")
+    access_after_garbage = access_status(%{access: new_access})
+    revoked_after_garbage = revoked?(ctx, s1.device_id)
+
+    # The reuse: the token from before the rotation is sent again.
+    reuse = refresh(s1.device_id, s1.refresh)
+    access_after_reuse = access_status(%{access: new_access})
+    refresh_after_reuse = refresh(s1.device_id, new_refresh)
+    revoked_after_reuse = revoked?(ctx, s1.device_id)
+    s2 = sign_in(e, jar)
+
+    # Control: the same steps without the reuse, then a real revocation, to
+    # show that the checks see a live session and a revoked device.
+    c1 = sign_in(f, HTTP.new_jar())
+    c_rotated = refresh(c1.device_id, c1.refresh)
+    c_access = access_status(%{access: c_rotated.json["access_token"]})
+    c_again = refresh(c1.device_id, c_rotated.json["refresh_token"])
+
+    c_revoke =
+      HTTP.call(:delete, "#{@api}/auth/devices/#{c1.device_id}",
+        token: c_again.json["access_token"]
+      )
+
+    c_revoked = revoked?(ctx, c1.device_id)
+
+    %{
+      id: 14,
+      claim:
+        "A reused refresh token ends the session and keeps the device; a " <>
+          "value that is no token changes nothing",
+      measured:
+        "HTTP: sign-in, one refresh, a refresh with a made-up value, then " <>
+          "a refresh with the token from before the rotation. DB: " <>
+          "user_devices.revoked_at of the device. (The sign-in rate limit " <>
+          "counters are reset before this claim.)",
+      numbers:
+        "Refresh #{rotated.status}. Made-up value: #{garbage.status}, access " <>
+          "token after it #{access_after_garbage}, device revoked " <>
+          "#{revoked_after_garbage}. Reused token: #{reuse.status}; after " <>
+          "it access token #{access_after_reuse}, newest refresh token " <>
+          "#{refresh_after_reuse.status}, device revoked " <>
+          "#{revoked_after_reuse}. Next sign-in in the same browser: same " <>
+          "device id #{s2.device_id == s1.device_id}.",
+      control:
+        "No reuse: sign-in #{c1.status}, second refresh #{c_again.status}, access token " <>
+          "#{c_access}. Real revocation (#{c_revoke.status}): device revoked " <>
+          "#{c_revoked} (must be true).",
+      holds:
+        s1.status == 201 and rotated.status == 200 and garbage.status == 401 and
+          access_after_garbage == 200 and revoked_after_garbage == false and
+          reuse.status == 401 and access_after_reuse == 401 and
+          refresh_after_reuse.status == 401 and revoked_after_reuse == false and
+          s2.status == 201 and s2.device_id == s1.device_id,
+      control_detects:
+        c_rotated.status == 200 and c_again.status == 200 and c_access == 200 and
+          c_revoke.status == 204 and c_revoked == true,
+      data: %{
+        refresh: rotated.status,
+        made_up_value: garbage.status,
+        access_after_made_up_value: access_after_garbage,
+        revoked_after_made_up_value: revoked_after_garbage,
+        reuse: reuse.status,
+        access_after_reuse: access_after_reuse,
+        newest_refresh_after_reuse: refresh_after_reuse.status,
+        revoked_after_reuse: revoked_after_reuse,
+        same_device_id_at_next_sign_in: s2.device_id == s1.device_id,
+        control: %{
+          second_refresh: c_again.status,
+          access: c_access,
+          revocation: c_revoke.status,
+          revoked: c_revoked
+        }
+      }
+    }
+  end
+
   # -- 10. The header check reads the bytes -----------------------------------
 
   def header_check(ctx) do
@@ -2702,6 +2811,8 @@ defmodule Measure.Main do
     twelve = Claims.welcome_delivery(ctx)
     step("13. Members only")
     thirteen = Claims.members_only(ctx)
+    step("14. Refresh token reuse")
+    fourteen = Claims.refresh_reuse(ctx)
     step("Timings")
     timings = Claims.timings(ctx)
     # Last: it searches everything the run stored and logged, and its control
@@ -2723,7 +2834,8 @@ defmodule Measure.Main do
         ten,
         eleven,
         twelve,
-        thirteen
+        thirteen,
+        fourteen
       ],
       timings: timings,
       trigger_enabled_at_end: DB.trigger_enabled?(ctx.admin),
@@ -2750,15 +2862,24 @@ defmodule Measure.Main do
     }
   end
 
+  # The web container mounts only backend/, so git finds no repository
+  # there. MEASURE_COMMIT gives the commit in that case.
   defp commit do
+    case System.get_env("MEASURE_COMMIT") do
+      value when value in [nil, ""] -> commit_from_git()
+      value -> String.slice(value, 0, 12)
+    end
+  end
+
+  defp commit_from_git do
     case System.cmd("git", ["rev-parse", "--short", "HEAD"],
            stderr_to_stdout: true
          ) do
       {hash, 0} -> String.trim(hash)
-      _ -> "unknown"
+      _ -> "unknown (no git repository here; set MEASURE_COMMIT)"
     end
   rescue
-    _ -> "unknown"
+    _ -> "unknown (no git here; set MEASURE_COMMIT)"
   end
 
   defp finish(report, seconds, argv) do
