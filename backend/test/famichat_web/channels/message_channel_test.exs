@@ -1,6 +1,7 @@
 defmodule FamichatWeb.MessageChannelTest do
   use FamichatWeb.ChannelCase
   import Phoenix.ChannelTest
+  import Ecto.Query, only: [from: 2]
   require Logger
 
   alias Famichat.Accounts.{HouseholdMembership, User, UserDevice}
@@ -843,6 +844,93 @@ defmodule FamichatWeb.MessageChannelTest do
 
       assert_reply ref, :error, %{reason: "invalid_message"}
       refute_broadcast "new_msg", _
+    end
+
+    # -- Reliable send: the reply and the client message id ------------------
+
+    test "a good send replies after the message is stored", %{socket: socket} do
+      client_message_id = Ecto.UUID.generate()
+
+      ref =
+        push(socket, "new_msg", %{
+          "body" => "with reply",
+          "client_message_id" => client_message_id
+        })
+
+      assert_reply ref, :ok, %{
+        message_id: message_id,
+        message_seq: message_seq,
+        client_message_id: ^client_message_id
+      }
+
+      stored = Repo.get!(Message, message_id)
+      assert stored.content == "with reply"
+      assert stored.message_seq == message_seq
+      assert stored.client_message_id == client_message_id
+
+      assert_broadcast "new_msg", %{
+        "message_id" => ^message_id,
+        "message_seq" => ^message_seq,
+        "client_message_id" => ^client_message_id
+      }
+    end
+
+    test "a send without a client message id also gets a reply", %{
+      socket: socket
+    } do
+      ref = push(socket, "new_msg", %{"body" => "old client"})
+
+      assert_reply ref, :ok, %{message_id: message_id, client_message_id: nil}
+      assert Repo.get!(Message, message_id).content == "old client"
+    end
+
+    test "a retry with the same client message id stores one message", %{
+      socket: socket
+    } do
+      client_message_id = Ecto.UUID.generate()
+      payload = %{"body" => "once", "client_message_id" => client_message_id}
+
+      first = push(socket, "new_msg", payload)
+      assert_reply first, :ok, %{message_id: message_id, message_seq: seq}
+      assert_broadcast "new_msg", %{"message_id" => ^message_id}
+
+      retry = push(socket, "new_msg", payload)
+      assert_reply retry, :ok, %{message_id: ^message_id, message_seq: ^seq}
+      refute_broadcast "new_msg", _
+
+      assert [%Message{id: ^message_id}] =
+               Repo.all(
+                 from m in Message,
+                   where: m.client_message_id == ^client_message_id
+               )
+    end
+
+    test "a retry does not use up the conversation's sequence numbers", %{
+      socket: socket
+    } do
+      client_message_id = Ecto.UUID.generate()
+      payload = %{"body" => "once", "client_message_id" => client_message_id}
+
+      first = push(socket, "new_msg", payload)
+      assert_reply first, :ok, %{message_seq: seq}
+      retry = push(socket, "new_msg", payload)
+      assert_reply retry, :ok, %{message_seq: ^seq}
+
+      next = push(socket, "new_msg", %{"body" => "next"})
+      assert_reply next, :ok, %{message_seq: next_seq}
+      assert next_seq == seq + 1
+    end
+
+    test "rejects a client message id that is not a UUID", %{socket: socket} do
+      ref =
+        push(socket, "new_msg", %{
+          "body" => "bad id",
+          "client_message_id" => "not-a-uuid"
+        })
+
+      assert_reply ref, :error, %{reason: "invalid_message"}
+      refute_broadcast "new_msg", _
+      refute Repo.exists?(from m in Message, where: m.content == "bad id")
     end
 
     test "rejects oversized messages", %{socket: socket} do

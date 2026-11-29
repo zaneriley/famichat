@@ -15,6 +15,8 @@ type HookContext = {
   userId: string;
   disconnect: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;
+  tell: ReturnType<typeof vi.fn>;
+  seenMessageIds: Set<string>;
   topicFor: typeof MessageChannelHook.topicFor;
 };
 
@@ -36,6 +38,8 @@ function buildContext(
     userId: "user-1",
     disconnect: vi.fn(),
     connect: vi.fn(),
+    tell: vi.fn(),
+    seenMessageIds: new Set(),
     topicFor: MessageChannelHook.topicFor,
     ...overrides,
   };
@@ -73,8 +77,11 @@ describe("MessageChannelHook", () => {
 
     MessageChannelHook.updated.call(context);
 
+    // The hook leaves the old topic and asks the LiveView for a new token.
+    // It cannot connect by itself: the token comes from the server.
     expect(context.disconnect).toHaveBeenCalledTimes(1);
-    expect(context.connect).toHaveBeenCalledTimes(1);
+    expect(context.tell).toHaveBeenCalledWith("connect-channel", {});
+    expect(context.connect).not.toHaveBeenCalled();
     expect(context.conversationId).toBe("conv-2");
   });
 });

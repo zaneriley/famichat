@@ -1,0 +1,19 @@
+// Hand-made from /mnt/project-files/lint-gates-evidence/README-dropped-messages.md and browser-journey-transcript.txt lines 13-19.
+// A = Mum (admin), B = Grandpa. Today's UI has no per-message state, so "ok" = the bubble showed in the sender's own view.
+// Each snap in that journey waited 1500 ms on a healthy network, so the views are marked settled.
+// The final log is what both views showed after reload (steps 18, 19); the lint thread did not read the table itself.
+{"type":"invoke","f":"submit","op":"b1","user":"B","tab":"B1","text":"hello from grandpa","via":"enter","note":"step 13"}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":true,"composer":"hello from grandpa","items":[],"note":"step 13: text stays in input, no message"}
+{"type":"ok","f":"read-view","view":"A1","user":"A","settled":true,"items":[],"note":"step 14"}
+{"type":"invoke","f":"submit","op":"a1","user":"A","tab":"A1","text":"hi dad","via":"enter","note":"step 15"}
+{"type":"invoke","f":"submit","op":"a2","user":"A","tab":"A1","text":"second line","via":"enter","note":"step 15, 700 ms later"}
+{"type":"ok","f":"read-view","view":"A1","user":"A","settled":true,"items":[{"sender":"A","text":"hi dad"}],"note":"step 15"}
+{"type":"ok","f":"submit","op":"a1"}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":true,"composer":"hello from grandpa","items":[{"sender":"A","text":"hi dad"}],"note":"step 16"}
+{"type":"invoke","f":"submit","op":"b2","user":"B","tab":"B1","text":"   ","via":"enter","note":"step 17"}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":true,"items":[{"sender":"A","text":"hi dad"},{"sender":"B","text":"hello from grandpa"}],"note":"step 17"}
+{"type":"ok","f":"submit","op":"b1"}
+{"type":"info","f":"reload","user":"B","note":"step 18"}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":true,"final":true,"items":[{"sender":"A","text":"hi dad"},{"sender":"B","text":"hello from grandpa"}],"note":"step 18"}
+{"type":"ok","f":"read-view","view":"A1","user":"A","settled":true,"final":true,"items":[{"sender":"A","text":"hi dad"},{"sender":"B","text":"hello from grandpa"}],"note":"step 19"}
+{"type":"ok","f":"read-log","settled":true,"final":true,"items":[{"seq":1,"sender":"A","text":"hi dad"},{"seq":2,"sender":"B","text":"hello from grandpa"}]}
