@@ -8,6 +8,12 @@
    JS config (Tailwind v4 compatibility mode). */
 @config "../tailwind.config.ts";
 
+/* The JS spacing key "3xl" (54-160px) would otherwise win for max-w-3xl.
+   Keep Tailwind's 48rem container width. */
+@theme {
+  --max-width-3xl: var(--container-3xl);
+}
+
 @source "../js";
 @source "../css";
 @source not "../css/_typography.css";
