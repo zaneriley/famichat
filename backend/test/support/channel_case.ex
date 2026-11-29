@@ -26,6 +26,20 @@ defmodule FamichatWeb.ChannelCase do
     end
   end
 
+  @doc """
+  Connects to `FamichatWeb.UserSocket` with an access token, as a client
+  that is not a browser does: in the `x-famichat-access-token` header.
+  """
+  defmacro connect_with_access_token(token) do
+    quote do
+      connect(FamichatWeb.UserSocket, %{},
+        connect_info: %{
+          x_headers: [{"x-famichat-access-token", unquote(token)}]
+        }
+      )
+    end
+  end
+
   setup tags do
     pid =
       Ecto.Adapters.SQL.Sandbox.start_owner!(Famichat.Repo,

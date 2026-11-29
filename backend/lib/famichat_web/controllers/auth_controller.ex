@@ -16,6 +16,7 @@ defmodule FamichatWeb.AuthController do
   }
 
   alias FamichatWeb.ConnHelpers
+  alias FamichatWeb.LogReason
   alias FamichatWeb.Plugs.EnsureTrusted
   alias FamichatWeb.SessionKeys
 
@@ -760,7 +761,7 @@ defmodule FamichatWeb.AuthController do
 
   defp unexpected_error(conn, context, reason, code) do
     Logger.warning(
-      "[AuthController] #{context} unexpected error: #{inspect(reason)}"
+      "[AuthController] #{context} unexpected error: #{LogReason.tag(reason)}"
     )
 
     conn

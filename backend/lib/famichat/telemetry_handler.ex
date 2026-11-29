@@ -30,7 +30,7 @@ defmodule Famichat.TelemetryHandler do
   @doc false
   def handle_event(event_name, measurements, metadata, _config) do
     Logger.info(
-      "[Telemetry] Event: #{inspect(event_name)}, Measurements: #{inspect(measurements)}, Metadata: #{inspect(metadata)}"
+      "[Telemetry] Event: #{inspect(event_name)}, Measurements: #{inspect(measurements)}, Metadata keys: #{inspect(Map.keys(metadata))}"
     )
   end
 end
