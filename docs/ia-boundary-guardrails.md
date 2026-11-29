@@ -1,7 +1,7 @@
 # IA/DDD Boundary Guardrails
 
-**Last Updated**: 2026-03-20
-**Authority Inputs**: [ia-lexicon.md](ia-lexicon.md), [ENCRYPTION.md](ENCRYPTION.md), [ARCHITECTURE.md](ARCHITECTURE.md)
+**Last Updated**: 2026-11-29
+**Authority Inputs**: [ia-lexicon.md](ia-lexicon.md), [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)
 
 ## Goal
 
@@ -10,52 +10,38 @@ Keep naming and ownership boundaries stable so implementation work does not drif
 ## Locked Core Domain Terms
 
 1. `conversation`, `message`, `family` remain locked core entities.
-2. Durable messaging crypto state term: `conversation security state`.
+2. Durable messaging crypto state term: `conversation security state`. Under ADR 013 it lives only on devices.
 3. Chat-domain policy term: `conversation security policy`.
-4. Chat-domain client inventory term: `conversation security client inventory`.
+4. MLS words are used as they are: `KeyPackage`, `Welcome`, `commit`, `epoch`, `credential`.
+5. Four words of our own: `client` (the MLS member on one device), `conversation log`, `roster`, `gap`.
+6. `client inventory` is retired.
 
 ## Ownership Boundary
 
-1. `Famichat.Chat` owns durable state and policy decisions.
-2. `Famichat.Crypto.MLS` and `backend/infra/mls_nif` are adapters only.
-3. Protocol (`mls`) is data, not a boundary prefix for Chat-owned modules/tables.
+1. `Famichat.Chat` owns conversations, messages, policy decisions, and the MLS delivery service: KeyPackages, the conversation log, and the roster. There is no new context for MLS work.
+2. The server holds no MLS private state. The client core on each device (`famichat_mls_core`, today `backend/infra/mls_wasm`) owns all private keys and all MLS group state. The server cannot read or overwrite it.
+3. MLS nouns are allowed in Chat-owned module, table, and field names (for example `key_packages`, `security_epoch`).
 
 4. `Famichat.Accounts.FamilyContext` owns active-family resolution. It depends on Accounts schemas and Repo only; it does NOT depend on `Famichat.Auth` (to avoid circular dependencies). It is not part of `Famichat.Chat` or `Famichat.Auth`.
 5. "Set up your family space" is shown on the public front door as a secondary action (below the sign-in button) when the instance is bootstrapped and `self_service_enabled` is `true`. Self-service family creation is rate-limited (3 per IP per hour) and creates isolated family spaces; it does not grant access to existing families. The URL itself is the admission gate -- the operator chose to share the server address, and that is a trust decision. An operator toggle (`self_service_enabled`, default `true`) controls whether this CTA appears; when `false`, the front door reverts to invite-only. This toggle is planned as a boolean at MLP, evolving to a tri-state (`:open`, `:approval_required`, `:closed`) at L3.
-6. **Client** is a trust boundary peer to the server. It owns private key material (`famichat_mls_keystore`), decrypted message cache (`famichat_messages`), and MLS epoch state. The server cannot overwrite Client-owned state without Client consent.
-7. `FamichatWeb.BootContext` is a Web-layer aggregator. It depends on `Famichat.Auth.Sessions` and `Famichat.Accounts.FamilyContext` but belongs to neither domain. Placing it in `Sessions` would create an Auth → Accounts dependency.
-8. `FamichatWeb.Plugs.ApiAuth` authenticates SPA/Capacitor API requests. It delegates to `Sessions.verify_access_token/1`. The existing `BearerAuth` plug remains for the `:api_authenticated` pipeline.
-9. `FamichatWeb.SystemChannel` delivers lifecycle events (`session_terminated`) to specific devices. It does not read conversation data or MLS state.
-10. Client-side import hierarchy: Components → `ConversationCrypto` → `CryptoWorkerManager` → `MlsWorkerApi`. Components must NOT import `MlsWorkerApi` or `CryptoWorkerManager` directly.
+6. The interface never shows an MLS word to a person.
 
 ## Naming Guardrails
 
 Use:
-1. `Famichat.Chat.ConversationSecurityState`
-2. `Famichat.Chat.ConversationSecurityStateStore`
-3. `Famichat.Chat.ConversationSecurityPolicy`
-4. `conversation security client inventory policy` (domain wording)
-5. `Famichat.Chat.ConversationSecurityKeyPackagePolicy` as the current implementation name (planned rename target: `Famichat.Chat.ConversationSecurityClientInventoryPolicy`)
-6. `FamichatWeb.Plugs.ApiAuth` for SPA/Capacitor API authentication
-7. `ConversationCrypto` as the client-side domain-facing crypto interface
-8. `CryptoWorkerManager` as the WASM worker lifecycle owner
-9. `session_terminated` as the channel event for device session end
-10. `channel_token` as the canonical term for WebSocket auth tokens; endpoint `POST /api/v1/auth/channel_tokens`
-11. `boot context` as the session-scoped data payload for SPA cold start; assembled by `FamichatWeb.BootContext.for_conn/1`
+1. `Famichat.Chat.ConversationSecurityPolicy`
+2. `KeyPackage` / `key_packages`, `Welcome`, `commit`, `epoch`, `credential` (MLS meaning) in Chat code names
+3. `client`, `conversation log`, `roster`, `gap`
+4. `channel_token` as the canonical term for WebSocket auth tokens
 
 Avoid in active docs/code:
 1. `ConversationEncryptionPolicy`
 2. `ConversationTypePolicy` for security-only behavior
 3. `message security state` for durable conversation state naming
-4. `MLSStateStore`
-5. introducing additional `key_package`-based Chat boundary names beyond the current legacy implementation module
-6. `key_package` in new Chat-facing module/function names (allowed in `Famichat.Crypto.MLS` and internal inventory payload terminology)
-7. `CookieOrBearerAuth` — renamed to `ApiAuth`
-8. `CryptoService` — use `ConversationCrypto` (domain interface) or `MlsWorkerApi` (protocol interface)
-9. `WorkerSupervisor` — use `CryptoWorkerManager`; avoids OTP `Supervisor` collision
-10. `boot token` / `boot_token` / `__boot_token` in new documents — superseded by `boot context`
-11. `channel_bootstrap_token` — canonical term is `channel_token`
-12. `device_revoked` as a channel event name — use `session_terminated`
+4. `client inventory` in any form
+5. `channel_bootstrap_token` — canonical term is `channel_token`
+6. Any MLS word in text that a person sees
+7. Names from the dropped plans. See "Retired Terms" in `ia-lexicon.md`
 
 ## Automated Drift Check
 
@@ -88,18 +74,20 @@ Current check scope (active docs):
 6. `docs/brand-positioning.md`
 7. `docs/DECISIONS.md`
 
-Note (2026-11-29): `docs/E2EE_INTEGRATION.md` is removed and ADR 012 is superseded by [ADR 013](decisions/013-server-is-an-mls-delivery-service.md). The `docs:boundary-check` script in `backend/run` still lists both files and must be updated.
+Note (2026-11-29): the `docs:boundary-check` script in `backend/run` is out of date. It must be updated to match this document and the lexicon:
 
-## Deferred Terms (do not introduce in code or product copy)
+1. It still lists `docs/E2EE_INTEGRATION.md` (removed) and ADR 012 (superseded by [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)).
+2. It does not scan `docs/ia-lexicon.md`, `docs/ia-boundary-guardrails.md`, or `docs/BACKLOG.md`, although this list says so.
+3. Its rule for `key package inventory policy` tells the writer to use "client inventory policy wording". That term is retired.
+4. Its rules for `CookieOrBearerAuth`, `CryptoService`, `WorkerSupervisor`, and `boot token` point to names from the dropped Svelte plan.
+5. Its rule for `MLSStateStore` points to `ConversationSecurityStateStore`, which belongs to the deleted server-side MLS path.
 
-These terms are tracked here so the drift check can flag premature introduction.
-They are not canonical product terms. See `ia-lexicon.md` § "Research Concepts
-Under Consideration" for definitions and provenance.
+## Terms With a Limited Scope
 
-1. `neighborhood` — Deferred product framing per `ia-lexicon.md`. Do not introduce
-   in new product, engineering, or boundary docs until dogfood proves it is understood
-   by users. The word is ambiguous (geographic vs trust-based) and its governance
-   implications are unresolved. (Phase 1 peer review, Review 4, recommendation #5.)
+1. `neighborhood` — Approved for documents (decided 2026-11-29). The target scale is
+   neighborhood-scale: several families on one deployment. Not approved for the
+   interface: do not show the word to a person. Its governance questions are still
+   open. See `ia-lexicon.md`.
 
 ## Review Rule
 
