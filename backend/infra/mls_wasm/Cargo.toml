@@ -2,7 +2,7 @@
 name = "mls_wasm"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.94"
 publish = false
 description = "Famichat OpenMLS → WASM spike (not production code)"
 
@@ -10,17 +10,15 @@ description = "Famichat OpenMLS → WASM spike (not production code)"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-openmls = { version = "0.9.2", features = ["js"] }
-openmls_rust_crypto = "0.6.0"
-openmls_basic_credential = "0.6.0"
-openmls_memory_storage = "0.6.0"
+openmls = { version = "=0.10.0-rc.1", features = ["js"] }
+openmls_rust_crypto = "=0.7.0-rc.1"
+openmls_basic_credential = "=0.7.0-rc.1"
+openmls_memory_storage = "=0.7.0-rc.1"
 wasm-bindgen = "0.2.130"
 js-sys = "0.3.107"
-# RNG backends for wasm32-unknown-unknown. The OpenMLS 0.9 stack pulls in both
-# getrandom 0.4 (ml-dsa, openmls) and 0.2 (RustCrypto rand_core 0.6), and each
-# needs its browser backend enabled explicitly.
+# Browser RNG backend for wasm32-unknown-unknown. Since OpenMLS 0.10 the whole
+# stack uses getrandom 0.4, so only that version needs its backend enabled.
 getrandom = { version = "0.4", features = ["wasm_js"] }
-getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 base64 = "0.23"
