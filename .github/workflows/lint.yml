@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install system dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y shellcheck ripgrep
@@ -44,12 +44,12 @@ jobs:
         run: cargo install --locked --version 0.22.2 cargo-deny
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "26"
 
       - name: Cache Mix dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             backend/deps
@@ -59,7 +59,7 @@ jobs:
             ${{ runner.os }}-mix-
 
       - name: Cache Node modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: backend/assets/node_modules
           key: ${{ runner.os }}-node-${{ hashFiles('backend/assets/package-lock.json', 'backend/assets/yarn.lock') }}
