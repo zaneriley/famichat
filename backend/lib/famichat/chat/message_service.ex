@@ -10,6 +10,7 @@ defmodule Famichat.Chat.MessageService do
   alias Famichat.Chat.{
     Conversation,
     ConversationAccess,
+    ConversationLog,
     ConversationSecurityPolicy,
     Message
   }
@@ -434,6 +435,15 @@ defmodule Famichat.Chat.MessageService do
       {:error, changeset} ->
         Map.put(state, :error, changeset)
     end
+  rescue
+    # A conversation that has an MLS group takes no plain text (trigger
+    # `messages_accept_log_entry`).
+    error in Postgrex.Error ->
+      if ConversationLog.stale_error?(error) do
+        Map.put(state, :error, :stale)
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   defp notify_participants(%{error: _} = state), do: state

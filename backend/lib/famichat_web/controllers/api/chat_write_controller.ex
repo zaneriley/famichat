@@ -4,7 +4,9 @@ defmodule FamichatWeb.API.ChatWriteController do
   alias Famichat.Chat.{
     Conversation,
     ConversationAccess,
-    Message
+    ConversationLog,
+    Message,
+    MessageRateLimiter
   }
 
   alias Famichat.Repo
@@ -14,7 +16,99 @@ defmodule FamichatWeb.API.ChatWriteController do
   Canonical production message send endpoint.
 
   POST /api/v1/conversations/:id/messages
+
+  Without `kind` (or with `kind: "plain"`) the request is a plain text message
+  with `body`, as before.
+
+  With `kind: "application"` or `kind: "commit"` the request appends an MLS
+  message to the conversation log:
+
+    * `ciphertext` - the MLSMessage bytes, base64
+    * `client_message_id` - chosen by the device; a repeat returns the stored
+      row with status 200 and inserts nothing
+    * for a commit: `welcome` (base64), `welcome_device_ids`,
+      `removed_device_ids`
+
+  A message or commit for an old epoch gets 409 `stale`, with the current
+  epoch and the roster.
   """
+  def create_message(
+        %{assigns: %{current_user_id: user_id, current_device_id: device_id}} =
+          conn,
+        %{"id" => conversation_id, "kind" => kind} = params
+      )
+      when kind in ["application", "commit"] do
+    sender = %{user_id: user_id, device_id: device_id}
+
+    with {:ok, entry} <- log_entry(params),
+         :ok <- check_rate(conversation_id, sender),
+         {:ok, row, outcome} <-
+           ConversationLog.append(conversation_id, sender, entry) do
+      conversation = Repo.get!(Conversation, row.conversation_id)
+      topic = topic_for(conversation, user_id)
+      payload = MessagingDispatch.log_entry_payload(row)
+
+      if outcome == :appended do
+        FamichatWeb.Endpoint.broadcast!(topic, "new_msg", payload)
+      end
+
+      conn
+      |> put_status(if(outcome == :appended, do: :created, else: :ok))
+      |> json(%{
+        data: %{
+          topic: topic,
+          event_name: "new_msg",
+          payload: payload
+        }
+      })
+    else
+      {:error, :stale, state} ->
+        stale(conn, state)
+
+      {:error, {:invalid, field, reason}} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(
+          error_payload("invalid_request",
+            details: %{Atom.to_string(field) => Atom.to_string(reason)}
+          )
+        )
+
+      {:error, {:too_large, field, max_bytes}} ->
+        conn
+        |> put_status(413)
+        |> json(
+          error_payload("message_too_large",
+            details: %{field: field, max_bytes: max_bytes}
+          )
+        )
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(error_payload("not_found"))
+
+      {:error, reason}
+      when reason in [:device_not_active, :device_not_enrolled] ->
+        conn
+        |> put_status(:forbidden)
+        |> json(error_payload(Atom.to_string(reason)))
+
+      {:error, {:rate_limited, retry_in}} ->
+        conn
+        |> put_resp_header("retry-after", Integer.to_string(retry_in))
+        |> put_status(:too_many_requests)
+        |> json(error_payload("rate_limited", details: %{retry_in: retry_in}))
+    end
+  end
+
+  def create_message(conn, %{"kind" => kind})
+      when kind not in [nil, "plain"] do
+    conn
+    |> put_status(:unprocessable_entity)
+    |> json(error_payload("invalid_request", details: %{"kind" => "unknown"}))
+  end
+
   def create_message(
         %{assigns: %{current_user_id: user_id, current_device_id: device_id}} =
           conn,
@@ -61,7 +155,76 @@ defmodule FamichatWeb.API.ChatWriteController do
         |> put_resp_header("retry-after", Integer.to_string(retry_in))
         |> put_status(:too_many_requests)
         |> json(error_payload("rate_limited", details: %{retry_in: retry_in}))
+
+      # The conversation has an MLS group and takes no plain text.
+      {:error, :stale} ->
+        case ConversationLog.state(conversation_id, user_id) do
+          {:ok, state} ->
+            stale(conn, state)
+
+          {:error, :not_found} ->
+            conn
+            |> put_status(:not_found)
+            |> json(error_payload("not_found"))
+        end
     end
+  end
+
+  # The one answer for anything sent for an old epoch. It carries what the
+  # client needs to catch up: the current epoch and the roster.
+  defp stale(conn, %{security_epoch: security_epoch, roster: roster}) do
+    conn
+    |> put_status(:conflict)
+    |> json(
+      error_payload("stale",
+        details: %{security_epoch: security_epoch, roster: roster}
+      )
+    )
+  end
+
+  defp log_entry(params) do
+    with {:ok, ciphertext} <- base64(params, "ciphertext", :required),
+         {:ok, welcome} <- base64(params, "welcome", :optional) do
+      {:ok,
+       %{
+         kind: log_kind(params["kind"]),
+         ciphertext: ciphertext,
+         client_message_id: params["client_message_id"],
+         welcome: welcome,
+         welcome_device_ids: params["welcome_device_ids"] || [],
+         removed_device_ids: params["removed_device_ids"] || []
+       }}
+    end
+  end
+
+  defp log_kind("application"), do: :application
+  defp log_kind("commit"), do: :commit
+
+  defp base64(params, field, presence) do
+    case {Map.get(params, field), presence} do
+      {nil, :optional} ->
+        {:ok, nil}
+
+      {value, _presence} when is_binary(value) and value != "" ->
+        case Base.decode64(value) do
+          {:ok, bytes} ->
+            {:ok, bytes}
+
+          :error ->
+            {:error, {:invalid, String.to_existing_atom(field), :base64}}
+        end
+
+      _ ->
+        {:error, {:invalid, String.to_existing_atom(field), :missing}}
+    end
+  end
+
+  # The same send limits as plain text messages.
+  defp check_rate(conversation_id, %{user_id: user_id, device_id: device_id}) do
+    MessageRateLimiter.check(
+      %{sender_id: user_id, conversation_id: conversation_id},
+      device_id
+    )
   end
 
   defp normalize_body(params) do
@@ -106,6 +269,8 @@ defmodule FamichatWeb.API.ChatWriteController do
 
   defp map_send_error({:error, :conversation_not_found}),
     do: {:error, :not_found}
+
+  defp map_send_error({:error, :stale}), do: {:error, :stale}
 
   defp map_send_error({:error, %Ecto.Changeset{} = changeset}) do
     if message_too_large_changeset?(changeset) do

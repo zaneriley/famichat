@@ -46,4 +46,35 @@ defmodule FamichatWeb.MessagingDispatch do
     }
     |> Map.merge(encryption_metadata)
   end
+
+  @doc """
+  The `new_msg` payload of an application or commit row of the conversation
+  log. The bytes are base64. The Welcome of a commit is not in the payload:
+  a device that finds its id in `welcome_device_ids` fetches it.
+  """
+  @spec log_entry_payload(Message.t()) :: map()
+  def log_entry_payload(%Message{kind: kind} = message)
+      when kind in [:application, :commit] do
+    payload = %{
+      "message_id" => message.id,
+      "kind" => Atom.to_string(kind),
+      "user_id" => message.sender_id,
+      "device_id" => message.sender_device_id,
+      "message_seq" => message.message_seq,
+      "epoch" => message.epoch,
+      "ciphertext" => Base.encode64(message.ciphertext),
+      "client_message_id" => message.client_message_id
+    }
+
+    case kind do
+      :application ->
+        payload
+
+      :commit ->
+        Map.merge(payload, %{
+          "welcome_device_ids" => message.welcome_device_ids,
+          "removed_device_ids" => message.removed_device_ids
+        })
+    end
+  end
 end
