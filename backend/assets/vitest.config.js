@@ -1,9 +1,11 @@
-import { defineConfig } from "vite";
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
+
+const e2eGlob = "**/e2e/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}";
 
 export default defineConfig({
   test: {
     globals: true,
-    environment: "jsdom",
     coverage: {
       provider: "v8",
       exclude: [
@@ -14,5 +16,29 @@ export default defineConfig({
         "**/e2e/**",
       ],
     },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          environment: "jsdom",
+          exclude: ["**/node_modules/**", "**/dist/**", e2eGlob],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "e2e",
+          include: [e2eGlob],
+          passWithNoTests: true,
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            instances: [{ browser: "chromium" }],
+          },
+        },
+      },
+    ],
   },
 });
