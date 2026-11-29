@@ -114,7 +114,7 @@ require_function_body_absent "${run_file}" 'ci:lint' 'rust:lint || echo "rust:li
 require_function_body_match "${run_file}" 'ci:test' 'wasm:check' 'backend/run ci:test no longer runs wasm:check'
 require_function_body_match "${run_file}" 'ci:test' 'rust:test' 'backend/run ci:test no longer runs rust:test'
 
-require_match "${toolchain_file}" 'channel = "1.94.0"' 'root rust-toolchain.toml is not pinned to 1.94.0'
+require_match "${toolchain_file}" 'channel = "1.100.1"' 'root rust-toolchain.toml is not pinned to 1.100.1'
 require_match "${toolchain_file}" 'targets = ["wasm32-unknown-unknown"]' 'root rust-toolchain.toml does not provision the wasm target'
 if [[ -e "${nif_toolchain_file}" ]]; then
   fail 'nested mls_nif rust-toolchain.toml still exists and can drift from the root toolchain pin'
@@ -124,16 +124,16 @@ require_match "${workspace_cargo}" '[profile.release.package.mls_wasm]' 'workspa
 require_match "${workspace_cargo}" 'opt-level = "z"' 'workspace Cargo.toml is missing the mls_wasm opt-level override'
 require_absent "${wasm_cargo}" '[profile.release]' 'mls_wasm Cargo.toml still carries a package-local release profile'
 
-require_match "${dockerfile}" 'default-toolchain 1.94.0' 'Dockerfile does not install the pinned Rust toolchain'
+require_match "${dockerfile}" 'default-toolchain 1.100.1' 'Dockerfile does not install the pinned Rust toolchain'
 require_match "${dockerfile}" 'rustup target add wasm32-unknown-unknown' 'Dockerfile does not install the wasm target'
 require_match "${dockerfile}" 'cargo-deny' 'Dockerfile does not install cargo-deny'
 
-require_match "${lint_workflow}" 'toolchain: 1.94.0' 'lint workflow does not pin Rust to 1.94.0'
+require_match "${lint_workflow}" 'toolchain: 1.100.1' 'lint workflow does not pin Rust to 1.100.1'
 require_match "${lint_workflow}" 'targets: wasm32-unknown-unknown' 'lint workflow does not install the wasm target'
 require_match "${lint_workflow}" 'cargo-deny' 'lint workflow does not install cargo-deny'
 require_match "${lint_workflow}" 'run: ./run ci:lint' 'lint workflow does not run the canonical ci:lint command'
 
-require_match "${test_workflow}" 'toolchain: 1.94.0' 'test workflow does not pin Rust to 1.94.0'
+require_match "${test_workflow}" 'toolchain: 1.100.1' 'test workflow does not pin Rust to 1.100.1'
 require_match "${test_workflow}" 'targets: wasm32-unknown-unknown' 'test workflow does not install the wasm target'
 require_match "${test_workflow}" 'run: ./run ci:test' 'test workflow does not run the canonical ci:test command'
 

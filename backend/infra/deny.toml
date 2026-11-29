@@ -1,7 +1,7 @@
 [advisories]
 version = 2
 ignore = [
-  { id = "RUSTSEC-2024-0384", reason = "transitive via openmls/fluvio-wasm-timer; no safe upgrade is available yet" },
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via elliptic-curve 0.13 (p256/p384 in openmls_rust_crypto 0.6); fix is in crypto-bigint 0.7 and no OpenMLS release uses it yet. Only the P-256 ciphersuite reaches it; the default suite is X25519/Ed25519." },
 ]
 yanked = "deny"
 

@@ -331,6 +331,14 @@ fn decrypt_message_inner(group_state: &str, ciphertext: &str) -> Result<serde_js
         ProcessedMessageContent::StagedCommitMessage(_) => {
             return Err("received staged commit, expected application message".to_string());
         }
+        ProcessedMessageContent::OwnPendingCommit => {
+            return Err("received own pending commit, expected application message".to_string());
+        }
+        ProcessedMessageContent::OwnPrivateMessage => {
+            return Err(
+                "received own message echoed back, expected application message".to_string(),
+            );
+        }
     };
 
     // Recover group_id and serialize new state
@@ -652,6 +660,17 @@ fn process_commit_inner(group_state: &str, commit_b64: &str) -> Result<serde_jso
             return Err(
                 "expected StagedCommit in process_commit, got ExternalJoinProposalMessage"
                     .to_string(),
+            );
+        }
+        ProcessedMessageContent::OwnPendingCommit => {
+            return Err(
+                "expected StagedCommit in process_commit, got OwnPendingCommit (own commit echoed back; merge the pending commit instead)"
+                    .to_string(),
+            );
+        }
+        ProcessedMessageContent::OwnPrivateMessage => {
+            return Err(
+                "expected StagedCommit in process_commit, got OwnPrivateMessage".to_string(),
             );
         }
     }

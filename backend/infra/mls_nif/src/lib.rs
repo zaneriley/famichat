@@ -1821,7 +1821,7 @@ fn serialize_message_cache(cache: &HashMap<String, CachedMessage>) -> String {
             format!(
                 "{}:{}:{}",
                 encode_hex(message_id.as_bytes()),
-                &cached_message.ciphertext,
+                cached_message.ciphertext,
                 encode_hex(cached_message.plaintext.as_bytes())
             )
         })
@@ -1844,7 +1844,7 @@ fn serialize_message_cache_ordered(ordered: &[(String, CachedMessage)]) -> Strin
             format!(
                 "{}:{}:{}",
                 encode_hex(message_id.as_bytes()),
-                &cached_message.ciphertext,
+                cached_message.ciphertext,
                 encode_hex(cached_message.plaintext.as_bytes())
             )
         })
@@ -1995,7 +1995,7 @@ fn decode_hex(value: &str) -> Result<Vec<u8>, &'static str> {
         return Err("hex_input_too_large");
     }
 
-    if value.len() % 2 != 0 {
+    if !value.len().is_multiple_of(2) {
         return Err("invalid_ciphertext_encoding");
     }
 
