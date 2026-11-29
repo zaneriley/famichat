@@ -63,8 +63,8 @@ jobs:
         run: |
           report=".tmp/_qa_messaging/${QA_RUN_ID}/gate_report.json"
           if [ ! -f "${report}" ]; then
-            echo "Fast messaging QA did not produce ${report}; see the gate step above."
-            exit 0
+            echo "::error::Fast messaging QA did not produce ${report}; see the gate step above."
+            exit 1
           fi
           outcome="$(jq -r '.outcome // "MISSING"' "${report}")"
           case "${outcome}" in
@@ -149,8 +149,8 @@ jobs:
         run: |
           report=".tmp/_qa_messaging/${QA_RUN_ID}/gate_report.json"
           if [ ! -f "${report}" ]; then
-            echo "Deep messaging QA did not produce ${report}; see the gate step above."
-            exit 0
+            echo "::error::Deep messaging QA did not produce ${report}; see the gate step above."
+            exit 1
           fi
           outcome="$(jq -r '.outcome // "MISSING"' "${report}")"
           case "${outcome}" in

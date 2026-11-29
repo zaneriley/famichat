@@ -12,7 +12,7 @@ defmodule FamichatWeb.Telemetry do
   require Logger
 
   # Common constants
-  @sensitive_metadata_fields ~w(version_tag encryption_flag key_id)
+  @sensitive_metadata_fields ~w(version_tag encryption_flag key_id)a
   @default_performance_budget_ms 200
 
   def start_link(arg) do
@@ -82,9 +82,9 @@ defmodule FamichatWeb.Telemetry do
           enriched_metadata
         end
 
-      # Log the event if requested
+      # Log the event if requested. Logs get the filtered metadata too.
       if log_event do
-        log_operation(event_name, enriched_metadata, duration_ms)
+        log_operation(event_name, filtered_metadata, duration_ms)
       end
 
       # Emit the telemetry event
@@ -141,23 +141,19 @@ defmodule FamichatWeb.Telemetry do
       end
 
     try do
-      {result, measurements} =
-        :telemetry.span(
-          event_name,
-          span_metadata,
-          fn ->
-            result = function.()
-            {result, %{}}
-          end
-        )
+      start_time = System.monotonic_time()
 
-      # Check performance budget
-      if Map.has_key?(measurements, :duration) do
-        duration_ms =
-          System.convert_time_unit(measurements.duration, :native, :millisecond)
+      # :telemetry.span/3 returns only the function's result. The second
+      # tuple element is the metadata for the :stop event.
+      result =
+        :telemetry.span(event_name, span_metadata, fn ->
+          {function.(), span_metadata}
+        end)
 
-        check_performance_budget(event_name, duration_ms, performance_budget_ms)
-      end
+      duration_ms =
+        calculate_duration_ms(start_time, System.monotonic_time())
+
+      check_performance_budget(event_name, duration_ms, performance_budget_ms)
 
       result
     rescue
@@ -188,16 +184,20 @@ defmodule FamichatWeb.Telemetry do
     end
   end
 
+  # Metadata keys can be atoms or strings, so the filter must drop both forms.
   defp filter_sensitive_metadata(metadata) do
     status = Map.get(metadata, :status)
 
-    if status == :success or is_nil(status) do
-      # For successful operations, only keep encryption_status
-      Map.drop(metadata, @sensitive_metadata_fields)
-    else
-      # For failed operations, remove all encryption-related fields
-      Map.drop(metadata, @sensitive_metadata_fields ++ ["encryption_status"])
-    end
+    fields =
+      if status == :success or is_nil(status) do
+        # For successful operations, only keep encryption_status
+        @sensitive_metadata_fields
+      else
+        # For failed operations, remove all encryption-related fields
+        @sensitive_metadata_fields ++ [:encryption_status]
+      end
+
+    Map.drop(metadata, fields ++ Enum.map(fields, &Atom.to_string/1))
   end
 
   defp log_operation(

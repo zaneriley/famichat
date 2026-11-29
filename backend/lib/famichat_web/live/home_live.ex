@@ -259,6 +259,29 @@ defmodule FamichatWeb.HomeLive do
      |> push_navigate(to: locale_path(socket, "/login"))}
   end
 
+  # Developer tools. The template hides their controls outside dev, but a
+  # client can push any event name, so the server must also refuse them.
+  @dev_only_events ~w(
+    update-revoke-target
+    update-recovery-ref
+    revoke-target-device
+    reset-conversation-security-state
+    recover-conversation-security-state
+  )
+
+  @impl true
+  def handle_event(event, params, socket) when event in @dev_only_events do
+    if socket.assigns[:dev_mode] == true do
+      handle_dev_event(event, params, socket)
+    else
+      Logger.warning(
+        "[HomeLive] Refused dev-only event #{event} outside dev mode"
+      )
+
+      {:noreply, socket}
+    end
+  end
+
   @impl true
   def handle_event("connect-channel", _params, socket) do
     if socket.assigns.channel_joined do
@@ -314,16 +337,6 @@ defmodule FamichatWeb.HomeLive do
   end
 
   @impl true
-  def handle_event("update-revoke-target", %{"value" => target}, socket) do
-    {:noreply, assign(socket, revoke_target: target)}
-  end
-
-  @impl true
-  def handle_event("update-recovery-ref", %{"value" => ref}, socket) do
-    {:noreply, assign(socket, recovery_ref: ref)}
-  end
-
-  @impl true
   def handle_event("send-message", _params, socket) do
     message_body =
       socket.assigns.current_message |> to_string() |> String.trim()
@@ -348,106 +361,6 @@ defmodule FamichatWeb.HomeLive do
          assign(socket,
            error_message: gettext("Still connecting. Try again in a moment.")
          )}
-    end
-  end
-
-  @impl true
-  def handle_event("revoke-target-device", _params, socket) do
-    target = socket.assigns.revoke_target |> to_string() |> String.trim()
-
-    if target == "" do
-      {:noreply,
-       assign(socket, error_message: gettext("Enter a device id to revoke."))}
-    else
-      case Sessions.revoke_device(socket.assigns.user_id, target) do
-        {:ok, :revoked} ->
-          {:noreply,
-           socket
-           |> assign(error_message: nil)
-           |> put_system_notice(
-             gettext("Revoked device %{device}.", device: target)
-           )}
-
-        {:error, :not_found} ->
-          {:noreply,
-           assign(
-             socket,
-             error_message:
-               gettext("Device %{device} not found for this user.",
-                 device: target
-               )
-           )}
-      end
-    end
-  end
-
-  @impl true
-  def handle_event("reset-conversation-security-state", _params, socket) do
-    case Chat.delete_conversation_security_state(socket.assigns.conversation_id) do
-      :ok ->
-        {:noreply,
-         socket
-         |> assign(
-           error_message: nil,
-           security_reason: nil,
-           security_action: nil,
-           recovery_last_status: "conversation_security_state reset"
-         )
-         |> put_system_notice(
-           "Conversation security state reset. Next send may require recovery."
-         )}
-
-      {:error, :invalid_input, details} ->
-        {:noreply,
-         assign(
-           socket,
-           error_message: "Reset failed: #{inspect(details)}"
-         )}
-    end
-  end
-
-  @impl true
-  def handle_event("recover-conversation-security-state", _params, socket) do
-    recovery_ref = socket.assigns.recovery_ref |> to_string() |> String.trim()
-
-    if recovery_ref == "" do
-      {:noreply,
-       assign(socket,
-         error_message: "Enter a recovery ref before recovering."
-       )}
-    else
-      case Chat.recover_conversation_security_state(
-             socket.assigns.conversation_id,
-             recovery_ref,
-             %{
-               rejoin_token:
-                 "spike-rejoin-#{System.unique_integer([:positive])}"
-             }
-           ) do
-        {:ok, result} ->
-          description =
-            if result.idempotent do
-              "Recovery replay accepted (idempotent) for #{result.recovery_ref}."
-            else
-              "Recovery completed at epoch #{result.recovered_epoch} (ref #{result.recovery_ref})."
-            end
-
-          {:noreply,
-           socket
-           |> assign(
-             error_message: nil,
-             security_reason: nil,
-             security_action: nil,
-             recovery_last_status: description
-           )
-           |> put_system_notice(description)}
-
-        {:error, reason} ->
-          {:noreply,
-           assign(socket,
-             error_message: "Recovery failed: #{inspect(reason)}"
-           )}
-      end
     end
   end
 
@@ -642,6 +555,111 @@ defmodule FamichatWeb.HomeLive do
   @impl true
   def handle_event("skip-welcome-prompt", _params, socket) do
     {:noreply, assign(socket, show_welcome_prompt: false)}
+  end
+
+  defp handle_dev_event("update-revoke-target", %{"value" => target}, socket) do
+    {:noreply, assign(socket, revoke_target: target)}
+  end
+
+  defp handle_dev_event("update-recovery-ref", %{"value" => ref}, socket) do
+    {:noreply, assign(socket, recovery_ref: ref)}
+  end
+
+  defp handle_dev_event("revoke-target-device", _params, socket) do
+    target = socket.assigns.revoke_target |> to_string() |> String.trim()
+
+    if target == "" do
+      {:noreply,
+       assign(socket, error_message: gettext("Enter a device id to revoke."))}
+    else
+      case Sessions.revoke_device(socket.assigns.user_id, target) do
+        {:ok, :revoked} ->
+          {:noreply,
+           socket
+           |> assign(error_message: nil)
+           |> put_system_notice(
+             gettext("Revoked device %{device}.", device: target)
+           )}
+
+        {:error, :not_found} ->
+          {:noreply,
+           assign(
+             socket,
+             error_message:
+               gettext("Device %{device} not found for this user.",
+                 device: target
+               )
+           )}
+      end
+    end
+  end
+
+  defp handle_dev_event("reset-conversation-security-state", _params, socket) do
+    case Chat.delete_conversation_security_state(socket.assigns.conversation_id) do
+      :ok ->
+        {:noreply,
+         socket
+         |> assign(
+           error_message: nil,
+           security_reason: nil,
+           security_action: nil,
+           recovery_last_status: "conversation_security_state reset"
+         )
+         |> put_system_notice(
+           "Conversation security state reset. Next send may require recovery."
+         )}
+
+      {:error, :invalid_input, details} ->
+        {:noreply,
+         assign(
+           socket,
+           error_message: "Reset failed: #{inspect(details)}"
+         )}
+    end
+  end
+
+  defp handle_dev_event("recover-conversation-security-state", _params, socket) do
+    recovery_ref = socket.assigns.recovery_ref |> to_string() |> String.trim()
+
+    if recovery_ref == "" do
+      {:noreply,
+       assign(socket,
+         error_message: "Enter a recovery ref before recovering."
+       )}
+    else
+      case Chat.recover_conversation_security_state(
+             socket.assigns.conversation_id,
+             recovery_ref,
+             %{
+               rejoin_token:
+                 "spike-rejoin-#{System.unique_integer([:positive])}"
+             }
+           ) do
+        {:ok, result} ->
+          description =
+            if result.idempotent do
+              "Recovery replay accepted (idempotent) for #{result.recovery_ref}."
+            else
+              "Recovery completed at epoch #{result.recovered_epoch} (ref #{result.recovery_ref})."
+            end
+
+          {:noreply,
+           socket
+           |> assign(
+             error_message: nil,
+             security_reason: nil,
+             security_action: nil,
+             recovery_last_status: description
+           )
+           |> put_system_notice(description)}
+
+        {:error, reason} ->
+          {:noreply,
+           assign(socket,
+             error_message: "Recovery failed: #{inspect(reason)}"
+           )}
+      end
+    end
   end
 
   @impl true

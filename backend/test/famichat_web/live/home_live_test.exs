@@ -125,4 +125,68 @@ defmodule FamichatWeb.HomeLiveTest do
       assert render(view) =~ "A message could not be displayed."
     end
   end
+
+  describe "developer tool events" do
+    import ExUnit.CaptureLog
+
+    alias Famichat.Accounts.UserDevice
+
+    defp device_revoked?(user, session) do
+      device =
+        Famichat.Repo.get_by!(UserDevice,
+          user_id: user.id,
+          device_id: session.device_id
+        )
+
+      not is_nil(device.revoked_at)
+    end
+
+    defp put_environment(env) do
+      previous = Application.get_env(:famichat, :environment)
+      Application.put_env(:famichat, :environment, env)
+      on_exit(fn -> Application.put_env(:famichat, :environment, previous) end)
+    end
+
+    test "are refused outside dev mode, even when the client pushes them", %{
+      conn: conn
+    } do
+      {auth_conn, user, session} = authenticated_conn(conn)
+      {:ok, view, html} = live(auth_conn, "/en")
+
+      refute html =~ "revoke-target-device"
+
+      log =
+        capture_log(fn ->
+          render_hook(view, "update-revoke-target", %{
+            "value" => session.device_id
+          })
+
+          render_hook(view, "revoke-target-device", %{})
+          render_hook(view, "update-recovery-ref", %{"value" => "ref-1"})
+          render_hook(view, "recover-conversation-security-state", %{})
+          render_hook(view, "reset-conversation-security-state", %{})
+        end)
+
+      assert log =~ "Refused dev-only event revoke-target-device"
+      assert log =~ "Refused dev-only event reset-conversation-security-state"
+
+      assert log =~
+               "Refused dev-only event recover-conversation-security-state"
+
+      refute device_revoked?(user, session)
+      assert Process.alive?(view.pid)
+    end
+
+    test "run in dev mode", %{conn: conn} do
+      put_environment(:dev)
+
+      {auth_conn, user, session} = authenticated_conn(conn)
+      {:ok, view, _html} = live(auth_conn, "/en")
+
+      render_hook(view, "update-revoke-target", %{"value" => session.device_id})
+      render_hook(view, "revoke-target-device", %{})
+
+      assert device_revoked?(user, session)
+    end
+  end
 end
