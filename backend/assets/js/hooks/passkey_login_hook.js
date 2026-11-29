@@ -10,7 +10,12 @@
  * 6. On error:  pushEvent("passkey-error",  { code: "ErrorName", message: "..." })
  */
 
-import { bufferToBase64url, base64urlToBuffer, getCsrfToken, withWebAuthnTimeout } from "./webauthn_helpers.js";
+import {
+  base64urlToBuffer,
+  bufferToBase64url,
+  getCsrfToken,
+  withWebAuthnTimeout,
+} from "./webauthn_helpers.js";
 
 // ── Debug configuration ────────────────────────────────────────────────────────
 
@@ -83,7 +88,10 @@ const PasskeyLoginHook = {
       const challengeHandle = challengeData.challenge_handle;
 
       if (!publicKeyOptions || !challengeHandle) {
-        this.pushEvent("passkey-error", this._serverErrorPayload("challenge_failed"));
+        this.pushEvent(
+          "passkey-error",
+          this._serverErrorPayload("challenge_failed"),
+        );
         return;
       }
 
@@ -106,7 +114,9 @@ const PasskeyLoginHook = {
       // Step 3: ask the browser / authenticator for a credential assertion
       let credential;
       try {
-        credential = await withWebAuthnTimeout(navigator.credentials.get(getOptions));
+        credential = await withWebAuthnTimeout(
+          navigator.credentials.get(getOptions),
+        );
       } catch (err) {
         this.pushEvent("passkey-error", this._errorPayload(err));
         return;
@@ -153,7 +163,10 @@ const PasskeyLoginHook = {
       const token = sessionData.access_token;
 
       if (!token) {
-        this.pushEvent("passkey-error", this._serverErrorPayload("assert_failed"));
+        this.pushEvent(
+          "passkey-error",
+          this._serverErrorPayload("assert_failed"),
+        );
         return;
       }
 

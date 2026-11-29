@@ -2,17 +2,17 @@ import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
 import topbar from "topbar";
-
+import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
 import MessageChannelHook from "./hooks/message_channel_hook";
+import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
 import PasskeyRegisterHook from "./hooks/passkey_register_hook";
-import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
-import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
 
 // Dev detection: localhost/127.0.0.1 are dev environments.
 // ?debug=1 enables verbose debug overlay (dev-only, not a production backdoor).
-const isDev = window.location.hostname === "localhost" ||
-              window.location.hostname === "127.0.0.1";
+const isDev =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1";
 
 if (isDev && window.location.search.includes("debug=1")) {
   window.debugMode = true;
@@ -79,7 +79,7 @@ topbar.config({
   shadowColor: "rgba(0, 0, 0, .3)",
 });
 
-let topBarScheduled = undefined;
+let topBarScheduled;
 window.addEventListener("phx:page-loading-start", () => {
   if (!topBarScheduled) {
     topBarScheduled = setTimeout(() => topbar.show(), 200);
@@ -100,7 +100,7 @@ window.addEventListener("phx:page-loading-start", (info) => {
   }
 });
 
-window.addEventListener("phx:page-loading-stop", (info) => {
+window.addEventListener("phx:page-loading-stop", (_info) => {
   document
     .querySelector("[data-main-view]")
     ?.classList.remove("phx-page-loading");

@@ -26,7 +26,13 @@
  * State is preserved on recoverable errors (NotAllowedError, AbortError, network).
  */
 
-import { bufferToBase64url, base64urlToBuffer, getCsrfToken, friendlyWebAuthnError, withWebAuthnTimeout } from "./webauthn_helpers.js";
+import {
+  base64urlToBuffer,
+  bufferToBase64url,
+  friendlyWebAuthnError,
+  getCsrfToken,
+  withWebAuthnTimeout,
+} from "./webauthn_helpers.js";
 
 // ── Debug configuration ────────────────────────────────────────────────────────
 
@@ -38,7 +44,8 @@ const DEBUG = document.documentElement.dataset.debug === "true";
 
 const PasskeyAdminSetupHook = {
   mounted() {
-    DEBUG && console.log("[PasskeyAdminSetup] Hook mounted", { el: this.el.id });
+    DEBUG &&
+      console.log("[PasskeyAdminSetup] Hook mounted", { el: this.el.id });
 
     this._csrfToken = getCsrfToken();
     this._clickHandler = () => this.startRegistration();
@@ -63,7 +70,10 @@ const PasskeyAdminSetupHook = {
     const passkeyRegisterToken = this.el.dataset.passkeyRegisterToken;
 
     if (!passkeyRegisterToken) {
-      DEBUG && console.error("[PasskeyAdminSetup] Missing data-passkey-register-token on element");
+      DEBUG &&
+        console.error(
+          "[PasskeyAdminSetup] Missing data-passkey-register-token on element",
+        );
       this.pushEvent("register-error", {
         code: "missing_registration_token",
         message: this._friendlyServerError("missing_registration_token"),
@@ -78,7 +88,9 @@ const PasskeyAdminSetupHook = {
     // hook's lifetime), skip the challenge fetch entirely and jump to Step 3.
     // -------------------------------------------------------------------------
     const now = new Date();
-    const handleExpiry = this._challengeExpiresAt ? new Date(this._challengeExpiresAt) : null;
+    const handleExpiry = this._challengeExpiresAt
+      ? new Date(this._challengeExpiresAt)
+      : null;
     const hasFreshHandle =
       this._challengeHandle &&
       this._cachedPublicKey &&
@@ -94,7 +106,10 @@ const PasskeyAdminSetupHook = {
         // Fast path: reuse cached challenge_handle and decoded public key options.
         // Skips Step 2 — no additional server round-trip needed.
         // -----------------------------------------------------------------------
-        DEBUG && console.log("[PasskeyAdminSetup] Reusing cached challenge_handle, skipping Step 2");
+        DEBUG &&
+          console.log(
+            "[PasskeyAdminSetup] Reusing cached challenge_handle, skipping Step 2",
+          );
         challengeHandle = this._challengeHandle;
         publicKeyOptions = this._cachedPublicKey;
       } else {
@@ -118,7 +133,8 @@ const PasskeyAdminSetupHook = {
         if (!challengeRes.ok) {
           const body = await challengeRes.json().catch(() => ({}));
           const code = body?.error?.code || "challenge_failed";
-          DEBUG && console.error("[PasskeyAdminSetup] challenge request failed", code);
+          DEBUG &&
+            console.error("[PasskeyAdminSetup] challenge request failed", code);
           this.pushEvent("register-error", {
             code: code,
             message: this._friendlyServerError(code),
@@ -128,16 +144,19 @@ const PasskeyAdminSetupHook = {
 
         const challengeData = await challengeRes.json();
         challengeHandle = challengeData.challenge_handle;
-        publicKeyOptions = this.decodeCreationOptions(challengeData.public_key_options);
+        publicKeyOptions = this.decodeCreationOptions(
+          challengeData.public_key_options,
+        );
 
         // Cache challenge_handle, decoded options, and expiry so the next retry
         // can skip Step 2 entirely.
         this._challengeHandle = challengeHandle;
         this._challengeExpiresAt = challengeData.expires_at || null;
         this._cachedPublicKey = publicKeyOptions;
-        DEBUG && console.log("[PasskeyAdminSetup] Cached challenge_handle for retry", {
-          expiresAt: this._challengeExpiresAt,
-        });
+        DEBUG &&
+          console.log("[PasskeyAdminSetup] Cached challenge_handle for retry", {
+            expiresAt: this._challengeExpiresAt,
+          });
       }
 
       // -----------------------------------------------------------------------
@@ -149,7 +168,11 @@ const PasskeyAdminSetupHook = {
           navigator.credentials.create({ publicKey: publicKeyOptions }),
         );
       } catch (err) {
-        DEBUG && console.error("[PasskeyAdminSetup] navigator.credentials.create failed", err);
+        DEBUG &&
+          console.error(
+            "[PasskeyAdminSetup] navigator.credentials.create failed",
+            err,
+          );
         const name = err?.name || "";
 
         if (name === "NotSupportedError") {
@@ -163,7 +186,10 @@ const PasskeyAdminSetupHook = {
           InvalidStateError: "already_registered",
         };
         const code = errorCodeMap[name] ?? "network";
-        this.pushEvent("register-error", { code: code, message: friendlyWebAuthnError(err) });
+        this.pushEvent("register-error", {
+          code: code,
+          message: friendlyWebAuthnError(err),
+        });
         return;
       }
 
@@ -177,13 +203,17 @@ const PasskeyAdminSetupHook = {
           "Content-Type": "application/json",
           "x-csrf-token": this._csrfToken,
         },
-        body: JSON.stringify({ ...this.encodeCredential(credential), challenge_handle: challengeHandle }),
+        body: JSON.stringify({
+          ...this.encodeCredential(credential),
+          challenge_handle: challengeHandle,
+        }),
       });
 
       if (!registerRes.ok) {
         const body = await registerRes.json().catch(() => ({}));
         const code = body?.error?.code || "passkey_registration_failed";
-        DEBUG && console.error("[PasskeyAdminSetup] passkey register failed", code);
+        DEBUG &&
+          console.error("[PasskeyAdminSetup] passkey register failed", code);
         this.pushEvent("register-error", {
           code: code,
           message: this._friendlyServerError(code),
@@ -199,7 +229,11 @@ const PasskeyAdminSetupHook = {
       this._clearRetryState();
       this.pushEvent("register-success", {});
     } catch (err) {
-      DEBUG && console.error("[PasskeyAdminSetup] Unexpected error during registration", err);
+      DEBUG &&
+        console.error(
+          "[PasskeyAdminSetup] Unexpected error during registration",
+          err,
+        );
       this.pushEvent("register-error", {
         code: "network",
         message: friendlyWebAuthnError(err),
@@ -220,9 +254,11 @@ const PasskeyAdminSetupHook = {
       invalid_token: "Session expired. Try reloading the page.",
       rate_limited: "Too many attempts. Wait a moment and try again.",
       invalid_challenge: "The setup session expired. Try reloading the page.",
-      passkey_registration_failed: "Something went wrong with passkey setup. Try again.",
+      passkey_registration_failed:
+        "Something went wrong with passkey setup. Try again.",
       missing_registration_token: "Session expired. Try reloading the page.",
-      challenge_failed: "Something went wrong starting passkey setup. Try again.",
+      challenge_failed:
+        "Something went wrong starting passkey setup. Try again.",
     };
     return map[code] || "Something went wrong. Try again.";
   },
