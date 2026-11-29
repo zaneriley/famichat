@@ -11,7 +11,12 @@ if Code.ensure_loaded?(Credo.Check) do
         Use a context function in `Famichat.Chat`, `Famichat.Accounts`, or
         `Famichat.Auth.*` instead.
 
-        Exemptions: `UpController` (health check probe).
+        Exemptions:
+
+          * `UpController` (health check probe).
+          * `MessageTestLive` (a dev and test harness that seeds data in one
+            transaction; the router mounts it only in dev and test).
+          * Test files. Tests set up and read rows through the Repo.
         """
       ]
 
@@ -28,11 +33,13 @@ if Code.ensure_loaded?(Credo.Check) do
     end
 
     defp web_layer_file?(filename) do
-      String.contains?(filename, "famichat_web")
+      String.contains?(filename, "lib/famichat_web")
     end
 
+    @exempted_files ["up_controller.ex", "live/message_test_live.ex"]
+
     defp exempted?(filename) do
-      String.ends_with?(filename, "up_controller.ex")
+      Enum.any?(@exempted_files, &String.ends_with?(filename, &1))
     end
 
     # Match: alias Famichat.Repo

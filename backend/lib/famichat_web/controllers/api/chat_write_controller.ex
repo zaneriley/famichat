@@ -7,7 +7,7 @@ defmodule FamichatWeb.API.ChatWriteController do
     Message
   }
 
-  alias Famichat.Repo
+  alias Famichat.Chat
   alias FamichatWeb.MessagingDispatch
 
   @doc """
@@ -83,7 +83,7 @@ defmodule FamichatWeb.API.ChatWriteController do
   defp fetch_conversation(conversation_id, user_id) do
     with {:ok, _uuid} <- Ecto.UUID.cast(conversation_id),
          %Conversation{} = conversation <-
-           Repo.get(Conversation, conversation_id),
+           Chat.get_conversation(conversation_id),
          :ok <-
            ConversationAccess.authorize(conversation.id, user_id, :send_message) do
       {:ok, conversation}

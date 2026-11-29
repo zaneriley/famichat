@@ -92,6 +92,6 @@ defmodule FamichatWeb.RouteTableTest do
 
   test "route table is non-empty (sanity check)" do
     routes = FamichatWeb.Router.__routes__()
-    assert length(routes) > 0, "Router has no routes -- something is very wrong"
+    assert routes != [], "Router has no routes -- something is very wrong"
   end
 end

@@ -217,6 +217,33 @@ defmodule Famichat.Auth.Identity do
   def get_locale_for_user(_), do: nil
 
   @doc """
+  Stores the locale for a user. Returns `:ok` when the user does not exist.
+  """
+  @spec put_locale_for_user(String.t(), String.t()) ::
+          :ok | {:ok, User.t()} | {:error, Changeset.t()}
+  def put_locale_for_user(user_id, locale) when is_binary(user_id) do
+    case Repo.get(User, user_id) do
+      nil -> :ok
+      user -> user |> Changeset.change(locale: locale) |> Repo.update()
+    end
+  end
+
+  @doc "Returns the number of users."
+  @spec count_users() :: non_neg_integer()
+  def count_users, do: Repo.one(from(u in User, select: count(u.id)))
+
+  @doc "Returns `true` when the user is an active community admin."
+  @spec active_community_admin?(String.t()) :: boolean()
+  def active_community_admin?(user_id) do
+    Repo.exists?(
+      from(u in User,
+        where:
+          u.id == ^user_id and u.community_admin == true and u.status == :active
+      )
+    )
+  end
+
+  @doc """
   Applies the canonical username normalization pipeline.
   """
   @spec normalize_username(String.t()) :: String.t() | nil

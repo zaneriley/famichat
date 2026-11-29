@@ -32,16 +32,13 @@ defmodule FamichatWeb.AdminLive.SetupLive do
 
   require Logger
 
-  import Ecto.Query, only: [from: 2]
-
   @recoverable_codes ~w(cancelled aborted network passkey_registration_failed
                         challenge_failed invalid_challenge expired used)
 
   alias Famichat.Accounts.FirstRun
-  alias Famichat.Accounts.User
   alias Famichat.Auth.Onboarding
   alias Famichat.Auth.Passkeys
-  alias Famichat.Repo
+  alias Famichat.Auth.Identity
 
   @impl true
   def mount(_params, _session, socket) do
@@ -112,7 +109,7 @@ defmodule FamichatWeb.AdminLive.SetupLive do
           {:error, :not_found} ->
             # Neither incomplete bootstrap nor awaiting invite. Determine whether
             # this is a fresh install (count == 0) or a fully-bootstrapped instance.
-            count = Repo.one(from(u in User, select: count(u.id)))
+            count = Identity.count_users()
 
             if count == 0 do
               {:ok, setup_socket(socket, :bootstrap)}

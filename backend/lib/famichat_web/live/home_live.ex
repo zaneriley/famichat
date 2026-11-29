@@ -1,18 +1,13 @@
 defmodule FamichatWeb.HomeLive do
   use FamichatWeb, :live_view
-  import Ecto.Query
   require Logger
 
   alias Famichat.Auth.{Identity, Sessions}
 
-  alias Famichat.Chat.{
-    Conversation,
-    ConversationParticipant
-  }
-
-  alias Famichat.Accounts.{FamilyContext, HouseholdMembership, User}
+  alias Famichat.Accounts.FamilyContext
   alias Famichat.Auth.Onboarding
-  alias Famichat.Repo
+  alias Famichat.Auth.Households
+  alias Famichat.Chat
 
   @impl true
   def mount(params, session, socket) do
@@ -181,32 +176,7 @@ defmodule FamichatWeb.HomeLive do
   defp ensure_token_valid(_), do: {:error, :missing_token}
 
   defp get_user_conversations(user_id, family_id) do
-    explicit_ids =
-      from p in ConversationParticipant,
-        join: c in Conversation,
-        on: c.id == p.conversation_id,
-        where: p.user_id == ^user_id and c.family_id == ^family_id,
-        select: p.conversation_id
-
-    implicit_ids =
-      from c in Conversation,
-        join: m in HouseholdMembership,
-        on: m.family_id == c.family_id,
-        where:
-          c.conversation_type == :family and
-            m.user_id == ^user_id and
-            c.family_id == ^family_id,
-        select: c.id
-
-    query =
-      from c in Conversation,
-        distinct: true,
-        where:
-          c.id in subquery(explicit_ids) or
-            c.id in subquery(implicit_ids),
-        order_by: [desc: c.inserted_at]
-
-    {:ok, Repo.all(query)}
+    {:ok, Chat.list_family_conversations(user_id, family_id)}
   rescue
     e in Ecto.QueryError ->
       Logger.error(
@@ -718,13 +688,7 @@ defmodule FamichatWeb.HomeLive do
   ## -- Family data loading ---------------------------------------------------
 
   defp load_family_members(family_id, current_user_id) do
-    from(u in User,
-      join: m in HouseholdMembership,
-      on: m.user_id == u.id,
-      where: m.family_id == ^family_id and u.id != ^current_user_id,
-      select: %{id: u.id, username: u.username}
-    )
-    |> Repo.all()
+    Chat.list_other_family_members(family_id, current_user_id)
   rescue
     e ->
       Logger.error(
@@ -735,13 +699,7 @@ defmodule FamichatWeb.HomeLive do
   end
 
   defp load_is_admin(user_id, family_id) do
-    case Repo.get_by(HouseholdMembership,
-           user_id: user_id,
-           family_id: family_id
-         ) do
-      %{role: :admin} -> true
-      _ -> false
-    end
+    Households.member_role(family_id, user_id) == {:ok, :admin}
   end
 
   defp load_messages(socket, nil, _user_id) do

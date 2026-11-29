@@ -156,16 +156,11 @@ defmodule FamichatWeb.LiveHelpers do
       true ->
         Task.start(fn ->
           try do
-            case Famichat.Repo.get(Famichat.Accounts.User, user_id) do
-              nil ->
+            case Identity.put_locale_for_user(user_id, resolved_locale) do
+              :ok ->
                 :ok
 
-              user ->
-                result =
-                  user
-                  |> Ecto.Changeset.change(locale: resolved_locale)
-                  |> Famichat.Repo.update()
-
+              result ->
                 :telemetry.execute(
                   [:famichat, :locale, :persist],
                   %{success: match?({:ok, _}, result)},

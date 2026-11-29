@@ -135,8 +135,8 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
     }
 
     if conversation_count > sync_fanout_limit do
-      # TODO(mls-revocation): hand off to an async worker (for example Oban)
-      # instead of failing when fanout exceeds the synchronous safety limit.
+      # Fanout above the synchronous safety limit fails. There is no async
+      # worker (for example Oban) to hand the work to yet.
       {:error, :async_required,
        %{
          reason: :fanout_limit_exceeded,
