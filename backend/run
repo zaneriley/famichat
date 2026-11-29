@@ -3463,7 +3463,7 @@ function rust:deny {
   _ensure_rust_toolchain || return $?
   deny_config_path="${RUST_DENY_CONFIG_PATH:-infra/deny.toml}"
 
-  cmd cargo deny --manifest-path "${manifest_path}" check --config "${deny_config_path}" "${@}"
+  cmd cargo deny --manifest-path "${manifest_path}" --config "${deny_config_path}" check "${@}"
 }
 
 function rust:miri {
