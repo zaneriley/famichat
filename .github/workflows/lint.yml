@@ -62,7 +62,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: backend/assets/node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('backend/assets/package-lock.json', 'backend/assets/yarn.lock') }}
+          key: ${{ runner.os }}-node-${{ hashFiles('backend/assets/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-node-
 
@@ -72,7 +72,7 @@ jobs:
 
       - name: Install JS dependencies
         working-directory: backend/assets
-        run: npm install
+        run: npm ci
 
       - name: Run full lint suite
         working-directory: backend

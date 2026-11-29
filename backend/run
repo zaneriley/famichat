@@ -3611,32 +3611,32 @@ function js:test:ui {
   _dc js npx vitest --ui
 }
 
-function yarn:add {
-  # Install a JS package
-  _build_run_down js yarn add "$@"
+function npm:add {
+  # Install a JS package and update package-lock.json
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm install "$@" && cp /package.json /package-lock.json /app/assets/' _ "$@"
 }
 
-function yarn:install {
-  # Install yarn dependencies and write lock file
-  _build_run_down js yarn install
+function npm:install {
+  # Install JS dependencies and refresh package-lock.json
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm install && cp /package-lock.json /app/assets/'
 }
 
-function yarn:upgrade {
-  # Update a JS package
-  _build_run_down js yarn upgrade "$@"
+function npm:update {
+  # Update JS packages within their semver ranges
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm update "$@" && cp /package.json /package-lock.json /app/assets/' _ "$@"
 }
 
-function yarn:remove {
-  # Install yarn dependencies and write lock file
-  _build_run_down js yarn remove "$@"
+function npm:remove {
+  # Remove a JS package and update package-lock.json
+  _build_run_down js bash -c 'cp /app/assets/package.json /app/assets/package-lock.json / && cd / && npm uninstall "$@" && cp /package.json /package-lock.json /app/assets/' _ "$@"
 }
 
-function yarn:outdated {
+function npm:outdated {
   # List any installed packages that are outdated
-  _dc js yarn outdated
+  _dc js bash -c 'cd / && npm outdated'
 }
 
-function yarn:build:js {
+function npm:build:js {
   # Build JS assets, this is meant to be run from within the assets container
   mkdir -p ../priv/static/js
   node esbuild.config.mjs
@@ -3646,7 +3646,7 @@ function yarn:build:js {
 # CSS
 # -----------------------------------------------------------------------------
 
-function yarn:build:css {
+function npm:build:css {
   # Build CSS assets, this is meant to be run from within the assets container
   local args=()
 
@@ -3676,7 +3676,7 @@ function css:lint:check {
 
 function assets:font-metrics {
   # Run the 'assets:font-metrics' script within the js container
-  _dc js yarn assets:font-metrics
+  _dc js npm run assets:font-metrics
 }
 
 # -----------------------------------------------------------------------------

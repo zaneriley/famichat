@@ -82,11 +82,11 @@ services:
 
   js:
     <<: *default-assets
-    command: "../run yarn:build:js"
+    command: "../run npm:build:js"
 
   css:
     <<: *default-assets
-    command: "../run yarn:build:css"
+    command: "../run npm:build:css"
 
 volumes:
   postgres18: {}
