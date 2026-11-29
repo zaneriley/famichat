@@ -1,10 +1,32 @@
-@import url("tailwindcss/base");
-@import url("tailwindcss/components");
-@import url("tailwindcss/utilities");
-@import url("./_fontface.css");
-@import url("./_color.css");
-@import url("./_typography.css");
-@import url("./_animal_crossing.css");
+@import "tailwindcss" source(none);
+@import "./_fontface.css";
+@import "./_color.css";
+@import "./_typography.css";
+@import "./_animal_crossing.css";
+
+/* Theme, custom utilities and the phx-page-loading variant still live in the
+   JS config (Tailwind v4 compatibility mode). */
+@config "../tailwind.config.ts";
+
+@source "../js";
+@source "../css";
+@source not "../css/_typography.css";
+@source "../../lib/famichat_web";
+
+/* Classes built at runtime that the scanner can't see (was `safelist`). */
+@source inline("h-2 h-3 h-4 h-5 h-6 h-8 h-10 w-2 w-3 w-4 w-5 w-6 w-8 w-10 w-11 w-24 w-32 w-full w-1/3 md:grid-cols-2 md:grid-cols-3 space-x-1xl space-y-1xs space-y-2xs space-y-1xl animate-spin hover:bg-accent/80 mr-1xs mr-2 mr-1xl");
+
+/* Tailwind v4 changed the default border color to currentColor. Keep the v3
+   default so existing borders look the same. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+}
 
 @property --fantazio-rotate {
   syntax: "<angle>";
