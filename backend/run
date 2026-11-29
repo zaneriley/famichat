@@ -2833,6 +2833,16 @@ function ci:tooling-test {
     bash test/tooling/lint_gates_blocking_test.sh
 }
 
+function outbox:wasm:build {
+  # Build the outbox (infra/outbox) as WebAssembly into assets/wasm/
+  cmd bash scripts/build-outbox-wasm.sh
+}
+
+function outbox:wasm:check {
+  # Fail if assets/wasm/famichat_outbox.wasm does not match infra/outbox
+  cmd bash scripts/build-outbox-wasm.sh --check
+}
+
 function wasm:build {
   # Build WASM module for Node.js testing
   # Requires wasm-pack: install with 'curl https://rustwasm.org/wasm-pack/installer/init.sh -sSf | sh'
@@ -3238,6 +3248,7 @@ function ci:lint {
     rust:lint
     # shellcheck disable=SC2119
     rust:deny
+    outbox:wasm:check
     js:fix:check
     css:lint:check
 }

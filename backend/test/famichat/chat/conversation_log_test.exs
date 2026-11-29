@@ -176,7 +176,7 @@ defmodule Famichat.Chat.ConversationLogTest do
       entry = %{
         kind: :application,
         ciphertext: application_bytes(conversation.id, 1),
-        client_message_id: "message-1"
+        client_message_id: "ef1b65ac-1e8a-5f67-8763-16540e6a6405"
       }
 
       assert {:ok, first, :appended} =
@@ -195,7 +195,7 @@ defmodule Famichat.Chat.ConversationLogTest do
       entry = %{
         kind: :commit,
         ciphertext: commit_bytes(conversation.id, 0),
-        client_message_id: "commit-1"
+        client_message_id: "b1bd5603-53c0-5bfd-805d-aa1838961fa1"
       }
 
       assert {:ok, first, :appended} =
@@ -218,14 +218,14 @@ defmodule Famichat.Chat.ConversationLogTest do
                  ConversationLog.append(conversation.id, sender, %{
                    kind: :application,
                    ciphertext: application_bytes(conversation.id, 1),
-                   client_message_id: "same-id"
+                   client_message_id: "0e585f0f-95ca-51d7-b526-7f210fbfe1fc"
                  })
       end
     end
 
-    test "a send without a client message id is refused",
+    test "a send without a UUID as client message id is refused",
          %{conversation: conversation, alice: alice} do
-      for id <- [nil, "", String.duplicate("x", 65)] do
+      for id <- [nil, "", "not-a-uuid", String.duplicate("x", 65)] do
         assert {:error, {:invalid, :client_message_id, :format}} =
                  ConversationLog.append(conversation.id, alice, %{
                    kind: :commit,
@@ -254,7 +254,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                ConversationLog.append(conversation.id, alice, %{
                  kind: :commit,
                  ciphertext: commit_bytes(other, 0),
-                 client_message_id: "c"
+                 client_message_id: "26d77cab-7b35-5bf8-90ce-4cc856adb9ee"
                })
     end
 
@@ -264,7 +264,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                ConversationLog.append(conversation.id, alice, %{
                  kind: :commit,
                  ciphertext: application_bytes(conversation.id, 0),
-                 client_message_id: "c"
+                 client_message_id: "26d77cab-7b35-5bf8-90ce-4cc856adb9ee"
                })
     end
 
@@ -276,7 +276,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                ConversationLog.append(conversation.id, alice, %{
                  kind: :application,
                  ciphertext: commit_bytes(conversation.id, 1),
-                 client_message_id: "m"
+                 client_message_id: "efde2fa8-0f5b-5255-9235-3a08e6dcaec2"
                })
     end
 
@@ -302,7 +302,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                ConversationLog.append(conversation.id, alice, %{
                  kind: :application,
                  ciphertext: "hello, this is plain text",
-                 client_message_id: "m"
+                 client_message_id: "efde2fa8-0f5b-5255-9235-3a08e6dcaec2"
                })
 
       assert log(conversation) == []
@@ -363,7 +363,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                ConversationLog.append(conversation.id, alice, %{
                  kind: :application,
                  ciphertext: :binary.copy(<<0>>, limit + 1),
-                 client_message_id: "m"
+                 client_message_id: "efde2fa8-0f5b-5255-9235-3a08e6dcaec2"
                })
     end
   end
@@ -426,7 +426,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                ConversationLog.append(conversation.id, alice, %{
                  kind: :application,
                  ciphertext: application_bytes(conversation.id, 1),
-                 client_message_id: "m",
+                 client_message_id: "efde2fa8-0f5b-5255-9235-3a08e6dcaec2",
                  welcome: welcome_bytes(),
                  welcome_device_ids: [bob.device_id]
                })
@@ -573,7 +573,7 @@ defmodule Famichat.Chat.ConversationLogTest do
         ConversationLog.append(conversation.id, alice, %{
           kind: :commit,
           ciphertext: golden_bytes("commit that adds a device"),
-          client_message_id: "c0",
+          client_message_id: "a8226e42-2825-5254-9a11-52c99228fc2a",
           welcome: Base.decode64!(golden()["welcome"]["bytes"]),
           welcome_device_ids: [bob.device_id]
         })
@@ -582,7 +582,7 @@ defmodule Famichat.Chat.ConversationLogTest do
         ConversationLog.append(conversation.id, alice, %{
           kind: :application,
           ciphertext: golden_bytes("application message"),
-          client_message_id: "m1"
+          client_message_id: "55596544-4ac1-5840-9b16-0405c38f96a0"
         })
 
       %Postgrex.Result{rows: rows} =
@@ -659,7 +659,7 @@ defmodule Famichat.Chat.ConversationLogTest do
         ConversationLog.append(conversation.id, alice, %{
           kind: :commit,
           ciphertext: ciphertext,
-          client_message_id: "c",
+          client_message_id: "26d77cab-7b35-5bf8-90ce-4cc856adb9ee",
           welcome: welcome,
           welcome_device_ids: [bob.device_id]
         })

@@ -69,7 +69,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
         |> post(path, %{
           "kind" => "commit",
           "ciphertext" => Base.encode64(ciphertext),
-          "client_message_id" => "commit-0",
+          "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
           "welcome" => Base.encode64(welcome),
           "welcome_device_ids" => [bob.device_id],
           "removed_device_ids" => []
@@ -92,7 +92,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                "message_seq" => 1,
                "epoch" => 0,
                "ciphertext" => Base.encode64(ciphertext),
-               "client_message_id" => "commit-0",
+               "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
                "welcome_device_ids" => [bob.device_id],
                "removed_device_ids" => []
              }
@@ -121,7 +121,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
         |> post(path, %{
           "kind" => "application",
           "ciphertext" => Base.encode64(ciphertext),
-          "client_message_id" => "message-1"
+          "client_message_id" => "ef1b65ac-1e8a-5f67-8763-16540e6a6405"
         })
         |> json_response(201)
         |> get_in(["data", "payload"])
@@ -134,7 +134,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                "message_seq" => 2,
                "epoch" => 1,
                "ciphertext" => Base.encode64(ciphertext),
-               "client_message_id" => "message-1"
+               "client_message_id" => "ef1b65ac-1e8a-5f67-8763-16540e6a6405"
              }
 
       assert_receive %Phoenix.Socket.Broadcast{
@@ -148,7 +148,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       body = %{
         "kind" => "commit",
         "ciphertext" => Base.encode64(commit_bytes(conversation.id, 0)),
-        "client_message_id" => "commit-0"
+        "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83"
       }
 
       first = alice.conn |> post(path, body) |> json_response(201)
@@ -171,7 +171,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
         |> post(path, %{
           "kind" => "application",
           "ciphertext" => Base.encode64(application_bytes(conversation.id, 1)),
-          "client_message_id" => "late"
+          "client_message_id" => "1e4d7e6a-08ab-524b-a60a-3588d19c4ac0"
         })
         |> json_response(409)
 
@@ -210,7 +210,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                  "kind" => "commit",
                  "ciphertext" =>
                    Base.encode64(commit_bytes(conversation.id, 0)),
-                 "client_message_id" => "second"
+                 "client_message_id" => "af66a3b3-aff0-511b-9cb1-1120536e5aef"
                })
                |> json_response(409)
     end
@@ -222,7 +222,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
         |> post(path, %{
           "kind" => "commit",
           "ciphertext" => Base.encode64(commit_bytes(conversation.id, 0)),
-          "client_message_id" => "commit-0",
+          "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
           "epoch" => 41
         })
         |> json_response(201)
@@ -235,7 +235,13 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
          %{conversation: conversation, path: path, alice: alice} do
       refused = fn body ->
         alice.conn
-        |> post(path, Map.merge(%{"client_message_id" => "x"}, body))
+        |> post(
+          path,
+          Map.merge(
+            %{"client_message_id" => "4d8fa6c7-e561-574b-b259-51212f0caafe"},
+            body
+          )
+        )
         |> json_response(422)
         |> get_in(["error", "details"])
       end
@@ -277,7 +283,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                |> post(path, %{
                  "kind" => "application",
                  "ciphertext" => Base.encode64(:binary.copy(<<0>>, limit + 1)),
-                 "client_message_id" => "big"
+                 "client_message_id" => "62f385a4-c2dd-5592-bfee-7d5966cd6679"
                })
                |> json_response(413)
     end
@@ -287,7 +293,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       body = %{
         "kind" => "commit",
         "ciphertext" => Base.encode64(commit_bytes(conversation.id, 0)),
-        "client_message_id" => "c"
+        "client_message_id" => "26d77cab-7b35-5bf8-90ce-4cc856adb9ee"
       }
 
       carol = ChatFixtures.user_fixture(%{family_id: family.id})
@@ -322,7 +328,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       |> post(path, %{
         "kind" => "commit",
         "ciphertext" => Base.encode64(commit),
-        "client_message_id" => "commit-0",
+        "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
         "welcome" => Base.encode64(welcome_bytes()),
         "welcome_device_ids" => [bob.device_id]
       })
@@ -332,7 +338,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       |> post(path, %{
         "kind" => "application",
         "ciphertext" => Base.encode64(application),
-        "client_message_id" => "message-1"
+        "client_message_id" => "ef1b65ac-1e8a-5f67-8763-16540e6a6405"
       })
       |> json_response(201)
 
@@ -347,7 +353,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                "message_seq" => 1,
                "epoch" => 0,
                "ciphertext" => Base.encode64(commit),
-               "client_message_id" => "commit-0",
+               "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
                "welcome_device_ids" => [bob.device_id],
                "removed_device_ids" => [],
                "inserted_at" => first["inserted_at"]
@@ -361,7 +367,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                "message_seq" => 2,
                "epoch" => 1,
                "ciphertext" => Base.encode64(application),
-               "client_message_id" => "message-1",
+               "client_message_id" => "ef1b65ac-1e8a-5f67-8763-16540e6a6405",
                "inserted_at" => second["inserted_at"]
              }
 
@@ -391,6 +397,9 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
       assert payload == %{
                "message_id" => payload["message_id"],
+               "message_seq" => 1,
+               "client_message_id" => nil,
+               "inserted_at" => payload["inserted_at"],
                "body" => "hello",
                "user_id" => alice.user_id,
                "device_id" => alice.device_id,

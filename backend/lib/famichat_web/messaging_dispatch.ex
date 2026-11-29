@@ -9,14 +9,30 @@ defmodule FamichatWeb.MessagingDispatch do
 
   @spec send_message(map(), Ecto.UUID.t()) :: {:ok, map()} | {:error, any()}
   def send_message(message_params, device_id) do
+    case send_message_once(message_params, device_id) do
+      {:ok, payload, _status} -> {:ok, payload}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  Stores a message and builds its broadcast payload.
+
+  The third element is `:duplicate` when the sender already sent this
+  `:client_message_id`. Then nothing was written, the payload is that of the
+  stored message, and the caller must not broadcast it again.
+  """
+  @spec send_message_once(map(), Ecto.UUID.t()) ::
+          {:ok, map(), :new | :duplicate} | {:error, any()}
+  def send_message_once(message_params, device_id) do
     with :ok <- MessageRateLimiter.check(message_params, device_id),
-         {:ok, %Message{} = message} <-
-           MessageService.send_message(message_params) do
+         {:ok, %Message{} = message, status} <-
+           MessageService.send_message_once(message_params) do
       # Preload sender here so build_broadcast_payload can include sender_name
       # without a separate DB query. This is a web-layer concern (presentation
       # data for notifications), not a Chat domain concern.
       message = Chat.preload_sender(message)
-      {:ok, build_broadcast_payload(message, device_id)}
+      {:ok, build_broadcast_payload(message, device_id), status}
     else
       {:error, reason} ->
         {:error, reason}
@@ -42,7 +58,10 @@ defmodule FamichatWeb.MessagingDispatch do
       "body" => message.content,
       "user_id" => message.sender_id,
       "device_id" => device_id,
-      "sender_name" => sender_name
+      "sender_name" => sender_name,
+      "message_seq" => message.message_seq,
+      "inserted_at" => DateTime.to_iso8601(message.inserted_at),
+      "client_message_id" => message.client_message_id
     }
     |> Map.merge(encryption_metadata)
   end

@@ -341,6 +341,27 @@ defmodule Famichat.Chat.MessageService do
   """
   @spec send_message(map()) :: {:ok, Message.t()} | {:error, any()}
   def send_message(params) do
+    params |> run_send_pipeline() |> handle_result()
+  end
+
+  @doc """
+  Like `send_message/1`, and also says if the message was stored by this call.
+
+  When `params` has a `:client_message_id` that this sender already used in
+  this conversation, nothing is written. The stored message comes back with
+  `:duplicate`. A client can thus send again after a lost reply.
+  """
+  @spec send_message_once(map()) ::
+          {:ok, Message.t(), :new | :duplicate} | {:error, any()}
+  def send_message_once(params) do
+    case run_send_pipeline(params) do
+      %{error: error} -> {:error, error}
+      %{message: message, duplicate?: true} -> {:ok, message, :duplicate}
+      %{message: message} -> {:ok, message, :new}
+    end
+  end
+
+  defp run_send_pipeline(params) do
     initial_state = %{
       params: params,
       changeset: nil,
@@ -356,7 +377,6 @@ defmodule Famichat.Chat.MessageService do
     |> build_changeset()
     |> persist_message()
     |> notify_participants()
-    |> handle_result()
   end
 
   # Private pipeline implementations
@@ -427,13 +447,35 @@ defmodule Famichat.Chat.MessageService do
 
   defp persist_message(%{error: _} = state), do: state
 
+  # A message that carries a client message id is stored at most once. A
+  # client that got no reply sends the same id again; the second send returns
+  # the stored message and sets `duplicate?`, and nothing new is written.
   defp persist_message(state) do
+    case existing_for_client_message_id(state.changeset) do
+      %Message{} = existing ->
+        state |> Map.put(:message, existing) |> Map.put(:duplicate?, true)
+
+      nil ->
+        insert_message(state)
+    end
+  end
+
+  defp insert_message(state) do
     case Repo.insert(state.changeset) do
       {:ok, message} ->
         Map.put(state, :message, message)
 
       {:error, changeset} ->
-        Map.put(state, :error, changeset)
+        # Two sends with the same client message id can race past the lookup.
+        # The unique index stops the second insert; return the stored message.
+        case client_message_id_taken?(changeset) &&
+               existing_for_client_message_id(state.changeset) do
+          %Message{} = existing ->
+            state |> Map.put(:message, existing) |> Map.put(:duplicate?, true)
+
+          _ ->
+            Map.put(state, :error, changeset)
+        end
     end
   rescue
     # A conversation that has an MLS group takes no plain text (trigger
@@ -446,7 +488,35 @@ defmodule Famichat.Chat.MessageService do
       end
   end
 
+  defp existing_for_client_message_id(changeset) do
+    case Ecto.Changeset.get_field(changeset, :client_message_id) do
+      nil ->
+        nil
+
+      client_message_id ->
+        Repo.one(
+          from m in Message,
+            where:
+              m.conversation_id ==
+                ^Ecto.Changeset.get_field(changeset, :conversation_id) and
+                m.sender_id == ^Ecto.Changeset.get_field(changeset, :sender_id) and
+                m.client_message_id == ^client_message_id
+        )
+    end
+  end
+
+  defp client_message_id_taken?(changeset) do
+    Enum.any?(changeset.errors, fn
+      {:client_message_id, {_message, opts}} ->
+        Keyword.get(opts, :constraint) == :unique
+
+      _ ->
+        false
+    end)
+  end
+
   defp notify_participants(%{error: _} = state), do: state
+  defp notify_participants(%{duplicate?: true} = state), do: state
 
   defp notify_participants(state) do
     # Placeholder for real notification system

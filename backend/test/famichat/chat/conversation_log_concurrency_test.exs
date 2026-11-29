@@ -485,7 +485,7 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       row.ciphertext,
       row.epoch,
       row.sender_device_id,
-      row.client_message_id,
+      row.client_message_id && Ecto.UUID.dump!(row.client_message_id),
       row.welcome,
       row.welcome_device_ids,
       row.removed_device_ids

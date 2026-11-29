@@ -525,7 +525,7 @@ defmodule Measure.DB do
       "harness bytes, not MLS",
       epoch,
       sender.device_id,
-      "db-" <> Integer.to_string(System.unique_integer([:positive]))
+      Ecto.UUID.bingenerate()
     ]
 
     case Postgrex.query(conn, @insert, params, timeout: 120_000) do
@@ -807,15 +807,18 @@ defmodule Measure.Claims do
   @api "/api/v1"
 
   # The JSON keys of a plain text send and read. Recorded by running this
-  # script with MEASURE_RECORD_PLAIN_SHAPE=1 on origin/main (e012780), before
+  # script with MEASURE_RECORD_PLAIN_SHAPE=1 on origin/main (bc95a33), before
   # the delivery service work.
   @plain_send_keys [
     "data",
     "data.event_name",
     "data.payload",
     "data.payload.body",
+    "data.payload.client_message_id",
     "data.payload.device_id",
+    "data.payload.inserted_at",
     "data.payload.message_id",
+    "data.payload.message_seq",
     "data.payload.sender_name",
     "data.payload.user_id",
     "data.topic"
@@ -898,8 +901,7 @@ defmodule Measure.Claims do
 
   def take_one(ctx), do: ctx |> take(1) |> hd()
 
-  def client_message_id,
-    do: "m-" <> Integer.to_string(System.unique_integer([:positive]))
+  def client_message_id, do: Ecto.UUID.generate()
 
   def bytes(ctx, name) do
     ctx.golden["messages"]
@@ -1867,7 +1869,7 @@ defmodule Measure.Claims do
       )
     end
 
-    same = %{"client_message_id" => "same-" <> client_message_id()}
+    same = %{"client_message_id" => client_message_id()}
 
     send_same = fn ->
       send_entry(
@@ -1898,7 +1900,7 @@ defmodule Measure.Claims do
     rows_control = rows.()
 
     # A second race: 8 sends of one new id at once, from another device.
-    fresh = %{"client_message_id" => "race-" <> client_message_id()}
+    fresh = %{"client_message_id" => client_message_id()}
 
     second_device = take_one(ctx)
 
@@ -1920,7 +1922,7 @@ defmodule Measure.Claims do
     fresh_rows =
       count_rows(ctx, "conversation_id = $1 AND client_message_id = $2", [
         id,
-        fresh["client_message_id"]
+        Ecto.UUID.dump!(fresh["client_message_id"])
       ])
 
     %{

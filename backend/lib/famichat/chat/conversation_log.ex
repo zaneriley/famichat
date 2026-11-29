@@ -81,7 +81,7 @@ defmodule Famichat.Chat.ConversationLog do
   Appends an application message or a commit to the log of a conversation.
 
   Returns `{:ok, row, :appended}`, or `{:ok, row, :repeated}` when the same
-  device already sent this `client_message_id`: the stored row comes back and
+  sender already sent this `client_message_id` (a UUID): the stored row comes back and
   nothing is inserted.
 
   The epoch of the row is the epoch read from the MLS header.
@@ -183,7 +183,7 @@ defmodule Famichat.Chat.ConversationLog do
           client_message_id: client_message_id
         })
 
-      case stored(conversation.id, device_id, client_message_id) do
+      case stored(conversation.id, user_id, client_message_id) do
         %Message{} = row -> {:ok, row, :repeated}
         nil -> insert(conversation, attrs)
       end
@@ -201,7 +201,7 @@ defmodule Famichat.Chat.ConversationLog do
       {:error, reason} ->
         case stored(
                conversation.id,
-               attrs.sender_device_id,
+               attrs.sender_id,
                attrs.client_message_id
              ) do
           %Message{} = row -> {:ok, row, :repeated}
@@ -230,12 +230,13 @@ defmodule Famichat.Chat.ConversationLog do
   defp rejected(%Ecto.Changeset{}, _conversation),
     do: {:error, {:invalid, :entry, :rejected}}
 
-  defp stored(conversation_id, device_id, client_message_id) do
+  # The same key as the unique index `messages_client_message_id_index`.
+  defp stored(conversation_id, sender_id, client_message_id) do
     Repo.one(
       from m in Message,
         where:
           m.conversation_id == ^conversation_id and
-            m.sender_device_id == ^device_id and
+            m.sender_id == ^sender_id and
             m.client_message_id == ^client_message_id
     )
   end
@@ -252,12 +253,11 @@ defmodule Famichat.Chat.ConversationLog do
   defp kind(%{kind: kind}) when kind in [:application, :commit], do: {:ok, kind}
   defp kind(_entry), do: {:error, {:invalid, :kind, :unknown}}
 
-  defp client_message_id(%{client_message_id: id})
-       when is_binary(id) and byte_size(id) in 1..64 do
-    if String.printable?(id) do
-      {:ok, id}
-    else
-      {:error, {:invalid, :client_message_id, :format}}
+  # A UUID, the same as on the plain path.
+  defp client_message_id(%{client_message_id: id}) when is_binary(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> {:ok, uuid}
+      :error -> {:error, {:invalid, :client_message_id, :format}}
     end
   end
 

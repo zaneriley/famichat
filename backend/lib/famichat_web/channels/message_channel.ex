@@ -290,17 +290,34 @@ defmodule FamichatWeb.MessageChannel do
     )
   end
 
+  # A good send replies `{:ok, %{message_id, message_seq, client_message_id}}`
+  # after the message is stored. The reply is the sender's proof of the send.
+  # A send that repeats a `client_message_id` stores nothing, replies with the
+  # stored message, and is not broadcast again.
   @impl true
   def handle_in("new_msg", %{"body" => _body} = payload, socket) do
     with :ok <- ensure_socket_device_active(socket),
          start_time = System.monotonic_time(),
          {:ok, type, id} <- topic_context(socket),
-         {:ok, broadcast_payload} <- dispatch_new_message(payload, socket, id),
+         {:ok, broadcast_payload, status} <-
+           dispatch_new_message(payload, socket, id),
          :ok <- ensure_socket_device_active(socket) do
       measurements = compute_measurements(start_time)
       metadata = new_message_metadata(payload, socket, type, id)
 
-      broadcast_new_message(socket, broadcast_payload, measurements, metadata)
+      case broadcast_new_message(
+             socket,
+             broadcast_payload,
+             status,
+             measurements,
+             metadata
+           ) do
+        :ok ->
+          {:reply, {:ok, send_reply(broadcast_payload)}, socket}
+
+        {:error, :broadcast_failed} ->
+          {:reply, {:error, %{reason: "broadcast_failed"}}, socket}
+      end
     else
       {:send_error, reason} ->
         {:reply, {:error, message_send_error_payload(reason)}, socket}
@@ -346,16 +363,48 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   defp dispatch_new_message(payload, socket, conversation_id) do
-    message_params =
-      build_message_params(payload, socket.assigns.user_id, conversation_id)
-
-    case MessagingDispatch.send_message(
-           message_params,
-           socket.assigns.device_id
-         ) do
-      {:ok, broadcast_payload} -> {:ok, broadcast_payload}
+    with {:ok, client_message_id} <- cast_client_message_id(payload),
+         message_params =
+           payload
+           |> build_message_params(socket.assigns.user_id, conversation_id)
+           |> put_client_message_id(client_message_id),
+         {:ok, broadcast_payload, status} <-
+           MessagingDispatch.send_message_once(
+             message_params,
+             socket.assigns.device_id
+           ) do
+      {:ok, broadcast_payload, status}
+    else
       {:error, reason} -> {:send_error, reason}
     end
+  end
+
+  defp cast_client_message_id(%{"client_message_id" => value})
+       when is_binary(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, uuid} -> {:ok, uuid}
+      :error -> {:error, :invalid_client_message_id}
+    end
+  end
+
+  defp cast_client_message_id(%{"client_message_id" => nil}), do: {:ok, nil}
+
+  defp cast_client_message_id(%{"client_message_id" => _other}),
+    do: {:error, :invalid_client_message_id}
+
+  defp cast_client_message_id(_payload), do: {:ok, nil}
+
+  defp put_client_message_id(params, nil), do: params
+
+  defp put_client_message_id(params, client_message_id),
+    do: Map.put(params, :client_message_id, client_message_id)
+
+  defp send_reply(broadcast_payload) do
+    %{
+      message_id: broadcast_payload["message_id"],
+      message_seq: broadcast_payload["message_seq"],
+      client_message_id: broadcast_payload["client_message_id"]
+    }
   end
 
   defp new_message_metadata(payload, socket, type, id) do
@@ -374,7 +423,23 @@ defmodule FamichatWeb.MessageChannel do
     }
   end
 
-  defp broadcast_new_message(socket, broadcast_payload, measurements, metadata) do
+  # A repeated send was broadcast when it was first stored.
+  defp broadcast_new_message(
+         _socket,
+         _payload,
+         :duplicate,
+         _measurements,
+         _meta
+       ),
+       do: :ok
+
+  defp broadcast_new_message(
+         socket,
+         broadcast_payload,
+         :new,
+         measurements,
+         metadata
+       ) do
     broadcast = %Phoenix.Socket.Broadcast{
       topic: socket.topic,
       event: "new_msg",
@@ -384,7 +449,7 @@ defmodule FamichatWeb.MessageChannel do
     case Phoenix.PubSub.broadcast(Famichat.PubSub, socket.topic, broadcast) do
       :ok ->
         emit_broadcast_telemetry(measurements, metadata)
-        {:noreply, socket}
+        :ok
 
       {:error, reason} ->
         Logger.error("PubSub broadcast failed",
@@ -392,7 +457,7 @@ defmodule FamichatWeb.MessageChannel do
           reason: inspect(reason)
         )
 
-        {:reply, {:error, %{reason: "broadcast_failed"}}, socket}
+        {:error, :broadcast_failed}
     end
   end
 
@@ -453,6 +518,7 @@ defmodule FamichatWeb.MessageChannel do
 
   defp message_send_error({:rate_limited, _retry_in}), do: "rate_limited"
   defp message_send_error({:missing_fields, _missing}), do: "invalid_message"
+  defp message_send_error(:invalid_client_message_id), do: "invalid_message"
   defp message_send_error(:not_participant), do: "unauthorized"
   defp message_send_error(:wrong_family), do: "unauthorized"
 

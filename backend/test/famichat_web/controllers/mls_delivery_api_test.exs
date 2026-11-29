@@ -253,7 +253,7 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                  "kind" => "commit",
                  "ciphertext" =>
                    Base.encode64(commit_bytes(conversation.id, 0)),
-                 "client_message_id" => "alice-commit-0",
+                 "client_message_id" => "db6ede30-6993-53f2-8266-30fe2bb9c372",
                  "welcome" => Base.encode64(welcome),
                  "welcome_device_ids" => [bob.device_id]
                })
@@ -283,7 +283,11 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                alice.conn |> get(base <> "/welcomes") |> json_response(200)
 
       # They exchange messages in epoch 1.
-      for {client, id} <- [{alice, "a1"}, {bob, "b1"}, {alice, "a2"}] do
+      for {client, id} <- [
+            {alice, "36635a30-fc70-57ec-83fa-27579571df0e"},
+            {bob, "4b898b35-b376-5177-81f9-f16f751fef40"},
+            {alice, "1f93f175-fbf4-5da8-93bc-771d086eb1c2"}
+          ] do
         assert %{
                  "data" => %{
                    "payload" => %{"kind" => "application", "epoch" => 1}
@@ -315,7 +319,7 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                  "kind" => "application",
                  "ciphertext" =>
                    Base.encode64(application_bytes(conversation.id, 1)),
-                 "client_message_id" => "a3"
+                 "client_message_id" => "51113092-6562-559a-b980-04a7ef04b6ed"
                })
                |> json_response(409)
 
@@ -330,7 +334,7 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                  "kind" => "commit",
                  "ciphertext" =>
                    Base.encode64(commit_bytes(conversation.id, 1)),
-                 "client_message_id" => "alice-commit-1",
+                 "client_message_id" => "f09c9d4d-95df-5c73-b112-57d966759514",
                  "removed_device_ids" => [bob.device_id]
                })
                |> json_response(201)
@@ -342,7 +346,7 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                  "kind" => "application",
                  "ciphertext" =>
                    Base.encode64(application_bytes(conversation.id, 2)),
-                 "client_message_id" => "a3"
+                 "client_message_id" => "51113092-6562-559a-b980-04a7ef04b6ed"
                })
                |> json_response(201)
 

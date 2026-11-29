@@ -17,6 +17,8 @@ const config = {
   entryPoints: ["./js/app.js"],
   outfile: `${copyDest}/js/app.js`,
   bundle: true,
+  // The outbox (Rust, built as WebAssembly) is put inside app.js as bytes.
+  loader: { ".wasm": "binary" },
   minify: minify,
   sourcemap: sourcemap,
   plugins: [copyStaticFiles({ dest: copyDest })],

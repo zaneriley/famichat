@@ -39,38 +39,38 @@ call "$ALICE_TOKEN" POST "$C/key_packages/claim" "{\"device_ids\":[\"$BOB_DEVICE
 call "$ALICE_TOKEN" POST "$C/key_packages/claim" "{\"device_ids\":[\"$BOB_DEVICE\"]}"
 
 echo; echo "== 4. A message before the first commit is stale"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"early\",\"ciphertext\":\"$APPLICATION_1\"}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"663dfeb5-4c9a-54b6-966b-ff5e3197817d\",\"ciphertext\":\"$APPLICATION_1\"}"
 
 echo; echo "== 5. The commit of epoch 0, with a Welcome for Bob's device"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"commit-0\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"7df624c9-2f30-5c26-afb4-9cddcf0b6e83\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
 
 echo; echo "== 6. The same send again: 200, same row, nothing inserted"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"commit-0\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"7df624c9-2f30-5c26-afb4-9cddcf0b6e83\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
 
 echo; echo "== 7. A second commit for epoch 0 (new client_message_id): stale"
-call "$BOB_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"bob-commit-0\",\"ciphertext\":\"$COMMIT_0\"}"
+call "$BOB_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"bc2faf83-0dbe-51b4-bd9e-0ae77ad49852\",\"ciphertext\":\"$COMMIT_0\"}"
 
 echo; echo "== 8. Bob fetches his Welcome"
 call "$BOB_TOKEN" GET "$C/welcomes"
 
 echo; echo "== 9. A message of epoch 1"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"m1\",\"ciphertext\":\"$APPLICATION_1\"}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"55596544-4ac1-5840-9b16-0405c38f96a0\",\"ciphertext\":\"$APPLICATION_1\"}"
 
 echo; echo "== 10. Plain text into a conversation that has a group: stale"
 call "$ALICE_TOKEN" POST "$C/messages" "{\"body\":\"hello in plain text\"}"
 
 echo; echo "== 11. The epoch is read from the bytes: a commit sent as a message is refused"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"wrong\",\"ciphertext\":\"$COMMIT_1\"}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"4dd95388-a13c-539d-8a91-4a0d1637c02c\",\"ciphertext\":\"$COMMIT_1\"}"
 
 echo; echo "== 12. Bob's device is revoked; Alice's next message is stale (removal open)"
 call "$BOB_TOKEN" DELETE "$API/auth/devices/$BOB_DEVICE"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"m2\",\"ciphertext\":\"$APPLICATION_1\"}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"143668cf-2075-50f4-ab8d-6b29cfbd383c\",\"ciphertext\":\"$APPLICATION_1\"}"
 
 echo; echo "== 13. Alice closes the gap: the commit of epoch 1 removes Bob's device"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"commit-1\",\"ciphertext\":\"$COMMIT_1\",\"removed_device_ids\":[\"$BOB_DEVICE\"]}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"b1bd5603-53c0-5bfd-805d-aa1838961fa1\",\"ciphertext\":\"$COMMIT_1\",\"removed_device_ids\":[\"$BOB_DEVICE\"]}"
 
 echo; echo "== 14. The conversation is open again, in epoch 2"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"m3\",\"ciphertext\":\"$APPLICATION_2\"}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"68fb65ab-ab25-5724-aa57-28f178252062\",\"ciphertext\":\"$APPLICATION_2\"}"
 
 echo; echo "== 15. The log from position 1"
 call "$ALICE_TOKEN" GET "$C/messages?after=1"

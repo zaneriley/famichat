@@ -83,7 +83,10 @@ defmodule Famichat.Repo.Migrations.AddMlsDeliveryServiceStorage do
             on_delete: :nothing
           )
 
-      add :client_message_id, :string
+      # `client_message_id` (uuid) and its unique index
+      # (conversation, sender, id) are already there: migration
+      # 20261129140000. Plain rows may carry one. Application and commit
+      # rows must.
       add :welcome, :binary
       add :welcome_device_ids, {:array, :string}, null: false, default: []
       add :removed_device_ids, {:array, :string}, null: false, default: []
@@ -103,7 +106,6 @@ defmodule Famichat.Repo.Migrations.AddMlsDeliveryServiceStorage do
                kind = 'plain'
                AND ciphertext IS NULL
                AND epoch IS NULL
-               AND client_message_id IS NULL
              )
              OR
              (
@@ -135,18 +137,6 @@ defmodule Famichat.Repo.Migrations.AddMlsDeliveryServiceStorage do
              """
            )
 
-    create constraint(:messages, :messages_client_message_id_length,
-             check: "char_length(client_message_id) BETWEEN 1 AND 64"
-           )
-
-    # A repeated send from one device makes no second row.
-    create unique_index(
-             :messages,
-             [:conversation_id, :sender_device_id, :client_message_id],
-             name: :messages_client_message_id_index,
-             where: "client_message_id IS NOT NULL"
-           )
-
     # The commits of one conversation in log order: the trigger reads them to
     # know which devices are in the group, and a device reads them to find its
     # Welcomes.
@@ -159,13 +149,6 @@ defmodule Famichat.Repo.Migrations.AddMlsDeliveryServiceStorage do
   def down do
     drop index(:messages, [:conversation_id, :message_seq], name: :messages_commits_index)
 
-    drop index(
-           :messages,
-           [:conversation_id, :sender_device_id, :client_message_id],
-           name: :messages_client_message_id_index
-         )
-
-    drop constraint(:messages, :messages_client_message_id_length)
     drop constraint(:messages, :messages_commit_fields)
     drop constraint(:messages, :messages_kind_shape)
     drop constraint(:messages, :messages_kind_valid)
@@ -177,7 +160,6 @@ defmodule Famichat.Repo.Migrations.AddMlsDeliveryServiceStorage do
       remove :removed_device_ids
       remove :welcome_device_ids
       remove :welcome
-      remove :client_message_id
       remove :sender_device_id
       remove :epoch
       remove :ciphertext
