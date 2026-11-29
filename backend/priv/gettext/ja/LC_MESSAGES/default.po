@@ -1116,3 +1116,18 @@ msgstr "何度も失敗する場合、このデバイスにパスキーがない
 #, elixir-autogen, elixir-format
 msgid "Messages here don't show when they've been read — just write naturally."
 msgstr "ここでのメッセージは既読表示がありません。気軽にやりとりしてください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Sending…"
+msgstr "送信中…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "This didn't send."
+msgstr "送信できませんでした。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Remove"
+msgstr "取り消す"

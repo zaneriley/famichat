@@ -1,5 +1,5 @@
 [workspace]
-members = ["mls_wasm"]
+members = ["mls_wasm", "outbox"]
 resolver = "2"
 
 [profile.release]
@@ -11,5 +11,9 @@ codegen-units = 1
 # when panics unwind. With "abort", one panic stops the whole server.
 
 [profile.release.package.mls_wasm]
+opt-level = "z"
+strip = true
+
+[profile.release.package.famichat_outbox]
 opt-level = "z"
 strip = true

@@ -137,7 +137,6 @@ defmodule FamichatWeb.HomeLive do
     assign(socket,
       channel_joined: false,
       conversation_type: nil,
-      current_message: "",
       user_id: user.id,
       device_id: device_id,
       test_username: nil,
@@ -208,7 +207,6 @@ defmodule FamichatWeb.HomeLive do
        no_family: true,
        channel_joined: false,
        conversation_type: nil,
-       current_message: "",
        topic: nil,
        security_reason: nil,
        security_action: nil,
@@ -293,38 +291,49 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
+  # A page that still runs the old script (loaded before a deploy) pushes
+  # these two events. The text comes from the submitted form, never from a
+  # server copy of the input: that copy was the cause of dropped messages.
   @impl true
-  def handle_event("update-message", %{"value" => message}, socket) do
-    {:noreply, assign(socket, current_message: message)}
-  end
+  def handle_event("update-message", _params, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("send-message", _params, socket) do
-    message_body =
-      socket.assigns.current_message |> to_string() |> String.trim()
-
-    cond do
-      message_body == "" ->
-        {:noreply, socket}
-
-      socket.assigns.channel_joined ->
-        payload = %{
-          "body" => message_body,
-          "user_id" => socket.assigns.user_id
-        }
-
-        {:noreply,
-         socket
-         |> push_event("send_message", payload)
-         |> assign(current_message: "", error_message: nil)}
-
-      true ->
-        {:noreply,
-         assign(socket,
-           error_message: gettext("Still connecting. Try again in a moment.")
-         )}
+  def handle_event("send-message", %{"value" => text}, socket)
+      when is_binary(text) do
+    case String.trim(text) do
+      "" -> {:noreply, socket}
+      body -> {:noreply, push_event(socket, "send_message", %{"body" => body})}
     end
   end
+
+  def handle_event("send-message", _params, socket), do: {:noreply, socket}
+
+  # The browser hook asks for a fresh channel token when its connection
+  # dropped. The token lives for one minute, so a reconnect needs a new one.
+  @impl true
+  def handle_event("channel-token", _params, socket) do
+    case Sessions.issue_channel_token(
+           socket.assigns.user_id,
+           socket.assigns.device_id,
+           socket.id
+         ) do
+      {:ok, channel_token} ->
+        {:reply, %{channel_token: channel_token}, socket}
+
+      {:error, _reason} ->
+        {:reply, %{}, socket}
+    end
+  end
+
+  # The hook got the server's reply for a message this person sent. Fetch it
+  # from the log if the broadcast did not bring it.
+  @impl true
+  def handle_event("message_stored", %{"message_seq" => seq}, socket)
+      when is_integer(seq) do
+    {:noreply, catch_up_to(socket, seq)}
+  end
+
+  def handle_event("message_stored", _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_event("sign-out", _params, socket) do
@@ -409,23 +418,7 @@ defmodule FamichatWeb.HomeLive do
        |> assign(error_message: nil)
        |> put_system_notice("A message could not be displayed.")}
     else
-      received_message = %{
-        id: "msg-#{message_id}",
-        body: Map.get(payload, "body", ""),
-        timestamp:
-          case DateTime.from_iso8601(payload["timestamp"]) do
-            {:ok, datetime, _offset} -> datetime
-            _error -> DateTime.utc_now()
-          end,
-        outgoing: payload["user_id"] == socket.assigns.user_id,
-        system_message: false,
-        sender_name: sender_name_for_payload(payload, socket.assigns)
-      }
-
-      {:noreply,
-       socket
-       |> assign(last_seen_message_id: message_id)
-       |> stream_insert(:messages, received_message)}
+      {:noreply, show_received(socket, payload, message_id)}
     end
   end
 
@@ -622,6 +615,74 @@ defmodule FamichatWeb.HomeLive do
     {:noreply, socket}
   end
 
+  ## -- Order of shown messages -------------------------------------------------
+  #
+  # The page shows messages in `message_seq` order, which is the order of the
+  # conversation log. Broadcasts can arrive out of order (two people send at
+  # the same moment) or not at all (the connection dropped). So a broadcast is
+  # shown directly only when it is the next one in the log. In all other cases
+  # the page reads the missing part from the log.
+
+  defp show_received(socket, payload, message_id) do
+    last = last_seen_seq(socket)
+
+    case payload["message_seq"] do
+      seq when is_integer(seq) and seq == last + 1 ->
+        socket
+        |> assign(last_seen_message_id: seq)
+        |> stream_insert(:messages, %{
+          id: "msg-#{message_id}",
+          body: Map.get(payload, "body", ""),
+          timestamp: payload_timestamp(payload),
+          outgoing: payload["user_id"] == socket.assigns.user_id,
+          system_message: false,
+          sender_name: sender_name_for_payload(payload, socket.assigns),
+          client_message_id: payload["client_message_id"]
+        })
+
+      seq when is_integer(seq) and seq <= last ->
+        socket
+
+      seq when is_integer(seq) ->
+        catch_up_to(socket, seq)
+
+      _no_seq ->
+        sync_incremental_messages(
+          socket,
+          socket.assigns.conversation_id,
+          socket.assigns.user_id
+        )
+    end
+  end
+
+  defp catch_up_to(socket, seq) do
+    if seq > last_seen_seq(socket) do
+      sync_incremental_messages(
+        socket,
+        socket.assigns.conversation_id,
+        socket.assigns.user_id
+      )
+    else
+      socket
+    end
+  end
+
+  defp last_seen_seq(socket) do
+    case socket.assigns.last_seen_message_id do
+      seq when is_integer(seq) -> seq
+      _ -> 0
+    end
+  end
+
+  defp payload_timestamp(payload) do
+    with timestamp when is_binary(timestamp) <- payload["timestamp"],
+         {:ok, datetime, _offset} <- DateTime.from_iso8601(timestamp) do
+      datetime
+    else
+      _ -> DateTime.utc_now()
+    end
+  end
+
   ## -- Welcome message injection ---------------------------------------------
 
   # Opens the user's first conversation when a new member makes one available.
@@ -727,7 +788,8 @@ defmodule FamichatWeb.HomeLive do
               timestamp: msg.inserted_at,
               outgoing: msg.sender_id == user_id,
               system_message: false,
-              sender_name: sender_name_for_record(msg, user_id)
+              sender_name: sender_name_for_record(msg, user_id),
+              client_message_id: msg.client_message_id
             }
           end)
 
@@ -752,10 +814,10 @@ defmodule FamichatWeb.HomeLive do
            conversation_id,
            opts
          ) do
-      {:ok, %{messages: [], next_cursor: _next_cursor}} ->
+      {:ok, %{messages: []}} ->
         socket
 
-      {:ok, %{messages: messages, next_cursor: next_cursor}} ->
+      {:ok, %{messages: messages, next_cursor: next_cursor} = page} ->
         updated_socket =
           Enum.reduce(messages, socket, fn msg, acc ->
             stream_insert(acc, :messages, %{
@@ -764,19 +826,30 @@ defmodule FamichatWeb.HomeLive do
               timestamp: msg.inserted_at,
               outgoing: msg.sender_id == user_id,
               system_message: false,
-              sender_name: sender_name_for_record(msg, user_id)
+              sender_name: sender_name_for_record(msg, user_id),
+              client_message_id: msg.client_message_id
             })
           end)
 
-        assign(updated_socket,
-          last_seen_message_id:
-            next_cursor || socket.assigns.last_seen_message_id
-        )
+        updated_socket =
+          assign(updated_socket,
+            last_seen_message_id:
+              next_cursor || socket.assigns.last_seen_message_id
+          )
+
+        # More than one page was missed: read on until the end of the log.
+        if page.has_more and is_integer(next_cursor) do
+          sync_incremental_messages(updated_socket, conversation_id, user_id)
+        else
+          updated_socket
+        end
 
       {:error, _reason} ->
         socket
     end
   end
+
+  defp sync_incremental_messages(socket, _conversation_id, _user_id), do: socket
 
   defp put_system_notice(socket, body) do
     stream_insert(socket, :messages, %{
@@ -785,7 +858,8 @@ defmodule FamichatWeb.HomeLive do
       timestamp: DateTime.utc_now(),
       outgoing: false,
       system_message: true,
-      sender_name: "System"
+      sender_name: "System",
+      client_message_id: nil
     })
   end
 

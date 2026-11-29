@@ -28,6 +28,7 @@ defmodule Famichat.Chat.Message do
           sender: Famichat.Accounts.User.t() | nil,
           conversation: Famichat.Chat.Conversation.t() | nil,
           message_seq: integer() | nil,
+          client_message_id: Ecto.UUID.t() | nil,
           inserted_at: DateTime.t() | nil,
           updated_at: DateTime.t() | nil
         }
@@ -50,6 +51,9 @@ defmodule Famichat.Chat.Message do
     field :status, Ecto.Enum, values: [:sent, :delivered, :read], default: :sent
     field :timestamp, :utc_datetime_usec
     field :message_seq, :integer, read_after_writes: true
+    # Chosen by the sending client, once per message. A retry carries the same
+    # id, and the unique index makes the retry a no-op.
+    field :client_message_id, Ecto.UUID
 
     # Sender of the message
     belongs_to :sender, Famichat.Accounts.User,
@@ -77,7 +81,8 @@ defmodule Famichat.Chat.Message do
       :media_url,
       :metadata,
       :status,
-      :timestamp
+      :timestamp,
+      :client_message_id
     ])
     |> validate_required([:sender_id, :conversation_id, :message_type, :status])
     |> validate_string_field(:content,
@@ -86,6 +91,9 @@ defmodule Famichat.Chat.Message do
       count: :bytes
     )
     |> validate_by_type()
+    |> unique_constraint(:client_message_id,
+      name: :messages_client_message_id_index
+    )
   end
 
   @spec max_content_bytes() :: pos_integer()

@@ -1,0 +1,20 @@
+// Hand-made. A correct system with per-message state. Includes an offline period, a blank submit, a reload.
+{"type":"invoke","f":"submit","op":"a1","user":"A","tab":"A1","text":"a1 hello","via":"enter"}
+{"type":"ok","f":"submit","op":"a1"}
+{"type":"invoke","f":"submit","op":"b1","user":"B","tab":"B1","text":"b1 hi mum","via":"click"}
+{"type":"invoke","f":"submit","op":"a2","user":"A","tab":"A1","text":"a2 second","via":"enter"}
+{"type":"ok","f":"submit","op":"a2"}
+{"type":"ok","f":"submit","op":"b1"}
+{"type":"ok","f":"read-view","view":"A1","user":"A","settled":true,"composer":"","items":[{"sender":"A","text":"a1 hello","state":"sent"},{"sender":"A","text":"a2 second","state":"sent"},{"sender":"B","text":"b1 hi mum","state":"sent"}]}
+{"type":"info","f":"offline","user":"B"}
+{"type":"invoke","f":"submit","op":"b2","user":"B","tab":"B1","text":"b2 typed offline","via":"enter"}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":false,"composer":"","items":[{"sender":"A","text":"a1 hello","state":"sent"},{"sender":"A","text":"a2 second","state":"sent"},{"sender":"B","text":"b1 hi mum","state":"sent"},{"sender":"B","text":"b2 typed offline","state":"pending"}]}
+{"type":"invoke","f":"submit","op":"a3","user":"A","tab":"A1","text":"   ","via":"enter"}
+{"type":"invoke","f":"submit","op":"a4","user":"A","tab":"A1","text":"a4 while b is away","via":"enter"}
+{"type":"ok","f":"submit","op":"a4"}
+{"type":"info","f":"reload","user":"B"}
+{"type":"info","f":"online","user":"B"}
+{"type":"ok","f":"submit","op":"b2"}
+{"type":"ok","f":"read-view","view":"A1","user":"A","settled":true,"final":true,"composer":"","items":[{"sender":"A","text":"a1 hello","state":"sent"},{"sender":"A","text":"a2 second","state":"sent"},{"sender":"B","text":"b1 hi mum","state":"sent"},{"sender":"A","text":"a4 while b is away","state":"sent"},{"sender":"B","text":"b2 typed offline","state":"sent"}]}
+{"type":"ok","f":"read-view","view":"B1","user":"B","settled":true,"final":true,"composer":"","items":[{"sender":"A","text":"a1 hello","state":"sent"},{"sender":"A","text":"a2 second","state":"sent"},{"sender":"B","text":"b1 hi mum","state":"sent"},{"sender":"A","text":"a4 while b is away","state":"sent"},{"sender":"B","text":"b2 typed offline","state":"sent"}]}
+{"type":"ok","f":"read-log","settled":true,"final":true,"items":[{"seq":1,"sender":"A","text":"a1 hello"},{"seq":2,"sender":"A","text":"a2 second"},{"seq":3,"sender":"B","text":"b1 hi mum"},{"seq":4,"sender":"A","text":"a4 while b is away"},{"seq":5,"sender":"B","text":"b2 typed offline"}]}

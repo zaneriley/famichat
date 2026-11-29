@@ -75,8 +75,14 @@ defmodule FamichatWeb.Integration.SecurityBaselineTest do
       if env != :dev do
         assert script_src != nil, "script-src directive missing from CSP"
 
-        refute script_src =~ "unsafe-eval",
+        sources = String.split(script_src)
+
+        refute "'unsafe-eval'" in sources,
                "script-src contains 'unsafe-eval' — remove it for non-dev environments"
+
+        # WebAssembly only (the outbox). This source does not allow eval().
+        assert "'wasm-unsafe-eval'" in sources,
+               "script-src must allow WebAssembly, or the outbox cannot load and no message is sent"
       end
     end
 
