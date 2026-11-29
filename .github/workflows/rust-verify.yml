@@ -69,7 +69,10 @@ jobs:
   kani:
     name: Kani proofs of the step rules
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 29 proofs, one after the other. They took 46 minutes on a 4-core
+    # machine. One proof can need several GB of memory, so they do not run
+    # at the same time.
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -82,4 +85,4 @@ jobs:
         with:
           kani-version: "0.68.0"
           working-directory: backend/infra
-          args: -p mls_wasm
+          args: -p mls_wasm --output-format terse -Z unstable-options --harness-timeout 20m

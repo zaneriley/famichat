@@ -30,7 +30,10 @@ pub(super) enum Rule {
     C1,
     C3,
     C4,
+    /// C6, the part about the saved state.
     C6,
+    /// C6, the part about the effects.
+    C6Effects,
     C9,
 }
 
@@ -146,13 +149,13 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
         }
     }
 
+    let row = match input {
+        Input::Row(row) => Some(row),
+        _ => None,
+    };
     if rules.has(Rule::C6) {
         // C6: rows are read strictly in position order.
         assert!(n.next >= o.next, "C6: the position never goes back");
-        let row = match input {
-            Input::Row(row) => Some(row),
-            _ => None,
-        };
         let joins = matches!(input, Input::Welcome { .. }) && o.membership == Membership::Outside;
         if n.next != o.next {
             let read_next = row.is_some_and(|r| was_member && r.position == o.next);
@@ -170,6 +173,10 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
         if n.members != o.members {
             assert!(joins || next_commit.is_some() || *input == Input::NewConversation);
         }
+    }
+
+    if rules.has(Rule::C6Effects) {
+        // C6: no effect reads a row that is not the next one.
         for effect in effects.iter() {
             if let Effect::Decrypt { position } | Effect::ApplyCommit { position } = effect {
                 assert!(
@@ -261,7 +268,7 @@ mod proofs {
         };
         // The number of unsent messages is fixed for each proof. Kani is
         // slow on a list whose length it does not know.
-        let mut unsent = List::with_capacity(unsent_len);
+        let mut unsent = UnsentList::with_capacity(unsent_len);
         for _ in 0..unsent_len {
             unsent.push(Unsent {
                 id: any_message_id(),
@@ -287,21 +294,25 @@ mod proofs {
         }
     }
 
-    fn any_row() -> LogRow {
+    fn any_row_of(commit: bool) -> LogRow {
         LogRow {
             position: LogPosition(kani::any()),
             epoch: Epoch(kani::any()),
             sender: any_device(),
             id: any_message_id(),
-            kind: if kani::any() {
-                RowKind::Message
-            } else {
+            kind: if commit {
                 RowKind::Commit {
                     adds: any_set(),
                     removes: any_set(),
                 }
+            } else {
+                RowKind::Message
             },
         }
+    }
+
+    fn any_row() -> LogRow {
+        any_row_of(kani::any())
     }
 
     fn any_stale() -> Input {
@@ -322,7 +333,8 @@ mod proofs {
     // Each proof takes one rule, one kind of input and one number of unsent
     // messages. Kani also checks each for a panic or an overflow. Loops run
     // over at most three unsent messages and eight effects. Kani fails a
-    // proof if a loop needs more turns than the unwind number.
+    // proof if a loop needs more turns than the unwind number, or if a list
+    // gets more items than its model has room for.
     macro_rules! proofs {
         ($($name:ident: $rule:ident, $unsent:expr, $input:expr;)*) => {$(
             #[kani::proof]
@@ -334,10 +346,43 @@ mod proofs {
     }
 
     proofs! {
-        c3_row_1: C3, 1, Input::Row(any_row());
-        c4_roster_2: C4, 2, Input::Roster(any_roster());
-        c6_row_1: C6, 1, Input::Row(any_row());
-        c1_row_1: C1, 1, Input::Row(any_row());
+        // C1, and no panic or overflow, for each kind of input.
+        c1_new_conversation: C1, 1, Input::NewConversation;
+        c1_log_row: C1, 1, Input::Row(any_row());
+        c1_stale: C1, 1, any_stale();
+        c1_roster: C1, 1, Input::Roster(any_roster());
+        c1_send: C1, 0, Input::Send(any_message_id());
+        c1_wait_elapsed: C1, 1, Input::WaitElapsed;
+        c1_key_packages: C1, 1, Input::KeyPackages(any_set());
+        c1_welcome: C1, 1, any_welcome();
+        c1_retry: C1, 1, Input::Retry;
+        // C3, for each input that can touch the pending commit.
+        c3_log_row: C3, 0, Input::Row(any_row());
+        c3_stale: C3, 0, any_stale();
+        c3_roster: C3, 0, Input::Roster(any_roster());
+        c3_wait_elapsed: C3, 0, Input::WaitElapsed;
+        c3_key_packages: C3, 0, Input::KeyPackages(any_set());
+        c3_retry: C3, 0, Input::Retry;
+        // C4, for each input that can send a message.
+        // Not proved by Kani: C4 for a message row with one unsent message.
+        // The solver ran out of memory (14 GB) or time (9 minutes). The
+        // test below and the exhaustive search check this case.
+        c4_commit_row: C4, 1, Input::Row(any_row_of(true));
+        c4_stale: C4, 1, any_stale();
+        c4_roster: C4, 1, Input::Roster(any_roster());
+        c4_send: C4, 0, Input::Send(any_message_id());
+        c4_wait_elapsed: C4, 1, Input::WaitElapsed;
+        c4_key_packages: C4, 1, Input::KeyPackages(any_set());
+        c4_welcome: C4, 1, any_welcome();
+        c4_retry: C4, 1, Input::Retry;
+        // C6, for the inputs that move the client in the log.
+        c6_log_row: C6, 0, Input::Row(any_row());
+        c6_welcome: C6, 0, any_welcome();
+        c6_effects_log_row: C6Effects, 0, Input::Row(any_row());
+        // C9 and the shape of the state, for a log row.
+        c9_log_row: C9, 0, Input::Row(any_row());
+        shape_log_row: Shape, 0, Input::Row(any_row());
+        shape_welcome: Shape, 0, any_welcome();
     }
 }
 

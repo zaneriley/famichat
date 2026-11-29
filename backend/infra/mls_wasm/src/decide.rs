@@ -54,10 +54,15 @@ mod list_model;
 #[cfg(any(test, kani))]
 mod step_rules;
 
-#[cfg(kani)]
-use list_model::List;
+/// The effects of one step.
 #[cfg(not(kani))]
-type List<T> = Vec<T>;
+pub type Effects = Vec<Effect>;
+#[cfg(kani)]
+pub type Effects = list_model::List<Effect, 8>;
+#[cfg(not(kani))]
+type UnsentList = Vec<Unsent>;
+#[cfg(kani)]
+type UnsentList = list_model::List<Unsent, 3>;
 
 pub use device_set::DeviceSet;
 
@@ -271,7 +276,7 @@ pub struct View {
     roster_fresh: bool,
     work: Work,
     /// The unsent output that is part of the saved state (C2).
-    unsent: List<Unsent>,
+    unsent: UnsentList,
 }
 
 /// The saved state of one conversation on one device.
@@ -294,7 +299,7 @@ impl State {
             own_person: DeviceSet::new(),
             roster_fresh: false,
             work: Work::Idle,
-            unsent: List::new(),
+            unsent: UnsentList::new(),
         };
         Self {
             version: StateVersion::new(0),
@@ -391,13 +396,13 @@ impl View {
 
 /// Take one step. The caller saves the new state, then carries out the
 /// effects in order.
-pub fn decide(state: &State, input: Input) -> (State, List<Effect>) {
+pub fn decide(state: &State, input: Input) -> (State, Effects) {
     if state.view.membership == Membership::Stopped {
-        return (state.clone(), List::new());
+        return (state.clone(), Effects::new());
     }
     let mut view = state.view.clone();
     // Room for the effects of the longest step, so the list does not grow.
-    let mut effects = List::with_capacity(8);
+    let mut effects = Effects::with_capacity(8);
     let done = step(&mut view, &mut effects, input);
     // C1: the version goes up by one with each change and never goes down.
     let version = if view == state.view {
@@ -415,17 +420,17 @@ pub fn decide(state: &State, input: Input) -> (State, List<Effect>) {
 /// The old state, stopped. The steps of the failed input are not kept.
 // The list model for Kani has no macro like `vec!`.
 #[allow(clippy::vec_init_then_push)]
-fn stop(state: &State, report: Report) -> (State, List<Effect>) {
+fn stop(state: &State, report: Report) -> (State, Effects) {
     let mut stopped = state.clone();
     stopped.view.membership = Membership::Stopped;
     // The version is kept only when it is at the end of its range.
     stopped.version = state.version.next().unwrap_or(state.version);
-    let mut effects = List::with_capacity(1);
+    let mut effects = Effects::with_capacity(1);
     effects.push(Effect::StopAndReport(report));
     (stopped, effects)
 }
 
-fn step(view: &mut View, effects: &mut List<Effect>, input: Input) -> Result<(), Report> {
+fn step(view: &mut View, effects: &mut Effects, input: Input) -> Result<(), Report> {
     match input {
         Input::NewConversation => {
             let unused = view.membership == Membership::Outside
@@ -478,7 +483,7 @@ fn take_roster(view: &mut View, roster: Roster) {
     view.roster_fresh = true;
 }
 
-fn read_row(view: &mut View, effects: &mut List<Effect>, row: LogRow) -> Result<(), Report> {
+fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), Report> {
     // A device outside the group reads no rows. It waits for a Welcome.
     // A row that was read before changes nothing.
     if view.membership != Membership::Member || row.position < view.next {
@@ -515,7 +520,7 @@ fn read_row(view: &mut View, effects: &mut List<Effect>, row: LogRow) -> Result<
 
 fn read_commit(
     view: &mut View,
-    effects: &mut List<Effect>,
+    effects: &mut Effects,
     position: LogPosition,
     sender: DeviceId,
     adds: DeviceSet,
@@ -566,7 +571,7 @@ fn read_commit(
 
 fn join(
     view: &mut View,
-    effects: &mut List<Effect>,
+    effects: &mut Effects,
     position: LogPosition,
     epoch: Epoch,
     members: DeviceSet,
@@ -594,7 +599,7 @@ fn join(
 
 fn take_key_packages(
     view: &mut View,
-    effects: &mut List<Effect>,
+    effects: &mut Effects,
     devices: &DeviceSet,
 ) -> Result<(), Report> {
     if view.work != Work::Claiming {
@@ -618,7 +623,7 @@ fn take_key_packages(
     Ok(())
 }
 
-fn retry(view: &mut View, effects: &mut List<Effect>) {
+fn retry(view: &mut View, effects: &mut Effects) {
     match view.membership {
         Membership::Outside => effects.push(Effect::FetchWelcome),
         Membership::Member => effects.push(Effect::FetchLog { from: view.next }),
@@ -638,7 +643,7 @@ fn retry(view: &mut View, effects: &mut List<Effect>) {
     view.unsent.iter_mut().for_each(|u| u.posted_in = None);
 }
 
-fn make_commit(view: &mut View, effects: &mut List<Effect>, adds: DeviceSet, removes: DeviceSet) {
+fn make_commit(view: &mut View, effects: &mut Effects, adds: DeviceSet, removes: DeviceSet) {
     effects.push(Effect::MakeCommit {
         adds: adds.clone(),
         removes: removes.clone(),
@@ -649,7 +654,7 @@ fn make_commit(view: &mut View, effects: &mut List<Effect>, adds: DeviceSet, rem
 
 /// Look at the gap and at the unsent messages after a change.
 /// `waited` is true when the random wait is over.
-fn settle(view: &mut View, effects: &mut List<Effect>, waited: bool) {
+fn settle(view: &mut View, effects: &mut Effects, waited: bool) {
     // A device that left the roster does nothing. Another client removes it.
     if view.membership != Membership::Member || !view.roster.contains(view.me) {
         return;

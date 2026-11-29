@@ -1,17 +1,15 @@
-//! A model of `Vec` for the Kani proofs: a list of at most eight items with
-//! no heap data. It has the functions of `Vec` that `decide` uses. A push
-//! past the eighth item fails the proof.
-
-const ROOM: usize = 8;
+//! A model of `Vec` for the Kani proofs: a list of at most `ROOM` items
+//! with no heap data. It has the functions of `Vec` that `decide` uses. A
+//! push into a full list fails the proof.
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct List<T> {
+pub struct List<T, const ROOM: usize> {
     // The first `len` items are used. The rest are `None`.
     items: [Option<T>; ROOM],
     len: usize,
 }
 
-impl<T> List<T> {
+impl<T, const ROOM: usize> List<T, ROOM> {
     pub fn new() -> Self {
         Self {
             items: [const { None }; ROOM],

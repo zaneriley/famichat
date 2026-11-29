@@ -3,13 +3,48 @@
 //! The clients run the real `decide` function. A small fake takes the place
 //! of the execution part: it turns effects into requests with no
 //! cryptography. The server is the model server. The search visits every
-//! state that the bound allows and checks the invariants of the protocol
-//! model on each one. Then it checks progress: when faults stop, every
-//! continuation ends, and it ends with all gaps closed and all member clients
-//! at the epoch of the server.
+//! state that the bound allows.
 //!
-//! What a pass does not show: anything about OpenMLS, about the Elixir
-//! server, or about runs longer than the bound.
+//! Events: a client step, a log row given to a client, the roster or a
+//! Welcome given to a client, the end of the random wait, a stop and restart
+//! of a client, one request that reaches the server two times, one lost
+//! request or response, one device enrolled, one device removed, and a
+//! message that a person asks to send.
+//!
+//! Safety. The search checks the eight invariants of the protocol model in
+//! the verification strategy:
+//!
+//! 1. One commit for each epoch, and each commit moves the epoch by one (D1).
+//! 2. What a client applied is a prefix of the log (S1, C6).
+//! 3. A client applies no commit that is not in the log (C3).
+//! 4. At most one pending commit, dropped when a different commit took the
+//!    epoch (C3).
+//! 5. One log row for each client message id (D8).
+//! 6. While a removed device is in the group, the server accepts no message
+//!    and no client sends one (D5, C4).
+//! 7. A one-time KeyPackage is in at most one commit (D3).
+//! 8. The saved version never goes down, and the fake saves before it sends
+//!    (C1, C2).
+//!
+//! It also fails if an honest client stops with a report.
+//!
+//! Progress (S4). When faults stop, no continuation runs in a cycle, and
+//! every continuation ends in a settled state: all gaps closed, each active
+//! client a member at the epoch of the server, each message in the log. The
+//! random wait is a free choice of which waiting client goes first, so this
+//! covers every outcome of the wait, also two clients at the same time.
+//!
+//! What a pass does not show:
+//!
+//! - Anything about OpenMLS, about the Elixir server, or about runs past the
+//!   bound.
+//! - A client that lies. All clients here are honest.
+//! - An answer that arrives late. The client gets the answer in the same
+//!   step in which the server handles the request, or never.
+//! - A stop between `decide` and the save. It is the same as a lost answer
+//!   for most inputs, but the search does not model it as its own event.
+//! - The roster arrives as the server has it at that moment. An old roster
+//!   never arrives after a newer one.
 
 mod support;
 
@@ -1056,7 +1091,7 @@ fn every_order_of_events_at_the_strategy_bound() {
 }
 
 #[test]
-#[ignore = "large bound; run with --release"]
+#[ignore = "5.8 million states, about 80 seconds with --release"]
 fn every_order_of_events_at_the_large_bound() {
     let outcome = search("large bound", LARGE_BOUND);
     assert_reach(&outcome.reach);
