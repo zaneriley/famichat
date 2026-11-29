@@ -1,0 +1,640 @@
+//! The rules of one step, as assertions.
+//!
+//! The Kani proofs run them for every state and input of a bounded size:
+//! up to three devices, up to two unsent messages, any counter value.
+//! A test runs them on stable Rust for a listed set of states and inputs.
+
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+use super::*;
+
+fn commit_of(input: &Input) -> Option<(&LogRow, &DeviceSet, &DeviceSet)> {
+    match input {
+        Input::Row(row) => match &row.kind {
+            RowKind::Commit { adds, removes } => Some((row, adds, removes)),
+            RowKind::Message => None,
+        },
+        _ => None,
+    }
+}
+
+/// One group of assertions in `check_step`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rule {
+    /// The new state is well formed, and a stopped client stays stopped.
+    Shape,
+    C1,
+    C3,
+    C4,
+    C6,
+    C9,
+}
+
+/// The rules to check. A Kani proof takes one rule, so that the solver can
+/// leave out what the rule does not read. The test takes all.
+#[derive(Clone, Copy)]
+pub(super) struct Rules(pub Option<Rule>);
+
+impl Rules {
+    fn has(self, rule: Rule) -> bool {
+        self.0.is_none_or(|only| only == rule)
+    }
+}
+
+/// Take one step and check the rules on it.
+pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
+    let (new, effects) = decide(old, input.clone());
+    let (o, n) = (&old.view, &new.view);
+    let count = |wanted: fn(&Effect) -> bool| effects.iter().filter(|e| wanted(e)).count();
+    let stopped = n.membership == Membership::Stopped;
+    let was_member = o.membership == Membership::Member;
+    let next_commit = commit_of(input).filter(|(row, ..)| was_member && row.position == o.next);
+    let own_row = next_commit.is_some_and(|(row, ..)| row.sender == o.me);
+    let other_row = next_commit.is_some_and(|(row, ..)| row.sender != o.me);
+
+    if rules.has(Rule::Shape) {
+        assert!(n.well_formed(), "the new state is well formed");
+        assert!(n.me == o.me, "the device id never changes");
+        if o.membership == Membership::Stopped {
+            assert!(
+                new == *old && effects.is_empty(),
+                "a stopped client takes no step"
+            );
+        }
+        if stopped && !effects.is_empty() {
+            assert!(
+                effects.len() == 1 && count(|e| matches!(e, Effect::StopAndReport(_))) == 1,
+                "a client that stops does nothing else"
+            );
+        }
+    }
+
+    if rules.has(Rule::C1) {
+        // C1: the version never goes down. It goes up with each change.
+        assert!(new.version >= old.version, "C1");
+        let at_end = old.version.next().is_none();
+        assert!(
+            (n == o && new.version == old.version)
+                || new.version > old.version
+                || (at_end && stopped),
+            "C1: a changed state has a higher version"
+        );
+    }
+
+    if rules.has(Rule::C3) {
+        // C3: the client applies its own commit only when it reads it in the
+        // log, and drops it when a different commit took the epoch.
+        let had_pending = matches!(o.work, Work::Pending(_));
+        let merges = count(|e| matches!(e, Effect::MergePendingCommit));
+        let clears = count(|e| matches!(e, Effect::ClearPendingCommit));
+        let makes = count(|e| matches!(e, Effect::MakeCommit { .. }));
+        assert!(
+            merges == 0 || (merges == 1 && own_row && had_pending),
+            "C3: own commit applied only when read in the log"
+        );
+        assert!(
+            clears == 0 || (clears == 1 && other_row && had_pending),
+            "C3: own commit dropped only for a different commit"
+        );
+        assert!(merges + clears <= 1, "a pending commit is used one time");
+        if had_pending && other_row && !stopped {
+            let at = |wanted: fn(&Effect) -> bool| effects.iter().position(wanted);
+            let dropped = at(|e| matches!(e, Effect::ClearPendingCommit));
+            let applied = at(|e| matches!(e, Effect::ApplyCommit { .. }));
+            assert!(
+                dropped.is_some() && applied.is_some() && dropped < applied,
+                "C3: the drop comes before the client reads on"
+            );
+        }
+        if had_pending && merges + clears == 0 {
+            assert!(
+                n.work == o.work && makes == 0,
+                "a pending commit does not go away"
+            );
+        }
+        assert!(makes <= 1, "at most one new commit");
+        if makes == 1 {
+            let Work::Pending(commit) = &n.work else {
+                panic!("a new commit is kept as pending");
+            };
+            // The commit closes the gap. It removes each device that is not in
+            // the roster.
+            let (to_add, to_remove) = n.gap();
+            assert!(commit.adds.is_subset(&to_add) && commit.removes == to_remove);
+            assert!(n.roster.contains(n.me));
+        }
+        if matches!(n.work, Work::Pending(_)) && n.work != o.work {
+            assert!(makes == 1, "a pending commit comes from MakeCommit");
+        }
+    }
+
+    if rules.has(Rule::C4) {
+        // C4: no message leaves while the group holds a device that is not in
+        // the roster.
+        for effect in effects.iter() {
+            if let Effect::EncryptAndPost { id, epoch } = effect {
+                assert!(n.members.is_subset(&n.roster), "C4");
+                assert!(n.membership == Membership::Member && *epoch == n.epoch);
+                assert!(!matches!(n.work, Work::Pending(_)));
+                // A retry uses the id that the person's request had.
+                assert!(n.unsent.iter().any(|u| u.id == *id));
+            }
+        }
+    }
+
+    if rules.has(Rule::C6) {
+        // C6: rows are read strictly in position order.
+        assert!(n.next >= o.next, "C6: the position never goes back");
+        let row = match input {
+            Input::Row(row) => Some(row),
+            _ => None,
+        };
+        let joins = matches!(input, Input::Welcome { .. }) && o.membership == Membership::Outside;
+        if n.next != o.next {
+            let read_next = row.is_some_and(|r| was_member && r.position == o.next);
+            assert!(
+                joins || (read_next && Some(n.next) == o.next.next()),
+                "C6: one row at a time"
+            );
+        }
+        if n.epoch != o.epoch {
+            assert!(
+                joins || (next_commit.is_some() && Some(n.epoch) == o.epoch.next()),
+                "a commit row moves the epoch by one"
+            );
+        }
+        if n.members != o.members {
+            assert!(joins || next_commit.is_some() || *input == Input::NewConversation);
+        }
+        for effect in effects.iter() {
+            if let Effect::Decrypt { position } | Effect::ApplyCommit { position } = effect {
+                assert!(
+                    row.is_some_and(|r| r.position == o.next) && *position == o.next,
+                    "C6: only the next row is read"
+                );
+            }
+        }
+        if let Some(row) = row.filter(|r| r.position != o.next) {
+            let fetch = [Effect::FetchLog { from: o.next }];
+            let missing = was_member && row.position > o.next;
+            assert!(new == *old, "C6: a row out of order changes nothing");
+            let expected = if missing { &fetch[..] } else { &[] };
+            assert!(
+                effects.iter().eq(expected.iter()),
+                "C6: a missing position stops the read"
+            );
+        }
+    }
+
+    if rules.has(Rule::C9) {
+        // C9: a commit that does not fit the roster makes the client read the
+        // roster again before it closes a gap.
+        if let Some((_, adds, removes)) = next_commit.filter(|_| other_row && !stopped) {
+            if !adds.is_subset(&o.roster) || !removes.is_disjoint(&o.roster) {
+                assert!(!n.roster_fresh, "C9");
+            }
+        }
+        let closes_gap = |e: &Effect| matches!(e, Effect::StartWait | Effect::ClaimKeyPackages(_));
+        if count(closes_gap) > 0 {
+            assert!(
+                n.roster_fresh || *input == Input::Retry,
+                "no new work on a gap with an old roster"
+            );
+        }
+    }
+}
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The proofs cover each state with up to this number of devices and
+    /// unsent messages, and any value of each counter.
+    const DEVICES: u8 = 3;
+
+    fn any_set() -> DeviceSet {
+        let mut set = DeviceSet::new();
+        for id in 1..=u128::from(DEVICES) {
+            if kani::any() {
+                set.insert(DeviceId(id));
+            }
+        }
+        set
+    }
+
+    fn any_device() -> DeviceId {
+        let id: u8 = kani::any();
+        kani::assume((1..=DEVICES).contains(&id));
+        DeviceId(u128::from(id))
+    }
+
+    fn any_message_id() -> ClientMessageId {
+        let id: u8 = kani::any();
+        kani::assume((1..=3).contains(&id));
+        ClientMessageId(u128::from(id))
+    }
+
+    fn any_roster() -> Roster {
+        Roster {
+            devices: any_set(),
+            own_person: any_set(),
+        }
+    }
+
+    fn any_state(unsent_len: usize) -> State {
+        let work = match kani::any::<u8>() {
+            0 => Work::Idle,
+            1 => Work::Waiting,
+            2 => Work::Claiming,
+            _ => Work::Pending(PendingCommit {
+                adds: any_set(),
+                removes: any_set(),
+            }),
+        };
+        let membership = match kani::any::<u8>() {
+            0 => Membership::Outside,
+            1 => Membership::Member,
+            _ => Membership::Stopped,
+        };
+        // The number of unsent messages is fixed for each proof. Kani is
+        // slow on a list whose length it does not know.
+        let mut unsent = List::with_capacity(unsent_len);
+        for _ in 0..unsent_len {
+            unsent.push(Unsent {
+                id: any_message_id(),
+                posted_in: kani::any::<bool>().then(|| Epoch(kani::any())),
+            });
+        }
+        let view = View {
+            me: any_device(),
+            membership,
+            epoch: Epoch(kani::any()),
+            next: LogPosition(kani::any()),
+            members: any_set(),
+            roster: any_set(),
+            own_person: any_set(),
+            roster_fresh: kani::any(),
+            work,
+            unsent,
+        };
+        kani::assume(view.well_formed());
+        State {
+            version: StateVersion(kani::any()),
+            view,
+        }
+    }
+
+    fn any_row() -> LogRow {
+        LogRow {
+            position: LogPosition(kani::any()),
+            epoch: Epoch(kani::any()),
+            sender: any_device(),
+            id: any_message_id(),
+            kind: if kani::any() {
+                RowKind::Message
+            } else {
+                RowKind::Commit {
+                    adds: any_set(),
+                    removes: any_set(),
+                }
+            },
+        }
+    }
+
+    fn any_stale() -> Input {
+        Input::Stale {
+            epoch: Epoch(kani::any()),
+            roster: any_roster(),
+        }
+    }
+
+    fn any_welcome() -> Input {
+        Input::Welcome {
+            position: LogPosition(kani::any()),
+            epoch: Epoch(kani::any()),
+            members: any_set(),
+        }
+    }
+
+    // Each proof takes one rule, one kind of input and one number of unsent
+    // messages. Kani also checks each for a panic or an overflow. Loops run
+    // over at most three unsent messages and eight effects. Kani fails a
+    // proof if a loop needs more turns than the unwind number.
+    macro_rules! proofs {
+        ($($name:ident: $rule:ident, $unsent:expr, $input:expr;)*) => {$(
+            #[kani::proof]
+            #[kani::unwind(10)]
+            fn $name() {
+                check_step(&any_state($unsent), &$input, Rules(Some(Rule::$rule)));
+            }
+        )*};
+    }
+
+    proofs! {
+        c3_row_1: C3, 1, Input::Row(any_row());
+        c4_roster_2: C4, 2, Input::Roster(any_roster());
+        c6_row_1: C6, 1, Input::Row(any_row());
+        c1_row_1: C1, 1, Input::Row(any_row());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAX: u64 = u64::MAX;
+
+    fn sets() -> Vec<DeviceSet> {
+        (0..8u8)
+            .map(|bits| {
+                (1..=3u8)
+                    .filter(|id| bits & (1 << (id - 1)) != 0)
+                    .map(|id| DeviceId(u128::from(id)))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Every well-formed state over three devices with the given counters.
+    fn states(version: u64, epoch: u64, next: u64, full: bool) -> Vec<State> {
+        let me = DeviceId(1);
+        let mut works = vec![Work::Idle, Work::Waiting, Work::Claiming];
+        for adds in sets() {
+            for removes in sets() {
+                works.push(Work::Pending(PendingCommit {
+                    adds: adds.clone(),
+                    removes,
+                }));
+            }
+        }
+        let message = |id, posted_in: Option<u64>| Unsent {
+            id: ClientMessageId(id),
+            posted_in: posted_in.map(Epoch),
+        };
+        let mut unsents = vec![vec![], vec![message(1, Some(epoch)), message(2, None)]];
+        let mut people = vec![(5, true)];
+        if full {
+            unsents.push(vec![message(1, None)]);
+            people.extend([(1, true), (5, false)]);
+        }
+        let memberships = [Membership::Outside, Membership::Member, Membership::Stopped];
+        let mut found = Vec::new();
+        for membership in memberships {
+            for members in sets() {
+                for roster in sets() {
+                    for work in &works {
+                        for unsent in &unsents {
+                            for (own_person, roster_fresh) in people.clone() {
+                                let view = View {
+                                    me,
+                                    membership,
+                                    epoch: Epoch(epoch),
+                                    next: LogPosition(next),
+                                    members: members.clone(),
+                                    roster: roster.clone(),
+                                    own_person: sets()[own_person].clone(),
+                                    roster_fresh,
+                                    work: work.clone(),
+                                    unsent: unsent.clone(),
+                                };
+                                if view.well_formed() {
+                                    found.push(State {
+                                        version: StateVersion(version),
+                                        view,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Inputs near the counters of the state: the row before, the next row,
+    /// the row after, this epoch and its neighbours.
+    fn inputs(epoch: u64, next: u64, full: bool) -> Vec<Input> {
+        let near = |value: u64| {
+            let mut values = vec![value.saturating_sub(1), value, value.saturating_add(1)];
+            values.dedup();
+            values
+        };
+        let mut found = vec![
+            Input::NewConversation,
+            Input::WaitElapsed,
+            Input::Retry,
+            Input::Send(ClientMessageId(1)),
+            Input::Send(ClientMessageId(9)),
+        ];
+        // Commits that add and remove different devices, and one that adds
+        // and removes the same device.
+        let mut kinds = vec![RowKind::Message];
+        for adds in sets() {
+            for removes in sets() {
+                if adds.is_disjoint(&removes) || adds == sets()[2] {
+                    kinds.push(RowKind::Commit {
+                        adds: adds.clone(),
+                        removes,
+                    });
+                }
+            }
+        }
+        let epochs = [epoch, epoch.saturating_add(1), epoch.saturating_sub(1)];
+        let epochs = &epochs[..if full { 2 } else { 1 }];
+        for position in near(next) {
+            for row_epoch in epochs.iter().copied() {
+                for sender in 1..=3 {
+                    for kind in &kinds {
+                        found.push(Input::Row(LogRow {
+                            position: LogPosition(position),
+                            epoch: Epoch(row_epoch),
+                            sender: DeviceId(sender),
+                            id: ClientMessageId(1),
+                            kind: kind.clone(),
+                        }));
+                    }
+                }
+                for members in sets() {
+                    found.push(Input::Welcome {
+                        position: LogPosition(position),
+                        epoch: Epoch(row_epoch),
+                        members,
+                    });
+                }
+            }
+        }
+        for devices in sets() {
+            found.push(Input::KeyPackages(devices.clone()));
+            for own_person in [sets()[1].clone(), sets()[5].clone()] {
+                let roster = Roster {
+                    devices: devices.clone(),
+                    own_person,
+                };
+                found.push(Input::Roster(roster.clone()));
+                for stale_epoch in near(epoch) {
+                    found.push(Input::Stale {
+                        epoch: Epoch(stale_epoch),
+                        roster: roster.clone(),
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    fn check_all(version: u64, epoch: u64, next: u64, full: bool) -> usize {
+        let inputs = inputs(epoch, next, full);
+        let states = states(version, epoch, next, full);
+        for state in &states {
+            for input in &inputs {
+                let step = std::panic::catch_unwind(|| check_step(state, input, Rules(None)));
+                assert!(
+                    step.is_ok(),
+                    "a rule does not hold for\n  {state:?}\n  {input:?}\n  step: {:?}",
+                    decide(state, input.clone())
+                );
+            }
+        }
+        states.len() * inputs.len()
+    }
+
+    /// The same assertions as the Kani proofs, on stable Rust, for every
+    /// well-formed state over three devices and every input near it.
+    #[test]
+    fn step_rules_hold_for_every_small_state_and_input() {
+        let steps = check_all(3, 1, 1, true);
+        println!("step rules: {steps} steps checked");
+        assert!(steps > 1_000_000);
+    }
+
+    /// No panic and no overflow at the ends of the counters. Kani checks
+    /// every counter value. This test checks the ends, with fewer inputs.
+    #[test]
+    fn step_rules_hold_at_the_ends_of_the_counters() {
+        let ends = [
+            (0, 0, 0),
+            (MAX, 1, 1),
+            (3, MAX, 1),
+            (3, 1, MAX),
+            (MAX, MAX, MAX),
+        ];
+        let steps: usize = ends
+            .into_iter()
+            .map(|(version, epoch, next)| check_all(version, epoch, next, false))
+            .sum();
+        println!("step rules at the ends of the counters: {steps} steps checked");
+    }
+
+    fn set(ids: &[u128]) -> DeviceSet {
+        ids.iter().map(|id| DeviceId(*id)).collect()
+    }
+
+    fn roster(ids: &[u128]) -> Input {
+        Input::Roster(Roster {
+            devices: set(ids),
+            own_person: set(&[1]),
+        })
+    }
+
+    fn commit_row(position: u64, epoch: u64, sender: u128, adds: &[u128]) -> Input {
+        Input::Row(LogRow {
+            position: LogPosition(position),
+            epoch: Epoch(epoch),
+            sender: DeviceId(sender),
+            id: ClientMessageId(100 + u128::from(epoch)),
+            kind: RowKind::Commit {
+                adds: set(adds),
+                removes: set(&[]),
+            },
+        })
+    }
+
+    fn run(state: &State, inputs: Vec<Input>) -> (State, Vec<Effect>) {
+        let mut state = state.clone();
+        let mut last = Vec::new();
+        for input in inputs {
+            (state, last) = decide(&state, input);
+        }
+        (state, last)
+    }
+
+    /// Design finding. The first form of C9 stopped the client when a commit
+    /// did not fit its roster. The exhaustive search found this run: a
+    /// device is enrolled, one client reads the new roster and adds the
+    /// device, and a second client reads that commit before it reads the
+    /// roster. The second client is honest and so is the commit, but the
+    /// client stopped. Now it applies the commit and reads the roster again
+    /// before it closes any gap.
+    #[test]
+    fn a_commit_that_is_newer_than_the_roster_does_not_stop_the_client() {
+        // Device 1 makes the conversation and adds device 2.
+        let state = State::new(DeviceId(1));
+        let start = vec![
+            Input::NewConversation,
+            roster(&[1, 2]),
+            Input::WaitElapsed,
+            Input::KeyPackages(set(&[2])),
+            commit_row(0, 0, 1, &[2]),
+        ];
+        let (state, _) = run(&state, start);
+        assert_eq!(state.view.members, set(&[1, 2]));
+
+        // Device 2 adds device 3. Device 1 has not yet seen device 3 in the
+        // roster.
+        let (state, effects) = run(&state, vec![commit_row(1, 1, 2, &[3])]);
+        assert_eq!(state.view.membership, Membership::Member);
+        assert_eq!(state.view.members, set(&[1, 2, 3]));
+        assert!(!state.view.roster_fresh);
+        assert!(effects.contains(&Effect::FetchRoster));
+        // C4 holds a message back, and no commit removes device 3.
+        let (state, effects) = run(&state, vec![Input::Send(ClientMessageId(7))]);
+        assert_eq!(effects, vec![]);
+        // The roster arrives. Nothing is left to close and the message goes.
+        let (_, effects) = run(&state, vec![roster(&[1, 2, 3])]);
+        let post = Effect::EncryptAndPost {
+            id: ClientMessageId(7),
+            epoch: Epoch(2),
+        };
+        assert_eq!(effects, vec![post]);
+    }
+
+    /// `stale` alone drops no pending commit. Only the log shows which
+    /// commit took the epoch. A late `stale` for an old message can arrive
+    /// when the commit of this client is already in the log.
+    #[test]
+    fn stale_keeps_the_pending_commit_until_the_log_is_read() {
+        let state = State::new(DeviceId(1));
+        let (state, _) = run(
+            &state,
+            vec![
+                Input::NewConversation,
+                roster(&[1, 2]),
+                Input::WaitElapsed,
+                Input::KeyPackages(set(&[2])),
+            ],
+        );
+        assert!(matches!(state.view.work, Work::Pending(_)));
+        let stale = Input::Stale {
+            epoch: Epoch(1),
+            roster: Roster {
+                devices: set(&[1, 2]),
+                own_person: set(&[1]),
+            },
+        };
+        let (state, effects) = run(&state, vec![stale]);
+        assert!(matches!(state.view.work, Work::Pending(_)));
+        assert_eq!(
+            effects,
+            vec![Effect::FetchLog {
+                from: LogPosition(0)
+            }]
+        );
+        let (state, effects) = run(&state, vec![commit_row(0, 0, 1, &[2])]);
+        assert_eq!(effects, vec![Effect::MergePendingCommit]);
+        assert_eq!(state.view.epoch, Epoch(1));
+    }
+}
