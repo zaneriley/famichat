@@ -85,3 +85,61 @@ describe("MessageChannelHook", () => {
     expect(context.conversationId).toBe("conv-2");
   });
 });
+
+describe("MessageChannelHook when the outbox cannot load", () => {
+  it("puts the waiting text back in the box and tells the page", () => {
+    const input = { value: "" };
+    const context = {
+      waiting: [
+        { type: "restore", entries: [] },
+        { type: "submit", cid: "a", body: "first" },
+        { type: "submit", cid: "b", body: "second" },
+      ],
+      outboxFailed: false,
+      el: { querySelector: () => input },
+      tell: vi.fn(),
+    };
+
+    MessageChannelHook.outboxDidNotLoad.call(context);
+
+    expect(input.value).toBe("first second");
+    expect(context.waiting).toEqual([]);
+    expect(context.outboxFailed).toBe(true);
+    expect(context.tell).toHaveBeenCalledWith("socket_error", {
+      reason: "outbox_unavailable",
+    });
+  });
+
+  it("holds an event until the outbox is loaded and drops none", async () => {
+    const { ready } = await import("../../js/outbox.js");
+    await ready;
+    const context = {
+      waiting: [],
+      outboxFailed: false,
+      outbox: { entries: [], online: false },
+      saveStoredEntries: vi.fn(),
+      renderOutbox: vi.fn(),
+      settleShown: vi.fn(),
+      sendEntry: vi.fn(),
+    };
+
+    MessageChannelHook.dispatch.call(context, {
+      type: "submit",
+      cid: "a",
+      body: "hello",
+    });
+    MessageChannelHook.dispatch.call(context, { type: "online" });
+
+    expect(context.outbox.entries.map((entry) => entry.status)).toEqual([
+      "sending",
+    ]);
+    expect(context.sendEntry).toHaveBeenCalledWith({
+      type: "send",
+      cid: "a",
+      body: "hello",
+    });
+    expect(context.saveStoredEntries).toHaveBeenLastCalledWith([
+      { cid: "a", body: "hello", status: "sending" },
+    ]);
+  });
+});

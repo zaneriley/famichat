@@ -1,5 +1,5 @@
 import { Socket } from "phoenix";
-import { initialState, step, storedEntries, visibleEntries } from "../outbox";
+import { initialState, isReady, ready, step } from "../outbox";
 
 /**
  * MessageChannelHook - connects the chat page to the Phoenix MessageChannel.
@@ -48,6 +48,16 @@ const MessageChannelHook = {
     this.seenMessageIds = new Set();
     this.notificationPromptRequested = false;
     this.outbox = initialState();
+    this.waiting = [];
+    this.outboxFailed = false;
+    ready.then(
+      () => {
+        const waiting = this.waiting;
+        this.waiting = [];
+        for (const event of waiting) this.dispatch(event);
+      },
+      () => this.outboxDidNotLoad(),
+    );
 
     // The token arrives over the LiveView WebSocket. It is never in the DOM.
     this.handleEvent("connect_channel", ({ channel_token }) => {
@@ -72,6 +82,11 @@ const MessageChannelHook = {
       // Rule 1 of the outbox: read the text from the input itself, now.
       const text = input.value;
       if (text.trim() === "") return;
+      if (this.outboxFailed) {
+        // Nothing can send. The text stays in the box, and the page says so.
+        this.tell("socket_error", { reason: "outbox_unavailable" });
+        return;
+      }
       input.value = "";
       this.submitText(text);
     };
@@ -111,10 +126,32 @@ const MessageChannelHook = {
     });
   },
 
+  // The browser could not load the outbox. Never hold a text out of sight:
+  // put the texts that waited back in the box and tell the page.
+  outboxDidNotLoad() {
+    this.outboxFailed = true;
+    const texts = this.waiting
+      .filter((event) => event.type === "submit")
+      .map((event) => event.body);
+    this.waiting = [];
+    const input = this.el.querySelector("#message-input");
+    if (input && texts.length > 0) {
+      input.value = [...texts, input.value].filter(Boolean).join(" ");
+    }
+    this.tell("socket_error", { reason: "outbox_unavailable" });
+  },
+
+  // The outbox is WebAssembly and loads in a few milliseconds. An event that
+  // comes before that waits here, in order. No event is lost.
   dispatch(event) {
-    const { state, effects } = step(this.outbox, event);
+    if (this.outboxFailed) return;
+    if (!isReady()) {
+      this.waiting.push(event);
+      return;
+    }
+    const { state, effects, stored } = step(this.outbox, event);
     this.outbox = state;
-    this.saveStoredEntries();
+    this.saveStoredEntries(stored);
     this.renderOutbox();
     for (const effect of effects) {
       if (effect.type === "send") this.sendEntry(effect);
@@ -176,7 +213,7 @@ const MessageChannelHook = {
     const template = this.el.querySelector("#outbox-entry-template");
     if (!container || !template) return;
 
-    const nodes = visibleEntries(this.outbox).map((entry) => {
+    const nodes = this.outbox.entries.map((entry) => {
       const node = template.content.firstElementChild.cloneNode(true);
       const failed = entry.status === "failed";
       node.dataset.clientId = entry.cid;
@@ -219,12 +256,10 @@ const MessageChannelHook = {
     }
   },
 
-  saveStoredEntries() {
+  saveStoredEntries(stored) {
     try {
       const prefix = this.storagePrefix();
-      const keep = new Map(
-        storedEntries(this.outbox).map((entry) => [prefix + entry.cid, entry]),
-      );
+      const keep = new Map(stored.map((entry) => [prefix + entry.cid, entry]));
       for (const key of this.storedKeys || []) {
         if (!keep.has(key)) window.localStorage.removeItem(key);
       }

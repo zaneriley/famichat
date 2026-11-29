@@ -1,5 +1,6 @@
 /**
- * A small world around the real outbox (`js/outbox.js`): one sender, a model
+ * A small world around the real outbox (the WebAssembly file, through
+ * `js/outbox.js`): one sender, a model
  * server, and a connection that can drop. `explore` walks every order of
  * events inside the bounds (breadth first), so the first failure it returns
  * is the shortest one.

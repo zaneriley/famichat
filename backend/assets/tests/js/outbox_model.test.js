@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { initialState, step } from "../../js/outbox.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { initialState, ready, step } from "../../js/outbox.js";
 import { explore } from "./outbox_model.js";
 
 /**
+ * This file runs the outbox as the browser runs it: the WebAssembly file in
+ * `wasm/`, through `js/outbox.js`. The same model, in Rust, checks the Rust
+ * code directly (`infra/outbox/tests/model.rs`). Both must give the same
+ * number of states.
+ *
  * The properties (NO_DUPLICATE, ORDER, NO_DROP, SHOWN_ONCE, EVENTUALLY_*) are
  * stated in `outbox_model.js`. A person owns those statements.
  *
@@ -11,33 +16,40 @@ import { explore } from "./outbox_model.js";
  * fail. If one passes, the model check is too weak to trust.
  */
 
+beforeAll(() => ready);
+
 describe("outbox, every order of events inside the bounds", () => {
   it.each([
     [
       "3 messages, 2 disconnects, 2 timeouts",
       { messages: 3, budget: { disconnect: 2, timeout: 2 } },
+      10373,
     ],
     [
       "4 messages, 3 disconnects, 2 timeouts",
       { messages: 4, budget: { disconnect: 3, timeout: 2 } },
+      87162,
     ],
     [
       "5 messages, 2 disconnects, 1 timeout",
       { messages: 5, budget: { disconnect: 2, timeout: 1 } },
+      17306,
     ],
     [
       "4 messages, 2 disconnects, 1 timeout, the server refuses the second",
       { messages: 4, budget: { disconnect: 2, timeout: 1 }, rejectIndex: 1 },
+      5542,
     ],
   ])(
     "%s",
-    (_name, options) => {
+    (_name, options, states) => {
       const result = explore(options);
       console.log(
         `  outbox model: ${_name}: ${result.states} states, ${result.violation ? `VIOLATION ${result.violation.property}` : "no violation"}`,
       );
       expect(result.violation).toBeUndefined();
-      expect(result.states).toBeGreaterThan(1000);
+      // The Rust model gives the same numbers (infra/outbox/tests/model.rs).
+      expect(result.states).toBe(states);
     },
     120_000,
   );
