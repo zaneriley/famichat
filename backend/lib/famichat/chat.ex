@@ -18,8 +18,6 @@ defmodule Famichat.Chat do
       # Service modules used by web layer and other domains
       ConversationQueries,
       ConversationSecurityPolicy,
-      ConversationSecurityState,
-      ConversationSecurityStateStore,
       ConversationService,
       ConversationVisibilityService,
       MessageRateLimiter,
@@ -31,8 +29,7 @@ defmodule Famichat.Chat do
       Famichat,
       Famichat.Accounts,
       Famichat.Auth.Households,
-      Famichat.Auth.Identity,
-      Famichat.Crypto.MLS
+      Famichat.Auth.Identity
     ]
 
   import Ecto.Query, warn: false
@@ -288,10 +285,8 @@ defmodule Famichat.Chat do
     to: ConversationService
 
   alias Famichat.Chat.Conversation
-  alias Famichat.Chat.ConversationSecurityRecoveryLifecycle
   alias Famichat.Chat.ConversationSecurityRevocationLifecycle
   alias Famichat.Chat.ConversationVisibilityService
-  alias Famichat.Chat.ConversationSecurityDeviceRemoval
 
   @doc """
   Hides a conversation for a specific user.
@@ -345,36 +340,6 @@ defmodule Famichat.Chat do
         ]
   def list_visible_conversations(user_id, opts \\ []) do
     ConversationVisibilityService.list_visible_conversations(user_id, opts)
-  end
-
-  @doc """
-  Deletes the conversation security state for a conversation.
-  Used for recovery/reset scenarios.
-  """
-  defdelegate delete_conversation_security_state(conversation_id),
-    to: Famichat.Chat.ConversationSecurityStateStore,
-    as: :delete
-
-  @doc """
-  Recovers durable conversation security state using rejoin material.
-
-  Recovery is idempotent per `{conversation_id, recovery_ref}`.
-  """
-  @spec recover_conversation_security_state(
-          Ecto.UUID.t(),
-          String.t(),
-          map()
-        ) :: {:ok, map()} | {:error, atom(), map()}
-  def recover_conversation_security_state(
-        conversation_id,
-        recovery_ref,
-        attrs \\ %{}
-      ) do
-    ConversationSecurityRecoveryLifecycle.recover_conversation_security_state(
-      conversation_id,
-      recovery_ref,
-      attrs
-    )
   end
 
   @doc """
@@ -451,33 +416,6 @@ defmodule Famichat.Chat do
       conversation_id,
       revocation_ref,
       attrs
-    )
-  end
-
-  @doc """
-  Fires off an async task to remove the revoked device from every MLS group
-  (conversation) the user belongs to.
-
-  Session revocation is the hard guarantee and must already have happened
-  before calling this function. MLS removal is best-effort: failures are
-  logged and written to the revocation journal, but they do not propagate
-  to the caller and do not affect the return value.
-
-  The `revocation_ref` is the same idempotency key used for session-level
-  revocation staging so the two journal rows can be correlated.
-
-  Returns `:ok` immediately; all MLS work happens in a spawned task.
-  """
-  @spec remove_device_from_mls_groups(
-          Ecto.UUID.t(),
-          String.t(),
-          String.t()
-        ) :: :ok
-  def remove_device_from_mls_groups(user_id, device_id, revocation_ref) do
-    ConversationSecurityDeviceRemoval.remove_async(
-      user_id,
-      device_id,
-      revocation_ref
     )
   end
 end

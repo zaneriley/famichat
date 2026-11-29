@@ -2866,8 +2866,7 @@ function _qa_messaging_run {
 
     # Check each per-operation field against the 200ms threshold
     local _field
-    for _field in auth_to_subscribe_ms subscribe_to_send_ms send_to_receive_ms \
-                  mls_encrypt_ms snapshot_persist_ms; do
+    for _field in auth_to_subscribe_ms subscribe_to_send_ms send_to_receive_ms; do
       local _field_val
       # Use jq type guard: emit the value only when it is a JSON number;
       # any other type (string, null, missing) causes jq to exit non-zero so

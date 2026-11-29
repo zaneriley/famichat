@@ -368,24 +368,7 @@
               <.typography tag="p" size="2xs" color="deemphasized">
                 Topic status:
                 <span class="font-mono">{@topic || "not_joined"}</span>
-                · MLS enforcement:
-                <span class="font-mono">
-                  {if @mls_enforcement_enabled, do: "on", else: "off"}
-                </span>
               </.typography>
-              <%= if not @mls_enforcement_enabled do %>
-                <.typography tag="p" size="2xs" color="deemphasized">
-                  MLS is disabled in this runtime. To test MLS paths in the spike, set
-                  <span class="font-mono">FAMICHAT_MLS_ENFORCEMENT=true</span>
-                  and restart the app.
-                </.typography>
-              <% end %>
-              <%= if @recovery_last_status do %>
-                <.typography tag="p" size="2xs" color="deemphasized">
-                  Recovery:
-                  <span class="font-mono">{@recovery_last_status}</span>
-                </.typography>
-              <% end %>
             </section>
           </details>
         <% end %>
@@ -446,36 +429,7 @@
                 </button>
               </div>
 
-              <div class="flex items-end gap-2">
-                <div class="min-w-0 grow">
-                  <.typography tag="label" size="2xs" color="deemphasized">
-                    Recovery ref
-                  </.typography>
-                  <input
-                    type="text"
-                    class="ac-text-input w-full"
-                    value={@recovery_ref}
-                    phx-keyup="update-recovery-ref"
-                    phx-debounce="150"
-                    name="value"
-                    placeholder="spike-recovery-..."
-                  />
-                </div>
-                <button
-                  class="ac-primary-button whitespace-nowrap px-3 py-2"
-                  phx-click="recover-conversation-security-state"
-                >
-                  Recover
-                </button>
-              </div>
-
               <div class="flex gap-2 md:col-span-2">
-                <button
-                  class="ac-primary-button px-3 py-2"
-                  phx-click="reset-conversation-security-state"
-                >
-                  Reset Security State
-                </button>
                 <button
                   class="ac-primary-button px-3 py-2"
                   phx-click="reload-history"
