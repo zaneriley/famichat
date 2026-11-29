@@ -465,10 +465,6 @@ defmodule FamichatWeb.MessageChannel do
     end
   end
 
-  defp message_send_error({:mls_encryption_failed, code, _details})
-       when is_atom(code),
-       do: reason_to_string(code)
-
   defp message_send_error({:rate_limited, _retry_in}), do: "rate_limited"
   defp message_send_error({:missing_fields, _missing}), do: "invalid_message"
   defp message_send_error(:not_participant), do: "unauthorized"
@@ -482,16 +478,6 @@ defmodule FamichatWeb.MessageChannel do
   defp message_send_error_payload({:rate_limited, retry_in})
        when is_integer(retry_in) and retry_in > 0 do
     %{reason: "rate_limited", retry_in: retry_in}
-  end
-
-  defp message_send_error_payload(
-         {:mls_encryption_failed, :recovery_required, details}
-       ) do
-    %{
-      reason: "recovery_required",
-      action: "recover_conversation_security_state",
-      recovery_reason: mls_error_reason(details)
-    }
   end
 
   defp message_send_error_payload(reason) do
@@ -749,16 +735,6 @@ defmodule FamichatWeb.MessageChannel do
   defp reason_to_string(:unauthorized), do: "unauthorized"
   defp reason_to_string(:invalid_topic_format), do: "invalid_topic_format"
   defp reason_to_string(other), do: to_string(other)
-
-  defp mls_error_reason(details) when is_map(details) do
-    case Map.get(details, :reason) || Map.get(details, "reason") do
-      reason when is_atom(reason) -> Atom.to_string(reason)
-      reason when is_binary(reason) -> reason
-      _ -> "unspecified"
-    end
-  end
-
-  defp mls_error_reason(_details), do: "unspecified"
 
   # Join failures that must not reveal whether a conversation exists are
   # collapsed to :not_found. Kept as a lookup table (not function clauses) so

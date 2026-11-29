@@ -25,12 +25,15 @@ defmodule Famichat.Auth.Sessions.DeviceStore do
 
   def normalize_info(_), do: {:error, :invalid_device_info}
 
+  # A device id belongs to one user forever. An upsert for a device id that
+  # is already bound to a different user fails with `:device_owner_mismatch`
+  # and leaves the row untouched. The `user_devices_user_id_immutable`
+  # database trigger enforces the same rule below the application.
   @spec upsert(User.t(), map(), boolean(), pos_integer()) ::
-          {:ok, UserDevice.t()} | {:error, term()}
+          {:ok, UserDevice.t()}
+          | {:error, :device_owner_mismatch | Ecto.Changeset.t()}
   def upsert(%User{id: user_id}, %{id: id} = info, remember?, refresh_ttl) do
     attrs = %{
-      user_id: user_id,
-      device_id: id,
       user_agent: Map.get(info, :user_agent),
       ip: Map.get(info, :ip),
       trusted_until: trusted_until(remember?, refresh_ttl),
@@ -39,14 +42,24 @@ defmodule Famichat.Auth.Sessions.DeviceStore do
 
     case Repo.get_by(UserDevice, device_id: id) do
       nil ->
+        insert_attrs =
+          Map.merge(attrs, %{
+            user_id: user_id,
+            device_id: id,
+            refresh_token_hash: nil
+          })
+
         %UserDevice{}
-        |> UserDevice.changeset(Map.put(attrs, :refresh_token_hash, nil))
+        |> UserDevice.changeset(insert_attrs)
         |> Repo.insert()
 
-      %UserDevice{} = device ->
+      %UserDevice{user_id: ^user_id} = device ->
         device
         |> UserDevice.changeset(attrs)
         |> Repo.update()
+
+      %UserDevice{} ->
+        {:error, :device_owner_mismatch}
     end
   end
 

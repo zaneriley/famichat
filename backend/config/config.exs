@@ -9,8 +9,6 @@ config :famichat,
   app_name: "Famichat",
   ecto_repos: [Famichat.Repo],
   generators: [timestamp_type: :utc_datetime],
-  mls_adapter: Famichat.Crypto.MLS.Adapter.Nif,
-  mls_enforcement: false,
   registration_open: true,
   default_locale: "en",
   default_theme: "dark",
@@ -40,9 +38,61 @@ config :famichat, FamichatWeb.Endpoint,
 
 config :famichat, Famichat.Repo, adapter: Ecto.Adapters.Postgres
 
+# Safe default for every environment: an explicit allowlist of identifiers and
+# machine-readable codes. Never use `metadata: :all`; dev and test widen this
+# list in their own config files.
 config :logger, :console,
   format: {LogfmtEx, :format},
-  metadata: :all
+  metadata: [
+    :request_id,
+    :user_id,
+    :device_id,
+    :family_id,
+    :conversation_id,
+    :conversation_type,
+    :conversation_count,
+    :revocation_ref,
+    :error_code,
+    :code,
+    :timeout_ms
+  ]
+
+# Redact secrets and message content wherever Phoenix logs request, channel or
+# LiveView parameters. Matching is by case-sensitive substring of the parameter
+# name, so "token" also covers access_token, refresh_token, invite_token,
+# register_token and registration_token.
+config :phoenix, :filter_parameters, [
+  # Secrets and bearer values
+  "password",
+  "secret",
+  "token",
+  "code",
+  "cookie",
+  "csrf",
+  # Passkey (WebAuthn) ceremony payloads, snake_case and camelCase
+  "passkey",
+  "credential",
+  "Credential",
+  "attestation",
+  "assertion",
+  "authenticator",
+  "client_data",
+  "clientData",
+  "signature",
+  "challenge",
+  "public_key",
+  "user_handle",
+  "userHandle",
+  "rawId",
+  # Message content: "body" (channel and API sends), "content", "message"
+  # (welcome message), "value" (compose box updates), "welcome", "ciphertext"
+  "body",
+  "content",
+  "message",
+  "value",
+  "welcome",
+  "ciphertext"
+]
 
 config :phoenix, :json_library, Jason
 

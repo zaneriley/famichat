@@ -87,11 +87,6 @@ defmodule FamichatWeb.API.ChatReadController do
         {:error, :conversation_not_found} ->
           not_found(conn)
 
-        {:error, {:mls_decryption_failed, :recovery_required, _details}} ->
-          conn
-          |> put_status(:conflict)
-          |> json(%{error: %{code: "recovery_required"}})
-
         {:error, _reason} ->
           not_found(conn)
       end

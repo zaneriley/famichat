@@ -14,9 +14,9 @@ It currently handles real-time text messaging, passkey authentication, and invit
 
 This is early software, currently run by one developer to validate the core mechanics. 
 
-**Important note for operators:** Famichat is not yet end-to-end encrypted. Right now, the server decrypts messages to render the interface. This means whoever controls the server and database can read the message content. 
+**Important note for operators:** Famichat is not yet end-to-end encrypted. Right now, the server can read every message. Whoever controls the server and the database can read the message content.
 
-The immediate roadmap focuses entirely on fixing this by moving decryption to the client. The next release will introduce a Svelte single-page application where the OpenMLS library compiles to WebAssembly. This allows the browser to encrypt and decrypt messages locally. Once that ships, the server will become a blind relay that only stores and forwards encrypted blobs.
+The current work fixes this. Famichat is moving to real end-to-end encryption with MLS (RFC 9420). All keys will live on each person's devices, inside one Rust library that runs in the browser as WebAssembly. A small message pane in the web interface will encrypt and decrypt messages on the device. The server will become a delivery service: it will store and order encrypted bytes, and it will never hold a private key or plain text. The rest of the web interface (sign-in, lists, settings, admin) stays as it is. The decision record is [ADR 013](docs/decisions/013-server-is-an-mls-delivery-service.md), and [docs/NOW.md](docs/NOW.md) tracks progress.
 
 Until that milestone is finished, you should only invite people who explicitly trust you as the server operator.
 
@@ -76,7 +76,6 @@ By default, the application binds to `127.0.0.1:8001`. You will need to route yo
    ```bash
    openssl rand -base64 64   # SECRET_KEY_BASE
    openssl rand -base64 32   # UNIQUE_CONVERSATION_KEY_SALT
-   openssl rand -base64 32   # MLS_SNAPSHOT_HMAC_KEY
    openssl rand -base64 32   # FAMICHAT_VAULT_KEY
    openssl rand -base64 32   # POSTGRES_PASSWORD
    ```
@@ -130,7 +129,6 @@ By default, the application binds to `127.0.0.1:8001`. You will need to route yo
    ```bash
    openssl rand -base64 64   # SECRET_KEY_BASE
    openssl rand -base64 32   # UNIQUE_CONVERSATION_KEY_SALT
-   openssl rand -base64 32   # MLS_SNAPSHOT_HMAC_KEY
    openssl rand -base64 32   # FAMICHAT_VAULT_KEY
    openssl rand -base64 32   # POSTGRES_PASSWORD
    ```

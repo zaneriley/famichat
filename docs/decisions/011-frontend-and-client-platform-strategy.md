@@ -1,7 +1,10 @@
 # ADR 011: Frontend and Client Platform Strategy
 
 **Date**: 2026-03-01
-**Status**: Archived — superseded by [ADR 012](012-spa-wasm-client-architecture.md) (2026-03-01)
+**Status**: Deprecated and superseded
+**Superseded By**: [ADR 013](013-server-is-an-mls-delivery-service.md) (2026-11-29). ADR 012 replaced this record first (2026-03-01), and ADR 013 replaced both.
+
+> **Do not build from this record.** The Svelte, Capacitor, and Tauri plan is dropped. It is kept for history only. Read [ADR 013](013-server-is-an-mls-delivery-service.md).
 
 ---
 

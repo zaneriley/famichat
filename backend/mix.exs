@@ -81,7 +81,6 @@ defmodule Famichat.MixProject do
       {:telemetry_test, "~> 0.1.2", only: :test},
       {:cloak_ecto, "~> 1.3"},
       {:wax_, "~> 0.7"},
-      {:rustler, "~> 0.38"},
       {:boundary, "~> 0.12", runtime: false}
     ]
   end

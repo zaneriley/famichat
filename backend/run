@@ -162,9 +162,7 @@ function docs:boundary-check {
     "\\bConversationEncryptionPolicy\\b"
     "\\bConversationTypePolicy\\b"
     "\\bmessage security state\\b"
-    "\\bMLSStateStore\\b"
     "\\bencryption policy\\b"
-    "\\bkey[- ]package inventory policy\\b"
     "\\bCookieOrBearerAuth\\b"
     "\\bCryptoService\\b"
     "\\bWorkerSupervisor\\b"
@@ -176,9 +174,7 @@ function docs:boundary-check {
     "Use Famichat.Chat.ConversationSecurityPolicy."
     "Use ConversationTypePolicy only for broader conversation-type concerns, not security-only policy."
     "Use conversation security state for durable conversation-scoped security state."
-    "Use Famichat.Chat.ConversationSecurityStateStore and keep protocol as data."
     "Use conversation security policy for chat-domain policy wording."
-    "Use client inventory policy wording at Chat boundary docs; keep key_package terms scoped to MLS adapter/internal payload context."
     "Use ApiAuth — names the capability, not the mechanism."
     "Use ConversationCrypto (domain interface) or MlsWorkerApi (protocol interface)."
     "Use CryptoWorkerManager — avoids OTP Supervisor collision."
@@ -718,45 +714,6 @@ function _qa_message_match_token {
   fi
 
   echo "${match_token}"
-}
-
-function _qa_recover_conversation_state {
-  local base_url="$1"
-  local token="$2"
-  local conversation_id="$3"
-  local recovery_ref="$4"
-  local output_file="$5"
-  local request_file="${output_file}.request.json"
-
-  jq -n \
-    --arg recovery_ref "${recovery_ref}" \
-    --arg rejoin_token "${recovery_ref}-rejoin" \
-    --arg recovery_reason "qa_matrix_preseed" \
-    '{
-      recovery_ref: $recovery_ref,
-      rejoin_token: $rejoin_token,
-      recovery_reason: $recovery_reason
-    }' > "${request_file}"
-
-  local status
-  status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${output_file}" \
-      -w "%{http_code}" \
-      -X POST \
-      "${base_url}/api/v1/conversations/${conversation_id}/security/recover" \
-      -H "Authorization: Bearer ${token}" \
-      -H "Content-Type: application/json" \
-      --data-binary "@${request_file}" || true
-  )"
-
-  if [[ -z "${status}" || "${status}" == "000" ]]; then
-    status="-1"
-  fi
-
-  echo "${status}"
 }
 
 function _qa_spawn_ws_listener {
@@ -1875,469 +1832,6 @@ function _qa_run_revoked_device_scenario {
     >> "${matrix_csv}"
 }
 
-function _qa_run_recovery_rejoin_scenario {
-  local scenario_id="$1"
-  local actor_label="$2"
-  local actor_token="$3"
-  local observer_label="$4"
-  local observer_token="$5"
-  local conversation_type="$6"
-  local conversation_id="$7"
-  local ws_topic="$8"
-  local message_body="$9"
-  local history_token="${10}"
-  local history_conversation_id="${11}"
-  local base_url="${12}"
-  local ws_base_url="${13}"
-  local output_root="${14}"
-  local matrix_csv="${15}"
-
-  local scenario_dir="${output_root}/${scenario_id}"
-  local reset_request_file="${scenario_dir}/reset_request.json"
-  local reset_response_file="${scenario_dir}/reset_response.json"
-  local recover_request_file="${scenario_dir}/recover_request.json"
-  local recover_response_file="${scenario_dir}/recover_response.json"
-  local recover_replay_response_file="${scenario_dir}/recover_replay_response.json"
-  local send_request_file="${scenario_dir}/request.json"
-  local send_response_file="${scenario_dir}/response.json"
-  local before_history_file="${scenario_dir}/history_before.json"
-  local after_history_file="${scenario_dir}/history_after.json"
-  local ws_log_file="${scenario_dir}/ws_${observer_label}.log"
-  local ws_ready_file="${scenario_dir}/ws_${observer_label}.ready"
-  local ws_pid=""
-
-  local ws_wait_seconds="${QA_WS_WAIT_SECONDS_R2:-${QA_WS_WAIT_SECONDS:-10}}"
-  local ws_ready_timeout_seconds="${QA_WS_READY_TIMEOUT_SECONDS_R2:-${QA_WS_READY_TIMEOUT_SECONDS:-12}}"
-  local ws_ready_attempts="${QA_WS_READY_ATTEMPTS_R2:-${QA_WS_READY_ATTEMPTS:-5}}"
-  local ws_ready_retry_sleep_seconds="${QA_WS_READY_RETRY_SLEEP_SECONDS:-1}"
-  local ws_post_ready_delay_seconds="${QA_WS_POST_READY_DELAY_SECONDS_R2:-${QA_WS_POST_READY_DELAY_SECONDS:-1}}"
-  local listener_attempt=1
-  local listener_ready="false"
-
-  mkdir -p "${scenario_dir}"
-
-  local recovery_ref
-  recovery_ref="qa-${scenario_id}-$(date -u +%Y%m%dT%H%M%S)"
-  local rejoin_token="qa-${scenario_id}-rejoin"
-
-  jq -n \
-    --arg conversation_type "${conversation_type}" \
-    --arg conversation_id "${conversation_id}" \
-    '{
-      conversation_type: $conversation_type,
-      conversation_id: $conversation_id
-    }' > "${reset_request_file}"
-
-  jq -n \
-    --arg conversation_type "${conversation_type}" \
-    --arg conversation_id "${conversation_id}" \
-    --arg recovery_ref "${recovery_ref}" \
-    --arg rejoin_token "${rejoin_token}" \
-    --arg recovery_reason "qa_matrix_rejoin" \
-    '{
-      conversation_type: $conversation_type,
-      conversation_id: $conversation_id,
-      recovery_ref: $recovery_ref,
-      rejoin_token: $rejoin_token,
-      recovery_reason: $recovery_reason
-    }' > "${recover_request_file}"
-
-  jq -n \
-    --arg conversation_type "${conversation_type}" \
-    --arg conversation_id "${conversation_id}" \
-    --arg body "${message_body}" \
-    --arg sender "${actor_label}" \
-    '{
-      conversation_type: $conversation_type,
-      conversation_id: $conversation_id,
-      body: $body,
-      sender: $sender
-    }' > "${send_request_file}"
-
-  local before_count
-  before_count="$(_qa_message_count \
-    "${base_url}" \
-    "${history_token}" \
-    "${history_conversation_id}" \
-    "${before_history_file}")"
-
-  local reset_status
-  reset_status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${reset_response_file}" \
-      -w "%{http_code}" \
-      -X POST \
-      "${base_url}/api/test/conversation_security/reset_state" \
-      -H "Authorization: Bearer ${actor_token}" \
-      -H "Content-Type: application/json" \
-      --data-binary "@${reset_request_file}" || true
-  )"
-  if [[ -z "${reset_status}" || "${reset_status}" == "000" ]]; then
-    reset_status="-1"
-  fi
-
-  local recover_status
-  recover_status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${recover_response_file}" \
-      -w "%{http_code}" \
-      -X POST \
-      "${base_url}/api/v1/conversations/${conversation_id}/security/recover" \
-      -H "Authorization: Bearer ${actor_token}" \
-      -H "Content-Type: application/json" \
-      --data-binary "@${recover_request_file}" || true
-  )"
-  if [[ -z "${recover_status}" || "${recover_status}" == "000" ]]; then
-    recover_status="-1"
-  fi
-
-  local recover_replay_status
-  recover_replay_status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${recover_replay_response_file}" \
-      -w "%{http_code}" \
-      -X POST \
-      "${base_url}/api/v1/conversations/${conversation_id}/security/recover" \
-      -H "Authorization: Bearer ${actor_token}" \
-      -H "Content-Type: application/json" \
-      --data-binary "@${recover_request_file}" || true
-  )"
-  if [[ -z "${recover_replay_status}" || "${recover_replay_status}" == "000" ]]; then
-    recover_replay_status="-1"
-  fi
-
-  rm -f "${ws_ready_file}"
-
-  while ((listener_attempt <= ws_ready_attempts)); do
-    _qa_spawn_ws_listener \
-      "${ws_base_url}&token=${observer_token}" \
-      "${ws_topic}" \
-      "${ws_log_file}" \
-      "${ws_wait_seconds}" \
-      "${ws_ready_file}"
-    ws_pid="${_qa_ws_listener_pid}"
-
-    if _qa_wait_for_files "${ws_ready_timeout_seconds}" "${ws_ready_file}"; then
-      if [[ -n "${ws_pid}" ]] && ! kill -0 "${ws_pid}" 2>/dev/null; then
-        rm -f "${ws_ready_file}"
-        ws_pid=""
-        listener_attempt=$((listener_attempt + 1))
-
-        if ((listener_attempt <= ws_ready_attempts)); then
-          sleep "${ws_ready_retry_sleep_seconds}"
-          continue
-        fi
-
-        break
-      fi
-
-      listener_ready="true"
-      break
-    fi
-
-    if [[ -n "${ws_pid}" ]]; then
-      kill "${ws_pid}" 2>/dev/null || true
-      wait "${ws_pid}" || true
-      ws_pid=""
-    fi
-
-    rm -f "${ws_ready_file}"
-    listener_attempt=$((listener_attempt + 1))
-
-    if ((listener_attempt <= ws_ready_attempts)); then
-      sleep "${ws_ready_retry_sleep_seconds}"
-    fi
-  done
-
-  if [[ "${listener_ready}" != "true" ]]; then
-    local status="BLOCKED"
-    local severity="S2"
-    local notes="ws_listener_not_ready_after_${ws_ready_attempts}_attempts"
-    local ws_parity="blocked"
-    local reset_status_json=0
-    local recover_status_json=0
-    local recover_replay_status_json=0
-
-    if [[ "${reset_status}" =~ ^[0-9]+$ ]]; then
-      reset_status_json="${reset_status}"
-    fi
-    if [[ "${recover_status}" =~ ^[0-9]+$ ]]; then
-      recover_status_json="${recover_status}"
-    fi
-    if [[ "${recover_replay_status}" =~ ^[0-9]+$ ]]; then
-      recover_replay_status_json="${recover_replay_status}"
-    fi
-
-    jq -n \
-      --arg scenario_id "${scenario_id}" \
-      --arg status "${status}" \
-      --arg severity "${severity}" \
-      --arg actor "${actor_label}" \
-      --arg observer_actor "${observer_label}" \
-      --arg conversation_type "${conversation_type}" \
-      --arg conversation_id "${conversation_id}" \
-      --arg ws_parity "${ws_parity}" \
-      --arg notes "${notes}" \
-      --argjson reset_status "${reset_status_json}" \
-      --argjson recover_status "${recover_status_json}" \
-      --argjson recover_replay_status "${recover_replay_status_json}" \
-      --argjson send_status "-1" \
-      --argjson before_count "${before_count}" \
-      --argjson after_count "${before_count}" \
-      --argjson replay_idempotent "false" \
-      --argjson observer_has_new_msg "false" \
-      '{
-        scenario_id: $scenario_id,
-        status: $status,
-        severity: $severity,
-        actor: $actor,
-        observer_actor: $observer_actor,
-        conversation_type: $conversation_type,
-        conversation_id: $conversation_id,
-        expected_statuses: ["reset:200", "recover:200", "recover_replay:200", "send_after_recover:201"],
-        reset_status: $reset_status,
-        recover_status: $recover_status,
-        recover_replay_status: $recover_replay_status,
-        send_status: $send_status,
-        before_count: $before_count,
-        after_count: $after_count,
-        ws_parity: $ws_parity,
-        replay_idempotent: $replay_idempotent,
-        observer_has_new_msg: $observer_has_new_msg,
-        notes: $notes
-      }' > "${scenario_dir}/assert.json"
-
-    printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
-      "${scenario_id}" \
-      "${status}" \
-      "blocked" \
-      "${before_count}" \
-      "${before_count}" \
-      "${ws_parity}" \
-      "${severity}" \
-      "${notes};reset_status=${reset_status};recover_status=${recover_status};replay_status=${recover_replay_status}" \
-      >> "${matrix_csv}"
-
-    return
-  fi
-
-  sleep "${ws_post_ready_delay_seconds}"
-
-  local send_status
-  send_status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${send_response_file}" \
-      -w "%{http_code}" \
-      -X POST \
-      "${base_url}/api/v1/conversations/${conversation_id}/messages" \
-      -H "Authorization: Bearer ${actor_token}" \
-      -H "Content-Type: application/json" \
-      --data-binary "@${send_request_file}" || true
-  )"
-  if [[ -z "${send_status}" || "${send_status}" == "000" ]]; then
-    send_status="-1"
-  fi
-
-  if [[ -n "${ws_pid}" ]]; then
-    wait "${ws_pid}" || true
-  fi
-
-  local after_count
-  after_count="$(_qa_message_count \
-    "${base_url}" \
-    "${history_token}" \
-    "${history_conversation_id}" \
-    "${after_history_file}")"
-
-  local replay_idempotent="false"
-  if jq -e '.data.idempotent == true or .idempotent == true' "${recover_replay_response_file}" >/dev/null 2>&1; then
-    replay_idempotent="true"
-  fi
-
-  local ws_match_token
-  ws_match_token="$(_qa_message_match_token "${send_response_file}")"
-
-  local observer_has_new_msg="false"
-  if [[ -n "${ws_match_token}" ]] &&
-    grep -Fq '"new_msg"' "${ws_log_file}" &&
-    grep -Fq "${ws_match_token}" "${ws_log_file}"; then
-    observer_has_new_msg="true"
-  fi
-
-  local status="PASS"
-  local severity="none"
-  local notes="ok"
-  local ws_parity="pass"
-
-  if [[ "${reset_status}" != "200" ]]; then
-    status="FAIL"
-    severity="S1"
-    notes="unexpected_reset_status"
-  fi
-
-  if [[ "${recover_status}" != "200" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="unexpected_recover_status"
-    else
-      notes="${notes};unexpected_recover_status"
-    fi
-  fi
-
-  if [[ "${recover_replay_status}" != "200" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="unexpected_recover_replay_status"
-    else
-      notes="${notes};unexpected_recover_replay_status"
-    fi
-  fi
-
-  if [[ "${replay_idempotent}" != "true" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" || "${severity}" == "S2" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="recover_replay_not_idempotent"
-    else
-      notes="${notes};recover_replay_not_idempotent"
-    fi
-  fi
-
-  if [[ "${send_status}" != "201" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="unexpected_send_status"
-    else
-      notes="${notes};unexpected_send_status"
-    fi
-  fi
-
-  if [[ "${before_count}" == "-1" || "${after_count}" == "-1" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" ]]; then
-      severity="S2"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="history_count_unavailable"
-    else
-      notes="${notes};history_count_unavailable"
-    fi
-  else
-    local delta
-    delta=$((after_count - before_count))
-    if [[ "${delta}" -ne 1 ]]; then
-      status="FAIL"
-      if [[ "${severity}" == "none" || "${severity}" == "S2" ]]; then
-        severity="S1"
-      fi
-      if [[ "${notes}" == "ok" ]]; then
-        notes="persistence_delta_mismatch"
-      else
-        notes="${notes};persistence_delta_mismatch"
-      fi
-    fi
-  fi
-
-  if [[ "${observer_has_new_msg}" != "true" ]]; then
-    status="FAIL"
-    ws_parity="fail"
-    if [[ "${severity}" == "none" || "${severity}" == "S2" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="observer_ws_missing_new_msg"
-    else
-      notes="${notes};observer_ws_missing_new_msg"
-    fi
-  fi
-
-  local reset_status_json=0
-  local recover_status_json=0
-  local recover_replay_status_json=0
-  local send_status_json=0
-  if [[ "${reset_status}" =~ ^[0-9]+$ ]]; then
-    reset_status_json="${reset_status}"
-  fi
-  if [[ "${recover_status}" =~ ^[0-9]+$ ]]; then
-    recover_status_json="${recover_status}"
-  fi
-  if [[ "${recover_replay_status}" =~ ^[0-9]+$ ]]; then
-    recover_replay_status_json="${recover_replay_status}"
-  fi
-  if [[ "${send_status}" =~ ^[0-9]+$ ]]; then
-    send_status_json="${send_status}"
-  fi
-
-  jq -n \
-    --arg scenario_id "${scenario_id}" \
-    --arg status "${status}" \
-    --arg severity "${severity}" \
-    --arg actor "${actor_label}" \
-    --arg observer_actor "${observer_label}" \
-    --arg conversation_type "${conversation_type}" \
-    --arg conversation_id "${conversation_id}" \
-    --arg ws_parity "${ws_parity}" \
-    --arg notes "${notes}" \
-    --argjson reset_status "${reset_status_json}" \
-    --argjson recover_status "${recover_status_json}" \
-    --argjson recover_replay_status "${recover_replay_status_json}" \
-    --argjson send_status "${send_status_json}" \
-    --argjson before_count "${before_count}" \
-    --argjson after_count "${after_count}" \
-    --argjson replay_idempotent "$([[ "${replay_idempotent}" == "true" ]] && echo "true" || echo "false")" \
-    --argjson observer_has_new_msg "$([[ "${observer_has_new_msg}" == "true" ]] && echo "true" || echo "false")" \
-    '{
-      scenario_id: $scenario_id,
-      status: $status,
-      severity: $severity,
-      actor: $actor,
-      observer_actor: $observer_actor,
-      conversation_type: $conversation_type,
-      conversation_id: $conversation_id,
-      expected_statuses: ["reset:200", "recover:200", "recover_replay:200", "send_after_recover:201"],
-      reset_status: $reset_status,
-      recover_status: $recover_status,
-      recover_replay_status: $recover_replay_status,
-      send_status: $send_status,
-      before_count: $before_count,
-      after_count: $after_count,
-      ws_parity: $ws_parity,
-      replay_idempotent: $replay_idempotent,
-      observer_has_new_msg: $observer_has_new_msg,
-      notes: $notes
-    }' > "${scenario_dir}/assert.json"
-
-  printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
-    "${scenario_id}" \
-    "${status}" \
-    "${send_status}" \
-    "${before_count}" \
-    "${after_count}" \
-    "${ws_parity}" \
-    "${severity}" \
-    "${notes};reset_status=${reset_status};recover_status=${recover_status};replay_status=${recover_replay_status}" \
-    >> "${matrix_csv}"
-}
-
 function _qa_array_to_json {
   if [[ "$#" -eq 0 ]]; then
     echo "[]"
@@ -2677,86 +2171,6 @@ function _qa_messaging_run {
     fi
   done
 
-  local preseed_dir="${output_root}/preseed_recovery"
-  mkdir -p "${preseed_dir}"
-
-  local preseed_self_sender_status
-  local preseed_self_receiver_status
-  local preseed_direct_status
-  local preseed_group_status
-  local preseed_family_status
-
-  preseed_self_sender_status="$(_qa_recover_conversation_state \
-    "${base_url}" \
-    "${a_tab1_token}" \
-    "${self_sender_id}" \
-    "qa-${run_id}-self-sender" \
-    "${preseed_dir}/self_sender.response.json")"
-
-  preseed_self_receiver_status="$(_qa_recover_conversation_state \
-    "${base_url}" \
-    "${b_token}" \
-    "${self_receiver_id}" \
-    "qa-${run_id}-self-receiver" \
-    "${preseed_dir}/self_receiver.response.json")"
-
-  preseed_direct_status="$(_qa_recover_conversation_state \
-    "${base_url}" \
-    "${a_tab1_token}" \
-    "${direct_id}" \
-    "qa-${run_id}-direct" \
-    "${preseed_dir}/direct.response.json")"
-
-  preseed_group_status="$(_qa_recover_conversation_state \
-    "${base_url}" \
-    "${a_tab1_token}" \
-    "${group_id}" \
-    "qa-${run_id}-group" \
-    "${preseed_dir}/group.response.json")"
-
-  preseed_family_status="$(_qa_recover_conversation_state \
-    "${base_url}" \
-    "${a_tab1_token}" \
-    "${family_id}" \
-    "qa-${run_id}-family" \
-    "${preseed_dir}/family.response.json")"
-
-  if [[ "${preseed_self_sender_status}" != "200" ||
-    "${preseed_self_receiver_status}" != "200" ||
-    "${preseed_direct_status}" != "200" ||
-    "${preseed_group_status}" != "200" ||
-    "${preseed_family_status}" != "200" ]]; then
-    jq -n \
-      --arg run_id "${run_id}" \
-      --arg mode "${mode}" \
-      --arg started_at "${started_at}" \
-      --arg ended_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      --arg outcome "BLOCKED" \
-      --arg reason "preseed_recovery_failed" \
-      --argjson self_sender_status "${preseed_self_sender_status}" \
-      --argjson self_receiver_status "${preseed_self_receiver_status}" \
-      --argjson direct_status "${preseed_direct_status}" \
-      --argjson group_status "${preseed_group_status}" \
-      --argjson family_status "${preseed_family_status}" \
-      '{
-        run_id: $run_id,
-        mode: $mode,
-        started_at: $started_at,
-        ended_at: $ended_at,
-        outcome: $outcome,
-        reason: $reason,
-        preseed_recovery_statuses: {
-          self_sender: $self_sender_status,
-          self_receiver: $self_receiver_status,
-          direct: $direct_status,
-          group: $group_status,
-          family: $family_status
-        }
-      }' > "${gate_report}"
-    _qa_release_run_lock
-    return 2
-  fi
-
   local canonical_status="PASS"
   local canonical_elapsed=0
   SECONDS=0
@@ -2769,7 +2183,6 @@ function _qa_messaging_run {
 
   local coverage_status="SKIP"
   local continuity_contract_status="PASS"
-  local recovery_contract_status="SKIP"
 
   if ! elixir:test test/famichat_web/integration/messaging_gap_contract_test.exs \
     > "${output_root}/continuity_contract.txt" 2>&1; then
@@ -2783,60 +2196,6 @@ function _qa_messaging_run {
       > "${output_root}/canonical_flow_coverage.txt" 2>&1; then
       coverage_status="FAIL"
     fi
-
-    recovery_contract_status="PASS"
-    if ! elixir:test test/famichat_web/integration/recovery_rejoin_security_flow_test.exs \
-      > "${output_root}/recovery_rejoin_contract.txt" 2>&1; then
-      recovery_contract_status="FAIL"
-    fi
-  fi
-
-  # ---------------------------------------------------------------------------
-  # G1 — MLS failure-rate gate
-  # Scans canonical_flow_result.txt and continuity_contract.txt for MLS
-  # failure telemetry log lines emitted by MessageService.emit_mls_failure/5.
-  # Gate passes when mls_failure_rate < 0.05 (5%).
-  # Format: mls_failures / (mls_attempts + mls_failures) where attempts =
-  # total messages attempted (approximated from matrix send count in logs).
-  # In test mode the NIF is stubbed so failures appear only on real errors.
-  # ---------------------------------------------------------------------------
-  local mls_failure_rate
-  local mls_failure_gate
-  local mls_failure_count=0
-  local mls_total_count=0
-
-  # Count explicit MLS failure telemetry lines across all canonical output
-  local _g1_scan_files=()
-  [[ -f "${output_root}/canonical_flow_result.txt" ]] && \
-    _g1_scan_files+=("${output_root}/canonical_flow_result.txt")
-  [[ -f "${output_root}/continuity_contract.txt" ]] && \
-    _g1_scan_files+=("${output_root}/continuity_contract.txt")
-  [[ -f "${output_root}/canonical_flow_coverage.txt" ]] && \
-    _g1_scan_files+=("${output_root}/canonical_flow_coverage.txt")
-
-  if [[ "${#_g1_scan_files[@]}" -gt 0 ]]; then
-    # grep -c with multiple files prints "file:count"; sum the counts via awk
-    mls_failure_count=$(
-      {
-        grep -h -c '\[Telemetry\].*famichat.*message.*mls_failure\|mls_encryption_failed\|mls_decryption_failed' \
-          "${_g1_scan_files[@]}" 2>/dev/null || true
-      } | awk -F: '{ s += $NF } END { print s+0 }'
-    )
-    # Total attempts: mls failures + successful sends observed in matrix CSV
-    local _mls_sends
-    _mls_sends=$(grep -c ',PASS,' "${output_root}/matrix_results.csv" 2>/dev/null || true)
-    _mls_sends=$(printf '%s\n' "${_mls_sends:-0}" | tail -n1)
-    mls_total_count=$(( mls_failure_count + _mls_sends ))
-  fi
-
-  if [[ "${mls_total_count}" -eq 0 ]]; then
-    # No sends observed yet; treat rate as 0.0 (cannot divide by zero)
-    mls_failure_rate="0.0"
-    mls_failure_gate="PASS"
-  else
-    # Use awk for floating-point division
-    mls_failure_rate=$(awk "BEGIN { printf \"%.4f\", ${mls_failure_count} / ${mls_total_count} }")
-    mls_failure_gate=$(awk "BEGIN { print (${mls_failure_rate} < 0.05) ? \"PASS\" : \"FAIL\" }")
   fi
 
   # ---------------------------------------------------------------------------
@@ -2878,8 +2237,7 @@ function _qa_messaging_run {
 
     # Check each per-operation field against the 200ms threshold
     local _field
-    for _field in auth_to_subscribe_ms subscribe_to_send_ms send_to_receive_ms \
-                  mls_encrypt_ms snapshot_persist_ms; do
+    for _field in auth_to_subscribe_ms subscribe_to_send_ms send_to_receive_ms; do
       local _field_val
       # Use jq type guard: emit the value only when it is a JSON number;
       # any other type (string, null, missing) causes jq to exit non-zero so
@@ -3076,23 +2434,6 @@ function _qa_messaging_run {
     "${output_root}" \
     "${matrix_csv}"
 
-  _qa_run_recovery_rejoin_scenario \
-    "R2" \
-    "A-tab1" \
-    "${a_tab1_token}" \
-    "B" \
-    "${b_token}" \
-    "direct" \
-    "${direct_id}" \
-    "${direct_topic}" \
-    "${body_prefix}-r2-recovery" \
-    "${a_tab1_token}" \
-    "${direct_id}" \
-    "${base_url}" \
-    "${ws_base_url}" \
-    "${output_root}" \
-    "${matrix_csv}"
-
   local -a scenario_files=(
     "${output_root}/S1/assert.json"
     "${output_root}/S2/assert.json"
@@ -3103,7 +2444,6 @@ function _qa_messaging_run {
     "${output_root}/F1/assert.json"
     "${output_root}/F2/assert.json"
     "${output_root}/R1/assert.json"
-    "${output_root}/R2/assert.json"
   )
 
   local scenario_results
@@ -3141,17 +2481,8 @@ function _qa_messaging_run {
     global_warnings+=("canonical_flow_coverage")
   fi
 
-  if [[ "${recovery_contract_status}" == "FAIL" ]]; then
-    global_failures+=("recovery_rejoin_contract")
-  fi
-
   if [[ "${continuity_contract_status}" == "FAIL" ]]; then
     global_failures+=("continuity_contract")
-  fi
-
-  # G1 gate: MLS failure rate must be < 5%
-  if [[ "${mls_failure_gate}" == "FAIL" ]]; then
-    global_failures+=("mls_failure_rate")
   fi
 
   # G2 gate: coverage snapshot must be >= 80%
@@ -3214,9 +2545,6 @@ function _qa_messaging_run {
     --arg canonical_flow "${canonical_status}" \
     --arg coverage "${coverage_status}" \
     --arg continuity_contract "${continuity_contract_status}" \
-    --arg recovery_rejoin_contract "${recovery_contract_status}" \
-    --arg mls_failure_rate "${mls_failure_rate}" \
-    --arg mls_failure_gate "${mls_failure_gate}" \
     --argjson coverage_snapshot_pct "${_coverage_pct_json}" \
     --arg coverage_snapshot_gate "${coverage_snapshot_gate}" \
     --argjson canonical_flow_elapsed_seconds "${canonical_elapsed}" \
@@ -3240,9 +2568,6 @@ function _qa_messaging_run {
       canonical_flow_elapsed_seconds: $canonical_flow_elapsed_seconds,
       canonical_flow_coverage: $coverage,
       continuity_contract: $continuity_contract,
-      recovery_rejoin_contract: $recovery_rejoin_contract,
-      mls_failure_rate: ($mls_failure_rate | tonumber),
-      mls_failure_gate: $mls_failure_gate,
       coverage_snapshot_pct: $coverage_snapshot_pct,
       coverage_snapshot_gate: $coverage_snapshot_gate,
       timing_budget_gate: $timing_budget_gate,
@@ -3264,8 +2589,6 @@ function _qa_messaging_run {
     echo "- canonical_flow_elapsed_seconds: \`${canonical_elapsed}\`"
     echo "- canonical_flow_coverage: \`${coverage_status}\`"
     echo "- continuity_contract: \`${continuity_contract_status}\`"
-    echo "- recovery_rejoin_contract: \`${recovery_contract_status}\`"
-    echo "- mls_failure_rate: \`${mls_failure_rate}\` (gate: \`${mls_failure_gate}\`)"
     echo "- coverage_snapshot_pct: \`${coverage_snapshot_pct}\` (gate: \`${coverage_snapshot_gate}\`)"
     echo "- timing_budget_gate: \`${timing_budget_gate}\` (threshold: 200ms per operation)"
     echo "- base_url: \`${base_url}\`"
@@ -3276,9 +2599,6 @@ function _qa_messaging_run {
     echo "- matrix: \`matrix_results.csv\`"
     echo "- gate report: \`gate_report.json\`"
     echo "- continuity contract: \`continuity_contract.txt\`"
-    if [[ "${mode}" == "deep" ]]; then
-      echo "- recovery contract: \`recovery_rejoin_contract.txt\`"
-    fi
   } > "${summary_file}"
 
   if [[ "${#critical_failures[@]}" -gt 0 ]]; then
@@ -3313,12 +2633,12 @@ function _qa_messaging_run {
 }
 
 function qa:messaging:fast {
-  # Live probe matrix for S1..F2 + R1 + R2 (revocation + recovery/rejoin).
+  # Live probe matrix for S1..F2 + R1 (revocation).
   _qa_messaging_run fast "${@}"
 }
 
 function qa:messaging:deep {
-  # Full live probe matrix plus canonical-flow and recovery-contract artifacts.
+  # Full live probe matrix plus canonical-flow coverage artifacts.
   _qa_messaging_run deep "${@}"
 }
 
@@ -3948,8 +3268,8 @@ function ci:test {
     ci:check-contract
     wasm:check
     rust:test "${@}"
-    # Force a fresh test-env build so Rustler recompiles and copies the NIF
-    # even when GitHub restores a stale _build cache.
+    # Force a fresh test-env build even when GitHub restores a stale _build
+    # cache.
     _dc -e "MIX_ENV=test" web mix clean
     elixir:test "${@}"
 }

@@ -1,164 +1,141 @@
 # Famichat NOW
 
-**Last updated:** 2026-03-21
+**Last updated:** 2026-11-29
 
-Non-evergreen context. For stable design guidance, see [SPEC.md](SPEC.md) and [ADR 012](decisions/012-spa-wasm-client-architecture.md). For completed work, see [BACKLOG-ARCHIVE.md](BACKLOG-ARCHIVE.md). For resolved decisions, see [DECISIONS.md](DECISIONS.md).
-
----
-
-## One-line state
-
-L1 dogfood is ready to deploy. All 6 original P0 blockers from the 2026-03-16 browser walkthrough are resolved (see [BACKLOG-ARCHIVE.md](BACKLOG-ARCHIVE.md)). Next step: homelab deploy + 2-week observation.
+This document says what is true now and what to work on next. It changes often. For the decision behind the current direction, read [ADR 013](decisions/013-server-is-an-mls-delivery-service.md). For product intent, read [SPEC.md](SPEC.md). For finished work, read [BACKLOG-ARCHIVE.md](BACKLOG-ARCHIVE.md). For settled decisions, read [DECISIONS.md](DECISIONS.md).
 
 ---
 
-## Current blockers
+## Current direction
 
-**L1 LiveView dogfood: no blockers remaining.**
+Famichat is getting real end-to-end encryption with MLS (RFC 9420, OpenMLS 0.9.2, cipher suite `0x0001`, one MLS member per device).
 
-All 6 P0 issues from 2026-03-16 are archived:
-- Admin role check (76776e4)
-- Session-before-passkey auth bypass (76776e4)
-- Token invalidation (90b0d5b)
-- Admin controls visibility (76776e4)
-- Username validate_length (76776e4)
-- Invite gen crash from setup (76776e4)
+- **Keys live on devices.** One Rust crate, the client core `famichat_mls_core`, holds all keys and all MLS state. Today the crate is `backend/infra/mls_wasm`. It will be renamed later. It builds as WASM for the browser and as native code for tests.
+- **The server is an MLS delivery service.** It stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text. The server work lives inside the existing `Famichat.Chat` context.
+- **The browser gets a small TypeScript message pane** that loads the client core. Elixir/Phoenix stays. LiveView keeps sign-in, lists, settings, and admin.
 
-**P1 context (not blocking L1):**
+Two old plans are dropped:
 
-- `HomeLive.load_family_data/1` picks first membership — irrelevant for L1 (one family) but blocks multi-family
-- Message plane substrate exists (message_seq, cursors, summaries) but unread count math, `Idempotency-Key`, and `pending_welcomes` not wired
+- **No Svelte and no single-page application.** No Svelte code exists. None will be written. ADR 011 and ADR 012 are superseded.
+- **No server-side MLS.** The Rust NIF (`backend/infra/mls_nif`) and its Elixir modules held keys on the server. They are being deleted in phase 0.
 
-**Note on BACKLOG.md P0 items:** The 14 P0-dogfood items currently in BACKLOG.md are all L2 SPA infrastructure (static_paths, CSP, SpaController, Docker context, etc.). They do not block L1 LiveView dogfood. "P0-dogfood" means "blocks SPA dogfood," not "blocks handing the LiveView URL to family."
+**Famichat is not end-to-end encrypted yet.** Messages are plain text on the server until phase 3 ends. Do not claim end-to-end encryption in the interface or in documents.
 
 ---
 
-## L1 dogfood gate status
+## The four phases
 
-L1 target: 2-person dogfood (operator + spouse), single family, text messaging only.
+| Phase | Work | Gate | Status |
+|---|---|---|---|
+| 0. Clear the ground | Delete the fake server MLS path. Fix known auth defects. Correct the documents. | The repository no longer describes or contains the old plan. | In progress |
+| 1. Client core | Build `famichat_mls_core`. | Three native test devices create a group, add, send, remove, and commit at the same time. A device crashes between save and send and recovers. | Not started |
+| 2. Server | Build the delivery service inside `Famichat.Chat`. | Test devices exchange messages through Phoenix. A marker search finds no plain text in the database. | Not started |
+| 3. Browser message pane | Build the TypeScript pane. Then delete the plain text path. | Two browsers on two machines exchange messages that the server cannot read. | Not started |
 
-| Gate | Status | Notes |
-|---|---|---|
-| Operator bootstraps instance | PASS | Setup → passkey → auto-auth → invite gen all working (76776e4) |
-| Operator invites spouse | PASS | Token invalidation fixed (90b0d5b); auth bypass fixed (76776e4) |
-| Spouse completes onboarding | PASS | Session gated behind passkey completion (76776e4) |
-| Both users can exchange messages | PASS | Channel join, send, receive, browser notifications |
-| Japanese locale works end-to-end | PASS | Locale persisted to DB, translations complete |
-| Instance deploys with env vars only | PASS | .env.production.example, runtime.exs guards |
-| P1 confidence items resolved | PASS | Reapers, rate limits, passkey UX escalation (1b02ab3) |
-| Deployment target chosen | PASS | Homelab + Docker Compose + Cloudflare Tunnel |
+Do the phases in order. Each gate must pass before the next phase starts.
 
 ---
 
-## Foundation sprint progress (2026-03-20 — ongoing)
+## Phase 0 work
 
-Goal: increase velocity and minimize bugs before SPA implementation.
-
-### Track A: CI — Make the Safety Net Real
-
-| Item | Status | Notes |
-|---|---|---|
-| A0: `./run` native fallback + thin CI | Done | `459bd9c` — `_dc` auto-detects Docker vs native; `lint.yml` is one `./run ci:lint` call |
-| A1: `mix compile --warnings-as-errors` | Not started | Pre-existing warning in `community_admin_live.ex:200` (ungrouped `handle_event/3`) blocks gate |
-| A2: Fix test failures | Done | `2cc2f3b` tagged 43 known_failure, `99a401e` fixed 38 of those. Baseline: 660 tests, 0 failures, 5 known_failure remaining |
-| A3: `ci-test.yml` workflow | Done | `459bd9c` — ExUnit + Rust tests + known_failure ceiling check |
-| A4: Sobelow in `ci:lint` | Not started | ~30 min; `.sobelow-conf` exists, needs router path fix |
-
-### Track B: SPA Plumbing
-
-| Item | Status | Notes |
-|---|---|---|
-| Phase 1: Build infra (7 items) | Done | `51934c8` — Cargo workspace, static_paths, gzip, HelloController removal, 500 page, Dockerfile, .gitignore |
-| Phase 1 follow-up | Done | `750b380` — Credo prod guard, CI cache paths, stale Cargo.lock removal, infra/.gitignore |
-| Phase 2: SpaCSPHeader plug | Not started | |
-| Phase 2: ApiAuth plug | Not started | Needs CSRF decision (recommendation: SameSite=Lax sufficient for L2) |
-| Phase 2: `:spa` + `:spa_api` pipelines | Not started | Depends on SpaCSPHeader + ApiAuth |
-| Phase 2: Session cookie `max_age` | Not started | 30 days matches refresh token TTL |
-| Phase 2: `channel_token` rename | Not started | Touches `sessions.ex` + `tokens/policy.ex` |
-
-### Track C: Quick Wins
-
-| Item | Status | Notes |
-|---|---|---|
-| C1: Enable MixEnv Credo check | Done | `3555958` |
-| C2: ErrorHTML catch-all investigation | Done | `3555958` — documented: `embed_templates` clauses match before catch-all; working correctly |
-| C3: Delete schema_markup.ex | Already done | Pre-sprint (`2c307c8`) |
-| C4: Fix NOW.md description | Done | `3555958` |
-
-### Remaining work
-
-1. **A1** — fix `community_admin_live.ex` handle_event grouping, then add `--warnings-as-errors` to CI
-2. **A4** — add Sobelow to `ci:lint`
-3. **Track B Phase 2** — 5 items (SpaCSPHeader, ApiAuth, pipelines, session max_age, channel_token rename)
-4. **Verification** — stub `priv/static/app/index.html`, confirm `/app` serves authenticated HTML with correct CSP
+1. **Delete the fake server MLS path.** Remove `backend/infra/mls_nif` and the Elixir modules that call it. Plain text messaging stays as the only temporary path.
+2. **Fix known auth defects.**
+3. **Correct the documents.** Write ADR 013. Fix NOW.md, README.md, AGENTS.md, SPEC.md, and the lexicon. Delete the NIF phase plans and the old spike result files.
 
 ---
 
-## Immediate next steps
+## What the server will get (phase 2)
 
-1. **Finish foundation sprint remaining items** — A1, A4, Track B Phase 2
-2. **Deploy to homelab** — Docker Compose + Cloudflare Tunnel → `https://chat.<domain>`. Detailed steps in `docs/self-hosting/`. WebAuthn vars are runtime config (container restart, no rebuild).
-3. **Post-deploy browser walkthrough** — full CUJ against deployed instance
-4. **Capture operator friction** — every pain point becomes self-hosting documentation
-5. **2-week dogfood observation** — daily use, track UX gaps, notification reliability, session stability
-6. **Begin L2 SPA scaffold** — see BACKLOG.md P0 section for SPA infrastructure items (can overlap with observation)
+All of this lives in `Famichat.Chat`. There is no new context.
+
+- A new table, `key_packages`.
+- New columns on `user_devices` for the MLS client on that device.
+- A new column, `conversations.security_epoch`.
+- Changes to `messages`: content is bytes; kind is `message` or `commit`; each row has an epoch, a sender device id, and a client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes.
+- Commits and messages share one ordered conversation log per conversation. The log uses the existing `message_seq`.
+- The server accepts one commit per epoch. It rejects anything for an old epoch with one error, `stale`.
+- Any member client that sees a gap between the roster and the MLS group closes it with a commit. The server does not push a task.
+
+The words client, conversation log, roster, and gap are defined in [ia-lexicon.md](ia-lexicon.md).
 
 ---
 
 ## What NOT to build now
 
-- **OTP email delivery** — infra not configured; skip for L1
-- **Full WASM E2EE (Path C)** — L3 work; architecture decided (ADR 012)
-- **Key package endpoints, Welcome routing, multi-device join** — L3 gate items
-- **Photo sharing, message threads, reactions** — punted; L2+
-- **Design system, LiveView abstractions** — throwaway views, don't invest
-- **QR pairing UI** — invite link sufficient for 2-person L1
-- **Letters** — deferred; validate daily text use first
-- **Multi-family context switching** — code exists (FamilyContext); irrelevant for L1
-- **Unread counts** — substrate exists; math not wired; L2
-- **Browser notifications beyond basic** — current: permission on join, Notification when tab hidden. Sufficient for L1.
+These are deferred until after phase 3. See the "Deferred" list in ADR 013.
+
+- Commit validation on the server (first step after phase 2, before other families join)
+- History for a new device
+- A recovery phrase and a per-person key
+- Log retention and removal of stale devices
+- Key renewal
+- Browser store encryption with a key derived from a passkey
+- More than one tab
+- A device that joins by itself with an external commit
+- A post-quantum cipher suite
+- Interoperability tests and fuzzing
+- A native client
+
+Also not now:
+
+- Anything from the Svelte plan: SPA routes, a `frontend/` directory, SvelteKit, Capacitor, Tauri, Dexie.js, Comlink
+- Server-side message previews or server-side search of message text
+- **OTP email delivery.** The infrastructure is not set up.
+- **Photo sharing, message threads, reactions, letters.** Validate daily text use first.
+- **Design system work and LiveView abstractions.** Keep the LiveViews simple and tightly coupled.
+- **QR pairing interface.** The invite link is enough for two people.
+- **Multi-family context switching.** The code exists (`FamilyContext`). It does not matter for one family.
+- **Unread counts.** The data exists. The math is not wired.
 
 ---
 
-## Key decisions locked
+## What works today
+
+This list was true on 2026-03-21. It has not been checked again since then.
+
+| Item | Status | Notes |
+|---|---|---|
+| Operator sets up an instance | PASS | Setup, passkey, automatic sign-in, invite creation |
+| Operator invites a second person | PASS | |
+| Second person completes onboarding | PASS | The session waits for the passkey step to finish |
+| Two people exchange messages | PASS | Plain text on the server. Channel join, send, receive, browser notifications |
+| Japanese locale works end to end | PASS | |
+| Instance deploys with environment variables only | PASS | `.env.production.example`, `runtime.exs` guards |
+| Deployment target chosen | PASS | Homelab, Docker Compose, Cloudflare Tunnel |
+
+---
+
+## Decisions in force
 
 | Decision | Details |
 |---|---|
-| E2EE path | Path C: Svelte SPA + OpenMLS WASM in Web Worker; spike passed GO |
-| Frontend model | Full SPA — ADR 012 |
-| LiveView scope | Auth, onboarding, admin only — tightly coupled, explicitly deletable |
-| NIF fate | Transitional gap — keep during L0/L1 only; removal at L3. Do not extend. |
-| Mobile | Capacitor 7 at L3; `ASWebAuthenticationSession` for passkeys |
-| Security stance | Server decrypts during L0/L1 — **known gap, not target architecture**; Path C required before L3 |
-| No server-side previews | SPA maintains local decrypted preview cache |
-| Invite TTL | 72 hours per SPEC |
-| Deployment | Homelab + Docker Compose + Cloudflare Tunnel |
-| Local-first storage | Persistent IndexedDB + AES-256-GCM; instant open; 30d server retention; Dexie.js |
-| Recovery model | 12-word BIP-39 phrase at L3; social recovery wishlist for L4+ |
-| SPA auth | Cookie-based same-origin; `ApiAuth` plug for Capacitor Bearer fallback |
-| SPA toolchain | Svelte 5 + SvelteKit 2 + adapter-static + Vite 8 + pnpm; Comlink; Dexie.js |
+| Encryption | MLS on devices; the server is a delivery service. ADR 013. |
+| Client core | One Rust crate, `famichat_mls_core` (today `backend/infra/mls_wasm`) |
+| Browser | A small TypeScript message pane. No Svelte. No single-page application. |
+| LiveView scope | Sign-in, lists, settings, admin |
+| Server-side MLS | Deleted. The server never holds a private key. |
+| Plain text path | Temporary. Deleted at the end of phase 3. |
+| Browser store | Not encrypted in version 1. This returns later with a key derived from a passkey. |
+| Recovery | Deferred. No recovery phrase in version 1. |
+| No server-side previews | The server cannot read messages, so it cannot make previews. |
+| Invite lifetime | 72 hours, per SPEC |
+| Deployment | Homelab, Docker Compose, Cloudflare Tunnel |
 
 ---
 
-## Known gaps — blocking L3
+## Known gaps
 
-- Key package table + distribution endpoints not built
-- No Welcome message routing for offline devices
-- `/app/*` SPA catch-all route not wired
-- CSP not updated for WASM Web Worker (`worker-src 'self' blob:`)
-- `device_id` → MLS leaf index mapping gap (blocks revoke → MLS removal)
-- S7 + M3 WASM spike criteria pending physical iOS device
-- ADR 012 "30-minute idle wrapping-key timeout" conflicts with instant-open decision
-- `famichat_messages` IndexedDB schema not built
-- Local-first data layer (Dexie.js + Svelte stores) not scaffolded
-- `SpaController` for authenticated boot page not built
-- Docker build context is `backend/` — cannot access `frontend/` for SPA build
+Carried over from 2026-03-21. Not checked again since then.
 
-## Known gaps — pre-existing, not blocking L1
+- `mix compile --warnings-as-errors` does not gate CI yet.
+- Sobelow is not part of `ci:lint` yet.
+- Passkey challenge options use `Base.encode64` and not `Base.url_encode64`. This may fail on strict browsers.
+- `GET /api/v1/devices` is not built.
+- Device pending-state enforcement is not built.
+- `HomeLive.load_family_data/1` picks the first membership. This is fine for one family and wrong for more than one.
+- Revoking a device ends its session. It does not remove the device from any MLS group. Under ADR 013 a member client closes this gap with a commit once phase 2 and phase 3 are done.
 
-- 5 remaining `known_failure`-tagged tests (down from 67; 38 fixed in `99a401e`, 24 deleted as stale). Baseline: 660 tests, 0 failures, 5 known_failure + 3 pending excluded.
-- `mix compile --warnings-as-errors` not yet gating CI (pre-existing warning in `community_admin_live.ex` blocks it).
-- Passkey challenge options use `Base.encode64` instead of `Base.url_encode64`. May fail on strict browsers.
-- `GET /api/v1/devices` endpoint not built.
-- `HomeLive` server-side decryption — transitional, acceptable at L0/L1 only.
-- Device pending-state enforcement not implemented.
+Known gaps in the documents:
+
+- [BACKLOG.md](BACKLOG.md) still lists many items from the Svelte plan. They are not work to do. The backlog needs a new triage against ADR 013.
+- [SPEC.md](SPEC.md) describes validation layers L0 to L6. The four phases above are the order of work for encryption. The layers still describe product scope.

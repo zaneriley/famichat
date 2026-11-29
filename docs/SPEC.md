@@ -110,7 +110,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 
 - Cloud is acceptable only when the operator owns the account, domain, and secrets
 - Cloud providers may still observe metadata, traffic patterns, and infrastructure state; this is an operational tradeoff, not a product blind spot
-- After Path C, cloud/VPS providers and server operators should still be unable to read message content
+- Once end-to-end encryption ships (ADR 013), cloud/VPS providers and server operators cannot read message content
 - Home-hosted hardware offers stronger resistance to cloud-provider subpoenas; operator-owned cloud/VPS offers easier uptime, DNS/TLS, and offsite backup
 - Both venues are self-hosting; the difference is operational tradeoff, not product identity
 
@@ -305,65 +305,39 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 ### Core Security Philosophy
 - Goal: make it **impossible** to be insecure — not just guarded, not just defended, axiomatically impossible
 - If we don't own or sit on data, we can't lose it or expose it — data minimization is a security primitive, not a product choice
-- Data minimization applies to the server and infrastructure layer, not to the user's own device. Under E2EE (Path C), the user's local device is the canonical home for decrypted messages — MLS forward secrecy discards old epoch keys, making server ciphertext permanently undecryptable. Persistent local storage is user ownership, not data liability.
+- Data minimization applies to the server and infrastructure layer, not to the user's own device. Under E2EE (ADR 013), the user's local device is the canonical home for decrypted messages — MLS forward secrecy discards old epoch keys, making server ciphertext permanently undecryptable. Persistent local storage is user ownership, not data liability.
 - This applies to us and to any operator: the system should make it structurally impossible for anyone (including Famichat, including the self-hoster) to do the wrong thing
 - Where security and utility conflict (e.g., losing messages or media would be bad), resolve case-by-case with explicit reasoning — do not silently trade security for convenience
 - Physical/cryptographic principles take priority over software-layer protections
 
-### Local Storage Privacy Stance (decided 2026-03-19)
-- Under E2EE (Path C), the user's device holds the only readable copy of past messages — MLS forward secrecy discards old epoch keys, making server ciphertext permanently undecryptable after epoch rotation
-- Persistent local storage in IndexedDB is structurally required: search, conversation previews, and offline access are impossible without it
-- Message bodies encrypted at rest in IndexedDB (AES-256-GCM, same wrapping key infrastructure as ADR 012)
-- Instant open: app opens from local data without passphrase re-entry; optional passkey/biometric unlock is wishlist
-- Server ciphertext retention: short (30 days or all-device ACK); local store is canonical
-- Recovery: 12-word BIP-39 phrase for L3; social key recovery (1-2 family members) as wishlist for L4+
-- Two separate IndexedDB databases: `famichat_mls_keystore` (key material, non-reconstructible) and `famichat_messages` (message cache, reconstructible from server)
-- Dexie.js (~30 kB) as IndexedDB wrapper; `liveQuery()` for Svelte 5 reactivity
-- Full research: `.tmp/2026-03-19-local-first-storage/round-1/consensus.md`
+### Local Storage Privacy Stance (decided 2026-03-19, corrected 2026-11-29)
+- Under E2EE, the user's device holds the only readable copy of past messages — MLS forward secrecy discards old epoch keys, making server ciphertext permanently undecryptable after epoch rotation
+- Persistent local storage in the browser is structurally required: the client core must keep its keys and MLS state between visits
+- Version 1 does **not** encrypt the browser store. Encryption returns later with a key derived from a passkey (deferred in ADR 013)
+- Version 1 has no recovery phrase and gives a new device no earlier history. Both are deferred in ADR 013
+- Log retention on the server is deferred in ADR 013
+- The store layout belongs to the client core (`famichat_mls_core`) and is decided in phase 1. The Dexie.js and Svelte details from the old plan no longer apply
 
 ### Current Architecture vs Security Goal
 
-**What the NIF actually is today (important):**
-- The server doesn't just decrypt on behalf of clients — both the sender's and recipient's MLS sessions live inside the same server-side process (`GroupSession` holds two `MemberSession` structs with full private key material)
-- This is a two-actor co-located model: the server is cryptographically both parties, not a passive observer
-- Private keys (signing keypairs, HPKE private keys, ratchet tree secrets) are held in a server-side DashMap and persisted encrypted to PostgreSQL on each snapshot
-- Server compromise = all keys exposed = all past and future messages readable; MLS's post-compromise security guarantees are voided
+**Current state (2026-11-29):**
+- Famichat is not end-to-end encrypted. The server can read every message
+- The old server-side MLS path (a Rust NIF that held the keys of both sender and receiver) was not end-to-end encryption. It is deleted
+- Plain text messaging is the only path. It is temporary and is deleted when phase 3 of ADR 013 ends
+- Acceptable only while the operator and the users trust each other fully. Not acceptable before other families trust the server with their private messages
 
-**Current state (dogfooding only):**
-- Server performs MLS decryption for LiveView rendering; operator can read all message content
-- Acceptable at L0/L1 where you are the operator — threat model does not apply to yourself
-- Not acceptable before other families trust your server with their private messages
+**Target state (decided — [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)):**
+- MLS (RFC 9420, OpenMLS 0.9.2, cipher suite `0x0001`), one MLS member per device
+- All keys live on devices in one Rust crate, the client core `famichat_mls_core` (today `backend/infra/mls_wasm`), built as WASM for the browser and as native code for tests
+- The server is an MLS delivery service: it stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text
+- A small TypeScript message pane in the browser loads the client core. LiveView keeps sign-in, lists, settings, and admin
+- There is no Svelte single-page application and no server-side MLS
+- Work order: four phases (clear the ground, client core, server, browser message pane). See ADR 013 and `docs/NOW.md`
 
-**Target state (decided — Path C):**
-- SPA frontend where OpenMLS compiles to WASM and runs in the browser
-- Each device holds its own MLS session independently; private keys never leave the device
-- Server becomes a dumb relay: stores and forwards encrypted blobs it cannot decrypt
-- Phoenix backend (`/api/v1`) serves as the relay + auth layer; LiveView handles non-content surfaces (auth, nav, settings)
-- Gate: must be in place before L3 (any family other than your own trusts the server)
-
-### E2EE Migration Plan (Path C)
-
-**Why Path C over alternatives:**
-- Path A (WASM inside LiveView): breaks multi-device — new device can't recover old messages
-- Path B (native iOS/Android): right eventually, but 12–16 weeks + mobile engineers; not now
-- Path D (operator trust model): not real E2EE; security theater
-
-**The Rust NIF is not a sunk cost (~70% reusable):**
-- Keep: all cryptographic logic, epoch validation, snapshot MAC, error handling, all Track A hardening, 17/17 passing tests
-- Keep: serialization format, validation utilities, message cache logic
-- Change deployment: remove `rustler` (NIF bindings) + `dashmap` (server-side shared state); add WASM build target with OpenMLS `js` feature flag
-- Delete: two-actor `GroupSession` model, server-side group state management (~30% of code)
-- OpenMLS added official WASM support (`js` feature flag, January 2026); Wire ships this pattern in production via `core-crypto`
-
-**Multi-device key recovery ("wife gets a new phone"):**
-- On first login: generate 12-word recovery phrase; user writes it down once
-- On new device: enter recovery phrase → derive per-device MLS key → server adds new device to group as new member
-- Old messages not automatically available on new device (acceptable for now; future: optional re-encryption)
-
-**First step before committing:**
-- Spike OpenMLS → WASM compilation with the `js` feature flag
-- If it compiles cleanly and browser crypto APIs work: Path C is locked
-- Timebox: days, not weeks — if blocked, reassess
+**Accepted costs in version 1 (see ADR 013 "Deferred"):**
+- A device that loses its store loses its keys and its history
+- A new device sees no earlier messages
+- The server does not validate commits
 
 ### Anti-Patterns — Do Not Do These
 
@@ -372,47 +346,35 @@ These are either things we tried and rejected, known security anti-patterns in M
 | Anti-Pattern | Why It's Wrong | What To Do Instead |
 |---|---|---|
 | **Server holds MLS private keys** | Server compromise = all messages readable; voids MLS's post-compromise security guarantee entirely | Keys generated on device, never transmitted; server stores only encrypted blobs |
-| **Two-actor co-located MLS model** (current NIF) | Both sender + recipient sessions on same server = server IS both parties; not E2EE in any meaningful sense | Independent per-device sessions; server is a relay |
+| **Two-actor co-located MLS model** (the deleted server-side NIF) | Both sender + recipient sessions on same server = server IS both parties; not E2EE in any meaningful sense | Independent per-device sessions; server is a relay |
 | **Operator trust as a substitute for E2EE** ("Path D") | Self-hoster can read all messages; legal subpoena hands over everything; insider threat is unlimited | Cryptographic impossibility, not policy promises |
-| **Server-side LiveView decryption for rendering** | Server must decrypt to render HTML = server sees plaintext; defeats purpose of MLS | WASM client-side decryption; server sends ciphertext only |
+| **Server-side LiveView decryption for rendering** | Server must decrypt to render HTML = server sees plaintext; defeats purpose of MLS | Decrypt on the device in the client core; server sends ciphertext only |
 | **Plaintext fallback on decryption failure** | Silent fallback leaks content when crypto fails; error should be loud and fatal | Fail-closed always; surface error explicitly |
-| **WASM inside LiveView shell without multi-device plan** (Path A) | New device can't recover old messages; key is in browser only; device loss = permanent message loss | Recovery phrase pattern before shipping multi-device |
 | **`String.to_atom` on untrusted input** | Atom table is not GC'd in BEAM; unbounded atom creation = VM crash vector | `String.to_existing_atom` or explicit whitelist |
 | **Storing COSE keys as `term_to_binary`** | Not portable; breaks on BEAM version changes; not inspectable | Portable JSON encoding |
 | **`:rand.uniform` for OTP/security tokens** | Not cryptographically random; predictable under some conditions | `:crypto.strong_rand_bytes/1` |
-| **Persisting MLS state on every message send** | 20MB+/conversation/day of TOAST writes; snapshot thrash | Write only on epoch-advancing operations (merge_pending_commit, mls_remove) |
 | **Decrypting messages before broadcast auth check** | Wasteful + exposes plaintext to revoked socket path | `ensure_socket_device_active` before any broadcast |
-| **`atom_to_binary` / `binary_to_term` on NIF snapshots without validation** | Silent load failure or malicious state injection | Required key + type validation before NIF call |
-| **`last_message_preview` in the server API** | Server cannot produce plaintext previews under E2EE; any server-side preview field is an active spec violation and a migration trap | Permanently prohibited from the server API; SPA maintains its own local decrypted preview cache keyed on `(conversation_id, message_seq)` |
+| **`last_message_preview` in the server API** | Server cannot produce plaintext previews under E2EE; any server-side preview field is an active spec violation and a migration trap | Permanently prohibited from the server API; the client keeps its own local decrypted previews keyed on `(conversation_id, message_seq)` |
 | **Building UI before dogfooding tells you what's needed** | Wasted investment; throwaway code that becomes load-bearing | Keep Phoenix views coupled and deletable; no design system investment until L2+ |
 | **Federation before L3 validation** | Premature complexity; adds attack surface before product is even validated | Defer entirely; evaluate after L5 |
 | **Promoting household admin → community admin via boolean escalation** | These are structurally different axes: household admin is a family-scoped care role; community admin is a deployment-scoped ceremony/trust authority. Collapsing them into a single privilege ladder creates confused authorization and makes coercion easier (one compromised family admin escalates to community power). Phase 1 peer review flagged this explicitly. | Keep the two role axes independent. Name the community-level check `community_admin?/1` with a clear docstring about the predicate swap planned at L3. |
 | **Routing all community-level rights through one household admin** | The home environment should not be assumed trustworthy for all credentialing. If neighborhood/community participation requires household admin approval, a coercive household admin can deny community agency to other adults. Relevant to L4 teen autonomy but also to adult members. | Separate household administration from adult community agency. Credentialing for community-level rights should have an independent path. |
 
 ### What Is Implemented
-- MLS (OpenMLS 0.8.1): forward secrecy and post-compromise security
-- Messages encrypted at rest (Cloak/AES-256) and in transit (TLS)
-- Past message keys deleted after use (forward secrecy)
-- Compromised epoch does not expose prior epochs (post-compromise security)
-- Snapshot MAC (HMAC-SHA256) — tamper → `snapshot_integrity_failed`, fail-closed
-- No plaintext fallback when encryption is required (non-negotiable)
-- NIF code path does no DB/network/file IO (non-negotiable)
-- Sensitive crypto metadata redacted in logs/telemetry (non-negotiable)
-- One shared production path — no LLM-only or test-only runtime branches (non-negotiable)
-- Keep OpenMLS on patched, non-vulnerable ranges; monthly dependency review
-- High/critical crypto advisory triggers patch SLA and release gate
-
-### Snapshot Integrity (implemented)
-- Elixir-side HMAC-SHA256 snapshot MAC (`Famichat.Crypto.MLS.SnapshotMac`)
-- `MLS_SNAPSHOT_HMAC_KEY` env var required
-- Snapshot MAC tamper → `snapshot_integrity_failed` error (fail-closed)
-- Two-phase snapshot: extract under lock (fast) → serialize outside lock (~8–18ms)
+- As of 2026-11-29: transport encryption (TLS) only. There is no end-to-end encryption yet
+- The server-side MLS path (OpenMLS 0.8.1 in a NIF, snapshot MAC, `MLS_SNAPSHOT_HMAC_KEY`) is deleted. Its guarantees were never real, because the server held every key
+- Rules that still hold for the new work:
+  - No plaintext fallback once a conversation is encrypted (non-negotiable)
+  - Sensitive crypto metadata redacted in logs/telemetry (non-negotiable)
+  - One shared production path — no LLM-only or test-only runtime branches (non-negotiable)
+  - Keep OpenMLS on patched, non-vulnerable ranges; monthly dependency review
+  - High/critical crypto advisory triggers patch SLA and release gate
 
 ### Revocation
 - Device revocation kills active session immediately and triggers MLS group removal from all conversations
 - Revoked device cannot access future messages (forward secrecy preserved)
 - Revocation creates tombstone message in each conversation ("Zane removed iPhone 12 from this conversation")
-- [CONFLICT] `revoke_device` revokes session but does NOT currently trigger MLS group removal — device remains MLS group member until `device_id`→MLS leaf mapping is built
+- [CONFLICT] `revoke_device` revokes the session only today. Under ADR 013, revocation takes the device off the roster; any member client that sees the gap removes the device from the MLS group with a commit. This is not built yet
 - Connected channel clients receive explicit `session_terminated` event; revoked devices blocked from send/read
 
 ---
@@ -464,11 +426,9 @@ These are either things we tried and rejected, known security anti-patterns in M
 - Typing → display: <10ms (hard requirement)
 - Encryption: <50ms (budget)
 - Network operations: <100ms (self-hosted advantage)
-- Server encrypt path: ≤50ms
 - Persist + broadcast path: ≤30ms
 - Steady-state message decryption: ≤30ms
 - Canonical flow: 200ms per-operation (CI FAIL if exceeded)
-- MLS failure rate gate: <5% (CI gate)
 - Telemetry on all critical operations (`:telemetry.span/3`)
 - P50/P95/P99 latency tracking required for all critical paths
 - Automated alerts on budget violations
@@ -479,41 +439,37 @@ These are either things we tried and rejected, known security anti-patterns in M
 ## Technical Architecture
 
 ### Ownership Boundaries
-- `Famichat.Chat` owns durable conversation security state and policy
-- `Famichat.Crypto.MLS` and `backend/infra/mls_nif` are adapters only — no persistence tables
-- `Famichat.Chat.MessageService` orchestrates state load/persist through Chat-owned boundaries
+- `Famichat.Chat` owns conversations, messages, and conversation security policy
+- `Famichat.Chat` owns the MLS delivery service: KeyPackages, the conversation log, and the roster (ADR 013). No new context
+- The server holds no MLS private state. All keys live in the client core on devices
 - `Famichat.Auth` is the single public surface for all auth flows
 - `Famichat.Accounts` is schema-only (no business logic); one file per schema, no `schemas/` subfolder
 
 ### Key Tables
-- `conversation_security_states` — durable encrypted state with optimistic `lock_version`
 - `user_devices` — device_id, user_id, refresh_token_hash, previous_token_hash, trust_state, trusted_until
 - `passkeys` — WebAuthn credentials via Wax
 - `user_tokens` — context-scoped, hashed
-- `conversation_security_client_inventories` — per-conversation one-time crypto intro objects
+- `key_packages` (planned, phase 2) — KeyPackages that clients upload; the server hands them out
+- Planned in phase 2: MLS client columns on `user_devices`; `conversations.security_epoch`; `messages` with bytes content, kind (`message` or `commit`), epoch, sender device id, and client message id. Commit rows carry Welcome bytes and added/removed device ids
+- `conversation_security_states` and `conversation_security_client_inventories` belong to the deleted server-side MLS path. ADR 013 does not use them
 - `conversation_summaries` — canonical inbox read model (`conversation_id PK, latest_message_seq, last_message_at, member_count`); maintained by a PostgreSQL trigger on message insert; not a materialized view
 - `auth_audit_logs` — PII-free audit trail for recovery events
 
-### MLS Lifecycle
-- Epoch validation: stage epoch == current+1, merge epoch == staged epoch; strict
-- Fail-closed runtime health gate (`nif_health`) enforced before encrypt/decrypt
-- Transactional send: message insert rolled back if state write cannot commit
-- Replay-idempotency cache bounded to max 256 entries
-- Revocation sealing: active revocations sealed only on `mls_remove` merge success
-- Pending commit blocks send with `conversation_security_blocked` + `:pending_proposals`
-- Send returns `recovery_required` + action `recover_conversation_security_state` on unrecoverable state
-- [OPEN] `device_id`→MLS leaf index mapping gap — blocks full revoke→MLS removal
+### MLS Lifecycle (ADR 013)
+- Commits and messages share one ordered conversation log per conversation, using the existing `message_seq`
+- The server accepts one commit per epoch
+- The server rejects anything sent for an old epoch with one error, `stale`; the client reads the log, catches up, and tries again
+- The roster is the list of devices that should be in a conversation. A gap is a difference between the roster and the MLS group
+- Any member client that sees a gap closes it with a commit. The server does not push a task
+- The server does not validate commits in version 1 (deferred)
 
-### Frontend & Client Platform (ADR 012 — spike passed 2026-03-01)
-- **Browser SPA**: Svelte 5 + SvelteKit 2 + Vite; OpenMLS WASM in a Web Worker handles all encrypted message surfaces
-- **LiveView continues** for auth, onboarding, settings, admin panel — tightly coupled and deletable, not permanent
-- **Mobile (L3–L4)**: Capacitor 7 wrapping the Svelte SPA; passkeys via `ASWebAuthenticationSession` (system browser, required for self-hosted operators); `@capacitor/secure-storage` (Keychain-backed) for refresh tokens
-- **Desktop (if/when)**: Tauri (Rust process + Svelte SPA); OpenMLS links natively, no WASM overhead
-- **Native iOS (L5+)**: Swift + OpenMLS Rust lib via Swift Package Manager — evaluate after L3 only if Capacitor hits hard limits
-- React off the table; Flutter rejected; LiveSvelte rejected (server sees plaintext props — incompatible with E2EE)
-- **Spike results**: 10/12 criteria PASS; S7 + M3 (WKWebView passkey) pending physical iOS device confirmation before L3
-- **Performance**: warm-path P95 = 1.90ms (gate 50ms); bundle 481.8 kB gzip (gate 500 kB)
-- Full architecture, security non-negotiables, build pipeline: `docs/decisions/012-spa-wasm-client-architecture.md`
+### Frontend & Client Platform (ADR 013)
+- **LiveView** keeps sign-in, lists, settings, and admin
+- **Message pane**: a small TypeScript pane in the browser loads the client core (WASM) and encrypts, decrypts, and shows messages
+- **Client core**: one Rust crate, `famichat_mls_core` (today `backend/infra/mls_wasm`), WASM for the browser and native for tests
+- No Svelte, no single-page application, no Capacitor, no Tauri. ADR 011 and ADR 012 are superseded
+- A native client is deferred
+- The interface never shows an MLS word to a person
 
 ### Active Family Context
 - Active family uses hybrid persistence: session cookie (per-session tab isolation) + `last_active_family_id` nullable FK on `users` (cross-device persistence, `on_delete: :nilify_all`).
@@ -546,7 +502,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 
 ## Naming & Terminology
 
-- **Canonical domain terms**: `conversation`, `message`, `household` (governance unit; UI copy may say "family")
+- **Canonical domain terms**: `conversation`, `message`, `family`. `docs/ia-lexicon.md` is the authority: `family` is the product noun and `household` survives only in legacy code names and the `household admin` role label. The two `household` lines below describe the legacy code names
 - **Conversation security state**: canonical term for durable security state (not "session snapshot")
 - **Household**: governance unit for invites, roles, recovery scope (not "family" in code)
 - `family_memberships` table name preserved; exposed as `Accounts.HouseholdMembership @source "family_memberships"`
@@ -557,7 +513,8 @@ These are either things we tried and rejected, known security anti-patterns in M
 - Passkey verbs: **issue_registration_challenge → issue_assertion_challenge → fetch_*_challenge → consume_challenge → register_passkey → assert_passkey**
 - Rate limit buckets: `verb.object` naming (e.g., `passkey.assertion`, `session.refresh`)
 - Error atoms: `:invalid | :expired | :used | :revoked | :trust_required | :trust_expired | :reuse_detected`
-- Avoid protocol-coupled store names, new `key_package`-based Chat module names, crypto-centric policy names, and `session_snapshot` as a primary term
+- MLS nouns (KeyPackage, Welcome, commit, epoch, credential) are allowed in Chat code names (ADR 013). Own words: client, conversation log, roster, gap. The interface never shows an MLS word to a person
+- Avoid crypto-centric policy names and `session_snapshot` as a primary term
 - Telemetry root: `[:famichat, :auth, <context>, <action>]`
 
 ### String field validation convention
@@ -614,7 +571,7 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 
 ### Security & Data
 - [OPEN] Memory lane / media archival: storing media at rest conflicts with data-minimization principle; how do we let people preserve memories without us holding their data?
-- [PARTIALLY RESOLVED] Key recovery UX: 12-word BIP-39 phrase for L3; social key recovery (1-2 family members) as wishlist for L4+. Cloud backup deferred.
+- [DEFERRED] Key recovery UX: a recovery phrase and a per-person key are deferred in ADR 013. Version 1 has no recovery. Earlier idea: 12-word BIP-39 phrase; social key recovery (1-2 family members) as wishlist.
 - [OPEN] Key lifecycle revocation: device/user removal semantics incomplete
 - [OPEN] Coercion resistance at the household boundary: household admin currently gates all family-level participation. For L4 (teen autonomy) and beyond, adult community agency should not require household admin approval. The home environment is not always a trustworthy credentialing context. Research references: Merino et al. (TRIP/Votegral) on in-person credentialing under coercion; Ford on separating personhood from identity.
 
@@ -653,8 +610,8 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 
 ## Conflicts & Tensions Captured
 
-- [RESOLVED] Server-side decryption vs security goal: current architecture is a known dogfooding expedient; Path C (SPA + OpenMLS WASM) is the decided fix; gate is L3 — must ship before any family other than your own trusts the server
-- [RESOLVED] Data preservation vs data minimization: resolved by scoping — data minimization applies to the server (ciphertext only after Path C); user devices hold decrypted messages as the canonical readable copy; MLS forward secrecy makes server ciphertext undecryptable after epoch rotation; persistent local storage IS the archive
+- [RESOLVED] Server-side decryption vs security goal: the server can read messages today; the decided fix is ADR 013 (keys on devices, the server as an MLS delivery service); it must ship before any family other than your own trusts the server
+- [RESOLVED] Data preservation vs data minimization: resolved by scoping — data minimization applies to the server (ciphertext only after ADR 013 ships); user devices hold decrypted messages as the canonical readable copy; MLS forward secrecy makes server ciphertext undecryptable after epoch rotation; persistent local storage IS the archive
 - [CONFLICT] `revoke_device` semantics: intent is that revocation removes device from MLS group; actual implementation revokes session only; `device_id`→MLS leaf mapping not yet built
 - [CONFLICT] ADR 008 defines conversation types as "dm" and "room"; ADR 001 uses "direct, self, group, family" — API spec and domain model use different taxonomies
 - [CONFLICT] "household" vs "family" terminology: governance code uses "household"; UI copy, some ADRs, and some modules still say "family"; migration in progress but not complete
