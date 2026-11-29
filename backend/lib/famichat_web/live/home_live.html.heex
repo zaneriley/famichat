@@ -11,45 +11,39 @@
           ),
         else: gettext("Your private space for the people who matter most.")}
     </.typography>
-    <a
-      href={locale_path(assigns, "/login")}
-      class="ac-primary-button px-md py-2xs rounded-full"
-    >
-      <.typography tag="span" size="md" color="callout">
-        {gettext("Open %{app_name}", app_name: app_name())}
-      </.typography>
-    </a>
+    <.pill_button href={locale_path(assigns, "/login")}>
+      {gettext("Open %{app_name}", app_name: app_name())}
+    </.pill_button>
   </div>
 <% else %>
   <%= if @no_family do %>
     <%!-- No family membership — guide the user --%>
-    <div class="flex h-screen flex-col items-center justify-center gap-lg p-2xl">
+    <div class="flex h-screen flex-col items-center justify-center gap-md p-2xl">
       <.typography tag="h1" size="2xl" color="main">
         {app_name()}
       </.typography>
       <.typography tag="p" size="md" color="deemphasized">
         {gettext("You are not part of any family yet.")}
       </.typography>
-      <.typography tag="p" size="sm" color="deemphasized">
+      <.typography tag="p" size="1xs" color="deemphasized">
         {gettext(
           "Getting started? Ask the person who told you about %{app_name} to send you an invite link.",
           app_name: app_name()
         )}
       </.typography>
-      <button
+      <.pill_button
+        kind="secondary"
+        size="2xs"
         type="button"
         phx-click="sign-out"
-        class="ac-secondary-button rounded-full px-md py-2xs"
       >
-        <.typography tag="span" size="2xs" color="deemphasized">
-          {gettext("Sign out")}
-        </.typography>
-      </button>
+        {gettext("Sign out")}
+      </.pill_button>
     </div>
   <% else %>
     <%= if is_nil(@conversation_id) do %>
       <%!-- No conversation yet — show empty state based on role --%>
-      <div class="flex h-screen flex-col items-center justify-center gap-lg p-2xl">
+      <div class="flex h-screen flex-col items-center justify-center gap-md p-2xl">
         <%!-- Family name heading --%>
         <.typography tag="h1" size="2xl" color="main">
           {if @family, do: @family.name, else: gettext("Your family")}
@@ -61,7 +55,7 @@
             <.typography tag="p" size="2xs" color="deemphasized">
               {gettext("Your families")}
             </.typography>
-            <div class="flex gap-sm flex-wrap justify-center">
+            <div class="flex gap-1xs flex-wrap justify-center">
               <%= for %{family: f, role: _role} <- @all_memberships do %>
                 <%= if f.id == @active_family_id do %>
                   <span class="rounded-full px-md py-2xs border-2 border-[var(--color-brown-600)] text-sm font-medium text-[var(--color-brown-900)]">
@@ -119,13 +113,13 @@
           <.typography tag="p" size="2xs" color="deemphasized">
             {gettext("Members")}
           </.typography>
-          <div class="flex gap-sm">
+          <div class="flex gap-1xs">
             <%!-- Current user always first --%>
-            <.typography tag="span" size="sm" color="main">
+            <.typography tag="span" size="1xs" color="main">
               {gettext("%{name} (you)", name: @current_user.username)}
             </.typography>
             <%= for member <- @family_members do %>
-              <.typography tag="span" size="sm" color="main">
+              <.typography tag="span" size="1xs" color="main">
                 {member.username}
               </.typography>
             <% end %>
@@ -134,23 +128,18 @@
 
         <%!-- Admin: invite button and invite URL display --%>
         <%= if @is_admin do %>
-          <button
-            phx-click="generate_invite"
-            class="ac-primary-button px-md py-2xs rounded-full"
-          >
-            <.typography tag="span" size="md" color="callout">
-              {gettext("Invite a family member")}
-            </.typography>
-          </button>
+          <.pill_button phx-click="generate_invite">
+            {gettext("Invite a family member")}
+          </.pill_button>
 
           <%= if @invite_url do %>
-            <div class="flex flex-col gap-sm">
-              <.typography tag="p" size="sm" color="deemphasized">
+            <div class="flex flex-col gap-1xs">
+              <.typography tag="p" size="1xs" color="deemphasized">
                 {gettext(
                   "Send this link to the person you want to invite. It expires in 72 hours and can only be used once."
                 )}
               </.typography>
-              <div class="flex gap-sm items-center">
+              <div class="flex gap-1xs items-center">
                 <input
                   type="text"
                   readonly
@@ -159,16 +148,14 @@
                   id="invite-url-display"
                   aria-label={gettext("Invite link")}
                 />
-                <button
+                <.pill_button
                   phx-hook="CopyToClipboard"
                   id="copy-invite-url"
                   data-copy-value={@invite_url}
-                  class="ac-primary-button shrink-0 px-md py-2xs rounded-full"
+                  class="shrink-0"
                 >
-                  <.typography tag="span" size="sm" color="callout">
-                    {gettext("Copy")}
-                  </.typography>
-                </button>
+                  {gettext("Copy")}
+                </.pill_button>
               </div>
             </div>
           <% end %>
@@ -176,18 +163,18 @@
           <%= if @show_welcome_prompt do %>
             <div
               id="welcome-prompt-modal"
-              class="mt-md rounded-lg border border-[var(--border-tactile)] bg-[var(--surface-primary)] p-md"
+              class="flex flex-col gap-1xs rounded-lg border border-[var(--color-brown-200)] bg-[var(--surface-primary)] p-md"
             >
               <.typography tag="h2" size="md" color="main">
                 {gettext("Welcome them!")}
               </.typography>
-              <.typography tag="p" size="2xs" color="deemphasized" class="mt-sm">
+              <.typography tag="p" size="2xs" color="deemphasized">
                 {gettext("Add a message so they see you're waiting.")}
               </.typography>
 
               <form
                 phx-submit="submit-welcome-message"
-                class="mt-sm flex flex-col gap-sm"
+                class="flex flex-col gap-1xs"
               >
                 <textarea
                   name="message"
@@ -199,24 +186,18 @@
                   maxlength="500"
                 ></textarea>
 
-                <div class="flex gap-sm">
-                  <button
-                    type="submit"
-                    class="ac-primary-button flex-1 rounded-full py-2xs"
-                  >
-                    <.typography tag="span" size="sm" color="callout">
-                      {gettext("Save message")}
-                    </.typography>
-                  </button>
-                  <button
+                <div class="flex gap-1xs">
+                  <.pill_button type="submit" class="flex-1">
+                    {gettext("Save message")}
+                  </.pill_button>
+                  <.pill_button
+                    kind="plain"
                     type="button"
                     phx-click="skip-welcome-prompt"
-                    class="flex-1 rounded-full py-2xs"
+                    class="flex-1"
                   >
-                    <.typography tag="span" size="sm" color="deemphasized">
-                      {gettext("Skip")}
-                    </.typography>
-                  </button>
+                    {gettext("Skip")}
+                  </.pill_button>
                 </div>
               </form>
             </div>
@@ -231,31 +212,25 @@
           <% end %>
         <% end %>
 
-        <%= if @error_message do %>
-          <div
-            id="home-empty-error"
-            class="rounded-md border border-[var(--signal-error)] bg-white px-3 py-2"
-          >
-            <.typography tag="p" size="2xs" color="callout">
-              {@error_message}
-            </.typography>
-          </div>
-        <% end %>
+        <.notice :if={@error_message} id="home-empty-error">
+          <.typography tag="p" size="2xs" color="main">
+            {@error_message}
+          </.typography>
+        </.notice>
 
-        <button
+        <.pill_button
+          kind="secondary"
+          size="2xs"
           type="button"
           phx-click="sign-out"
-          class="ac-secondary-button rounded-full px-md py-2xs"
         >
-          <.typography tag="span" size="2xs" color="deemphasized">
-            {gettext("Sign out")}
-          </.typography>
-        </button>
+          {gettext("Sign out")}
+        </.pill_button>
       </div>
     <% else %>
       <div
         id="kitchen-table-chat"
-        class="ac-canvas flex h-[100dvh] w-full flex-col overflow-hidden bg-stone-50 md:mx-auto md:max-w-3xl md:border-x-2 md:border-[var(--color-brown-200)] md:shadow-2xl"
+        class="ac-canvas ac-chat"
         phx-hook="MessageChannel"
         data-conversation-type={@conversation_type}
         data-conversation-id={@conversation_id}
@@ -264,377 +239,257 @@
           if @channel_joined, do: "joined", else: "connecting"
         }
       >
-        <header class="ac-header flex items-center justify-between gap-sm p-md">
-          <.typography tag="h1" size="2xl" color="main">
-            {case @family_members do
-              [other] ->
-                other.username
-
-              [] ->
-                if @family, do: @family.name, else: gettext("Your family")
-
-              _multiple ->
-                if @family, do: @family.name, else: gettext("Your family")
-            end}
-          </.typography>
-
-          <div class="flex items-center gap-sm">
-            <%!-- Language switcher --%>
-            <nav aria-label={gettext("Language switcher")}>
-              <ul class="flex gap-md">
-                <li>
-                  <.link
-                    href={build_localized_path(@current_path, "en")}
-                    aria-current={
-                      if @user_locale == "en", do: "page", else: "false"
-                    }
-                  >
-                    <.typography
-                      tag="span"
-                      size="1xs"
-                      color={
-                        if @user_locale == "en",
-                          do: "main",
-                          else: "deemphasized"
-                      }
-                    >
-                      EN
-                    </.typography>
-                  </.link>
-                </li>
-                <li>
-                  <.link
-                    href={build_localized_path(@current_path, "ja")}
-                    aria-current={
-                      if @user_locale == "ja", do: "page", else: "false"
-                    }
-                  >
-                    <.typography
-                      tag="span"
-                      size="1xs"
-                      color={
-                        if @user_locale == "ja",
-                          do: "main",
-                          else: "deemphasized"
-                      }
-                    >
-                      JA
-                    </.typography>
-                  </.link>
-                </li>
-              </ul>
-            </nav>
-            <%!-- Connect/disconnect button is a dev tool only --%>
-            <%= if @dev_mode do %>
-              <button
-                phx-click="connect-channel"
-                class={[
-                  "ac-primary-button rounded-full px-3 py-2xs",
-                  if(@channel_joined,
-                    do: "bg-[var(--signal-error)]",
-                    else: "bg-[var(--signal-success)]"
-                  )
-                ]}
-              >
-                <.typography tag="span" size="2xs" color="callout">
-                  {if @channel_joined,
-                    do: gettext("Connected"),
-                    else: gettext("Connect")}
-                </.typography>
-              </button>
-            <% end %>
-            <%!-- Sign out --%>
+        <header class="ac-chat-header">
+          <div class="ac-avatar" aria-hidden="true">
+            <.typography tag="span" size="md" color="callout">
+              {String.first(conversation_title(@family_members, @family))}
+            </.typography>
+          </div>
+          <div class="ac-chat-title">
+            <.typography tag="h1" size="md" color="main" class="ac-chat-name">
+              {conversation_title(@family_members, @family)}
+            </.typography>
+            <.typography
+              :if={conversation_subtitle(@family_members, @family)}
+              tag="p"
+              size="2xs"
+              color="deemphasized"
+            >
+              {conversation_subtitle(@family_members, @family)}
+            </.typography>
+          </div>
+          <div class="ac-chat-actions">
+            <FamichatWeb.Navigation.language_switcher
+              current_path={@current_path}
+              user_locale={@user_locale}
+            />
             <button
               type="button"
               phx-click="sign-out"
-              class="ac-secondary-button rounded-full px-md py-2xs"
+              class="ac-icon-button"
+              aria-label={gettext("Sign out")}
+              title={gettext("Sign out")}
             >
-              <.typography tag="span" size="2xs" color="deemphasized">
-                {gettext("Sign out")}
-              </.typography>
+              <Heroicons.arrow_right_start_on_rectangle class="ac-icon" />
             </button>
           </div>
         </header>
         <%!-- TODO: At L2 (3+ members), restore family switcher and invite button to header --%>
 
-        <%= if @dev_mode do %>
-          <details class="mx-md mb-sm rounded-md border border-[var(--color-brown-200)] bg-white/70">
-            <summary class="cursor-pointer p-3 text-xs font-medium text-[var(--color-brown-500)]">
-              {gettext("Developer Tools")}
-            </summary>
-            <section class="px-md pb-sm">
-              <.typography tag="p" size="2xs" color="deemphasized">
-                Use <a href="/admin/spike" class="underline">/admin/spike</a>
-                to open/share actor links.
-                This is a throwaway design-spike harness over real backend paths.
-              </.typography>
-              <.typography tag="p" size="2xs" color="deemphasized">
-                Topic status:
-                <span class="font-mono">{@topic || "not_joined"}</span>
-              </.typography>
-            </section>
-          </details>
-        <% end %>
-
-        <%= if @security_reason not in [nil, ""] do %>
-          <div class="mx-md mb-sm rounded-md border border-[var(--signal-warning)] bg-white px-3 py-2">
+        <div class="ac-chat-notices">
+          <.notice :if={@security_reason not in [nil, ""]} kind="warning">
             <.typography tag="p" size="2xs" color="main">
               {security_reason_display(@security_reason)}
             </.typography>
-            <%= if @dev_mode do %>
-              <.typography tag="p" size="2xs" color="deemphasized">
-                <span class="font-mono">{@security_reason}</span>
-                <%= if @security_action not in [nil, ""] do %>
-                  · <span class="font-mono">{@security_action}</span>
-                <% end %>
-              </.typography>
-            <% end %>
-          </div>
-        <% end %>
+            <.typography :if={@dev_mode} tag="p" size="2xs" color="deemphasized">
+              <span class="font-mono">{@security_reason}</span>
+              <%= if @security_action not in [nil, ""] do %>
+                · <span class="font-mono">{@security_action}</span>
+              <% end %>
+            </.typography>
+          </.notice>
 
-        <%= if @error_message do %>
-          <div
-            id="home-chat-error"
-            class="mx-md mb-sm rounded-md border border-[var(--signal-error)] bg-white px-3 py-2"
-          >
-            <.typography tag="p" size="2xs" color="callout">
+          <.notice :if={@error_message} id="home-chat-error">
+            <.typography tag="p" size="2xs" color="main">
               {@error_message}
             </.typography>
-          </div>
-        <% end %>
+          </.notice>
 
-        <%= if @dev_mode do %>
-          <details class="mx-md mb-sm rounded-md border border-[var(--color-brown-200)] bg-white/70">
-            <summary class="cursor-pointer p-3 text-xs font-medium text-[var(--color-brown-500)]">
-              {gettext("Admin Controls")}
+          <%!-- Developer tools: a throwaway harness over real backend paths.
+          The server refuses these events outside dev. --%>
+          <details :if={@dev_mode} class="ac-dev-panel">
+            <summary>
+              <.typography tag="span" size="2xs" color="deemphasized">
+                {gettext("Developer Tools")}
+              </.typography>
             </summary>
-            <section class="grid grid-cols-1 gap-2 p-3 pt-0 md:grid-cols-2">
-              <div class="flex items-end gap-2">
-                <div class="min-w-0 grow">
-                  <.typography tag="label" size="2xs" color="deemphasized">
-                    Revoke device id
-                  </.typography>
-                  <input
-                    type="text"
-                    class="ac-text-input w-full"
-                    value={@revoke_target}
-                    phx-keyup="update-revoke-target"
-                    phx-debounce="150"
-                    name="value"
-                    placeholder="spike-zane-device-2"
-                  />
-                </div>
-                <button
-                  class="ac-primary-button whitespace-nowrap px-3 py-2"
-                  phx-click="revoke-target-device"
-                >
-                  Revoke
-                </button>
-              </div>
-
-              <div class="flex gap-2 md:col-span-2">
-                <button
-                  class="ac-primary-button px-3 py-2"
-                  phx-click="reload-history"
-                >
-                  Reload History
-                </button>
-              </div>
-            </section>
+            <div class="ac-dev-panel-body">
+              <.typography tag="p" size="2xs" color="deemphasized">
+                Use <a href="/admin/spike" class="underline">/admin/spike</a>
+                to open/share actor links. Topic status:
+                <span class="font-mono">{@topic || "not_joined"}</span>
+              </.typography>
+              <.pill_button
+                kind="secondary"
+                size="2xs"
+                phx-click="connect-channel"
+              >
+                {if @channel_joined,
+                  do: gettext("Connected"),
+                  else: gettext("Connect")}
+              </.pill_button>
+              <.pill_button
+                kind="secondary"
+                size="2xs"
+                phx-click="reload-history"
+              >
+                Reload History
+              </.pill_button>
+              <label class="flex min-w-0 grow flex-col">
+                <.typography tag="span" size="2xs" color="deemphasized">
+                  Revoke device id
+                </.typography>
+                <input
+                  type="text"
+                  class="ac-text-input w-full"
+                  value={@revoke_target}
+                  phx-keyup="update-revoke-target"
+                  phx-debounce="150"
+                  name="value"
+                  placeholder="spike-zane-device-2"
+                />
+              </label>
+              <.pill_button
+                kind="secondary"
+                size="2xs"
+                phx-click="revoke-target-device"
+              >
+                Revoke
+              </.pill_button>
+            </div>
           </details>
-        <% end %>
+        </div>
 
         <div
           id="messages-scroll-container"
-          class="flex grow flex-col gap-lg overflow-y-auto p-md pb-xl"
+          class="ac-chat-scroll"
+          phx-hook="ChatScroll"
         >
-          <%= if is_nil(@last_seen_message_id) do %>
-            <div
-              id="empty-state"
-              class="mb-auto mt-auto flex flex-col items-center justify-center text-center gap-sm px-lg opacity-70"
-            >
-              <.typography tag="p" size="lg" color="deemphasized">
+          <div
+            :if={is_nil(@last_seen_message_id)}
+            id="empty-state"
+            class="ac-chat-empty"
+          >
+            <.typography tag="p" size="md" color="main">
+              {case @family_members do
+                [other] ->
+                  gettext("Your private space with %{name}.",
+                    name: other.username
+                  )
+
+                _ ->
+                  gettext("Your private family space.")
+              end}
+            </.typography>
+            <.typography tag="p" size="1xs" color="deemphasized">
+              <%= if @is_admin do %>
+                {gettext(
+                  "You'll be the first to see each other's messages here."
+                )}
+              <% else %>
                 {case @family_members do
                   [other] ->
-                    gettext("Your private space with %{name}.",
+                    gettext(
+                      "%{name} set this up for you. Say something — they're waiting.",
                       name: other.username
                     )
 
                   _ ->
-                    gettext("Your private family space.")
+                    gettext(
+                      "This space was set up for you. Say something — they're waiting."
+                    )
                 end}
-              </.typography>
-              <.typography tag="p" size="sm" color="deemphasized">
-                <%= if @is_admin do %>
-                  {gettext(
-                    "You'll be the first to see each other's messages here."
-                  )}
-                <% else %>
-                  {case @family_members do
-                    [other] ->
-                      gettext(
-                        "%{name} set this up for you. Say something — they're waiting.",
-                        name: other.username
-                      )
-
-                    _ ->
-                      gettext(
-                        "This space was set up for you. Say something — they're waiting."
-                      )
-                  end}
-                <% end %>
-              </.typography>
-              <.typography
-                tag="p"
-                size="2xs"
-                color="deemphasized"
-                class="mt-sm"
+              <% end %>
+            </.typography>
+            <.typography tag="p" size="2xs" color="deemphasized">
+              {gettext(
+                "Messages here don't show when they've been read — just write naturally."
+              )}
+            </.typography>
+          </div>
+          <div id="messages-list" class="ac-chat-list" phx-update="stream">
+            <div
+              :for={{dom_id, message} <- @streams.messages}
+              id={dom_id}
+              class="ac-chat-item"
+              data-group-start={message.group_start}
+            >
+              <.day_line :if={message.new_day} time={message.local_time} />
+              <.message
+                side={message_side(message)}
+                client_id={message.client_message_id}
+                sender={sender_label(message, @family_members)}
               >
-                {gettext(
-                  "Messages here don't show when they've been read — just write naturally."
-                )}
-              </.typography>
+                {message.body}
+                <:meta :if={message.local_time && !message.system_message}>
+                  <.typography tag="span" size="2xs" color="deemphasized">
+                    <time datetime={DateTime.to_iso8601(message.timestamp)}>
+                      {Calendar.strftime(message.local_time, "%H:%M")}
+                    </time>
+                  </.typography>
+                </:meta>
+              </.message>
             </div>
-          <% end %>
-          <div
-            id="messages-list"
-            class="flex flex-col gap-lg empty:hidden"
-            phx-update="stream"
-          >
-            <%= for {dom_id, message} <- @streams.messages do %>
-              <div
-                id={dom_id}
-                data-role="message"
-                data-send-state="sent"
-                data-client-id={message.client_message_id}
-                class={[
-                  "flex max-w-[85%] flex-col",
-                  cond do
-                    message.system_message -> "self-center items-center"
-                    message.outgoing -> "self-end items-end"
-                    true -> "self-start items-start"
-                  end
-                ]}
-              >
-                <div class="mb-1.5 flex items-baseline gap-2 px-1">
-                  <%!-- sender_name renders the resolved username; "Family Member" is a fallback when sender record is not preloaded --%>
-                  <.typography tag="span" size="sm" color="main">
-                    {message.sender_name}
-                  </.typography>
-                  <.typography tag="span" size="xs" color="deemphasized">
-                    {Calendar.strftime(message.timestamp, "%H:%M")}
-                  </.typography>
-                </div>
-                <div class={[
-                  "ac-chat-bubble !p-4 !text-[1.05rem] !leading-relaxed shadow-xs",
-                  cond do
-                    message.system_message ->
-                      "rounded-md border border-[var(--color-brown-200)] bg-white/70"
-
-                    message.outgoing ->
-                      "ac-chat-bubble-outgoing !bg-orange-50/80 !border-orange-100/50"
-
-                    true ->
-                      "ac-chat-bubble-incoming !bg-white !border-transparent"
-                  end
-                ]}>
-                  <.typography tag="p" size="md" color="main">
-                    {message.body}
-                  </.typography>
-                </div>
-              </div>
-            <% end %>
           </div>
           <%!-- Messages this person sent that the server list does not show
           yet. The MessageChannel hook fills this from its outbox, so it also
           works while the page is offline. --%>
           <div
             id="outbox"
-            class="flex flex-col gap-lg empty:hidden"
+            class="ac-chat-list"
             phx-update="ignore"
             aria-live="polite"
           >
           </div>
           <template id="outbox-entry-template">
-            <div
-              class="flex max-w-[85%] flex-col self-end items-end"
-              data-role="message"
-              data-send-state="pending"
-            >
-              <div class="ac-chat-bubble ac-chat-bubble-outgoing !p-4 !text-[1.05rem] !leading-relaxed shadow-xs !bg-orange-50/80 !border-orange-100/50 opacity-70">
-                <.typography tag="p" size="md" color="main">
-                  <span data-outbox-body></span>
-                </.typography>
-              </div>
-              <div data-outbox-when="pending" class="flex px-1">
-                <.typography tag="span" size="xs" color="deemphasized">
-                  {gettext("Sending…")}
-                </.typography>
-              </div>
-              <div
-                data-outbox-when="failed"
-                class="flex items-baseline gap-2 px-1"
-                hidden
-              >
-                <.typography tag="span" size="xs" color="deemphasized">
-                  {gettext("This didn't send.")}
-                </.typography>
-                <button type="button" data-outbox-action="retry">
-                  <.typography tag="span" size="xs" color="main">
-                    {gettext("Try again")}
+            <.message side="outgoing" state="pending">
+              <span data-outbox-body></span>
+              <:meta>
+                <div data-outbox-when="pending">
+                  <.typography tag="span" size="2xs" color="deemphasized">
+                    {gettext("Sending…")}
                   </.typography>
-                </button>
-                <button type="button" data-outbox-action="discard">
-                  <.typography tag="span" size="xs" color="deemphasized">
-                    {gettext("Remove")}
+                </div>
+                <div data-outbox-when="failed" hidden>
+                  <.typography tag="span" size="2xs" color="deemphasized">
+                    {gettext("This didn't send.")}
                   </.typography>
-                </button>
-              </div>
-            </div>
+                  <button type="button" data-outbox-action="retry">
+                    <.typography tag="span" size="2xs" color="main">
+                      {gettext("Try again")}
+                    </.typography>
+                  </button>
+                  <button type="button" data-outbox-action="discard">
+                    <.typography tag="span" size="2xs" color="deemphasized">
+                      {gettext("Remove")}
+                    </.typography>
+                  </button>
+                </div>
+              </:meta>
+            </.message>
           </template>
         </div>
 
-        <div class="ac-input-area shrink-0 p-md pb-xl">
+        <div class="ac-input-area">
           <%!-- The MessageChannel hook handles this form: it reads the text
           from the input at submit. Do not add phx-submit or phx-change, and
           do not disable the button from a server copy of the text. --%>
-          <form
-            id="message-form"
-            class="relative flex items-center gap-sm rounded-full bg-white p-2 shadow-xs border border-[var(--color-brown-200)] focus-within:border-[var(--color-brown-500)] focus-within:ring-1 focus-within:ring-[var(--color-brown-500)] transition-all"
-          >
+          <form id="message-form" class="ac-composer">
             <input
               type="text"
               id="message-input"
-              class="min-w-0 grow border-none bg-transparent px-4 py-2 focus:ring-0 text-md placeholder-[var(--color-brown-400)] text-[var(--color-brown-900)]"
+              class="ac-composer-input"
               placeholder={
                 if is_nil(@last_seen_message_id),
                   do: gettext("Say hello…"),
                   else: gettext("Type a message…")
               }
+              aria-label={gettext("Message")}
               name="value"
               autocomplete="off"
+              enterkeyhint="send"
               phx-update="ignore"
             />
             <button
               id="send-message-button"
               type="submit"
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-brown-600)] text-[var(--color-brown-50)] transition-colors hover:bg-[var(--color-brown-700)]"
+              class="ac-send-button"
+              aria-label={gettext("Send")}
             >
-              <Heroicons.paper_airplane solid class="h-5 w-5 -ml-0.5" />
+              <Heroicons.paper_airplane solid class="ac-icon" />
             </button>
           </form>
         </div>
-
-        <script>
-          const scrollToBottom = () => {
-            const container = document.getElementById('messages-scroll-container');
-            if (container) {
-              container.scrollTop = container.scrollHeight;
-            }
-          };
-          window.addEventListener('phx:update', scrollToBottom);
-          document.addEventListener('DOMContentLoaded', scrollToBottom);
-        </script>
       </div>
     <% end %>
   <% end %>

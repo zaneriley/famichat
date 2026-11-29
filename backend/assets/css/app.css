@@ -3,6 +3,7 @@
 @import "./_color.css";
 @import "./_typography.css";
 @import "./_animal_crossing.css";
+@import "./_chat.css";
 
 /* Theme, custom utilities and the phx-page-loading variant still live in the
    JS config (Tailwind v4 compatibility mode). */
@@ -55,14 +56,14 @@
   font-variation-settings:
     "wght" var(--font-wght),
     "wdth" var(--font-wdth);
+
+  /* No stylistic sets here. The brand fonts are not deployed, and on a
+     fallback font a set means something else: "ss05" on Inter puts capital
+     letters and digits in circles. */
   font-feature-settings:
     "fina" 1,
     "kern" 1,
-    "liga" 1,
-    "onum" 1,
-    "zero" 1,
-    "ss05" 1,
-    "ss01" 1;
+    "liga" 1;
   font-synthesis: none;
 
   /* Optical spacing trim is off. The old lines here (`leading-trim: both` and
@@ -98,7 +99,9 @@ body {
   font-style: normal;
 }
 
-html[lang="ja"] * {
+/* Japanese reading text gets a taller line. The chat is interface text and
+   keeps the line height of its text sizes. */
+html[lang="ja"] *:not(.ac-chat *) {
   line-height: var(--cjk-lh) !important;
 }
 

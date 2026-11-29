@@ -2,6 +2,7 @@ import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
 import topbar from "topbar";
+import ChatScrollHook from "./hooks/chat_scroll_hook";
 import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
 import MessageChannelHook from "./hooks/message_channel_hook";
 import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
@@ -41,6 +42,7 @@ window.addEventListener("error", (event) => {
 
 // Define hooks before using them
 const Hooks = {
+  ChatScroll: ChatScrollHook,
   MessageChannel: MessageChannelHook,
   PasskeyLogin: PasskeyLoginHook,
   PasskeyRegister: PasskeyRegisterHook,
@@ -60,7 +62,11 @@ if (!csrfToken) {
 // Initialize LiveSocket
 const liveSocket = new LiveSocket("/live", Socket, {
   hooks: Hooks,
-  params: { _csrf_token: csrfToken },
+  params: {
+    _csrf_token: csrfToken,
+    // The chat shows times and dates in the reader's time zone.
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  },
 });
 
 // Log LiveSocket state for debugging (dev only)

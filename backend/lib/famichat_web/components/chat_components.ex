@@ -1,0 +1,189 @@
+defmodule FamichatWeb.ChatComponents do
+  @moduledoc """
+  The repeated parts of the chat page: a message, a notice and a button.
+
+  `FamichatWeb.HomeLive` is the only user. The styles are in
+  `assets/css/_chat.css`.
+  """
+  use FamichatWeb, :html
+
+  @doc """
+  One message: the sender's name (optional), the bubble, and a status line.
+
+  The inner block is the text of the message. The `meta` slot is the line
+  below the bubble (the time, or "Sending…").
+
+  Other code reads this markup, so keep these parts:
+
+    * `[data-role=message]` with `data-send-state` and `data-client-id`
+    * the class `self-end` on a message this person sent, and `self-center`
+      on a notice
+    * `.ac-chat-bubble`, whose text is the message text and nothing else
+    * the message text is the only `<p>`
+
+  The readers are the outbox hook (`message_channel_hook.js`), the browser
+  check (`verification/reliable-send/browser/driver.js`) and
+  `home_live_send_test.exs`.
+  """
+  attr :side, :string, required: true, values: ~w(incoming outgoing system)
+  attr :state, :string, default: "sent", values: ~w(sent pending failed)
+  attr :client_id, :string, default: nil
+  attr :sender, :string, default: nil
+  slot :inner_block, required: true
+  slot :meta
+
+  def message(assigns) do
+    ~H"""
+    <div
+      data-role="message"
+      data-send-state={@state}
+      data-client-id={@client_id}
+      class={["ac-chat-message", row_class(@side)]}
+    >
+      <.typography
+        :if={@sender}
+        tag="span"
+        size="2xs"
+        color="deemphasized"
+        class="ac-chat-sender"
+      >
+        {@sender}
+      </.typography>
+      <div class={["ac-chat-bubble", "ac-chat-bubble-#{@side}"]}>
+        <.typography
+          tag="p"
+          size={if @side == "system", do: "2xs", else: "md"}
+          color={text_color(@side)}
+        >
+          {render_slot(@inner_block)}
+        </.typography>
+      </div>
+      <div class="ac-chat-meta">{render_slot(@meta)}</div>
+    </div>
+    """
+  end
+
+  defp row_class("outgoing"), do: "self-end items-end"
+  defp row_class("incoming"), do: "self-start items-start"
+  defp row_class("system"), do: "self-center items-center"
+
+  defp text_color("outgoing"), do: "callout"
+  defp text_color("incoming"), do: "main"
+  defp text_color("system"), do: "deemphasized"
+
+  @doc """
+  The date line above the first message of a day: "Today", "Yesterday", or
+  the date. `time` is the time of that message in the reader's time zone.
+  """
+  attr :time, DateTime, required: true
+
+  def day_line(assigns) do
+    ~H"""
+    <.typography tag="span" size="2xs" color="deemphasized" class="ac-chat-day">
+      <time datetime={Date.to_iso8601(DateTime.to_date(@time))}>
+        {day_label(@time)}
+      </time>
+    </.typography>
+    """
+  end
+
+  @doc false
+  @spec day_label(DateTime.t(), DateTime.t() | nil) :: String.t()
+  def day_label(%DateTime{} = time, now \\ nil) do
+    day = DateTime.to_date(time)
+    now = now || DateTime.now!(time.time_zone, Tzdata.TimeZoneDatabase)
+    today = DateTime.to_date(now)
+
+    cond do
+      day == today ->
+        gettext("Today")
+
+      day == Date.add(today, -1) ->
+        gettext("Yesterday")
+
+      day.year == today.year ->
+        # A strftime format for a date in this year, for example "Nov 28".
+        Calendar.strftime(day, gettext("%b %-d"))
+
+      true ->
+        # A strftime format for a date in another year, for example
+        # "Nov 28, 2025".
+        Calendar.strftime(day, gettext("%b %-d, %Y"))
+    end
+  end
+
+  @doc """
+  A line of text in a box, for something the person must know (an error, a
+  removed device).
+  """
+  attr :id, :string, default: nil
+  attr :kind, :string, default: "error", values: ~w(error warning)
+  slot :inner_block, required: true
+
+  def notice(assigns) do
+    ~H"""
+    <div id={@id} role="alert" class={["ac-notice", "ac-notice-#{@kind}"]}>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  @doc """
+  A rounded button with a text label. With `href` it is a link.
+
+  `kind` is the weight of the action: `primary` (the one main action),
+  `secondary`, or `plain` (text only).
+  """
+  attr :kind, :string, default: "primary", values: ~w(primary secondary plain)
+  attr :size, :string, default: "md", values: ~w(md 1xs 2xs)
+  attr :href, :string, default: nil
+  attr :class, :string, default: nil
+
+  attr :rest, :global, include: ~w(type name value disabled)
+
+  slot :inner_block, required: true
+
+  def pill_button(%{href: href} = assigns) when is_binary(href) do
+    ~H"""
+    <a href={@href} class={pill_class(@kind, @class)} {@rest}>
+      <.pill_label kind={@kind} size={@size}>
+        {render_slot(@inner_block)}
+      </.pill_label>
+    </a>
+    """
+  end
+
+  def pill_button(assigns) do
+    ~H"""
+    <button class={pill_class(@kind, @class)} {@rest}>
+      <.pill_label kind={@kind} size={@size}>
+        {render_slot(@inner_block)}
+      </.pill_label>
+    </button>
+    """
+  end
+
+  attr :kind, :string, required: true
+  attr :size, :string, required: true
+  slot :inner_block, required: true
+
+  defp pill_label(assigns) do
+    ~H"""
+    <.typography
+      tag="span"
+      size={@size}
+      color={if @kind == "primary", do: "callout", else: "deemphasized"}
+    >
+      {render_slot(@inner_block)}
+    </.typography>
+    """
+  end
+
+  defp pill_class("primary", extra),
+    do: ["ac-primary-button rounded-full px-md py-2xs", extra]
+
+  defp pill_class("secondary", extra),
+    do: ["ac-secondary-button rounded-full px-md py-2xs", extra]
+
+  defp pill_class("plain", extra), do: ["rounded-full px-md py-2xs", extra]
+end
