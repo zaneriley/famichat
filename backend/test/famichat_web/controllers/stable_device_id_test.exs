@@ -400,7 +400,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
       {conn, first} = otp_sign_in(conn, user)
       signed = conn.resp_cookies[DeviceCookie.name()].value
 
-      tampered = flip_last_char(signed)
+      tampered = change_one_char(signed)
 
       {_conn, second} =
         build_conn()
@@ -565,9 +565,14 @@ defmodule FamichatWeb.StableDeviceIdTest do
     )
   end
 
-  defp flip_last_char(value) do
-    {head, last} = String.split_at(value, -1)
-    head <> if(last == "A", do: "B", else: "A")
+  # Changes one character in the middle of the value. Not the last one: the
+  # last base64 character of a signature holds unused bits, so some changes
+  # to it decode to the same bytes.
+  defp change_one_char(value) do
+    {head, <<char::utf8, tail::binary>>} =
+      String.split_at(value, div(String.length(value), 2))
+
+    head <> if(char == ?A, do: "B", else: "A") <> tail
   end
 
   defp sign_out(conn) do
