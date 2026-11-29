@@ -71,9 +71,11 @@ const app = {
     const text = (el) => (el.querySelector(".ac-chat-bubble")?.innerText || "").trim();
     // The second selector reads the page as it was before the fix, so that
     // the check can run on the old code as a control.
-    const rows = document.querySelectorAll("#messages-list [data-role=message]");
-    const oldRows = document.querySelectorAll('#messages-scroll-container > div[id^="messages-"]');
-    const sent = [...(rows.length > 0 ? rows : oldRows)]
+    // The old page has no #messages-list. An empty new list has no rows.
+    const rows = document.querySelector("#messages-list")
+      ? document.querySelectorAll("#messages-list [data-role=message]")
+      : document.querySelectorAll('#messages-scroll-container > div[id^="messages-"]');
+    const sent = [...rows]
       .filter((el) => !el.classList.contains("self-center"))
       .map((el) => ({ sender: el.classList.contains("self-end") ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
     const outbox = [...document.querySelectorAll("#outbox [data-client-id]")]
