@@ -17,3 +17,13 @@ strip = true
 [profile.release.package.famichat_outbox]
 opt-level = "z"
 strip = true
+
+# `cargo test` only. The simulator in mls_wasm/tests is too slow in a plain
+# debug build. Dependencies (OpenMLS and its crypto) get full optimisation.
+# mls_wasm gets level 1, because the generic OpenMLS code that takes a provider
+# is compiled into its test binaries.
+[profile.test.package."*"]
+opt-level = 3
+
+[profile.test.package.mls_wasm]
+opt-level = 1

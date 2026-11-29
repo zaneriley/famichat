@@ -1,0 +1,101 @@
+name: Rust verify
+
+# The checks on the decision part of the client core
+# (backend/infra/mls_wasm/src/decide.rs): the step rules, the model server,
+# the exhaustive search, and the Kani proofs.
+
+on:
+  pull_request:
+    paths:
+      - "backend/infra/**"
+      - "backend/rust-toolchain.toml"
+      - ".github/workflows/rust-verify.yml"
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "backend/infra/**"
+      - "backend/rust-toolchain.toml"
+      - ".github/workflows/rust-verify.yml"
+
+concurrency:
+  group: rust-verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Client core tests and exhaustive search
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+
+      - name: Cache Cargo build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/infra/target
+          key: ${{ runner.os }}-rust-verify-${{ hashFiles('backend/infra/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-verify-
+
+      # Proof gate. A proof is only as strong as what it assumes. The proofs
+      # have three `kani::assume` calls: a bound on device ids, a bound on
+      # message ids, and a well-formed state. A change to that number fails
+      # here, so a person must look at the new assumption.
+      - name: Proof gate
+        run: |
+          count=$(grep -r "kani::assume" backend/infra/mls_wasm/src | wc -l)
+          echo "kani::assume calls: $count"
+          test "$count" -eq 3
+          ! grep -rn "kani::stub\|kani::any_where\|#\[kani::should_panic\]" backend/infra/mls_wasm/src
+
+      # The step rules, the model server rules, and the exhaustive search in
+      # two parts.
+      - name: Tests
+        working-directory: backend/infra
+        run: cargo test -p mls_wasm --locked -- --nocapture
+
+      # The exhaustive search at the full bound of the verification strategy.
+      # It needs an optimised build to finish in about half a minute.
+      - name: Exhaustive search at the strategy bound
+        working-directory: backend/infra
+        run: >
+          cargo test -p mls_wasm --locked --release --test exhaustive
+          -- --ignored --nocapture every_order_of_events_at_the_strategy_bound
+
+  kani:
+    name: Kani proofs of the step rules
+    runs-on: ubuntu-latest
+    # 29 proofs, one after the other. They took 46 minutes on a 4-core
+    # machine. One proof can need several GB of memory, so they do not run
+    # at the same time. One more proof (c4_message_row_one_unsent) needs
+    # about 17 GB, so it is behind the feature `large-proofs` and does not
+    # run here. Run it on a larger machine with `--features large-proofs`.
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Kani installs its own pinned nightly toolchain. The project stays on
+      # the stable toolchain.
+      - name: Run Kani
+        uses: model-checking/kani-github-action@v1
+        with:
+          kani-version: "0.68.0"
+          working-directory: backend/infra
+          args: -p mls_wasm --output-format terse -Z unstable-options --harness-timeout 20m

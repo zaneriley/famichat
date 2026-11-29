@@ -22,3 +22,22 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 base64 = "0.23"
+
+[features]
+# Turns on the Kani proofs that need more memory than a usual CI machine has
+# (about 17 GB). It changes nothing in a usual build.
+large-proofs = []
+
+# Test-only crates for the simulator in tests/support/sim. They are not part of
+# a production or wasm build. Each version is the one already in Cargo.lock.
+[dev-dependencies]
+openmls_traits = "=0.7.0-rc.1"
+hpke-rs = { version = "0.8.1", default-features = false, features = ["hazmat"] }
+hpke-rs-crypto = "0.8.0"
+hpke-rs-rust-crypto = "0.8.0"
+rand_chacha = "0.10.0"
+ed25519-dalek = "3.0.0"
+sha2 = "0.11.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

@@ -18,6 +18,8 @@
 //   that contains all the real logic and is testable from `cargo test` without a JS runtime.
 //   The `#[wasm_bindgen]` export is a thin wrapper that converts the inner result to JsValue.
 
+pub mod decide;
+
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use openmls::prelude::{
     tls_codec::Deserialize, BasicCredential, Ciphersuite, CredentialWithKey, GroupId, KeyPackage,

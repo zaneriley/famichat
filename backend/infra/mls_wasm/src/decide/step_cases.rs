@@ -1,0 +1,388 @@
+//! Cases with a known answer, one for each decision in `decide`.
+//!
+//! The step rules say what must hold for every step. They do not say which
+//! branch a step must take. A fault that takes the wrong branch and still
+//! keeps the rules passes them. These cases give the exact state and effects
+//! for each branch. `cargo-mutants` found the branches that had no case.
+
+use super::*;
+
+fn set(ids: &[u128]) -> DeviceSet {
+    ids.iter().map(|id| DeviceId(*id)).collect()
+}
+
+fn roster_of(devices: &[u128], own_person: &[u128]) -> Roster {
+    Roster {
+        devices: set(devices),
+        own_person: set(own_person),
+    }
+}
+
+fn commit(position: u64, epoch: u64, sender: u128, adds: &[u128], removes: &[u128]) -> Input {
+    Input::Row(LogRow {
+        position: LogPosition(position),
+        epoch: Epoch(epoch),
+        sender: DeviceId(sender),
+        id: ClientMessageId(100 + u128::from(position)),
+        kind: RowKind::Commit {
+            adds: set(adds),
+            removes: set(removes),
+        },
+    })
+}
+
+fn message(position: u64, epoch: u64, sender: u128, id: u128) -> Input {
+    Input::Row(LogRow {
+        position: LogPosition(position),
+        epoch: Epoch(epoch),
+        sender: DeviceId(sender),
+        id: ClientMessageId(id),
+        kind: RowKind::Message,
+    })
+}
+
+fn run(state: &State, inputs: Vec<Input>) -> (State, Vec<Effect>) {
+    let mut state = state.clone();
+    let mut last = Vec::new();
+    for input in inputs {
+        (state, last) = decide(&state, input);
+        assert!(state.view.well_formed());
+    }
+    (state, last)
+}
+
+/// Device 1 made the conversation and waits before it adds device 2.
+fn waiting() -> State {
+    let inputs = vec![
+        Input::NewConversation,
+        Input::Roster(roster_of(&[1, 2], &[1])),
+    ];
+    let (state, effects) = run(&State::new(DeviceId(1)), inputs);
+    assert_eq!(effects, vec![Effect::StartWait]);
+    assert_eq!(state.view.work, Work::Waiting);
+    state
+}
+
+/// Device 1 holds a pending commit that adds device 2.
+fn pending() -> State {
+    let (state, effects) = run(&waiting(), vec![Input::WaitElapsed]);
+    assert_eq!(effects, vec![Effect::ClaimKeyPackages(set(&[2]))]);
+    let (state, effects) = run(&state, vec![Input::KeyPackages(set(&[2]))]);
+    let made = Effect::MakeCommit {
+        adds: set(&[2]),
+        removes: set(&[]),
+    };
+    assert_eq!(effects, vec![made, Effect::PostCommit { epoch: Epoch(0) }]);
+    state
+}
+
+/// Device 1 in the group of devices 1 and 2, at epoch 1, with nothing to do.
+fn pair() -> State {
+    let (state, effects) = run(&pending(), vec![commit(0, 0, 1, &[2], &[])]);
+    assert_eq!(effects, vec![Effect::MergePendingCommit]);
+    assert_eq!(state.view.members, set(&[1, 2]));
+    assert_eq!(state.view.epoch, Epoch(1));
+    assert_eq!(state.view.next, LogPosition(1));
+    assert_eq!(state.view.work, Work::Idle);
+    state
+}
+
+fn stopped_with(state: &State, input: Input, report: Report) {
+    let (after, effects) = decide(state, input);
+    assert_eq!(after.view.membership, Membership::Stopped);
+    assert_eq!(effects, vec![Effect::StopAndReport(report)]);
+    // The steps of the failed input are not kept.
+    assert_eq!(after.view.members, state.view.members);
+    assert_eq!(after.view.epoch, state.view.epoch);
+    assert_eq!(after.view.next, state.view.next);
+}
+
+fn nothing_happens(state: &State, input: Input) {
+    let (after, effects) = decide(state, input);
+    assert_eq!(&after, state);
+    assert_eq!(effects, vec![]);
+}
+
+#[test]
+fn the_view_shows_the_roster_and_the_unsent_messages() {
+    let (state, _) = run(&waiting(), vec![Input::Send(ClientMessageId(7))]);
+    assert_eq!(state.view().roster(), &set(&[1, 2]));
+    assert!(state.view().roster_fresh());
+    let unsent = Unsent {
+        id: ClientMessageId(7),
+        posted_in: Some(Epoch(0)),
+    };
+    assert_eq!(state.view().unsent(), &[unsent]);
+}
+
+#[test]
+fn a_new_conversation_starts_only_on_a_device_that_read_nothing() {
+    // Device 2 removes device 1. Device 1 is outside and has read two rows.
+    let (state, effects) = run(&pair(), vec![commit(1, 1, 2, &[], &[1])]);
+    assert_eq!(state.view.membership, Membership::Outside);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::FetchRoster,
+            Effect::ApplyCommit {
+                position: LogPosition(1)
+            }
+        ]
+    );
+    nothing_happens(&state, Input::NewConversation);
+    // A member does not start a second group.
+    nothing_happens(&pair(), Input::NewConversation);
+}
+
+#[test]
+fn stale_reads_the_log_only_for_a_member_behind_the_server() {
+    let stale = |epoch| Input::Stale {
+        epoch: Epoch(epoch),
+        roster: roster_of(&[1, 2], &[1]),
+    };
+    let (_, effects) = decide(&pair(), stale(2));
+    assert_eq!(
+        effects,
+        vec![Effect::FetchLog {
+            from: LogPosition(1)
+        }]
+    );
+    // The server is at the epoch of the client. There is nothing to read.
+    let (_, effects) = decide(&pair(), stale(1));
+    assert_eq!(effects, vec![]);
+    // A device outside the group reads no log.
+    let (_, effects) = decide(&State::new(DeviceId(1)), stale(5));
+    assert_eq!(effects, vec![]);
+}
+
+#[test]
+fn a_message_of_another_member_is_decrypted() {
+    let (state, effects) = decide(&pair(), message(1, 1, 2, 50));
+    assert_eq!(
+        effects,
+        vec![Effect::Decrypt {
+            position: LogPosition(1)
+        }]
+    );
+    assert_eq!(state.view.next, LogPosition(2));
+}
+
+#[test]
+fn the_own_message_in_the_log_is_no_longer_unsent() {
+    let (state, effects) = run(&pair(), vec![Input::Send(ClientMessageId(7))]);
+    let post = Effect::EncryptAndPost {
+        id: ClientMessageId(7),
+        epoch: Epoch(1),
+    };
+    assert_eq!(effects, vec![post]);
+    assert_eq!(state.view.unsent.len(), 1);
+    let (state, effects) = decide(&state, message(1, 1, 1, 7));
+    assert_eq!(effects, vec![]);
+    assert!(state.view.unsent.is_empty());
+}
+
+#[test]
+fn a_message_of_a_device_outside_the_group_stops_the_client() {
+    stopped_with(&pair(), message(1, 1, 9, 50), Report::BadRow);
+}
+
+#[test]
+fn the_own_commit_in_the_log_must_be_the_pending_commit() {
+    // The adds are different.
+    stopped_with(&pending(), commit(0, 0, 1, &[3], &[]), Report::BadCommit);
+    // The removes are different.
+    stopped_with(&pending(), commit(0, 0, 1, &[2], &[1]), Report::BadCommit);
+    // The client holds no pending commit.
+    let own = commit(1, 1, 1, &[3], &[]);
+    stopped_with(&pair(), own, Report::OwnCommitUnknown);
+}
+
+#[test]
+fn a_commit_that_does_not_fit_the_group_stops_the_client() {
+    let bad = Report::BadCommit;
+    // The sender is not in the group.
+    stopped_with(&pair(), commit(1, 1, 9, &[3], &[]), bad);
+    // It adds a device that is in the group.
+    stopped_with(&pair(), commit(1, 1, 2, &[1], &[]), bad);
+    // It removes a device that is not in the group.
+    stopped_with(&pair(), commit(1, 1, 2, &[], &[9]), bad);
+    // It removes its sender.
+    stopped_with(&pair(), commit(1, 1, 2, &[], &[2]), bad);
+}
+
+#[test]
+fn a_commit_that_fits_the_group_and_the_roster_is_applied() {
+    let roster = Input::Roster(roster_of(&[1, 2, 3], &[1]));
+    let (state, _) = run(&pair(), vec![roster]);
+    let (state, effects) = decide(&state, commit(1, 1, 2, &[3], &[]));
+    assert_eq!(
+        effects,
+        vec![Effect::ApplyCommit {
+            position: LogPosition(1)
+        }]
+    );
+    assert_eq!(state.view.members, set(&[1, 2, 3]));
+    assert_eq!(state.view.epoch, Epoch(2));
+    assert!(state.view.roster_fresh);
+}
+
+#[test]
+fn a_welcome_takes_a_device_into_the_group() {
+    let welcome = |position, members: &[u128]| Input::Welcome {
+        position: LogPosition(position),
+        epoch: Epoch(1),
+        members: set(members),
+    };
+    let roster = Input::Roster(roster_of(&[1, 2], &[2]));
+    let (outside, _) = run(&State::new(DeviceId(2)), vec![roster]);
+
+    let (state, effects) = decide(&outside, welcome(0, &[1, 2]));
+    assert_eq!(
+        effects,
+        vec![Effect::JoinFromWelcome {
+            position: LogPosition(0)
+        }]
+    );
+    assert_eq!(state.view.membership, Membership::Member);
+    assert_eq!(state.view.members, set(&[1, 2]));
+    assert_eq!(state.view.epoch, Epoch(1));
+    assert_eq!(state.view.next, LogPosition(1));
+    assert!(state.view.roster_fresh);
+
+    // The group holds a device that the roster of this client does not.
+    // The client reads the roster again before it removes the device.
+    let (state, effects) = decide(&outside, welcome(0, &[1, 2, 3]));
+    assert_eq!(
+        effects,
+        vec![
+            Effect::FetchRoster,
+            Effect::JoinFromWelcome {
+                position: LogPosition(0)
+            }
+        ]
+    );
+    assert!(!state.view.roster_fresh);
+    assert_eq!(state.view.work, Work::Idle);
+
+    // A Welcome that does not name this device is not used.
+    nothing_happens(&outside, welcome(0, &[1, 3]));
+    // A member does not join again.
+    nothing_happens(&pair(), welcome(5, &[1, 2]));
+}
+
+#[test]
+fn an_old_welcome_does_not_take_the_client_back_in_the_log() {
+    // Device 1 was removed by the row at position 1. Its next row is 2.
+    let (removed, _) = run(&pair(), vec![commit(1, 1, 2, &[], &[1])]);
+    assert_eq!(removed.view.next, LogPosition(2));
+    let welcome = |position| Input::Welcome {
+        position: LogPosition(position),
+        epoch: Epoch(3),
+        members: set(&[1, 2]),
+    };
+    nothing_happens(&removed, welcome(1));
+    let (state, _) = decide(&removed, welcome(2));
+    assert_eq!(state.view.membership, Membership::Member);
+    assert_eq!(state.view.next, LogPosition(3));
+}
+
+#[test]
+fn no_commit_is_made_when_the_server_gives_no_key_package() {
+    let (state, _) = run(&waiting(), vec![Input::WaitElapsed]);
+    let (state, effects) = decide(&state, Input::KeyPackages(set(&[])));
+    assert_eq!(effects, vec![Effect::FetchRoster]);
+    assert_eq!(state.view.work, Work::Idle);
+    assert!(!state.view.roster_fresh);
+}
+
+#[test]
+fn a_retry_asks_again_for_what_is_not_done() {
+    let (_, effects) = decide(&pair(), Input::Retry);
+    assert_eq!(
+        effects,
+        vec![Effect::FetchLog {
+            from: LogPosition(1)
+        }]
+    );
+    // A new device has no roster yet.
+    let (_, effects) = decide(&State::new(DeviceId(1)), Input::Retry);
+    assert_eq!(effects, vec![Effect::FetchWelcome, Effect::FetchRoster]);
+    let (_, effects) = decide(&pending(), Input::Retry);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::FetchLog {
+                from: LogPosition(0)
+            },
+            Effect::PostCommit { epoch: Epoch(0) }
+        ]
+    );
+}
+
+#[test]
+fn the_wait_continues_while_the_gap_is_open_and_ends_when_it_closes() {
+    // A send during the wait starts no second wait.
+    let (state, effects) = decide(&waiting(), Input::Send(ClientMessageId(7)));
+    let post = Effect::EncryptAndPost {
+        id: ClientMessageId(7),
+        epoch: Epoch(0),
+    };
+    assert_eq!(effects, vec![post]);
+    assert_eq!(state.view.work, Work::Waiting);
+    // Device 2 leaves the roster. The gap is closed with no commit.
+    let roster = Input::Roster(roster_of(&[1], &[1]));
+    let (state, effects) = decide(&state, roster);
+    assert_eq!(effects, vec![]);
+    assert_eq!(state.view.work, Work::Idle);
+}
+
+#[test]
+fn the_set_functions_give_the_known_answers() {
+    assert!(set(&[1, 2]).is_disjoint(&set(&[3])));
+    assert!(!set(&[1, 2]).is_disjoint(&set(&[2, 3])));
+    assert!(set(&[1]).is_subset(&set(&[1, 2])));
+    assert!(!set(&[1, 3]).is_subset(&set(&[1, 2])));
+    assert_eq!(set(&[3, 1, 2, 1]), set(&[1, 2, 3]));
+    assert_eq!(set(&[1, 2, 3]).minus(&set(&[2])), set(&[1, 3]));
+    assert_eq!(set(&[1, 2, 3]).common(&set(&[2, 4])), set(&[2]));
+}
+
+#[test]
+fn well_formed_refuses_each_bad_shape() {
+    let good = pending();
+    assert!(good.view.well_formed());
+    let with = |change: fn(&mut View)| {
+        let mut view = good.view.clone();
+        change(&mut view);
+        view
+    };
+    let pending_commit = |adds: &[u128], removes: &[u128]| {
+        Work::Pending(PendingCommit {
+            adds: set(adds),
+            removes: set(removes),
+        })
+    };
+    // The pending commit adds a device that is in the group.
+    let mut view = good.view.clone();
+    view.work = pending_commit(&[1], &[]);
+    assert!(!view.well_formed());
+    // The pending commit removes a device that is not in the group.
+    view.work = pending_commit(&[2], &[9]);
+    assert!(!view.well_formed());
+    // The pending commit removes this device.
+    view.work = pending_commit(&[2], &[1]);
+    assert!(!view.well_formed());
+    // A device outside the group has work.
+    assert!(!with(|v| v.membership = Membership::Outside).well_formed());
+    // A member is not in its own group.
+    assert!(!with(|v| v.members = DeviceSet::new()).well_formed());
+    // Two unsent messages have the same id.
+    let twice = with(|v| {
+        let unsent = Unsent {
+            id: ClientMessageId(7),
+            posted_in: None,
+        };
+        v.unsent = vec![unsent.clone(), unsent];
+    });
+    assert!(!twice.well_formed());
+}
