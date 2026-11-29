@@ -41,22 +41,35 @@ defmodule Famichat.Auth.Sessions.RotationPolicyPropertyTest do
       tokens_with_latest = tokens ++ [refreshed.refresh_token]
       refute refreshed.refresh_token in tokens
 
-      # Reusing the previous token triggers reuse detection and revokes the device
+      # Reusing the previous token ends the session and keeps the device
       previous = Enum.at(tokens_with_latest, -2)
 
       assert {:error, :reuse_detected} =
                Sessions.refresh_session(session.device_id, previous)
 
       device = Repo.get_by!(UserDevice, device_id: session.device_id)
-      refute is_nil(device.revoked_at)
+      assert is_nil(device.revoked_at)
+      assert is_nil(device.refresh_token_hash)
+      assert is_nil(device.previous_token_hash)
 
-      # Once revoked, any token (including stale ones) keeps failing
+      # Once the session has ended, every token of it keeps failing
       Enum.each(tokens_with_latest, fn token ->
         Famichat.Cache.clear()
 
-        assert {:error, :revoked} ==
+        assert {:error, :session_ended} ==
                  Sessions.refresh_session(session.device_id, token)
       end)
+
+      # The same device signs in again with the same device id
+      assert {:ok, again} =
+               Sessions.start_session_for_browser(
+                 user,
+                 session.device_id,
+                 device_info,
+                 remember_device?: true
+               )
+
+      assert again.device_id == session.device_id
     end
   end
 end

@@ -27,6 +27,7 @@ Famichat gets real end-to-end encryption with MLS. Keys live on devices. The ser
 - MLS, RFC 9420, with OpenMLS 0.9.2.
 - Cipher suite `0x0001` (`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`).
 - One MLS member per device. A person with two devices is two members.
+- A device is one browser profile for one person, and its device id is stable. Sign-out ends the session and keeps the device, so the same person signing in again in the same browser gets the same device id. Only removing a device revokes it. A revoked device id is never used again; the next sign-in in that browser gets a new id.
 
 ### The client core
 
@@ -47,7 +48,7 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 | `key_packages` | New table. One row per KeyPackage that a client uploads. |
 | `user_devices` | New columns for the MLS client on that device. |
 | `conversations` | New column `security_epoch`. |
-| `messages` | Content is bytes. New fields: kind (`message` or `commit`), epoch, sender device id, client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes. |
+| `messages` | Plain rows keep `content` until phase 3. New fields: kind (`plain`, `application` or `commit`), ciphertext, epoch, sender device id. The client message id (a UUID, unique for one sender in one conversation) is the same column that plain rows use for a repeated send; an MLS row must have one. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes. |
 
 ### The conversation log
 

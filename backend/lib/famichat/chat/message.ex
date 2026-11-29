@@ -4,6 +4,21 @@ defmodule Famichat.Chat.Message do
 
   Represents a message in a Famichat conversation. Handles different
   message types and validations.
+
+  A row is one entry of the conversation log (ADR 013). Its `kind` says what
+  it holds:
+
+    * `:plain` - plain text in `content`. TEMPORARY: the plain text path. The
+      kind `:plain` and the field `content` are removed when the browser
+      client lands (ADR 013, phase 3).
+    * `:application` - an MLS PrivateMessage in `ciphertext`. The server
+      cannot read it.
+    * `:commit` - an MLS PublicMessage that holds a commit, in `ciphertext`,
+      with the Welcome for the devices it adds.
+
+  `changeset/2` builds plain rows only. `log_entry_changeset/1` builds
+  application and commit rows; `Famichat.Chat.ConversationLog` is its one
+  caller.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -12,6 +27,7 @@ defmodule Famichat.Chat.Message do
   @type message_type ::
           :text | :voice | :video | :image | :file | :poke | :reaction | :gif
   @type status :: :sent | :delivered | :read
+  @type kind :: :plain | :application | :commit
   # Hard cap for inline text body payloads to prevent oversized echo/broadcast amplification.
   # Large media/doc content should be sent via attachment/upload flows, not `content`.
   @max_content_bytes 8_192
@@ -29,6 +45,13 @@ defmodule Famichat.Chat.Message do
           conversation: Famichat.Chat.Conversation.t() | nil,
           message_seq: integer() | nil,
           client_message_id: Ecto.UUID.t() | nil,
+          kind: kind(),
+          ciphertext: binary() | nil,
+          epoch: non_neg_integer() | nil,
+          sender_device_id: String.t() | nil,
+          welcome: binary() | nil,
+          welcome_device_ids: [String.t()],
+          removed_device_ids: [String.t()],
           inserted_at: DateTime.t() | nil,
           updated_at: DateTime.t() | nil
         }
@@ -52,8 +75,27 @@ defmodule Famichat.Chat.Message do
     field :timestamp, :utc_datetime_usec
     field :message_seq, :integer, read_after_writes: true
     # Chosen by the sending client, once per message. A retry carries the same
-    # id, and the unique index makes the retry a no-op.
+    # id, and the unique index makes the retry a no-op. Optional on a plain
+    # row, required on an application or commit row.
     field :client_message_id, Ecto.UUID
+
+    # TEMPORARY: `:plain` (and `content` above) is the plain text path. It is
+    # removed when the browser client lands (ADR 013, phase 3).
+    field :kind, Ecto.Enum,
+      values: [:plain, :application, :commit],
+      default: :plain
+
+    # The MLS message bytes of an application or commit row. Null for plain.
+    field :ciphertext, :binary
+    # The epoch read from the clear MLS header. Null for plain.
+    field :epoch, :integer
+    # `user_devices.device_id` of the device that sent the row.
+    field :sender_device_id, :string
+    # Commit rows only: the Welcome, the devices it is for, and the devices
+    # the commit removes.
+    field :welcome, :binary
+    field :welcome_device_ids, {:array, :string}, default: []
+    field :removed_device_ids, {:array, :string}, default: []
 
     # Sender of the message
     belongs_to :sender, Famichat.Accounts.User,
@@ -91,6 +133,46 @@ defmodule Famichat.Chat.Message do
       count: :bytes
     )
     |> validate_by_type()
+    |> unique_constraint(:client_message_id,
+      name: :messages_client_message_id_index
+    )
+  end
+
+  @doc """
+  Builds an application or commit row of the conversation log.
+
+  The caller has already checked the sender and read the MLS header; `epoch`
+  must be the epoch read from the bytes. The database decides whether the row
+  is accepted (trigger `messages_accept_log_entry`).
+  """
+  @spec log_entry_changeset(map()) :: Ecto.Changeset.t()
+  def log_entry_changeset(attrs) do
+    %__MODULE__{}
+    |> cast(attrs, [
+      :sender_id,
+      :conversation_id,
+      :kind,
+      :ciphertext,
+      :epoch,
+      :sender_device_id,
+      :client_message_id,
+      :welcome,
+      :welcome_device_ids,
+      :removed_device_ids
+    ])
+    |> validate_required([
+      :sender_id,
+      :conversation_id,
+      :kind,
+      :ciphertext,
+      :epoch,
+      :sender_device_id,
+      :client_message_id
+    ])
+    |> validate_inclusion(:kind, [:application, :commit])
+    |> check_constraint(:kind, name: :messages_kind_shape)
+    |> check_constraint(:welcome, name: :messages_commit_fields)
+    |> foreign_key_constraint(:sender_device_id)
     |> unique_constraint(:client_message_id,
       name: :messages_client_message_id_index
     )

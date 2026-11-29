@@ -20,7 +20,9 @@ defmodule Famichat.Accounts.UserDevice do
           ip: String.t() | nil,
           trusted_until: DateTime.t() | nil,
           last_active_at: DateTime.t() | nil,
-          revoked_at: DateTime.t() | nil
+          revoked_at: DateTime.t() | nil,
+          mls_credential: binary() | nil,
+          mls_signature_key: binary() | nil
         }
 
   @primary_key {:id, :binary_id, autogenerate: true}
@@ -35,6 +37,10 @@ defmodule Famichat.Accounts.UserDevice do
     field :trusted_until, :utc_datetime_usec
     field :last_active_at, :utc_datetime_usec
     field :revoked_at, :utc_datetime_usec
+    # The MLS client on this device (ADR 013). Null until the device uploads
+    # its first KeyPackage. Write owner: `Famichat.Chat.KeyPackages`.
+    field :mls_credential, :binary
+    field :mls_signature_key, :binary
 
     timestamps(type: :utc_datetime_usec)
   end

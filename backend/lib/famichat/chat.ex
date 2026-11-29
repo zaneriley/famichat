@@ -12,9 +12,15 @@ defmodule Famichat.Chat do
       ConversationParticipant,
       ConversationSummary,
       Family,
+      KeyPackage,
       Message,
       Self,
       UserReadCursor,
+      # The MLS delivery service (ADR 013)
+      ConversationLog,
+      KeyPackages,
+      MlsHeader,
+      Roster,
       # Service modules used by web layer and other domains
       ConversationQueries,
       ConversationSecurityPolicy,

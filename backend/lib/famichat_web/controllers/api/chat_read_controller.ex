@@ -191,6 +191,32 @@ defmodule FamichatWeb.API.ChatReadController do
     end
   end
 
+  # An application or commit row of the conversation log. The bytes are
+  # base64. The shape of a plain row (the clause below) does not change.
+  defp present_message(%{kind: kind} = message)
+       when kind in [:application, :commit] do
+    row = %{
+      "id" => message.id,
+      "kind" => Atom.to_string(kind),
+      "sender_id" => message.sender_id,
+      "sender_device_id" => message.sender_device_id,
+      "message_seq" => message.message_seq,
+      "epoch" => message.epoch,
+      "ciphertext" => Base.encode64(message.ciphertext),
+      "client_message_id" => message.client_message_id,
+      "inserted_at" => DateTime.to_iso8601(message.inserted_at)
+    }
+
+    if kind == :commit do
+      Map.merge(row, %{
+        "welcome_device_ids" => message.welcome_device_ids,
+        "removed_device_ids" => message.removed_device_ids
+      })
+    else
+      row
+    end
+  end
+
   defp present_message(message) do
     %{
       "id" => message.id,

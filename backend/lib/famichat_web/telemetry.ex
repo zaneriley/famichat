@@ -342,6 +342,10 @@ defmodule FamichatWeb.Telemetry do
         event_name: [:famichat, :auth, :sessions, :revoke],
         description: "Session revocations - spikes need investigation"
       ),
+      counter("famichat.auth.session.end.count",
+        event_name: [:famichat, :auth, :sessions, :end],
+        description: "Sessions ended by sign-out (the device is kept)"
+      ),
 
       # 2.3 Token Issuance Distribution
       counter("famichat.auth.token.issued.total",
