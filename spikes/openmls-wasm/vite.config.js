@@ -1,15 +1,16 @@
 import { defineConfig } from "vite";
 import wasm from "vite-plugin-wasm";
-import topLevelAwait from "vite-plugin-top-level-await";
 
 export default defineConfig({
-  plugins: [wasm(), topLevelAwait()],
+  plugins: [wasm()],
   // Apply the same plugins inside the worker bundle so workers can load WASM
   worker: {
-    plugins: () => [wasm(), topLevelAwait()],
+    format: "es",
+    plugins: () => [wasm()],
   },
   build: {
-    // Match the baseline from proposal-04-v2 research
+    // Match the baseline from proposal-04-v2 research. All of these support
+    // top-level await natively, so no TLA plugin is needed.
     target: ["chrome89", "safari15", "firefox89"],
   },
   // Prevent Vite from pre-bundling the WASM package (breaks binary handling)

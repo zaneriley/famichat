@@ -9,9 +9,8 @@
     "preview": "vite preview"
   },
   "devDependencies": {
-    "@playwright/test": "^1.58.2",
-    "vite": "^6.0.0",
-    "vite-plugin-top-level-await": "^1.4.0",
-    "vite-plugin-wasm": "^3.3.0"
+    "@playwright/test": "^1.65.1",
+    "vite": "^8.4.0",
+    "vite-plugin-wasm": "^3.6.0"
   }
 }
