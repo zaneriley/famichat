@@ -52,6 +52,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-rust-verify-
 
+      # Proof gate. A proof is only as strong as what it assumes. The proofs
+      # have three `kani::assume` calls: a bound on device ids, a bound on
+      # message ids, and a well-formed state. A change to that number fails
+      # here, so a person must look at the new assumption.
+      - name: Proof gate
+        run: |
+          count=$(grep -r "kani::assume" backend/infra/mls_wasm/src | wc -l)
+          echo "kani::assume calls: $count"
+          test "$count" -eq 3
+          ! grep -rn "kani::stub\|kani::any_where\|#\[kani::should_panic\]" backend/infra/mls_wasm/src
+
       # The step rules, the model server rules, and the exhaustive search in
       # two parts.
       - name: Tests

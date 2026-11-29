@@ -368,6 +368,7 @@ mod proofs {
         // The solver ran out of memory (14 GB) or time (9 minutes). The
         // test below and the exhaustive search check this case.
         c4_commit_row: C4, 1, Input::Row(any_row_of(true));
+        c4_message_row_one_unsent: C4, 1, Input::Row(any_row_of(false));
         c4_stale: C4, 1, any_stale();
         c4_roster: C4, 1, Input::Roster(any_roster());
         c4_send: C4, 0, Input::Send(any_message_id());
