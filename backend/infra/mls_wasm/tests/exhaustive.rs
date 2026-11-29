@@ -1051,7 +1051,10 @@ fn assert_reach(reach: &Reach) {
 #[test]
 #[ignore = "a tool to try other bounds"]
 fn try_a_bound() {
-    let text = std::env::var("BOUND").unwrap_or_default();
+    let Ok(text) = std::env::var("BOUND") else {
+        println!("no BOUND is set: this tool does nothing");
+        return;
+    };
     let n: Vec<u64> = text.split(',').filter_map(|v| v.parse().ok()).collect();
     let [stops, duplicates, losses, sends, commits] = n[..] else {
         panic!("set BOUND=stops,duplicates,losses,sends,commits");
