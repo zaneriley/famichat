@@ -1,5 +1,5 @@
 # Stage 1: Build assets
-FROM node:22.9-bookworm-slim AS assets
+FROM node:26.13.1-bookworm-slim AS assets
 
 LABEL maintainer="Zane Riley <zaneriley@gmail.com>"
 
@@ -13,6 +13,8 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential \
   && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man \
   && apt-get clean \
+  # Node 25+ images no longer ship Yarn, so install Yarn classic explicitly
+  && npm install -g yarn@1.22.22 \
   # Update node user and group IDs and set ownership
   && groupmod -g "${GID}" node && usermod -u "${UID}" -g "${GID}" node \
   && mkdir -p /node_modules && chown node:node -R /node_modules /app
@@ -38,7 +40,7 @@ RUN if [ "${NODE_ENV}" != "development" ]; then \
 ###############################################################################
 
 # Stage 2: Development environment
-FROM elixir:1.18-slim AS dev
+FROM elixir:1.20.5-otp-29-slim AS dev
 LABEL maintainer="Zane Riley <zaneriley@gmail.com>"
 
 WORKDIR /app
@@ -47,13 +49,7 @@ ARG UID=1000
 ARG GID=1000
 
 # Configure apt and install essential packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gnupg \
-    wget \
-  && echo "deb http://deb.debian.org/debian bookworm main contrib non-free" > /etc/apt/sources.list \
-  && echo "deb http://deb.debian.org/debian-security bookworm-security main contrib non-free" >> /etc/apt/sources.list \
-  && echo "deb http://deb.debian.org/debian bookworm-updates main contrib non-free" >> /etc/apt/sources.list \
-  && apt-get update \
+RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
     build-essential \
@@ -74,10 +70,10 @@ ENV RUSTUP_HOME="/home/elixir/.rustup" \
     PATH="/home/elixir/.cargo/bin:${PATH}"
 
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-  | sh -s -- -y --profile minimal --default-toolchain 1.94.0 \
+  | sh -s -- -y --profile minimal --default-toolchain 1.100.1 \
   && rustup component add rustfmt clippy rust-analyzer \
   && rustup target add wasm32-unknown-unknown \
-  && cargo install --locked --version 0.19.0 cargo-deny
+  && cargo install --locked --version 0.22.2 cargo-deny
 
 # Install Hex and Rebar
 RUN mix local.hex --force && mix local.rebar --force
@@ -120,7 +116,7 @@ CMD ["iex", "-S", "mix", "phx.server"]
 ###############################################################################
 
 # Stage 3: Production environment
-FROM elixir:1.18-slim AS prod
+FROM elixir:1.20.5-otp-29-slim AS prod
 LABEL maintainer="Zane Riley <zaneriley@gmail.com>"
 
 WORKDIR /app
@@ -129,13 +125,7 @@ ARG UID=1000
 ARG GID=1000
 
 # Configure apt and install essential packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gnupg \
-    wget \
-  && echo "deb http://deb.debian.org/debian bookworm main contrib non-free" > /etc/apt/sources.list \
-  && echo "deb http://deb.debian.org/debian-security bookworm-security main contrib non-free" >> /etc/apt/sources.list \
-  && echo "deb http://deb.debian.org/debian bookworm-updates main contrib non-free" >> /etc/apt/sources.list \
-  && apt-get update \
+RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \

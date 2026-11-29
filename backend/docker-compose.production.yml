@@ -36,7 +36,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: "postgres:16.0-bookworm"
+    image: "postgres:16.16-bookworm"
     environment:
       POSTGRES_USER: "${POSTGRES_USER}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"

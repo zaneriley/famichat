@@ -30,23 +30,23 @@ jobs:
       - name: Set up Elixir and OTP
         uses: erlef/setup-beam@v1
         with:
-          elixir-version: "1.18"
-          otp-version: "27"
+          elixir-version: "1.20.5"
+          otp-version: "29"
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
 
       - name: Install cargo-deny
-        run: cargo install --locked --version 0.19.0 cargo-deny
+        run: cargo install --locked --version 0.22.2 cargo-deny
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
 
       - name: Cache Mix dependencies
         uses: actions/cache@v4
