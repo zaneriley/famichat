@@ -160,6 +160,9 @@ curl -sS -X POST "$BASE_URL/api/v1/conversations/$CONV_ID/messages" \
 
 ### 7.2 WS subscribe/observe probe (`websocat`)
 
+Send the access token in the `x-famichat-access-token` header. The server
+refuses an access token in the websocket URL.
+
 ```bash
 WS_URL="${QA_WS_URL:-ws://localhost:8002/socket/websocket?vsn=2.0.0}"
 B_TOKEN="$(jq -r '.actors.b.access_token' "$ROOT/seed_matrix.json")"
@@ -168,14 +171,15 @@ TOPIC="message:direct:${CONV_ID}"
 {
   printf '["1","1","%s","phx_join",{}]\n' "$TOPIC"
   sleep 20
-} | websocat -t "${WS_URL}&token=${B_TOKEN}" | tee "$ROOT/D1_ws_B.log"
+} | websocat -t -H "x-famichat-access-token: ${B_TOKEN}" "${WS_URL}" | tee "$ROOT/D1_ws_B.log"
 ```
 
 ### 7.3 Optional `wscat` equivalent
 
 ```bash
 NPM_CONFIG_USERCONFIG=/dev/null npx -y wscat --no-color \
-  -c "${QA_WS_URL:-ws://localhost:8002/socket/websocket?vsn=2.0.0}&token=$B_TOKEN" \
+  -c "${QA_WS_URL:-ws://localhost:8002/socket/websocket?vsn=2.0.0}" \
+  -H "x-famichat-access-token:$B_TOKEN" \
   -x "[\"1\",\"1\",\"$TOPIC\",\"phx_join\",{}]" \
   -w 4
 # send join/new_msg envelopes in phoenix format for the scenario under test

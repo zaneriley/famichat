@@ -18,11 +18,15 @@ defmodule FamichatWeb.MessageChannel do
      token = session.access_token
      ```
 
-  2. Connect to the socket with the token:
+  2. Connect to the socket. A browser uses the short-lived channel token
+     that the LiveView issues (`Sessions.issue_channel_token/3`):
      ```javascript
-     let socket = new Socket("/socket", {params: {token: authToken}});
+     let socket = new Socket("/socket", {params: {token: channelToken}});
      socket.connect();
      ```
+     A client that is not a browser sends the access token in the
+     `x-famichat-access-token` request header. The server refuses an access
+     token in the URL.
 
   3. Join the message channel:
      ```javascript
@@ -279,10 +283,6 @@ defmodule FamichatWeb.MessageChannel do
 
   # Helper function to emit join telemetry
   defp emit_join_telemetry(measurements, metadata) do
-    Logger.debug(
-      "Emitting join telemetry event with metadata: #{inspect(metadata)}"
-    )
-
     emit_telemetry(
       [:famichat, :message_channel, :join],
       measurements.start_time,
@@ -616,10 +616,6 @@ defmodule FamichatWeb.MessageChannel do
   # Helper function to emit broadcast telemetry
   @spec emit_broadcast_telemetry(map(), map()) :: :ok
   defp emit_broadcast_telemetry(measurements, metadata) do
-    Logger.debug(
-      "Emitting broadcast telemetry event with metadata: #{inspect(metadata)}"
-    )
-
     emit_telemetry(
       [:famichat, :message_channel, :broadcast],
       measurements.start_time,

@@ -63,8 +63,8 @@ jobs:
         run: |
           report=".tmp/_qa_messaging/${QA_RUN_ID}/gate_report.json"
           if [ ! -f "${report}" ]; then
-            echo "Fast messaging QA did not produce ${report}; see the gate step above."
-            exit 0
+            echo "::error::Fast messaging QA did not produce ${report}; see the gate step above."
+            exit 1
           fi
           outcome="$(jq -r '.outcome // "MISSING"' "${report}")"
           case "${outcome}" in
@@ -89,6 +89,23 @@ jobs:
           fi
           jq '{run_id, outcome, critical_failures, blocked_failures, global_failures}' \
             "${report}"
+
+      - name: Show fast QA evidence on failure
+        if: failure()
+        run: |
+          dir=".tmp/_qa_messaging/${QA_RUN_ID}"
+          if [ -d "${dir}" ]; then
+            ls -la "${dir}"
+            for f in "${dir}"/*; do
+              [ -f "${f}" ] || continue
+              echo "::group::${f}"
+              tail -n 80 "${f}"
+              echo "::endgroup::"
+            done
+          fi
+          echo "::group::web container logs"
+          (cd backend && docker compose logs --no-color --tail 200 web) || true
+          echo "::endgroup::"
 
       - name: Upload fast QA artifacts
         if: always()
@@ -132,8 +149,8 @@ jobs:
         run: |
           report=".tmp/_qa_messaging/${QA_RUN_ID}/gate_report.json"
           if [ ! -f "${report}" ]; then
-            echo "Deep messaging QA did not produce ${report}; see the gate step above."
-            exit 0
+            echo "::error::Deep messaging QA did not produce ${report}; see the gate step above."
+            exit 1
           fi
           outcome="$(jq -r '.outcome // "MISSING"' "${report}")"
           case "${outcome}" in
@@ -158,6 +175,23 @@ jobs:
           fi
           jq '{run_id, outcome, canonical_flow, canonical_flow_coverage, critical_failures, blocked_failures, global_failures}' \
             "${report}"
+
+      - name: Show deep QA evidence on failure
+        if: failure()
+        run: |
+          dir=".tmp/_qa_messaging/${QA_RUN_ID}"
+          if [ -d "${dir}" ]; then
+            ls -la "${dir}"
+            for f in "${dir}"/*; do
+              [ -f "${f}" ] || continue
+              echo "::group::${f}"
+              tail -n 80 "${f}"
+              echo "::endgroup::"
+            done
+          fi
+          echo "::group::web container logs"
+          (cd backend && docker compose logs --no-color --tail 200 web) || true
+          echo "::endgroup::"
 
       - name: Upload deep QA artifacts
         if: always()

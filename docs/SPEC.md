@@ -60,7 +60,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 ## Deployment & Self-Hosting
 
 - Docker + Docker Compose (one-command setup: `docker-compose up`)
-- PostgreSQL 16 required
+- PostgreSQL 18 required
 - Object storage (S3, MinIO, or local)
 - TURN/STUN servers (for video calls, future)
 - SSL/TLS certificates required

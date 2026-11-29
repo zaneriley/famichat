@@ -51,12 +51,15 @@ services:
       POSTGRES_USER: "${POSTGRES_USER}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
       # POSTGRES_DB: "${POSTGRES_DB}"
-    image: "postgres:16.16-bookworm"
+    image: "postgres:18.7-bookworm"
     profiles: ["postgres"]
     restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
     stop_grace_period: "3s"
     volumes:
-      - "postgres:/var/lib/postgresql/data"
+      # Postgres 18 images keep data in a versioned subdirectory
+      # (/var/lib/postgresql/18/docker), so mount the parent. The volume is
+      # new (postgres18) so an old Postgres 16 volume is never opened by 18.
+      - "postgres18:/var/lib/postgresql"
       - "./.backups:/backups"
 
   web:
@@ -79,12 +82,12 @@ services:
 
   js:
     <<: *default-assets
-    command: "../run yarn:build:js"
+    command: "../run npm:build:js"
 
   css:
     <<: *default-assets
-    command: "../run yarn:build:css"
+    command: "../run npm:build:css"
 
 volumes:
-  postgres: {}
+  postgres18: {}
   mix: {}

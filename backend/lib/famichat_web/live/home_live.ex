@@ -254,6 +254,26 @@ defmodule FamichatWeb.HomeLive do
      |> push_navigate(to: locale_path(socket, "/login"))}
   end
 
+  # Developer tools. The template hides their controls outside dev, but a
+  # client can push any event name, so the server must also refuse them.
+  @dev_only_events ~w(
+    update-revoke-target
+    revoke-target-device
+  )
+
+  @impl true
+  def handle_event(event, params, socket) when event in @dev_only_events do
+    if socket.assigns[:dev_mode] == true do
+      handle_dev_event(event, params, socket)
+    else
+      Logger.warning(
+        "[HomeLive] Refused dev-only event #{event} outside dev mode"
+      )
+
+      {:noreply, socket}
+    end
+  end
+
   @impl true
   def handle_event("connect-channel", _params, socket) do
     if socket.assigns.channel_joined do
@@ -309,11 +329,6 @@ defmodule FamichatWeb.HomeLive do
   end
 
   @impl true
-  def handle_event("update-revoke-target", %{"value" => target}, socket) do
-    {:noreply, assign(socket, revoke_target: target)}
-  end
-
-  @impl true
   def handle_event("send-message", _params, socket) do
     message_body =
       socket.assigns.current_message |> to_string() |> String.trim()
@@ -338,36 +353,6 @@ defmodule FamichatWeb.HomeLive do
          assign(socket,
            error_message: gettext("Still connecting. Try again in a moment.")
          )}
-    end
-  end
-
-  @impl true
-  def handle_event("revoke-target-device", _params, socket) do
-    target = socket.assigns.revoke_target |> to_string() |> String.trim()
-
-    if target == "" do
-      {:noreply,
-       assign(socket, error_message: gettext("Enter a device id to revoke."))}
-    else
-      case Sessions.revoke_device(socket.assigns.user_id, target) do
-        {:ok, :revoked} ->
-          {:noreply,
-           socket
-           |> assign(error_message: nil)
-           |> put_system_notice(
-             gettext("Revoked device %{device}.", device: target)
-           )}
-
-        {:error, :not_found} ->
-          {:noreply,
-           assign(
-             socket,
-             error_message:
-               gettext("Device %{device} not found for this user.",
-                 device: target
-               )
-           )}
-      end
     end
   end
 
@@ -562,6 +547,39 @@ defmodule FamichatWeb.HomeLive do
   @impl true
   def handle_event("skip-welcome-prompt", _params, socket) do
     {:noreply, assign(socket, show_welcome_prompt: false)}
+  end
+
+  defp handle_dev_event("update-revoke-target", %{"value" => target}, socket) do
+    {:noreply, assign(socket, revoke_target: target)}
+  end
+
+  defp handle_dev_event("revoke-target-device", _params, socket) do
+    target = socket.assigns.revoke_target |> to_string() |> String.trim()
+
+    if target == "" do
+      {:noreply,
+       assign(socket, error_message: gettext("Enter a device id to revoke."))}
+    else
+      case Sessions.revoke_device(socket.assigns.user_id, target) do
+        {:ok, :revoked} ->
+          {:noreply,
+           socket
+           |> assign(error_message: nil)
+           |> put_system_notice(
+             gettext("Revoked device %{device}.", device: target)
+           )}
+
+        {:error, :not_found} ->
+          {:noreply,
+           assign(
+             socket,
+             error_message:
+               gettext("Device %{device} not found for this user.",
+                 device: target
+               )
+           )}
+      end
+    end
   end
 
   @impl true

@@ -72,7 +72,7 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     {:ok, outsider_session} = start_session(outsider, "outsider")
 
     {:ok, receiver_socket} =
-      connect(UserSocket, %{"token" => receiver_session.access_token})
+      connect_with_access_token(receiver_session.access_token)
 
     topic = "message:direct:#{conversation.id}"
 
@@ -134,7 +134,7 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
 
     # Phase 2 — subscribe: connect socket and join channel
     {:ok, timing_socket} =
-      connect(UserSocket, %{"token" => timing_session.access_token})
+      connect_with_access_token(timing_session.access_token)
 
     topic = "message:direct:#{conversation.id}"
 
@@ -242,7 +242,7 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     conversation: conversation
   } do
     {:ok, sender_socket} =
-      connect(UserSocket, %{"token" => sender_session.access_token})
+      connect_with_access_token(sender_session.access_token)
 
     topic = "message:direct:#{conversation.id}"
 

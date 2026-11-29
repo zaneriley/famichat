@@ -148,12 +148,37 @@ defmodule FamichatWeb.MessageChannelTest do
       invalid_token = "invalid_token"
 
       assert {:error, %{reason: "invalid_token"}} =
-               connect(UserSocket, %{"token" => invalid_token})
+               connect_with_access_token(invalid_token)
+    end
+
+    test "refuses an access token in the URL params", %{
+      user_session: user_session
+    } do
+      assert {:error, %{reason: "invalid_token"}} =
+               connect(UserSocket, %{"token" => user_session.access_token})
+    end
+
+    test "connects with a channel token in the URL params", %{
+      user_session: user_session
+    } do
+      {:ok, channel_token} =
+        Famichat.Auth.Sessions.issue_channel_token(
+          @valid_user_id,
+          user_session.device.device_id,
+          "phx-test-socket"
+        )
+
+      assert {:ok, socket} = connect(UserSocket, %{"token" => channel_token})
+      assert socket.assigns.user_id == @valid_user_id
+    end
+
+    test "refuses a connection with no token" do
+      assert {:error, %{reason: "invalid_token"}} = connect(UserSocket, %{})
     end
 
     test "successfully connects with valid token", %{user_session: user_session} do
       token = user_session.access_token
-      assert {:ok, socket} = connect(UserSocket, %{"token" => token})
+      assert {:ok, socket} = connect_with_access_token(token)
       assert socket.assigns.user_id == @valid_user_id
       assert socket.assigns.device_id == user_session.device.device_id
     end
@@ -165,7 +190,7 @@ defmodule FamichatWeb.MessageChannelTest do
                Sessions.revoke_device(user.id, session.device.device_id)
 
       assert {:error, %{reason: "invalid_token"}} =
-               connect(UserSocket, %{"token" => session.access_token})
+               connect_with_access_token(session.access_token)
     end
 
     test "revoking a connected device blocks future joins", %{
@@ -173,7 +198,7 @@ defmodule FamichatWeb.MessageChannelTest do
       user_session: user_session
     } do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       assert {:ok, _, channel_socket} =
                subscribe_and_join(
@@ -206,7 +231,7 @@ defmodule FamichatWeb.MessageChannelTest do
            user_session: user_session
          } do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       topic = "message:direct:#{@direct_conversation_id}"
 
@@ -237,7 +262,7 @@ defmodule FamichatWeb.MessageChannelTest do
       second_user: second_user
     } do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       {:ok,
        %{
@@ -411,7 +436,7 @@ defmodule FamichatWeb.MessageChannelTest do
          %{family: family} do
       outsider = insert_user_with_id(Ecto.UUID.generate(), family.id)
       token = token_for_user(outsider)
-      {:ok, outsider_socket} = connect(UserSocket, %{"token" => token})
+      {:ok, outsider_socket} = connect_with_access_token(token)
 
       existing_response =
         outsider_socket
@@ -572,7 +597,7 @@ defmodule FamichatWeb.MessageChannelTest do
   describe "message broadcasting - type-aware format" do
     setup %{user_session: user_session} do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       {:ok, _, socket} =
         subscribe_and_join(
@@ -649,7 +674,7 @@ defmodule FamichatWeb.MessageChannelTest do
   describe "message broadcasting - self conversation" do
     setup %{user_session: user_session} do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       {:ok, _, socket} =
         subscribe_and_join(socket, MessageChannel, conversation_topic(:self))
@@ -700,7 +725,7 @@ defmodule FamichatWeb.MessageChannelTest do
   describe "message broadcasting - group conversation" do
     setup %{user_session: user_session} do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       {:ok, _, socket} =
         subscribe_and_join(socket, MessageChannel, conversation_topic(:group))
@@ -753,7 +778,7 @@ defmodule FamichatWeb.MessageChannelTest do
   describe "message broadcasting - family conversation" do
     setup %{user_session: user_session} do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       {:ok, _, socket} =
         subscribe_and_join(socket, MessageChannel, conversation_topic(:family))
@@ -806,7 +831,7 @@ defmodule FamichatWeb.MessageChannelTest do
   describe "message broadcasting - error cases and edge cases" do
     setup %{user_session: user_session} do
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       topic = "message:direct:#{@direct_conversation_id}"
       {:ok, _, socket} = subscribe_and_join(socket, MessageChannel, topic)
@@ -878,7 +903,7 @@ defmodule FamichatWeb.MessageChannelTest do
     test "rejects messages with invalid topic format", %{user: user} do
       # Create a socket with an invalid topic format
       token = token_for_user(user)
-      {:ok, socket} = connect(UserSocket, %{"token" => token})
+      {:ok, socket} = connect_with_access_token(token)
 
       # Try to join an invalid topic - this should return an error
       assert {:error, %{reason: "invalid_topic_format"}} =
@@ -955,10 +980,10 @@ defmodule FamichatWeb.MessageChannelTest do
       token2 = token_for_user(second_user)
 
       # Connect first client
-      {:ok, socket1} = connect(UserSocket, %{"token" => token1})
+      {:ok, socket1} = connect_with_access_token(token1)
 
       # Connect second client
-      {:ok, socket2} = connect(UserSocket, %{"token" => token2})
+      {:ok, socket2} = connect_with_access_token(token2)
 
       # Both clients join the same direct conversation channel
       topic = "message:direct:#{@direct_conversation_id}"
@@ -1004,10 +1029,10 @@ defmodule FamichatWeb.MessageChannelTest do
       token2 = token_for_user(second_user)
 
       # Connect first client
-      {:ok, socket1} = connect(UserSocket, %{"token" => token1})
+      {:ok, socket1} = connect_with_access_token(token1)
 
       # Connect second client
-      {:ok, socket2} = connect(UserSocket, %{"token" => token2})
+      {:ok, socket2} = connect_with_access_token(token2)
 
       # Both clients join the same direct conversation channel
       topic = "message:direct:#{@direct_conversation_id}"
@@ -1069,7 +1094,7 @@ defmodule FamichatWeb.MessageChannelTest do
       token = user_session.access_token
 
       # Connect client
-      {:ok, socket} = connect(UserSocket, %{"token" => token})
+      {:ok, socket} = connect_with_access_token(token)
 
       topic = "message:self:#{Ecto.UUID.generate()}"
 
@@ -1094,7 +1119,7 @@ defmodule FamichatWeb.MessageChannelTest do
       token = user_session.access_token
 
       # Connect client
-      {:ok, socket} = connect(UserSocket, %{"token" => token})
+      {:ok, socket} = connect_with_access_token(token)
 
       other_direct_conversation =
         insert_conversation(Ecto.UUID.generate(), :direct, family.id, [
@@ -1132,7 +1157,7 @@ defmodule FamichatWeb.MessageChannelTest do
       token = user_session.access_token
 
       # Connect client
-      {:ok, socket} = connect(UserSocket, %{"token" => token})
+      {:ok, socket} = connect_with_access_token(token)
 
       # Join a channel
       topic = "message:direct:#{@direct_conversation_id}"
@@ -1153,7 +1178,7 @@ defmodule FamichatWeb.MessageChannelTest do
       assert_reply ref, :ok
 
       # Reconnect with a new socket
-      {:ok, new_socket} = connect(UserSocket, %{"token" => token})
+      {:ok, new_socket} = connect_with_access_token(token)
 
       {:ok, _, new_socket} =
         subscribe_and_join(new_socket, MessageChannel, topic)
@@ -1200,7 +1225,7 @@ defmodule FamichatWeb.MessageChannelTest do
 
       # Setup socket and join channel
       {:ok, socket} =
-        connect(UserSocket, %{"token" => user_session.access_token})
+        connect_with_access_token(user_session.access_token)
 
       topic = "message:direct:#{@direct_conversation_id}"
       {:ok, _, socket} = subscribe_and_join(socket, MessageChannel, topic)
@@ -1340,7 +1365,7 @@ defmodule FamichatWeb.MessageChannelTest do
     } do
       # Create a second client
       token2 = token_for_user(second_user)
-      {:ok, socket2} = connect(UserSocket, %{"token" => token2})
+      {:ok, socket2} = connect_with_access_token(token2)
       topic = "message:direct:#{@direct_conversation_id}"
       {:ok, _, socket2} = subscribe_and_join(socket2, MessageChannel, topic)
 
