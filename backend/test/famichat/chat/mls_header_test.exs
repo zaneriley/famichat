@@ -117,6 +117,32 @@ defmodule Famichat.Chat.MlsHeaderTest do
                  identity
     end
 
+    test "the KeyPackages of one client carry one signature key and credential" do
+      {:ok, single_use} =
+        @fixture["key_package"]["bytes"]
+        |> Base.decode64!()
+        |> MlsHeader.read_key_package()
+
+      {:ok, last_resort} =
+        @fixture["last_resort_key_package"]["bytes"]
+        |> Base.decode64!()
+        |> MlsHeader.read_key_package()
+
+      {:ok, other_client} =
+        @fixture["sender_key_package"]["bytes"]
+        |> Base.decode64!()
+        |> MlsHeader.read_key_package()
+
+      assert last_resort.signature_key == single_use.signature_key
+      assert last_resort.credential == single_use.credential
+
+      assert other_client.signature_key ==
+               Base.decode64!(@fixture["sender_key_package"]["signature_key"])
+
+      refute other_client.signature_key == single_use.signature_key
+      refute other_client.credential == single_use.credential
+    end
+
     test "a message that is cut short at any byte is not read as whole" do
       for entry <- @fixture["messages"] do
         bytes = Base.decode64!(entry["bytes"])

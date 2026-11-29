@@ -8,9 +8,16 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
   import Ecto.Query
   import Famichat.MlsFixtures
 
-  alias Famichat.Accounts.UserDevice
+  alias Famichat.Accounts.{User, UserDevice}
   alias Famichat.Auth.Sessions
-  alias Famichat.Chat.{Message, MessageRateLimiter}
+
+  alias Famichat.Chat.{
+    ConversationLog,
+    ConversationParticipant,
+    Message,
+    MessageRateLimiter
+  }
+
   alias Famichat.ChatFixtures
   alias Famichat.Repo
 
@@ -258,7 +265,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "bytes over the size limit are refused with 413",
          %{path: path, alice: alice} do
-      limit = Famichat.Chat.ConversationLog.max_bytes(:application)
+      limit = ConversationLog.max_bytes(:application)
 
       assert %{
                "error" => %{
@@ -290,7 +297,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
                outsider.conn |> post(path, body) |> json_response(404)
 
       member =
-        Repo.get!(Famichat.Accounts.User, conversation_member_id(conversation))
+        Repo.get!(User, conversation_member_id(conversation))
 
       not_enrolled = client(conn, member, enrolled: false)
 
@@ -496,7 +503,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
   defp conversation_member_id(conversation) do
     Repo.one!(
-      from p in Famichat.Chat.ConversationParticipant,
+      from p in ConversationParticipant,
         where: p.conversation_id == ^conversation.id,
         select: p.user_id,
         limit: 1

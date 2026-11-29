@@ -91,7 +91,10 @@ config :phoenix, :filter_parameters, [
   "message",
   "value",
   "welcome",
-  "ciphertext"
+  "ciphertext",
+  # MLS KeyPackage uploads and claims: "key_packages",
+  # "last_resort_key_package"
+  "key_package"
 ]
 
 config :phoenix, :json_library, Jason

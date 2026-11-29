@@ -107,6 +107,29 @@ fn run() -> Result<Value, String> {
     let key_package_bytes = bytes_of(&MlsMessageOut::from(bob_key_package.clone()))?;
     let key_package_not_after = bob_key_package.life_time().not_after();
 
+    // Bob's last-resort KeyPackage (same client, so the same signature key),
+    // and a KeyPackage of Alice's device.
+    let bob_last_resort = KeyPackage::builder()
+        .mark_as_last_resort()
+        .build(
+            CIPHERSUITE,
+            &bob.provider,
+            &bob.signer,
+            bob.credential.clone(),
+        )
+        .map_err(|e| format!("last-resort key package: {e:?}"))?;
+    let last_resort_bytes = bytes_of(&MlsMessageOut::from(bob_last_resort.key_package().clone()))?;
+    let alice_bundle = KeyPackage::builder()
+        .build(
+            CIPHERSUITE,
+            &alice.provider,
+            &alice.signer,
+            alice.credential.clone(),
+        )
+        .map_err(|e| format!("key package: {e:?}"))?;
+    let alice_key_package_bytes =
+        bytes_of(&MlsMessageOut::from(alice_bundle.key_package().clone()))?;
+
     // Commits go out as PublicMessage, application messages as PrivateMessage.
     let config = MlsGroupCreateConfig::builder()
         .ciphersuite(CIPHERSUITE)
@@ -222,6 +245,18 @@ fn run() -> Result<Value, String> {
             "credential_type": 1,
             "credential_identity": "bob-device",
             "not_after": key_package_not_after,
+        },
+        "last_resort_key_package": {
+            "wire_format": "key_package",
+            "bytes": B64.encode(&last_resort_bytes),
+            "signature_key": B64.encode(bob.signer.public()),
+            "credential_identity": "bob-device",
+        },
+        "sender_key_package": {
+            "wire_format": "key_package",
+            "bytes": B64.encode(&alice_key_package_bytes),
+            "signature_key": B64.encode(alice.signer.public()),
+            "credential_identity": "alice-device",
         },
     }))
 }

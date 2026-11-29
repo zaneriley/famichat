@@ -53,6 +53,26 @@ defmodule Famichat.Chat.ConversationAccess do
   end
 
   @doc """
+  Fetches a conversation for one of its members.
+
+  An id that is not a UUID, a conversation that does not exist and a user who
+  is not a member all give `{:error, :not_found}`, so that the answer does not
+  say whether the conversation exists.
+  """
+  @spec fetch_for_member(term(), Ecto.UUID.t()) ::
+          {:ok, Conversation.t()} | {:error, :not_found}
+  def fetch_for_member(conversation_id, user_id) do
+    with {:ok, _uuid} <- Ecto.UUID.cast(conversation_id),
+         %Conversation{} = conversation <-
+           Repo.get(Conversation, conversation_id),
+         :ok <- authorize(conversation, user_id, :send_message) do
+      {:ok, conversation}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
   Returns whether the given user participates in the conversation.
   """
   @spec member?(Ecto.UUID.t(), Ecto.UUID.t()) :: boolean()

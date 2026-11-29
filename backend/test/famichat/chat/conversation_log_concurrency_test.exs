@@ -10,13 +10,13 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
   """
   use ExUnit.Case, async: false
 
+  import Ecto.Query
+
   alias Ecto.Adapters.SQL.Sandbox
   alias Famichat.Accounts.{Community, User, UserDevice}
   alias Famichat.Chat.{Conversation, Family}
   alias Famichat.ChatFixtures
   alias Famichat.Repo
-
-  import Ecto.Query
 
   @stale "MLS01"
 

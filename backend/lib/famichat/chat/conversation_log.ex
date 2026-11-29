@@ -284,17 +284,8 @@ defmodule Famichat.Chat.ConversationLog do
     if Roster.enrolled?(device), do: :ok, else: {:error, :device_not_enrolled}
   end
 
-  defp member_conversation(conversation_id, user_id) do
-    with {:ok, _uuid} <- Ecto.UUID.cast(conversation_id),
-         %Conversation{} = conversation <-
-           Repo.get(Conversation, conversation_id),
-         :ok <-
-           ConversationAccess.authorize(conversation, user_id, :send_message) do
-      {:ok, conversation}
-    else
-      _ -> {:error, :not_found}
-    end
-  end
+  defp member_conversation(conversation_id, user_id),
+    do: ConversationAccess.fetch_for_member(conversation_id, user_id)
 
   # The clear MLS header must agree with the request. The MLS group id of a
   # conversation is the 16 bytes of its id. A commit is a PublicMessage that a
@@ -384,13 +375,18 @@ defmodule Famichat.Chat.ConversationLog do
         {:error, {:invalid, :welcome_device_ids, :missing}}
 
       {_welcome, _added} ->
-        with {:ok, welcome} <- bytes(entry, :welcome, :welcome) do
-          case MlsHeader.wire_format(welcome) do
-            {:ok, :welcome} -> {:ok, welcome}
-            {:ok, _other} -> {:error, {:invalid, :welcome, :wrong_kind}}
-            {:error, reason} -> {:error, {:invalid, :welcome, reason}}
-          end
+        with {:ok, welcome} <- bytes(entry, :welcome, :welcome),
+             :ok <- welcome_wire_format(welcome) do
+          {:ok, welcome}
         end
+    end
+  end
+
+  defp welcome_wire_format(welcome) do
+    case MlsHeader.wire_format(welcome) do
+      {:ok, :welcome} -> :ok
+      {:ok, _other} -> {:error, {:invalid, :welcome, :wrong_kind}}
+      {:error, reason} -> {:error, {:invalid, :welcome, reason}}
     end
   end
 
