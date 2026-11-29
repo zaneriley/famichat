@@ -62,8 +62,27 @@ defmodule FamichatWeb.HomeLiveTest do
     end
 
     test "redirects to login when an invalid token is provided", %{conn: conn} do
+      conn =
+        conn
+        |> Plug.Test.init_test_session(%{})
+        |> Plug.Conn.put_session(SessionKeys.access_token(), "invalid-token")
+
+      assert {:error, {:live_redirect, %{to: "/en/login"}}} = live(conn, "/en")
+    end
+
+    test "a valid access token in the query string does not authenticate", %{
+      conn: conn
+    } do
+      {auth_conn, _user, session} = authenticated_conn(conn)
+
+      # The token is genuinely valid: the same token in the session mounts.
+      assert {:ok, _view, _html} = live(auth_conn, "/en")
+
+      assert {:ok, _claims} = Sessions.verify_access_token(session.access_token)
+
+      # Without a session, the same token in the URL must be ignored.
       assert {:error, {:live_redirect, %{to: "/en/login"}}} =
-               live(conn, "/en?token=invalid-token")
+               live(conn, "/en?token=#{session.access_token}")
     end
 
     @tag known_failure:

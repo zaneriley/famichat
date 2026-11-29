@@ -17,7 +17,10 @@ defmodule FamichatWeb.HomeLive do
 
   @impl true
   def mount(params, session, socket) do
-    token = session["access_token"] || params["token"]
+    # The access token is read from the server-side session only. It must
+    # never be accepted from the query string: URLs end up in browser history,
+    # proxy logs and Referer headers.
+    token = session["access_token"]
     candidate_family_id = params["switch_family"] || session["active_family_id"]
 
     with {:ok, {user_id, device_id}} <- ensure_token_valid(token),
