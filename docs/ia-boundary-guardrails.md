@@ -85,10 +85,10 @@ Current check scope (active docs):
 3. `docs/ia-boundary-guardrails.md`
 4. `docs/NOW.md`
 5. `docs/BACKLOG.md`
-6. `docs/E2EE_INTEGRATION.md`
-7. `docs/decisions/012-spa-wasm-client-architecture.md`
-8. `docs/brand-positioning.md`
-9. `docs/DECISIONS.md`
+6. `docs/brand-positioning.md`
+7. `docs/DECISIONS.md`
+
+Note (2026-11-29): `docs/E2EE_INTEGRATION.md` is removed and ADR 012 is superseded by [ADR 013](decisions/013-server-is-an-mls-delivery-service.md). The `docs:boundary-check` script in `backend/run` still lists both files and must be updated.
 
 ## Deferred Terms (do not introduce in code or product copy)
 

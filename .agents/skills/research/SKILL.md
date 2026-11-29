@@ -54,7 +54,7 @@ Update manifest status to `complete` (or `partial` if agents failed) after all a
 Every research agent reads these files. Always. All of them:
 
 1. `docs/brand-positioning.md`
-2. `docs/E2EE_INTEGRATION.md`
+2. `docs/decisions/013-server-is-an-mls-delivery-service.md`
 3. `docs/ia-boundary-guardrails.md`
 4. `docs/ia-lexicon.md`
 5. `docs/NOW.md`

@@ -32,7 +32,7 @@ Read the consensus document fully. Then read ALL canonical docs fully:
 1. `docs/ia-lexicon.md`
 2. `docs/ia-boundary-guardrails.md`
 3. `docs/SPEC.md`
-4. `docs/E2EE_INTEGRATION.md`
+4. `docs/decisions/013-server-is-an-mls-delivery-service.md`
 5. `docs/NOW.md`
 6. `docs/BACKLOG.md`
 7. `docs/BACKLOG-ARCHIVE.md` (for dedup — completed/cut items live here)
@@ -54,7 +54,7 @@ Routing:
   ia-lexicon.md        → no changes
   ia-boundary-guardrails.md → no changes (already updated)
   SPEC.md              → add /families/new as entry point
-  E2EE_INTEGRATION.md  → no changes
+  decisions/013-...md  → no changes
   NOW.md               → update dogfood blocker table
   BACKLOG.md           → add 5 items (3 P0, 2 P1), 2 cuts
   brand-positioning.md → no changes
@@ -115,7 +115,7 @@ Edit docs in this order (dependencies flow downward):
 1. `docs/ia-lexicon.md` — new terms must be canonical first
 2. `docs/ia-boundary-guardrails.md` — governance for new terms
 3. `docs/SPEC.md` — design-level changes
-4. `docs/E2EE_INTEGRATION.md` — security posture (rarely changed)
+4. `docs/decisions/013-server-is-an-mls-delivery-service.md` — security posture (rarely changed; a new decision gets a new ADR)
 5. `docs/NOW.md` — current state, references SPEC and BACKLOG
 6. `docs/BACKLOG.md` — implementation items, references everything above
 7. `docs/DECISIONS.md` — cut items and resolved decisions go here

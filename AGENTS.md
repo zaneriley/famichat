@@ -104,7 +104,7 @@ These docs form the project's constraint system. Agents must read them before ma
 | `docs/BACKLOG.md` | Tracked issues, priorities, what's deferred/cut | Before flagging new issues |
 | `docs/ia-lexicon.md` | Canonical naming | Before naming anything |
 | `docs/ia-boundary-guardrails.md` | Module ownership, context boundaries | Before writing cross-module code |
-| `docs/E2EE_INTEGRATION.md` | Encryption architecture, trust model | Before touching crypto, MLS, or security |
+| `docs/decisions/013-server-is-an-mls-delivery-service.md` | Encryption architecture, trust model, the four phases | Before touching crypto, MLS, or security |
 | `docs/brand-positioning.md` | Copy, tone, user-facing language | Before writing any UI text |
 
 ---

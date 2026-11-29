@@ -1,8 +1,11 @@
 # ADR 012: SPA + WASM Client Architecture
 
 **Date**: 2026-03-01
-**Status**: Accepted — WASM spike passed GO (2026-03-01); S7/M3 pending physical iOS device confirmation before L3
+**Status**: Deprecated and superseded
+**Superseded By**: [ADR 013](013-server-is-an-mls-delivery-service.md) (2026-11-29)
 **Supersedes**: ADR 011 (Frontend and Client Platform Strategy)
+
+> **Do not build from this record.** The Svelte single-page application plan is dropped. No Svelte code exists and none will be written. The server-side NIF this record refers to is deleted. This record is kept for history only. Read [ADR 013](013-server-is-an-mls-delivery-service.md).
 
 ---
 
