@@ -27,6 +27,7 @@ defmodule Famichat.Auth.Sessions do
   alias Famichat.Auth.Tokens.IssuedToken
   alias Famichat.Auth.Sessions.DeviceStore
   alias Famichat.Auth.Sessions.RefreshRotation
+  alias Famichat.Auth.Sessions.SessionBinding
   alias Famichat.Auth.RateLimit
   alias Famichat.Chat
   alias Famichat.Repo
@@ -38,6 +39,19 @@ defmodule Famichat.Auth.Sessions do
   @client_revocation_reason "auth_device_revoked"
   @user_revocation_reason "auth_user_revoked"
 
+  @doc """
+  Starts a session on the device named by `device_info.id`.
+
+  The caller chooses the device id, so this is for server-side callers only
+  (seed tasks, QA tools, tests). A sign-in over HTTP must go through
+  `start_session_for_browser/4`, which never takes a device id from the
+  client.
+
+  Starting a session on a device ends any earlier session on it: the earlier
+  access and refresh tokens stop working. A revoked device cannot start a
+  session (`{:error, :device_revoked}`), and a device id that belongs to
+  another user is refused (`{:error, :device_owner_mismatch}`).
+  """
   @spec start_session(User.t(), map(), keyword()) ::
           {:ok, map()} | {:error, term()}
   def start_session(%User{} = user, device_info, opts \\ []) do
@@ -78,6 +92,106 @@ defmodule Famichat.Auth.Sessions do
     do_start_session(user, Map.new(device_info), opts)
   end
 
+  @doc """
+  Starts a session for a sign-in from a browser.
+
+  `remembered_device_id` is the device id this browser holds for this user
+  (from the signed device cookie), or `nil`. It is reused when that device
+  exists, belongs to `user`, and is not revoked. In every other case a new
+  device id is minted. A revoked device id is never reused. Any `:id` in
+  `device_info` is ignored.
+  """
+  @spec start_session_for_browser(User.t(), String.t() | nil, map(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def start_session_for_browser(
+        %User{} = user,
+        remembered_device_id,
+        device_info,
+        opts \\ []
+      )
+      when is_map(device_info) do
+    device_info = Map.drop(device_info, [:id, "id"])
+
+    device_id =
+      if reusable_device?(user.id, remembered_device_id) do
+        remembered_device_id
+      else
+        Ecto.UUID.generate()
+      end
+
+    case start_session(user, Map.put(device_info, :id, device_id), opts) do
+      # The device was revoked between the check and the write.
+      {:error, :device_revoked} ->
+        start_session(
+          user,
+          Map.put(device_info, :id, Ecto.UUID.generate()),
+          opts
+        )
+
+      result ->
+        result
+    end
+  end
+
+  defp reusable_device?(user_id, device_id) when is_binary(device_id) do
+    case DeviceStore.fetch(device_id) do
+      {:ok, %UserDevice{user_id: ^user_id, revoked_at: nil}} -> true
+      _ -> false
+    end
+  end
+
+  defp reusable_device?(_user_id, _device_id), do: false
+
+  @doc """
+  Ends the session on a device and keeps the device.
+
+  The access token, the refresh token and any channel token of the session
+  stop working. The device row stays active, so the next sign-in from the
+  same browser gets the same device id. Use `revoke_device/2` to remove a
+  device.
+  """
+  @spec end_session(Ecto.UUID.t(), String.t()) ::
+          {:ok, :ended} | {:error, :not_found}
+  def end_session(user_id, device_id)
+      when is_binary(user_id) and is_binary(device_id) do
+    case DeviceStore.fetch(device_id) do
+      {:ok, %UserDevice{user_id: ^user_id} = device} ->
+        do_end_session(device)
+
+      _ ->
+        {:error, :not_found}
+    end
+  end
+
+  def end_session(_user_id, _device_id), do: {:error, :not_found}
+
+  @doc """
+  Ends the session on a device for a caller that holds the current refresh
+  token of that session. This lets a sign-out work after the access token
+  has expired. A token that does not match changes nothing.
+  """
+  @spec end_session_with_refresh_token(String.t(), String.t()) ::
+          {:ok, :ended} | {:error, :not_found}
+  def end_session_with_refresh_token(device_id, raw_refresh)
+      when is_binary(device_id) and is_binary(raw_refresh) do
+    with {:ok, %UserDevice{refresh_token_hash: current} = device}
+         when is_binary(current) <- DeviceStore.fetch(device_id),
+         true <- Plug.Crypto.secure_compare(current, Tokens.hash(raw_refresh)) do
+      do_end_session(device)
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  def end_session_with_refresh_token(_device_id, _raw_refresh),
+    do: {:error, :not_found}
+
+  defp do_end_session(%UserDevice{} = device) do
+    {:ok, _device} = DeviceStore.end_session(device)
+    telemetry(:end, %{user_id: device.user_id, device_id: device.device_id})
+    {:ok, :ended}
+  end
+
   defp open_session(user, device_info, should_remember?) do
     with {:ok, normalized} <- DeviceStore.normalize_info(device_info),
          {:ok, device} <-
@@ -114,6 +228,7 @@ defmodule Famichat.Auth.Sessions do
         with :ok <- rate_limit_refresh(device_id),
              {:ok, device} <- DeviceStore.fetch(device_id),
              :ok <- ensure_not_revoked(device),
+             :ok <- ensure_session_active(device),
              :ok <- ensure_trust_active(device, []),
              result <-
                RefreshRotation.verify_and_rotate(
@@ -184,6 +299,7 @@ defmodule Famichat.Auth.Sessions do
     with {:ok, payload} <- Tokens.verify(@access_kind, token),
          {:ok, device} <- DeviceStore.fetch(payload["device_id"]),
          :ok <- ensure_device_matches(device, payload["user_id"]),
+         :ok <- ensure_session_bound(device, payload["sid"]),
          :ok <- ensure_trust_active(device, allow_nil: true) do
       {:ok, %{user_id: device.user_id, device_id: device.device_id}}
     else
@@ -201,11 +317,15 @@ defmodule Famichat.Auth.Sessions do
           {:ok, String.t()} | {:error, term()}
   def issue_channel_token(user_id, device_id, socket_id)
       when is_binary(user_id) and is_binary(device_id) and is_binary(socket_id) do
-    with :ok <- device_access_state(user_id, device_id) do
+    with :ok <- device_access_state(user_id, device_id),
+         {:ok, %UserDevice{refresh_token_hash: session_hash}} <-
+           DeviceStore.fetch(device_id),
+         :ok <- ensure_session_active(session_hash) do
       payload = %{
         "user_id" => user_id,
         "device_id" => device_id,
-        "socket_id" => socket_id
+        "socket_id" => socket_id,
+        "sid" => SessionBinding.from_refresh_hash(session_hash)
       }
 
       case Tokens.issue(@channel_bootstrap_kind, payload) do
@@ -227,6 +347,7 @@ defmodule Famichat.Auth.Sessions do
     with {:ok, payload} <- Tokens.verify(@channel_bootstrap_kind, token),
          {:ok, device} <- DeviceStore.fetch(payload["device_id"]),
          :ok <- ensure_device_matches(device, payload["user_id"]),
+         :ok <- ensure_session_bound(device, payload["sid"]),
          :ok <- ensure_trust_active(device, allow_nil: true) do
       {:ok, %{user_id: device.user_id, device_id: device.device_id}}
     end
@@ -245,6 +366,7 @@ defmodule Famichat.Auth.Sessions do
     with {:ok, device} <- DeviceStore.fetch(device_id),
          :ok <- ensure_device_owner(device, user_id),
          :ok <- ensure_not_revoked(device),
+         :ok <- ensure_session_active(device),
          :ok <- ensure_trust_active(device, allow_nil: true) do
       :ok
     else
@@ -303,7 +425,14 @@ defmodule Famichat.Auth.Sessions do
       })
       |> Repo.update()
 
-    access_payload = %{"user_id" => user.id, "device_id" => device.device_id}
+    # "sid" binds the access token to this session of the device. Ending the
+    # session clears the refresh hash, so the token stops verifying even
+    # though the device row stays active.
+    access_payload = %{
+      "user_id" => user.id,
+      "device_id" => device.device_id,
+      "sid" => SessionBinding.from_refresh_hash(refresh_hash)
+    }
 
     {:ok, %IssuedToken{raw: access}} =
       Tokens.issue(@access_kind, access_payload)
@@ -320,6 +449,29 @@ defmodule Famichat.Auth.Sessions do
 
   defp ensure_not_revoked(%UserDevice{revoked_at: nil}), do: :ok
   defp ensure_not_revoked(_), do: {:error, :revoked}
+
+  # A device with no refresh hash has no session: the person signed out, or
+  # no session was ever started on it.
+  defp ensure_session_active(%UserDevice{refresh_token_hash: hash}),
+    do: ensure_session_active(hash)
+
+  defp ensure_session_active(hash) when is_binary(hash), do: :ok
+  defp ensure_session_active(_), do: {:error, :session_ended}
+
+  # A token is bound to the session that issued it. The previous refresh
+  # hash is accepted too, so an access token survives one refresh rotation
+  # until its own short lifetime ends.
+  defp ensure_session_bound(%UserDevice{} = device, sid) when is_binary(sid) do
+    bound? =
+      Enum.any?(
+        [device.refresh_token_hash, device.previous_token_hash],
+        &SessionBinding.matches?(&1, sid)
+      )
+
+    if bound?, do: :ok, else: {:error, :invalid}
+  end
+
+  defp ensure_session_bound(_device, _sid), do: {:error, :invalid}
 
   defp ensure_trust_active(%UserDevice{trusted_until: nil}, opts) do
     if Keyword.get(opts, :allow_nil, false) do

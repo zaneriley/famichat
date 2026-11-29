@@ -3,6 +3,7 @@ defmodule Famichat.Auth.Sessions.DeviceBindingTest do
 
   import Ecto.Query
 
+  alias Famichat.Accounts.UserDevice
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.ConversationSecurityRevocation
   alias Famichat.ChatFixtures
@@ -30,10 +31,16 @@ defmodule Famichat.Auth.Sessions.DeviceBindingTest do
     session2 = start_session(user, "binding-device-2")
     tampered_token = tamper(session2.refresh_token)
 
-    assert {:error, :revoked} =
+    # A value that is not a token of this session changes nothing: the
+    # device is not revoked and the real token still works.
+    assert {:error, :invalid} =
              Sessions.refresh_session(session2.device_id, tampered_token)
 
-    assert {:error, :revoked} =
+    assert is_nil(
+             Repo.get_by!(UserDevice, device_id: session2.device_id).revoked_at
+           )
+
+    assert {:ok, _tokens} =
              Sessions.refresh_session(
                session2.device_id,
                session2.refresh_token

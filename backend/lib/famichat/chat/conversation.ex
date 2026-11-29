@@ -34,6 +34,7 @@ defmodule Famichat.Chat.Conversation do
           messages: [Famichat.Chat.Message.t()] | nil,
           explicit_users: [Famichat.Accounts.User.t()] | nil,
           hidden_by_users: [Ecto.UUID.t()],
+          security_epoch: pos_integer() | nil,
           inserted_at: DateTime.t(),
           updated_at: DateTime.t()
         }
@@ -57,6 +58,11 @@ defmodule Famichat.Chat.Conversation do
 
     # For tracking users who have hidden the conversation (soft delete)
     field :hidden_by_users, {:array, :binary_id}, default: []
+
+    # The epoch the next commit must name. Null: the conversation has no MLS
+    # group yet and is a plain text conversation. Read only: the database
+    # trigger `messages_accept_log_entry` is the one writer.
+    field :security_epoch, :integer
 
     has_many :messages, Famichat.Chat.Message, foreign_key: :conversation_id
 

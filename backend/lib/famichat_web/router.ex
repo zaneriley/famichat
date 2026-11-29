@@ -111,6 +111,13 @@ defmodule FamichatWeb.Router do
     post "/conversations", ConversationController, :create
     get "/conversations/:id/messages", ChatReadController, :index_messages
     post "/conversations/:id/messages", ChatWriteController, :create_message
+
+    # MLS delivery service (ADR 013): KeyPackages, the roster and Welcomes.
+    get "/me/key_packages", KeyPackageController, :show
+    post "/me/key_packages", KeyPackageController, :create
+    post "/conversations/:id/key_packages/claim", KeyPackageController, :claim
+    get "/conversations/:id/roster", ConversationLogController, :roster
+    get "/conversations/:id/welcomes", ConversationLogController, :welcomes
   end
 
   # Enables LiveDashboard only for development.
