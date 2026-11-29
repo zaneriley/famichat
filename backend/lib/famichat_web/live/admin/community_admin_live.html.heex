@@ -5,40 +5,39 @@
         <span
           class="animate-spin inline-block w-6 h-6 border-2 border-current border-t-transparent rounded-full"
           aria-hidden="true"
-        >
-        </span>
+        ></span>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext("Loading...") %>
+          {gettext("Loading...")}
         </.typography>
       </div>
     <% :unauthorized -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Not authorized") %>
+          {gettext("Not authorized")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= error_message(@error) %>
+          {error_message(@error)}
         </.typography>
         <a
           href={locale_path(assigns, "/login")}
           class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
         >
           <.typography tag="span" size="md" color="deemphasized">
-            <%= gettext("Sign in") %>
+            {gettext("Sign in")}
           </.typography>
         </a>
       </div>
     <% :dashboard -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Your families") %>
+          {gettext("Your families")}
         </.typography>
       </div>
 
       <%= if @error do %>
         <div role="alert">
           <.typography tag="p" size="2xs" color="callout">
-            <%= error_message(@error) %>
+            {error_message(@error)}
           </.typography>
         </div>
       <% end %>
@@ -46,7 +45,7 @@
       <div class="flex flex-col gap-md">
         <%= if Enum.empty?(@families) do %>
           <.typography tag="p" size="md" color="deemphasized">
-            <%= gettext("No families yet.") %>
+            {gettext("No families yet.")}
           </.typography>
         <% else %>
           <div class="flex flex-col gap-sm">
@@ -54,15 +53,15 @@
               <div class="flex items-center justify-between p-md border border-current/10 rounded-lg">
                 <div class="flex flex-col gap-2xs">
                   <.typography tag="p" size="md" color="main">
-                    <%= family.name %>
+                    {family.name}
                   </.typography>
                   <.typography tag="p" size="2xs" color="deemphasized">
-                    <%= ngettext(
+                    {ngettext(
                       "%{count} member",
                       "%{count} members",
                       family.member_count,
                       count: family.member_count
-                    ) %>
+                    )}
                   </.typography>
                 </div>
                 <%= if family.member_count == 0 do %>
@@ -73,7 +72,7 @@
                     class="ac-secondary-button px-md py-2xs rounded-full"
                   >
                     <.typography tag="span" size="2xs" color="deemphasized">
-                      <%= gettext("Resend setup link") %>
+                      {gettext("Resend setup link")}
                     </.typography>
                   </button>
                 <% end %>
@@ -88,26 +87,26 @@
           class="ac-primary-button w-full"
         >
           <.typography tag="span" size="md" color="main">
-            <%= gettext("Add a family") %>
+            {gettext("Add a family")}
           </.typography>
         </button>
       </div>
     <% :create_family -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Set up a new family space") %>
+          {gettext("Set up a new family space")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Give this space a name. You'll get a setup link to share with the person who will run it."
-          ) %>
+          )}
         </.typography>
       </div>
 
       <form phx-submit="generate_setup_link" class="flex flex-col gap-md">
         <div class="flex flex-col gap-2xs">
           <label for="family_name" class="sr-only">
-            <%= gettext("Family name") %>
+            {gettext("Family name")}
           </label>
           <input
             id="family_name"
@@ -124,7 +123,7 @@
           <%= if @error do %>
             <div role="alert">
               <.typography tag="p" size="2xs" color="callout">
-                <%= error_message(@error) %>
+                {error_message(@error)}
               </.typography>
             </div>
           <% end %>
@@ -132,7 +131,7 @@
 
         <button type="submit" class="ac-primary-button w-full">
           <.typography tag="span" size="md" color="main">
-            <%= gettext("Generate setup link") %>
+            {gettext("Generate setup link")}
           </.typography>
         </button>
 
@@ -142,20 +141,20 @@
           class="ac-secondary-button w-full"
         >
           <.typography tag="span" size="md" color="deemphasized">
-            <%= gettext("Cancel") %>
+            {gettext("Cancel")}
           </.typography>
         </button>
       </form>
     <% :show_setup_link -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Setup link ready") %>
+          {gettext("Setup link ready")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Share this link with the person who will manage the %{family_name} space. It expires in 3 days.",
             family_name: @created_family.name
-          ) %>
+          )}
         </.typography>
 
         <div class="flex flex-col gap-2xs">
@@ -175,7 +174,7 @@
             class="ac-secondary-button w-full"
           >
             <.typography tag="span" size="md" color="deemphasized">
-              <%= if @copied, do: gettext("Copied!"), else: gettext("Copy link") %>
+              {if @copied, do: gettext("Copied!"), else: gettext("Copy link")}
             </.typography>
           </button>
         </div>
@@ -186,7 +185,7 @@
           class="ac-secondary-button w-full"
         >
           <.typography tag="span" size="md" color="deemphasized">
-            <%= gettext("Back to families") %>
+            {gettext("Back to families")}
           </.typography>
         </button>
       </div>

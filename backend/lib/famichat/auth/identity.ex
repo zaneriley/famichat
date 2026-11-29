@@ -140,7 +140,6 @@ defmodule Famichat.Auth.Identity do
     case fetch_user_by_username(identifier) do
       {:ok, user} -> {:ok, user}
       {:error, :user_not_found} -> fetch_user_by_email(identifier)
-      other -> other
     end
   end
 

@@ -377,15 +377,6 @@ defmodule FamichatWeb.HomeLive do
                  device: target
                )
            )}
-
-        {:error, reason} ->
-          {:noreply,
-           assign(socket,
-             error_message:
-               gettext("Device revoke failed: %{reason}",
-                 reason: inspect(reason)
-               )
-           )}
       end
     end
   end

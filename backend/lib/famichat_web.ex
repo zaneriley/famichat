@@ -53,7 +53,7 @@ defmodule FamichatWeb do
   def channel do
     quote do
       use Phoenix.Channel
-      import FamichatWeb.Gettext
+      use Gettext, backend: FamichatWeb.Gettext
     end
   end
 
@@ -64,7 +64,7 @@ defmodule FamichatWeb do
         layouts: [html: FamichatWeb.Layouts]
 
       import Plug.Conn
-      import FamichatWeb.Gettext
+      use Gettext, backend: FamichatWeb.Gettext
       import FamichatWeb.AppName
 
       unquote(verified_routes())
@@ -108,7 +108,7 @@ defmodule FamichatWeb do
       import Phoenix.HTML
       # Core UI components and translation
       import FamichatWeb.CoreComponents
-      import FamichatWeb.Gettext
+      use Gettext, backend: FamichatWeb.Gettext
       import FamichatWeb.Components.Typography
       import FamichatWeb.AppName
 

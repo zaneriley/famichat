@@ -194,18 +194,6 @@ defmodule Mix.Tasks.Famichat.BackfillSnapshotMacs do
     end
   end
 
-  defp compute_mac(conversation_id, payload, _hmac_key) do
-    {:error, :invalid_state,
-     %{
-       reason: :state_not_a_map,
-       conversation_id: conversation_id,
-       state_type:
-         payload
-         |> Map.get(:state)
-         |> then(&if(is_nil(&1), do: nil, else: :unknown))
-     }}
-  end
-
   # Write only the snapshot_mac column; use a lock-version guard to avoid
   # racing with concurrent state transitions.
   defp write_mac(conversation_id, mac, lock_version) do

@@ -23,8 +23,11 @@ defmodule FamichatWeb.Router do
     plug :put_root_layout, {FamichatWeb.Layouts, :root}
     plug :protect_from_forgery
 
+    # Phoenix 1.8 no longer sets x-frame-options by default. Keep it for
+    # older browsers that ignore CSP frame-ancestors (same value as Phoenix 1.7).
     plug :put_secure_browser_headers, %{
-      "strict-transport-security" => "max-age=63072000; includeSubDomains"
+      "strict-transport-security" => "max-age=63072000; includeSubDomains",
+      "x-frame-options" => "SAMEORIGIN"
     }
 
     plug CSPHeader

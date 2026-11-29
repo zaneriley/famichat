@@ -32,7 +32,7 @@ defmodule FamichatWeb.LiveHelpers do
 
   import Phoenix.Component
   import FamichatWeb.AppName, only: [app_name: 0]
-  import FamichatWeb.Gettext
+  use Gettext, backend: FamichatWeb.Gettext
   alias Famichat.Auth.Identity
 
   require Logger

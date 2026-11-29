@@ -465,11 +465,6 @@ defmodule FamichatWeb.MessageChannel do
     end
   end
 
-  defp message_send_error(
-         {:mls_encryption_failed, :recovery_required, _details}
-       ),
-       do: "recovery_required"
-
   defp message_send_error({:mls_encryption_failed, code, _details})
        when is_atom(code),
        do: reason_to_string(code)
@@ -769,17 +764,21 @@ defmodule FamichatWeb.MessageChannel do
 
   defp mls_error_reason(_details), do: "unspecified"
 
-  defp public_join_reason(:invalid_conversation_id), do: :not_found
+  # Join failures that must not reveal whether a conversation exists are
+  # collapsed to :not_found. Kept as a lookup table (not function clauses) so
+  # the mapping stays in place even for reasons the current join path cannot
+  # produce yet.
+  @public_join_reasons %{
+    invalid_conversation_id: :not_found,
+    conversation_not_found: :not_found,
+    invalid_conversation_type: :not_found,
+    unauthorized: :not_found,
+    user_not_found: :not_found,
+    wrong_family: :not_found
+  }
 
-  defp public_join_reason(:conversation_not_found), do: :not_found
-  defp public_join_reason(:invalid_conversation_type), do: :not_found
-  defp public_join_reason(:unauthorized), do: :not_found
-  defp public_join_reason(:user_not_found), do: :not_found
-  defp public_join_reason(:wrong_family), do: :not_found
-  defp public_join_reason(:revoked), do: :revoked
-  defp public_join_reason(:trust_required), do: :trust_required
-  defp public_join_reason(:trust_expired), do: :trust_expired
-  defp public_join_reason(reason), do: reason
+  defp public_join_reason(reason),
+    do: Map.get(@public_join_reasons, reason, reason)
 
   defp topic_context(%{
          topic: "message:self:" <> topic_user_id,

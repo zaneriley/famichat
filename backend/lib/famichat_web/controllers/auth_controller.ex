@@ -720,13 +720,6 @@ defmodule FamichatWeb.AuthController do
 
       {:error, :no_family} ->
         conn
-
-      {:error, reason} ->
-        Logger.warning(
-          "[AuthController] FamilyContext.resolve failed for user #{user.id}: #{inspect(reason)}"
-        )
-
-        conn
     end
   end
 

@@ -158,9 +158,6 @@ defmodule Famichat.Auth.Tokens do
            expires_at:
              DateTime.add(issued_at, Keyword.fetch!(opts, :ttl), :second)
          }}
-
-      other ->
-        other
     end
   end
 

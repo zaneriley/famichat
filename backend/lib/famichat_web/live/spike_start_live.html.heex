@@ -24,14 +24,16 @@
       <%= for actor <- @actors do %>
         <div class="rounded-md border border-[var(--color-brown-200)] bg-white p-3">
           <p class="text-sm font-semibold text-[var(--text-base)]">
-            <%= actor.label %>
+            {actor.label}
           </p>
           <p class="mt-1 text-xs text-[var(--text-muted)]">
-            user=<span class="font-mono"><%= actor.user %></span> · device=<span class="font-mono"><%= actor.device %></span> · device_id=<span class="font-mono"><%= actor.device_id %></span>
+            user=<span class="font-mono">{actor.user}</span>
+            · device=<span class="font-mono">{actor.device}</span>
+            · device_id=<span class="font-mono">{actor.device_id}</span>
           </p>
           <p class="mt-2 break-all text-xs">
             <a href={actor.path} class="font-mono underline">
-              <%= actor.path %>
+              {actor.path}
             </a>
           </p>
         </div>

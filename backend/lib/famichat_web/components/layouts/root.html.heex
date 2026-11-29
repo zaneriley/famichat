@@ -5,7 +5,7 @@
 >
   <head>
     <.live_title>
-      <%= assigns[:page_title] || app_name() %>
+      {assigns[:page_title] || app_name()}
     </.live_title>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -23,7 +23,7 @@
       </style>
     </noscript>
     <!-- href langs -->
-    <%= hreflang_tags(@conn) %>
+    {hreflang_tags(@conn)}
     <!-- Favicon and touch icons -->
     <link
       rel="apple-touch-icon"
@@ -71,9 +71,9 @@
 
   <body class="min-h-screen flex flex-col text-md bg-gradient">
     <a href="#main-content" class="sr-only" tabindex="0">
-      <%= gettext("Skip to main content") %>
+      {gettext("Skip to main content")}
     </a>
-    <%= @inner_content %>
+    {@inner_content}
     <footer role="contentinfo"></footer>
   </body>
 </html>
