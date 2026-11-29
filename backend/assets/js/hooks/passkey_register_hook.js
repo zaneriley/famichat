@@ -35,7 +35,13 @@
  * State is preserved on recoverable errors (NotAllowedError, AbortError, network).
  */
 
-import { bufferToBase64url, base64urlToBuffer, getCsrfToken, friendlyWebAuthnError, withWebAuthnTimeout } from "./webauthn_helpers.js";
+import {
+  base64urlToBuffer,
+  bufferToBase64url,
+  friendlyWebAuthnError,
+  getCsrfToken,
+  withWebAuthnTimeout,
+} from "./webauthn_helpers.js";
 
 // ── Debug configuration ────────────────────────────────────────────────────────
 
@@ -100,7 +106,10 @@ const PasskeyRegisterHook = {
     }
 
     if (!registrationToken) {
-      DEBUG && console.error("[PasskeyRegister] Missing registration_token on element");
+      DEBUG &&
+        console.error(
+          "[PasskeyRegister] Missing registration_token on element",
+        );
       this.pushEvent("register-error", {
         code: "missing_registration_token",
         message: this._friendlyServerError("missing_registration_token"),
@@ -126,7 +135,9 @@ const PasskeyRegisterHook = {
     //   3. No cache → full flow
     // -------------------------------------------------------------------------
     const now = new Date();
-    const handleExpiry = this._challengeExpiresAt ? new Date(this._challengeExpiresAt) : null;
+    const handleExpiry = this._challengeExpiresAt
+      ? new Date(this._challengeExpiresAt)
+      : null;
     const hasFreshHandle =
       this._challengeHandle &&
       this._cachedPublicKey &&
@@ -142,7 +153,10 @@ const PasskeyRegisterHook = {
         // Fast path: reuse cached challenge_handle and decoded public key options.
         // Skips Steps 1 and 2 entirely — the invite token is not re-consumed.
         // -----------------------------------------------------------------------
-        DEBUG && console.log("[PasskeyRegister] Reusing cached challenge_handle, skipping Steps 1+2");
+        DEBUG &&
+          console.log(
+            "[PasskeyRegister] Reusing cached challenge_handle, skipping Steps 1+2",
+          );
         challengeHandle = this._challengeHandle;
         publicKeyOptions = this._cachedPublicKey;
       } else {
@@ -154,7 +168,10 @@ const PasskeyRegisterHook = {
         let passkeyRegisterToken;
 
         if (this._passkeyRegisterToken) {
-          DEBUG && console.log("[PasskeyRegister] Reusing cached passkey_register_token, skipping Step 1");
+          DEBUG &&
+            console.log(
+              "[PasskeyRegister] Reusing cached passkey_register_token, skipping Step 1",
+            );
           passkeyRegisterToken = this._passkeyRegisterToken;
         } else {
           const completeRes = await fetch("/api/v1/auth/invites/complete", {
@@ -173,7 +190,8 @@ const PasskeyRegisterHook = {
           if (!completeRes.ok) {
             const body = await completeRes.json().catch(() => ({}));
             const code = body?.error?.code || "invite_completion_failed";
-            DEBUG && console.error("[PasskeyRegister] complete_invite failed", code);
+            DEBUG &&
+              console.error("[PasskeyRegister] complete_invite failed", code);
             this.pushEvent("register-error", {
               code: code,
               message: this._friendlyServerError(code),
@@ -185,7 +203,10 @@ const PasskeyRegisterHook = {
           passkeyRegisterToken = completeData.passkey_register_token;
 
           if (!passkeyRegisterToken) {
-            DEBUG && console.error("[PasskeyRegister] No passkey_register_token in response");
+            DEBUG &&
+              console.error(
+                "[PasskeyRegister] No passkey_register_token in response",
+              );
             this.pushEvent("register-error", {
               code: "passkey_registration_failed",
               message: this._friendlyServerError("passkey_registration_failed"),
@@ -195,7 +216,9 @@ const PasskeyRegisterHook = {
 
           // Cache the token so subsequent retries skip Step 1.
           this._passkeyRegisterToken = passkeyRegisterToken;
-          this.pushEvent("step1-complete", { passkey_register_token: passkeyRegisterToken });
+          this.pushEvent("step1-complete", {
+            passkey_register_token: passkeyRegisterToken,
+          });
         }
 
         // -----------------------------------------------------------------------
@@ -217,7 +240,8 @@ const PasskeyRegisterHook = {
         if (!challengeRes.ok) {
           const body = await challengeRes.json().catch(() => ({}));
           const code = body?.error?.code || "challenge_failed";
-          DEBUG && console.error("[PasskeyRegister] challenge request failed", code);
+          DEBUG &&
+            console.error("[PasskeyRegister] challenge request failed", code);
           this.pushEvent("register-error", {
             code: code,
             message: this._friendlyServerError(code),
@@ -227,16 +251,19 @@ const PasskeyRegisterHook = {
 
         const challengeData = await challengeRes.json();
         challengeHandle = challengeData.challenge_handle;
-        publicKeyOptions = this.decodeCreationOptions(challengeData.public_key_options);
+        publicKeyOptions = this.decodeCreationOptions(
+          challengeData.public_key_options,
+        );
 
         // Cache challenge_handle, decoded options, and expiry so the next retry
         // can skip Steps 1 and 2 entirely.
         this._challengeHandle = challengeHandle;
         this._challengeExpiresAt = challengeData.expires_at || null;
         this._cachedPublicKey = publicKeyOptions;
-        DEBUG && console.log("[PasskeyRegister] Cached challenge_handle for retry", {
-          expiresAt: this._challengeExpiresAt,
-        });
+        DEBUG &&
+          console.log("[PasskeyRegister] Cached challenge_handle for retry", {
+            expiresAt: this._challengeExpiresAt,
+          });
       }
 
       // -----------------------------------------------------------------------
@@ -248,7 +275,11 @@ const PasskeyRegisterHook = {
           navigator.credentials.create({ publicKey: publicKeyOptions }),
         );
       } catch (err) {
-        DEBUG && console.error("[PasskeyRegister] navigator.credentials.create failed", err);
+        DEBUG &&
+          console.error(
+            "[PasskeyRegister] navigator.credentials.create failed",
+            err,
+          );
         const name = err?.name || "";
 
         if (name === "NotSupportedError") {
@@ -262,7 +293,10 @@ const PasskeyRegisterHook = {
           InvalidStateError: "already_registered",
         };
         const code = errorCodeMap[name] ?? "network";
-        this.pushEvent("register-error", { code: code, message: friendlyWebAuthnError(err) });
+        this.pushEvent("register-error", {
+          code: code,
+          message: friendlyWebAuthnError(err),
+        });
         return;
       }
 
@@ -276,13 +310,17 @@ const PasskeyRegisterHook = {
           "Content-Type": "application/json",
           "x-csrf-token": this._csrfToken,
         },
-        body: JSON.stringify({ ...this.encodeCredential(credential), challenge_handle: challengeHandle }),
+        body: JSON.stringify({
+          ...this.encodeCredential(credential),
+          challenge_handle: challengeHandle,
+        }),
       });
 
       if (!registerRes.ok) {
         const body = await registerRes.json().catch(() => ({}));
         const code = body?.error?.code || "passkey_registration_failed";
-        DEBUG && console.error("[PasskeyRegister] passkey register failed", code);
+        DEBUG &&
+          console.error("[PasskeyRegister] passkey register failed", code);
         this.pushEvent("register-error", {
           code: code,
           message: this._friendlyServerError(code),
@@ -297,7 +335,11 @@ const PasskeyRegisterHook = {
       this._clearRetryState();
       this.pushEvent("register-success", {});
     } catch (err) {
-      DEBUG && console.error("[PasskeyRegister] Unexpected error during registration", err);
+      DEBUG &&
+        console.error(
+          "[PasskeyRegister] Unexpected error during registration",
+          err,
+        );
       this.pushEvent("register-error", {
         code: "network",
         message: friendlyWebAuthnError(err),
@@ -317,11 +359,16 @@ const PasskeyRegisterHook = {
       invalid: "This invite link is not valid.",
       rate_limited: "Too many attempts. Wait a moment and try again.",
       invalid_challenge: "The setup session expired. Try reloading the page.",
-      passkey_registration_failed: "Something went wrong with passkey setup. Try again.",
-      missing_registration_token: "Session expired. Try starting the invite flow again.",
-      invite_completion_failed: "Something went wrong with registration. Try again.",
-      challenge_failed: "Something went wrong starting passkey setup. Try again.",
-      username_taken: "That name is already taken. Go back and choose a different one.",
+      passkey_registration_failed:
+        "Something went wrong with passkey setup. Try again.",
+      missing_registration_token:
+        "Session expired. Try starting the invite flow again.",
+      invite_completion_failed:
+        "Something went wrong with registration. Try again.",
+      challenge_failed:
+        "Something went wrong starting passkey setup. Try again.",
+      username_taken:
+        "That name is already taken. Go back and choose a different one.",
     };
     return map[code] || "Something went wrong. Try again.";
   },
@@ -367,7 +414,6 @@ const PasskeyRegisterHook = {
       attestation_object: bufferToBase64url(response.attestationObject),
     };
   },
-
 };
 
 export default PasskeyRegisterHook;

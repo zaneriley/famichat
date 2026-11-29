@@ -41,6 +41,6 @@ defmodule Famichat.Auth.Onboarding.InviteExpiryTest do
 
   @tag :pending
   test "cancellation prevents later acceptance" do
-    # TODO: implement once invite cancellation API is available.
+    # Pending: the invite cancellation API does not exist yet.
   end
 end

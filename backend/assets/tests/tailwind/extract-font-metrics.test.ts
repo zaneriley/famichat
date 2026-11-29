@@ -4,8 +4,8 @@ import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CSSParsingError,
-  type FontMetrics,
   extractFontMetrics,
+  type FontMetrics,
   generateFontMetricsJSON,
   getFontPathsFromCSS,
 } from "../../tailwind/extract-font-metrics";
@@ -281,7 +281,7 @@ describe("generateFontMetricsJSON", () => {
     const metrics = JSON.parse(data);
 
     for (const fontName in metrics) {
-      if (Object.prototype.hasOwnProperty.call(metrics, fontName)) {
+      if (Object.hasOwn(metrics, fontName)) {
         const fontMetrics = metrics[fontName];
         expect(fontMetrics.capHeight).toBeGreaterThan(0);
         expect(fontMetrics.capHeight).toBeLessThanOrEqual(1);

@@ -110,7 +110,7 @@ defmodule Famichat.Auth.Passkeys.RefactorGuardTest do
 
       opts = payload["public_key_options"]
       assert is_list(opts["allowCredentials"])
-      assert length(opts["allowCredentials"]) > 0
+      assert opts["allowCredentials"] != []
     end
 
     test "7. binary string → user-bound challenge", _ctx do

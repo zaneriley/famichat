@@ -209,7 +209,7 @@ defmodule Famichat.Chat.ConversationVisibilityServiceTest do
           preload: [:explicit_users]
         )
 
-      assert length(visible) > 0
+      assert visible != []
 
       # All conversations should have users preloaded
       Enum.each(visible, fn conversation ->

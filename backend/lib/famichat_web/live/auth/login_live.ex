@@ -66,22 +66,26 @@ defmodule FamichatWeb.AuthLive.LoginLive do
     {:noreply, assign(socket, loading: true, error: nil)}
   end
 
+  # Checked in order; the first substring found in the raw error wins.
+  @passkey_error_patterns [
+    {"NotAllowedError", :cancelled},
+    {"cancelled", :cancelled},
+    {"AbortError", :cancelled},
+    {"SecurityError", :security_error},
+    {"NotSupportedError", :not_supported},
+    {"InvalidStateError", :invalid_state},
+    {"invalid_credentials", :invalid_credentials},
+    {"invalid_challenge", :session_expired},
+    {"rate_limited", :rate_limited},
+    {"challenge_failed", :challenge_failed},
+    {"assert_failed", :assert_failed},
+    {"network", :network_error}
+  ]
+
   defp normalize_passkey_error(raw) when is_binary(raw) do
-    cond do
-      String.contains?(raw, "NotAllowedError") -> :cancelled
-      String.contains?(raw, "cancelled") -> :cancelled
-      String.contains?(raw, "AbortError") -> :cancelled
-      String.contains?(raw, "SecurityError") -> :security_error
-      String.contains?(raw, "NotSupportedError") -> :not_supported
-      String.contains?(raw, "InvalidStateError") -> :invalid_state
-      String.contains?(raw, "invalid_credentials") -> :invalid_credentials
-      String.contains?(raw, "invalid_challenge") -> :session_expired
-      String.contains?(raw, "rate_limited") -> :rate_limited
-      String.contains?(raw, "challenge_failed") -> :challenge_failed
-      String.contains?(raw, "assert_failed") -> :assert_failed
-      String.contains?(raw, "network") -> :network_error
-      true -> :unknown
-    end
+    Enum.find_value(@passkey_error_patterns, :unknown, fn {pattern, error} ->
+      if String.contains?(raw, pattern), do: error
+    end)
   end
 
   # User cancelled or timed out the biometric/passkey prompt

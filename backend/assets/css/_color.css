@@ -1,7 +1,7 @@
 :root {
   /* TYPE & LAYOUT */
   --fs-base: clamp(1.13rem, 0vi + 1.13rem, 1.13rem);
-  --grid-max-width: 1440px;
+  --grid-max-width: 90rem;
   --grid-gutter: 3rem;
   --grid-outer-margins: 0.5rem;
   --grid-columns: 12;
@@ -40,7 +40,7 @@
   --neutral-300: oklch(77.77% 0.0704 75.85deg);
 
   /* Gold Palette */
-  --ochre-0: oklch(77.77% 0.0704 75.85);
+  --ochre-0: oklch(77.77% 0.0704 75.85deg);
 
   /* SEMANTIC TOKENS */
   --text-color-main: var(--neutral-0);
@@ -74,7 +74,7 @@
   initial-value: oklch(25.26% 0.008 274.64deg);
 }
 
-/* Dark mode by default*/
+/* Dark mode by default */
 html,
 html[data-theme="dark"] {
   color-scheme: dark;
@@ -82,19 +82,21 @@ html[data-theme="dark"] {
 
 html[data-theme="light"] {
   color-scheme: light;
-  --color-grad-1: oklch(100% 0 0);
-  --color-grad-2: oklch(79.52% 0.1341 209.59);
-  --color-grad-3: oklch(63.36% 0.1372 226.77);
-  --color-grad-4: oklch(55.54% 0.244 265.91);
+
+  --color-grad-1: oklch(100% 0 0deg);
+  --color-grad-2: oklch(79.52% 0.1341 209.59deg);
+  --color-grad-3: oklch(63.36% 0.1372 226.77deg);
+  --color-grad-4: oklch(55.54% 0.244 265.91deg);
 }
 
 @media (prefers-color-scheme: light) {
   html:not([data-theme]) {
     color-scheme: light;
-    --color-grad-1: oklch(100% 0 0);
-    --color-grad-2: oklch(79.52% 0.1341 209.59);
-    --color-grad-3: oklch(63.36% 0.1572 226.77);
-    --color-grad-4: oklch(55.54% 0.244 265.91);
+
+    --color-grad-1: oklch(100% 0 0deg);
+    --color-grad-2: oklch(79.52% 0.1341 209.59deg);
+    --color-grad-3: oklch(63.36% 0.1572 226.77deg);
+    --color-grad-4: oklch(55.54% 0.244 265.91deg);
   }
 }
 
@@ -107,6 +109,9 @@ html[data-theme="light"] {
     var(--color-grad-4) 50%
   );
   background-attachment: fixed;
-  transition: --color-grad-1 5s, --color-grad-2 5s, --color-grad-3 5s,
+  transition:
+    --color-grad-1 5s,
+    --color-grad-2 5s,
+    --color-grad-3 5s,
     --color-grad-4 5s;
 }
