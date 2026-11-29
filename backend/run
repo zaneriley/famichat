@@ -3590,7 +3590,7 @@ function js:test:run {
 
 function js:test:browser {
   # Run JavaScript tests once without watch mode
-  _dc js vitest --workspace=vitest.workspace.ts
+  _dc js vitest --project e2e
 }
 
 function js:test:coverage {
