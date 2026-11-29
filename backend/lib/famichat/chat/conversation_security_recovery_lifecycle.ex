@@ -193,13 +193,8 @@ defmodule Famichat.Chat.ConversationSecurityRecoveryLifecycle do
         {:ok, nil}
 
       {:error, :state_decode_failed, _details} ->
-        case ConversationSecurityStateStore.delete(conversation_id) do
-          :ok ->
-            {:ok, nil}
-
-          {:error, code, details} ->
-            {:error, map_state_store_error(code), details}
-        end
+        :ok = ConversationSecurityStateStore.delete(conversation_id)
+        {:ok, nil}
 
       {:error, code, details} ->
         {:error, map_state_store_error(code), details}
@@ -268,11 +263,6 @@ defmodule Famichat.Chat.ConversationSecurityRecoveryLifecycle do
         {:error, :storage_inconsistent,
          %{reason: :invalid_recovery_epoch, operation: :recover}}
     end
-  end
-
-  defp extract_epoch(_payload) do
-    {:error, :storage_inconsistent,
-     %{reason: :invalid_recovery_epoch, operation: :recover}}
   end
 
   defp persist_recovered_state(

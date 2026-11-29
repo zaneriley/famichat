@@ -25,8 +25,6 @@ defmodule Mix.Tasks.Famichat.RunbookSeed do
 
   use Mix.Task
 
-  require Logger
-
   alias Famichat.Auth.{Households, Identity, Sessions}
   alias Famichat.Chat.{ConversationService, Family}
   alias Famichat.Repo

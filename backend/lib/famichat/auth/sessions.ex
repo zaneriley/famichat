@@ -267,9 +267,6 @@ defmodule Famichat.Auth.Sessions do
 
       {:error, _reason} ->
         {:error, :invalid}
-
-      _ ->
-        {:error, :invalid}
     end
   end
 

@@ -1542,8 +1542,6 @@ defmodule Famichat.Chat.MessageService do
     end
   end
 
-  defp decode_mls_snapshot_envelope(_envelope, _envelope_format), do: :none
-
   defp legacy_mls_snapshot_from_metadata(mls) when is_map(mls) do
     case Map.get(mls, @mls_snapshot_legacy_key) do
       %{} = snapshot ->
@@ -1556,8 +1554,6 @@ defmodule Famichat.Chat.MessageService do
         nil
     end
   end
-
-  defp legacy_mls_snapshot_from_metadata(_), do: nil
 
   defp normalize_mls_snapshot(payload) when is_map(payload) do
     snapshot =

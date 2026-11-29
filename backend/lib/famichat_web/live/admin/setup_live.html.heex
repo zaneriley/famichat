@@ -5,39 +5,38 @@
         <span
           class="animate-spin inline-block w-6 h-6 border-2 border-current border-t-transparent rounded-full"
           aria-hidden="true"
-        >
-        </span>
+        ></span>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext("Getting things ready\u2026") %>
+          {gettext("Getting things ready\u2026")}
         </.typography>
       </div>
     <% :mount_error -> %>
       <div class="flex flex-col items-center gap-md" role="alert">
         <.typography tag="p" size="md" color="callout">
-          <%= @error_message %>
+          {@error_message}
         </.typography>
         <a href="" class="ac-primary-button">
           <.typography tag="span" size="md" color="main">
-            <%= gettext("Reload") %>
+            {gettext("Reload")}
           </.typography>
         </a>
       </div>
     <% :bootstrap -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Welcome to your family space.") %>
+          {gettext("Welcome to your family space.")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Let\u2019s get you set up. Tell us who you are \u2014 your family will see this name."
-          ) %>
+          )}
         </.typography>
       </div>
 
       <form phx-submit="submit-bootstrap" class="flex flex-col gap-md">
         <div class="flex flex-col gap-2xs">
           <label for="username" class="sr-only">
-            <%= gettext("Your name") %>
+            {gettext("Your name")}
           </label>
           <input
             id="username"
@@ -53,13 +52,13 @@
             class="ac-text-input w-full"
           />
           <.typography tag="p" size="2xs" color="deemphasized">
-            <%= gettext("This is how your family will know it\u2019s you.") %>
+            {gettext("This is how your family will know it\u2019s you.")}
           </.typography>
         </div>
 
         <div class="flex flex-col gap-2xs">
           <label for="family_name" class="sr-only">
-            <%= gettext("Family name") %>
+            {gettext("Family name")}
           </label>
           <input
             id="family_name"
@@ -74,40 +73,40 @@
             class="ac-text-input w-full"
           />
           <.typography tag="p" size="2xs" color="deemphasized">
-            <%= gettext(
+            {gettext(
               "This is the name for your family. You can change it later."
-            ) %>
+            )}
           </.typography>
         </div>
 
         <%= if @error do %>
           <div role="alert">
             <.typography tag="p" size="2xs" color="callout">
-              <%= error_message(@error) %>
+              {error_message(@error)}
             </.typography>
           </div>
         <% end %>
 
         <button type="submit" class="ac-primary-button w-full">
           <.typography tag="span" size="md" color="main">
-            <%= gettext("Continue") %>
+            {gettext("Continue")}
           </.typography>
         </button>
       </form>
     <% :register_passkey -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Secure your account with a passkey.") %>
+          {gettext("Secure your account with a passkey.")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "A passkey is like a fingerprint for your account \u2014 it uses your device\u2019s built-in security (Face ID, Touch ID, Windows Hello, or a PIN) so only you can sign in. No password to forget or lose."
-          ) %>
+          )}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Your device will ask to confirm it\u2019s you. Follow the prompt and you\u2019re done."
-          ) %>
+          )}
         </.typography>
       </div>
 
@@ -115,7 +114,7 @@
         <% {:fatal, _msg} -> %>
           <div role="alert" class="flex flex-col gap-2xs">
             <.typography tag="p" size="1xs" color="callout">
-              <%= error_message(@error) %>
+              {error_message(@error)}
             </.typography>
           </div>
           <div class="flex flex-col gap-md">
@@ -125,19 +124,19 @@
               class="ac-secondary-button w-full"
             >
               <.typography tag="span" size="md" color="deemphasized">
-                <%= gettext("Try again") %>
+                {gettext("Try again")}
               </.typography>
             </button>
           </div>
         <% {:recoverable, _msg} -> %>
           <div role="alert" class="flex flex-col gap-2xs">
             <.typography tag="p" size="1xs" color="callout">
-              <%= error_message(@error) %>
+              {error_message(@error)}
             </.typography>
             <.typography tag="p" size="2xs" color="deemphasized">
-              <%= gettext(
+              {gettext(
                 "Try again, or switch to a different browser (Chrome and Safari support passkeys most reliably)."
-              ) %>
+              )}
             </.typography>
           </div>
           <div class="flex flex-col gap-md">
@@ -149,25 +148,25 @@
               class="ac-primary-button w-full"
             >
               <.typography tag="span" size="md" color="main">
-                <%= gettext("Try again") %>
+                {gettext("Try again")}
               </.typography>
             </button>
             <.typography tag="p" size="2xs" color="deemphasized">
-              <%= gettext(
+              {gettext(
                 "If this doesn\u2019t work, try refreshing the page or switching to a different browser."
-              ) %>
+              )}
             </.typography>
           </div>
         <% _ -> %>
           <%= if @error do %>
             <div role="alert" class="flex flex-col gap-2xs">
               <.typography tag="p" size="1xs" color="callout">
-                <%= error_message(@error) %>
+                {error_message(@error)}
               </.typography>
               <.typography tag="p" size="2xs" color="deemphasized">
-                <%= gettext(
+                {gettext(
                   "Try again, or switch to a different browser (Chrome and Safari support passkeys most reliably)."
-                ) %>
+                )}
               </.typography>
             </div>
           <% end %>
@@ -180,33 +179,33 @@
               class="ac-primary-button w-full"
             >
               <.typography tag="span" size="md" color="main">
-                <%= gettext("Set up passkey") %>
+                {gettext("Set up passkey")}
               </.typography>
             </button>
             <.typography tag="p" size="2xs" color="deemphasized">
-              <%= gettext(
+              {gettext(
                 "If this doesn\u2019t work, try refreshing the page or switching to a different browser."
-              ) %>
+              )}
             </.typography>
           </div>
       <% end %>
     <% :issue_invite -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("You\u2019re in. Now let\u2019s bring your family.") %>
+          {gettext("You\u2019re in. Now let\u2019s bring your family.")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Each family member needs their own invite link \u2014 %{app_name} is private, so only people you invite can join. Generate a link, send it however works for your family (text message, email, whatever), and they can join in a minute or two.",
             app_name: app_name()
-          ) %>
+          )}
         </.typography>
       </div>
 
       <%= if @error do %>
         <div role="alert" class="flex flex-col gap-2xs">
           <.typography tag="p" size="2xs" color="callout">
-            <%= error_message(@error) %>
+            {error_message(@error)}
           </.typography>
         </div>
       <% end %>
@@ -217,24 +216,24 @@
         class="ac-primary-button w-full"
       >
         <.typography tag="span" size="md" color="main">
-          <%= gettext("Generate invite link") %>
+          {gettext("Generate invite link")}
         </.typography>
       </button>
     <% :show_invite -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("Invite link ready to send.") %>
+          {gettext("Invite link ready to send.")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Share this link with one family member. It works once and expires in 72 hours, so send it when they\u2019re ready to join."
-          ) %>
+          )}
         </.typography>
       </div>
 
       <div class="flex flex-col gap-2xs">
         <label for="invite-url" class="sr-only">
-          <%= gettext("Invite link") %>
+          {gettext("Invite link")}
         </label>
         <input
           id="invite-url"
@@ -260,16 +259,16 @@
           }
         >
           <.typography tag="span" size="md" color="main">
-            <%= if @copied, do: gettext("Copied!"), else: gettext("Copy link") %>
+            {if @copied, do: gettext("Copied!"), else: gettext("Copy link")}
           </.typography>
         </button>
 
         <%= if @copy_failed do %>
           <div role="alert">
             <.typography tag="p" size="2xs" color="callout">
-              <%= gettext(
+              {gettext(
                 "Could not copy automatically. Please select the link above and copy it manually."
-              ) %>
+              )}
             </.typography>
           </div>
         <% end %>
@@ -280,7 +279,7 @@
           class="ac-secondary-button w-full"
         >
           <.typography tag="span" size="md" color="deemphasized">
-            <%= gettext("Generate another invite") %>
+            {gettext("Generate another invite")}
           </.typography>
         </button>
 
@@ -289,19 +288,19 @@
           class="ac-secondary-button w-full text-center"
         >
           <.typography tag="span" size="md" color="deemphasized">
-            <%= gettext("Go to your family space") %>
+            {gettext("Go to your family space")}
           </.typography>
         </a>
       </div>
     <% :already_bootstrapped -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">
-          <%= gettext("This family space is already set up.") %>
+          {gettext("This family space is already set up.")}
         </.typography>
         <.typography tag="p" size="md" color="deemphasized">
-          <%= gettext(
+          {gettext(
             "Sign in with your passkey to get back to your family space. If you need to invite a new member, you can do that after signing in."
-          ) %>
+          )}
         </.typography>
       </div>
 
@@ -311,7 +310,7 @@
           class="ac-primary-button w-full text-center"
         >
           <.typography tag="span" size="md" color="main">
-            <%= gettext("Sign in") %>
+            {gettext("Sign in")}
           </.typography>
         </a>
         <%= if @admin_user_id && @family_id do %>
@@ -321,14 +320,14 @@
             class="ac-secondary-button w-full"
           >
             <.typography tag="span" size="md" color="deemphasized">
-              <%= gettext("Generate an invite link") %>
+              {gettext("Generate an invite link")}
             </.typography>
           </button>
         <% else %>
           <.typography tag="p" size="2xs" color="deemphasized">
-            <%= gettext(
+            {gettext(
               "Sign in first, then return to this page to invite someone new."
-            ) %>
+            )}
           </.typography>
         <% end %>
       </div>

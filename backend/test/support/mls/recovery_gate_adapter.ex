@@ -160,8 +160,6 @@ defmodule Famichat.TestSupport.MLS.RecoveryGateAdapter do
     end
   end
 
-  defp fetch_epoch(_params), do: 1
-
   defp fetch_param(params, key) when is_atom(key) and is_map(params) do
     Map.get(params, key) || Map.get(params, Atom.to_string(key))
   end

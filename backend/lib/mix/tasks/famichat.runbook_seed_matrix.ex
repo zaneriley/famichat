@@ -30,8 +30,6 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
 
   use Mix.Task
 
-  require Logger
-
   import Ecto.Query
 
   alias Famichat.Auth.{Households, Identity, Sessions}
