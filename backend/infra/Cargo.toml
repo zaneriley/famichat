@@ -1,5 +1,5 @@
 [workspace]
-members = ["mls_nif", "mls_wasm"]
+members = ["mls_wasm"]
 resolver = "2"
 
 [profile.release]

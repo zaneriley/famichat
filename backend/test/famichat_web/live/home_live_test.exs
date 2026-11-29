@@ -9,10 +9,8 @@ defmodule FamichatWeb.HomeLiveTest do
 
   setup do
     Famichat.Accounts.FirstRun.force_bootstrapped!()
-    previous = Application.get_env(:famichat, :mls_enforcement, false)
 
     on_exit(fn ->
-      Application.put_env(:famichat, :mls_enforcement, previous)
       Famichat.Accounts.FirstRun.reset_cache()
     end)
 
@@ -102,28 +100,6 @@ defmodule FamichatWeb.HomeLiveTest do
 
       assert has_element?(view, "#messages-msg-msg-123")
       assert render(view) =~ "hello from other device"
-    end
-
-    @tag known_failure:
-           "B7: spike UI render_hook does not reflect stream inserts in test (2026-03-21)"
-    test "does not render raw MLS wire payload in spike UI", %{conn: conn} do
-      Application.put_env(:famichat, :mls_enforcement, true)
-      {auth_conn, _user, _session} = authenticated_conn(conn)
-      {:ok, view, _html} = live(auth_conn, "/en")
-
-      raw_hex_payload = String.duplicate("ab", 70)
-
-      payload = %{
-        "message_id" => "missing-message-id",
-        "body" => raw_hex_payload,
-        "timestamp" => "2026-02-27T00:00:00Z",
-        "user_id" => "other-user"
-      }
-
-      _ = render_hook(view, "message_received", payload)
-
-      refute render(view) =~ raw_hex_payload
-      assert render(view) =~ "[Encrypted MLS payload]"
     end
 
     @tag known_failure:
