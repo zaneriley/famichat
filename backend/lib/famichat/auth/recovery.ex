@@ -25,7 +25,6 @@ defmodule Famichat.Auth.Recovery do
   alias Famichat.Auth.Tokens.IssuedToken
   alias Famichat.Auth.Runtime.Audit
   alias Famichat.Repo
-  require Logger
 
   @type scope :: :target_user | :household | :global
 
@@ -174,9 +173,6 @@ defmodule Famichat.Auth.Recovery do
 
     {:ok, users}
   end
-
-  defp enforce_scope(:global, _user, _household_id),
-    do: {:error, :unsupported_scope}
 
   defp decode_scope(payload) do
     scope =

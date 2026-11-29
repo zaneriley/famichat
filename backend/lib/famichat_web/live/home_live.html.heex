@@ -1,22 +1,22 @@
 <%= if is_nil(@user_id) do %>
   <div class="flex h-screen flex-col items-center justify-center gap-md">
     <.typography tag="h1" size="2xl" color="main">
-      <%= app_name() %>
+      {app_name()}
     </.typography>
     <.typography tag="p" size="md" color="deemphasized">
-      <%= if @auth_error,
+      {if @auth_error,
         do:
           gettext(
             "Your session ended. Sign in again to pick up where you left off."
           ),
-        else: gettext("Your private space for the people who matter most.") %>
+        else: gettext("Your private space for the people who matter most.")}
     </.typography>
     <a
       href={locale_path(assigns, "/login")}
       class="ac-primary-button px-md py-2xs rounded-full"
     >
       <.typography tag="span" size="md" color="callout">
-        <%= gettext("Open %{app_name}", app_name: app_name()) %>
+        {gettext("Open %{app_name}", app_name: app_name())}
       </.typography>
     </a>
   </div>
@@ -25,16 +25,16 @@
     <%!-- No family membership — guide the user --%>
     <div class="flex h-screen flex-col items-center justify-center gap-lg p-2xl">
       <.typography tag="h1" size="2xl" color="main">
-        <%= app_name() %>
+        {app_name()}
       </.typography>
       <.typography tag="p" size="md" color="deemphasized">
-        <%= gettext("You are not part of any family yet.") %>
+        {gettext("You are not part of any family yet.")}
       </.typography>
       <.typography tag="p" size="sm" color="deemphasized">
-        <%= gettext(
+        {gettext(
           "Getting started? Ask the person who told you about %{app_name} to send you an invite link.",
           app_name: app_name()
-        ) %>
+        )}
       </.typography>
       <button
         type="button"
@@ -42,7 +42,7 @@
         class="ac-secondary-button rounded-full px-md py-2xs"
       >
         <.typography tag="span" size="2xs" color="deemphasized">
-          <%= gettext("Sign out") %>
+          {gettext("Sign out")}
         </.typography>
       </button>
     </div>
@@ -52,20 +52,20 @@
       <div class="flex h-screen flex-col items-center justify-center gap-lg p-2xl">
         <%!-- Family name heading --%>
         <.typography tag="h1" size="2xl" color="main">
-          <%= if @family, do: @family.name, else: gettext("Your family") %>
+          {if @family, do: @family.name, else: gettext("Your family")}
         </.typography>
 
         <%!-- Family switcher (multi-family users only) --%>
         <%= if @show_family_switcher do %>
           <div class="flex flex-col items-center gap-2xs">
             <.typography tag="p" size="2xs" color="deemphasized">
-              <%= gettext("Your families") %>
+              {gettext("Your families")}
             </.typography>
             <div class="flex gap-sm flex-wrap justify-center">
               <%= for %{family: f, role: _role} <- @all_memberships do %>
                 <%= if f.id == @active_family_id do %>
                   <span class="rounded-full px-md py-2xs border-2 border-[var(--color-brown-600)] text-sm font-medium text-[var(--color-brown-900)]">
-                    <%= f.name %>
+                    {f.name}
                   </span>
                 <% else %>
                   <form
@@ -82,7 +82,7 @@
                       type="submit"
                       class="rounded-full px-md py-2xs border border-[var(--color-brown-200)] text-sm text-[var(--color-brown-600)] hover:border-[var(--color-brown-400)] transition-colors"
                     >
-                      <%= f.name %>
+                      {f.name}
                     </button>
                   </form>
                 <% end %>
@@ -94,22 +94,22 @@
         <%!-- Status message --%>
         <%= if @is_admin do %>
           <.typography tag="p" size="md" color="deemphasized">
-            <%= gettext("Your family space is ready.") %>
+            {gettext("Your family space is ready.")}
           </.typography>
           <.typography tag="p" size="md" color="deemphasized">
-            <%= gettext("Invite someone to start the conversation.") %>
+            {gettext("Invite someone to start the conversation.")}
           </.typography>
         <% else %>
           <%!-- Invited member: show who they are connected with --%>
           <%= if length(@family_members) > 0 do %>
             <.typography tag="p" size="md" color="deemphasized">
-              <%= gettext("You're in. Say hello to %{name}.",
+              {gettext("You're in. Say hello to %{name}.",
                 name: hd(@family_members).username
-              ) %>
+              )}
             </.typography>
           <% else %>
             <.typography tag="p" size="md" color="deemphasized">
-              <%= gettext("You're in. Your family space is ready.") %>
+              {gettext("You're in. Your family space is ready.")}
             </.typography>
           <% end %>
         <% end %>
@@ -117,16 +117,16 @@
         <%!-- Member list --%>
         <div class="flex flex-col gap-2xs">
           <.typography tag="p" size="2xs" color="deemphasized">
-            <%= gettext("Members") %>
+            {gettext("Members")}
           </.typography>
           <div class="flex gap-sm">
             <%!-- Current user always first --%>
             <.typography tag="span" size="sm" color="main">
-              <%= gettext("%{name} (you)", name: @current_user.username) %>
+              {gettext("%{name} (you)", name: @current_user.username)}
             </.typography>
             <%= for member <- @family_members do %>
               <.typography tag="span" size="sm" color="main">
-                <%= member.username %>
+                {member.username}
               </.typography>
             <% end %>
           </div>
@@ -139,16 +139,16 @@
             class="ac-primary-button px-md py-2xs rounded-full"
           >
             <.typography tag="span" size="md" color="callout">
-              <%= gettext("Invite a family member") %>
+              {gettext("Invite a family member")}
             </.typography>
           </button>
 
           <%= if @invite_url do %>
             <div class="flex flex-col gap-sm">
               <.typography tag="p" size="sm" color="deemphasized">
-                <%= gettext(
+                {gettext(
                   "Send this link to the person you want to invite. It expires in 72 hours and can only be used once."
-                ) %>
+                )}
               </.typography>
               <div class="flex gap-sm items-center">
                 <input
@@ -166,7 +166,7 @@
                   class="ac-primary-button shrink-0 px-md py-2xs rounded-full"
                 >
                   <.typography tag="span" size="sm" color="callout">
-                    <%= gettext("Copy") %>
+                    {gettext("Copy")}
                   </.typography>
                 </button>
               </div>
@@ -179,10 +179,10 @@
               class="mt-md rounded-lg border border-[var(--border-tactile)] bg-[var(--surface-primary)] p-md"
             >
               <.typography tag="h2" size="md" color="main">
-                <%= gettext("Welcome them!") %>
+                {gettext("Welcome them!")}
               </.typography>
               <.typography tag="p" size="2xs" color="deemphasized" class="mt-sm">
-                <%= gettext("Add a message so they see you're waiting.") %>
+                {gettext("Add a message so they see you're waiting.")}
               </.typography>
 
               <form
@@ -205,7 +205,7 @@
                     class="ac-primary-button flex-1 rounded-full py-2xs"
                   >
                     <.typography tag="span" size="sm" color="callout">
-                      <%= gettext("Save message") %>
+                      {gettext("Save message")}
                     </.typography>
                   </button>
                   <button
@@ -214,7 +214,7 @@
                     class="flex-1 rounded-full py-2xs"
                   >
                     <.typography tag="span" size="sm" color="deemphasized">
-                      <%= gettext("Skip") %>
+                      {gettext("Skip")}
                     </.typography>
                   </button>
                 </div>
@@ -225,7 +225,7 @@
           <%= if @welcome_saved do %>
             <div role="status" aria-live="polite">
               <.typography tag="p" size="2xs" color="deemphasized">
-                <%= gettext("Message saved.") %>
+                {gettext("Message saved.")}
               </.typography>
             </div>
           <% end %>
@@ -237,7 +237,7 @@
             class="rounded-md border border-[var(--signal-error)] bg-white px-3 py-2"
           >
             <.typography tag="p" size="2xs" color="callout">
-              <%= @error_message %>
+              {@error_message}
             </.typography>
           </div>
         <% end %>
@@ -248,7 +248,7 @@
           class="ac-secondary-button rounded-full px-md py-2xs"
         >
           <.typography tag="span" size="2xs" color="deemphasized">
-            <%= gettext("Sign out") %>
+            {gettext("Sign out")}
           </.typography>
         </button>
       </div>
@@ -263,7 +263,7 @@
       >
         <header class="ac-header flex items-center justify-between gap-sm p-md">
           <.typography tag="h1" size="2xl" color="main">
-            <%= case @family_members do
+            {case @family_members do
               [other] ->
                 other.username
 
@@ -272,7 +272,7 @@
 
               _multiple ->
                 if @family, do: @family.name, else: gettext("Your family")
-            end %>
+            end}
           </.typography>
 
           <div class="flex items-center gap-sm">
@@ -334,9 +334,9 @@
                 ]}
               >
                 <.typography tag="span" size="2xs" color="callout">
-                  <%= if @channel_joined,
+                  {if @channel_joined,
                     do: gettext("Connected"),
-                    else: gettext("Connect") %>
+                    else: gettext("Connect")}
                 </.typography>
               </button>
             <% end %>
@@ -347,7 +347,7 @@
               class="ac-secondary-button rounded-full px-md py-2xs"
             >
               <.typography tag="span" size="2xs" color="deemphasized">
-                <%= gettext("Sign out") %>
+                {gettext("Sign out")}
               </.typography>
             </button>
           </div>
@@ -357,7 +357,7 @@
         <%= if @dev_mode do %>
           <details class="mx-md mb-sm rounded-md border border-[var(--color-brown-200)] bg-white/70">
             <summary class="cursor-pointer p-3 text-xs font-medium text-[var(--color-brown-500)]">
-              <%= gettext("Developer Tools") %>
+              {gettext("Developer Tools")}
             </summary>
             <section class="px-md pb-sm">
               <.typography tag="p" size="2xs" color="deemphasized">
@@ -367,10 +367,10 @@
               </.typography>
               <.typography tag="p" size="2xs" color="deemphasized">
                 Topic status:
-                <span class="font-mono"><%= @topic || "not_joined" %></span>
+                <span class="font-mono">{@topic || "not_joined"}</span>
                 · MLS enforcement:
                 <span class="font-mono">
-                  <%= if @mls_enforcement_enabled, do: "on", else: "off" %>
+                  {if @mls_enforcement_enabled, do: "on", else: "off"}
                 </span>
               </.typography>
               <%= if not @mls_enforcement_enabled do %>
@@ -383,7 +383,7 @@
               <%= if @recovery_last_status do %>
                 <.typography tag="p" size="2xs" color="deemphasized">
                   Recovery:
-                  <span class="font-mono"><%= @recovery_last_status %></span>
+                  <span class="font-mono">{@recovery_last_status}</span>
                 </.typography>
               <% end %>
             </section>
@@ -393,13 +393,13 @@
         <%= if @security_reason not in [nil, ""] do %>
           <div class="mx-md mb-sm rounded-md border border-[var(--signal-warning)] bg-white px-3 py-2">
             <.typography tag="p" size="2xs" color="main">
-              <%= security_reason_display(@security_reason) %>
+              {security_reason_display(@security_reason)}
             </.typography>
             <%= if @dev_mode do %>
               <.typography tag="p" size="2xs" color="deemphasized">
-                <span class="font-mono"><%= @security_reason %></span>
+                <span class="font-mono">{@security_reason}</span>
                 <%= if @security_action not in [nil, ""] do %>
-                  · <span class="font-mono"><%= @security_action %></span>
+                  · <span class="font-mono">{@security_action}</span>
                 <% end %>
               </.typography>
             <% end %>
@@ -412,7 +412,7 @@
             class="mx-md mb-sm rounded-md border border-[var(--signal-error)] bg-white px-3 py-2"
           >
             <.typography tag="p" size="2xs" color="callout">
-              <%= @error_message %>
+              {@error_message}
             </.typography>
           </div>
         <% end %>
@@ -420,7 +420,7 @@
         <%= if @dev_mode do %>
           <details class="mx-md mb-sm rounded-md border border-[var(--color-brown-200)] bg-white/70">
             <summary class="cursor-pointer p-3 text-xs font-medium text-[var(--color-brown-500)]">
-              <%= gettext("Admin Controls") %>
+              {gettext("Admin Controls")}
             </summary>
             <section class="grid grid-cols-1 gap-2 p-3 pt-0 md:grid-cols-2">
               <div class="flex items-end gap-2">
@@ -498,7 +498,7 @@
               class="mb-auto mt-auto flex flex-col items-center justify-center text-center gap-sm px-lg opacity-70"
             >
               <.typography tag="p" size="lg" color="deemphasized">
-                <%= case @family_members do
+                {case @family_members do
                   [other] ->
                     gettext("Your private space with %{name}.",
                       name: other.username
@@ -506,15 +506,15 @@
 
                   _ ->
                     gettext("Your private family space.")
-                end %>
+                end}
               </.typography>
               <.typography tag="p" size="sm" color="deemphasized">
                 <%= if @is_admin do %>
-                  <%= gettext(
+                  {gettext(
                     "You'll be the first to see each other's messages here."
-                  ) %>
+                  )}
                 <% else %>
-                  <%= case @family_members do
+                  {case @family_members do
                     [other] ->
                       gettext(
                         "%{name} set this up for you. Say something — they're waiting.",
@@ -525,13 +525,13 @@
                       gettext(
                         "This space was set up for you. Say something — they're waiting."
                       )
-                  end %>
+                  end}
                 <% end %>
               </.typography>
               <.typography tag="p" size="2xs" color="deemphasized" class="mt-sm">
-                <%= gettext(
+                {gettext(
                   "Messages here don't show when they've been read — just write naturally."
-                ) %>
+                )}
               </.typography>
             </div>
           <% end %>
@@ -550,10 +550,10 @@
               <div class="mb-1.5 flex items-baseline gap-2 px-1">
                 <%!-- sender_name renders the resolved username; "Family Member" is a fallback when sender record is not preloaded --%>
                 <.typography tag="span" size="sm" color="main">
-                  <%= message.sender_name %>
+                  {message.sender_name}
                 </.typography>
                 <.typography tag="span" size="xs" color="deemphasized">
-                  <%= Calendar.strftime(message.timestamp, "%H:%M") %>
+                  {Calendar.strftime(message.timestamp, "%H:%M")}
                 </.typography>
               </div>
               <div class={[
@@ -570,7 +570,7 @@
                 end
               ]}>
                 <.typography tag="p" size="md" color="main">
-                  <%= message.body %>
+                  {message.body}
                 </.typography>
               </div>
             </div>

@@ -46,7 +46,7 @@ defmodule FamichatWeb.Navigation do
         aria-label={gettext("%{app_name} home", app_name: app_name())}
       >
         <.typography tag="span" size="1xl" font="cardinal">
-          <%= app_name() %>
+          {app_name()}
         </.typography>
       </.link>
       <div class="flex flex-wrap items-center gap-md justify-end">

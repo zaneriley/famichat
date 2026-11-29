@@ -4,7 +4,6 @@ defmodule Famichat.Release do
   """
 
   @app :famichat
-  require Logger
 
   def migrate do
     load_app()

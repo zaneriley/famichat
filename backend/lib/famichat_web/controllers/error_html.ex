@@ -12,7 +12,7 @@ defmodule FamichatWeb.ErrorHTML do
   "Not Found".
   """
   use FamichatWeb, :html
-  import FamichatWeb.Gettext
+  use Gettext, backend: FamichatWeb.Gettext
 
   embed_templates "error_html/*"
 

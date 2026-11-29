@@ -2,7 +2,7 @@ defmodule FamichatWeb.Layouts do
   @moduledoc false
   use FamichatWeb, :html
   alias FamichatWeb.Router.Helpers, as: Routes
-  import FamichatWeb.Gettext
+  use Gettext, backend: FamichatWeb.Gettext
   embed_templates "layouts/*"
 
   @supported_locales Application.compile_env(:famichat, :supported_locales)

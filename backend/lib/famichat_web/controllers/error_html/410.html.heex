@@ -4,19 +4,19 @@
     style="filter: url('#waves');transform: translateY(-0.25rem) translateX(calc(0rem));"
   >
     <h1>
-      <%= gettext("This invite link didn't work") %>
+      {gettext("This invite link didn't work")}
     </h1>
     <p>
-      <%= gettext("Your invite link has expired or has already been used.") %>
+      {gettext("Your invite link has expired or has already been used.")}
     </p>
     <p>
-      <%= gettext(
+      {gettext(
         "Ask the person who sent you the invite to send a new one. They can generate a fresh link anytime."
-      ) %>
+      )}
     </p>
     <p>
       <a href={"/#{@conn.assigns[:user_locale] || "en"}/"} class="pb-6 block">
-        <%= gettext("Return to %{app_name}", app_name: app_name()) %>
+        {gettext("Return to %{app_name}", app_name: app_name())}
       </a>
     </p>
 

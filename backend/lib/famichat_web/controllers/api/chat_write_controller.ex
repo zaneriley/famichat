@@ -44,11 +44,6 @@ defmodule FamichatWeb.API.ChatWriteController do
         |> put_status(:unprocessable_entity)
         |> json(error_payload("invalid_request", details: details))
 
-      {:error, :forbidden} ->
-        conn
-        |> put_status(:forbidden)
-        |> json(error_payload("forbidden"))
-
       {:error, :not_found} ->
         conn
         |> put_status(:not_found)

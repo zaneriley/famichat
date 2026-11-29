@@ -198,7 +198,6 @@ defmodule Famichat.Chat.ConversationSecurityLifecycle do
           case value do
             {:ok, parsed} -> parsed
             {:invalid, raw} -> raw
-            other -> other
           end
 
         {:error, :commit_rejected,
@@ -221,10 +220,6 @@ defmodule Famichat.Chat.ConversationSecurityLifecycle do
     end
   end
 
-  defp resolve_merge_payload(state, _payload, merge_epoch) do
-    {:ok, state.state, merge_epoch}
-  end
-
   defp validate_merge_epoch(payload, merge_epoch) do
     case extract_epoch(payload) do
       :missing ->
@@ -238,7 +233,6 @@ defmodule Famichat.Chat.ConversationSecurityLifecycle do
           case value do
             {:ok, parsed} -> parsed
             {:invalid, raw} -> raw
-            other -> other
           end
 
         {:error, :commit_rejected,
@@ -784,8 +778,6 @@ defmodule Famichat.Chat.ConversationSecurityLifecycle do
         :missing
     end
   end
-
-  defp epoch_value(_payload), do: :missing
 
   defp parse_epoch(value) when is_integer(value) and value >= 0,
     do: {:ok, value}
