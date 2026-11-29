@@ -257,13 +257,16 @@ function lint:phx-hooks {
 
 function lint:dockerfile {
   # Lint Dockerfile, preferring local hadolint for speed.
+  # DL3066 (hadolint 2.15+) flags `USER node` / `USER elixir`; both users
+  # are created inside the image, so the names always resolve.
   if command -v hadolint >/dev/null 2>&1; then
-    hadolint --ignore DL3008 --ignore DL4006 -t style "${@}" Dockerfile
+    hadolint --ignore DL3008 --ignore DL4006 --ignore DL3066 -t style "${@}" Dockerfile
     return
   fi
 
+  # Pinned so a new hadolint release can't start failing CI on its own.
   docker container run --rm -i \
-    hadolint/hadolint hadolint --ignore DL3008 --ignore DL4006 -t style "${@}" - < Dockerfile
+    hadolint/hadolint:v2.15.1 hadolint --ignore DL3008 --ignore DL4006 --ignore DL3066 -t style "${@}" - < Dockerfile
 }
 
 function shell:lint {
