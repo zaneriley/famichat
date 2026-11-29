@@ -3766,6 +3766,40 @@ function db:backup {
   fi
 }
 
+function db:restore {
+  # Load a SQL dump from ./.backups/ into an empty database. Use it for a
+  # Postgres major upgrade: run db:backup on the old version, switch versions,
+  # start only postgres (docker compose up -d postgres) so the new volume is
+  # empty, run db:restore with that file, then start the rest of the stack.
+  #
+  # Usage: ./run db:restore ./.backups/backup-YYYYMMDD-HHMMSS.sql
+
+  local backup_file="${1:-}"
+  if [[ -z "${backup_file}" || ! -f "${backup_file}" ]]; then
+    echo "db:restore: pass the path to a .sql file from db:backup" >&2
+    return 1
+  fi
+
+  if ! docker compose ps postgres 2>/dev/null | grep -qE "running|Up"; then
+    echo "db:restore: postgres is not running. Start it with: docker compose up -d postgres" >&2
+    return 1
+  fi
+
+  local pg_user pg_db pg_password
+  pg_user="$(grep -E '^(export )?POSTGRES_USER=' .env 2>/dev/null \
+    | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
+  pg_db="$(grep -E '^(export )?POSTGRES_DB=' .env 2>/dev/null \
+    | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
+  pg_password="$(grep -E '^(export )?POSTGRES_PASSWORD=' .env 2>/dev/null \
+    | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
+  pg_user="${pg_user:-famichat}"
+  pg_db="${pg_db:-${pg_user}}"
+
+  echo "Restoring ${backup_file} into '${pg_db}'..."
+  docker compose exec -T -e PGPASSWORD="${pg_password}" postgres \
+    psql -v ON_ERROR_STOP=1 -U "${pg_user}" "${pg_db}" < "${backup_file}"
+}
+
 function db:reset {
   # Nuke the postgres volume and re-run migrations. No Docker rebuild needed.
   # A backup is saved to ./.backups/ automatically before deletion if postgres is reachable.
@@ -3787,7 +3821,7 @@ function db:reset {
   project_name="$(grep -E '^(export )?COMPOSE_PROJECT_NAME=' .env 2>/dev/null \
     | sed 's/^[^=]*=//' | tr -d "\"'" | head -1)"
   project_name="${project_name:-$(basename "$(pwd)")}"
-  local volume_name="${project_name}_postgres"
+  local volume_name="${project_name}_postgres18"
 
   if ! "${force}"; then
     printf '\nThis will permanently delete all data in '\''%s'\'' and start fresh.\n' "${volume_name}"

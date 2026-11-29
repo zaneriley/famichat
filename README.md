@@ -52,7 +52,7 @@ The interface supports multiple languages out of the box, currently shipping wit
 
 ## Prerequisites
 
-To run Famichat, you need a Linux host with at least 1 vCPU and 1 GB of RAM. The software runs as a Docker Compose stack, which includes the backend application and a PostgreSQL 16 database.
+To run Famichat, you need a Linux host with at least 1 vCPU and 1 GB of RAM. The software runs as a Docker Compose stack, which includes the backend application and a PostgreSQL 18 database.
 
 You must have a registered domain name and a reverse proxy (such as Caddy, Nginx, or Cloudflare Tunnel) configured to handle HTTPS traffic. Passkey authentication relies on the WebAuthn API, which browsers strictly block on unencrypted HTTP connections.
 
@@ -105,7 +105,7 @@ By default, the application binds to `127.0.0.1:8001`. You will need to route yo
 
 ## Prerequisites
 
-To run Famichat, you need a Linux host with at least 1 vCPU and 1 GB of RAM. The software runs as a Docker Compose stack, which includes the backend application and a PostgreSQL 16 database.
+To run Famichat, you need a Linux host with at least 1 vCPU and 1 GB of RAM. The software runs as a Docker Compose stack, which includes the backend application and a PostgreSQL 18 database.
 
 
 To use the web app outside your network, you'll need to have a registered domain name and a reverse proxy (such as Caddy, Nginx, or Cloudflare Tunnel) configured to handle HTTPS traffic. Passkey authentication relies on the WebAuthn API, which browsers strictly block on unencrypted HTTP connections.
