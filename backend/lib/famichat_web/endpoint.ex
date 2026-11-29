@@ -17,6 +17,8 @@ defmodule FamichatWeb.Endpoint do
 
   socket "/socket", FamichatWeb.UserSocket,
     websocket: [
+      # Lets non-browser clients send the access token in a request header.
+      connect_info: [:x_headers],
       serializer: [
         {Phoenix.Socket.V1.JSONSerializer, "~> 1.0.0"},
         {FamichatWeb.Socket.SafeV2JSONSerializer, "~> 2.0.0"}

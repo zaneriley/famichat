@@ -3,6 +3,7 @@ defmodule FamichatWeb.UserSocket do
   require Logger
 
   alias Famichat.Auth.Sessions
+  alias FamichatWeb.LogReason
 
   # Update channel pattern to support conversation-type-aware topic formats
   # Format: message:<type>:<id> where type is one of: self, direct, group, family
@@ -19,20 +20,22 @@ defmodule FamichatWeb.UserSocket do
   #
   # See `Phoenix.Token` documentation for examples in
   # performing token verification on connect.
+  #
+  # Two ways to authenticate:
+  #
+  #   * `token` param: a channel bootstrap token. The LiveView issues it. It
+  #     is short-lived and bound to one LiveView socket, so it can be in the
+  #     websocket URL.
+  #   * `x-famichat-access-token` request header: an access token, for
+  #     clients that are not a browser (scripts, QA tools).
+  #
+  # An access token in the URL is refused, because URLs get into proxy and
+  # server logs.
+  @access_token_header "x-famichat-access-token"
+
   @impl true
-  def connect(%{"token" => token}, socket, _connect_info) do
-    # Try channel bootstrap token first (preferred path from LiveView hook).
-    # Fall back to access token for direct/API clients (backward compat).
-    result =
-      case Sessions.verify_channel_token(token) do
-        {:ok, claims} ->
-          {:ok, claims}
-
-        {:error, _} ->
-          Sessions.verify_access_token(token)
-      end
-
-    case result do
+  def connect(params, socket, connect_info) do
+    case verify(params, access_token_from_headers(connect_info)) do
       {:ok, %{user_id: user_id, device_id: device_id}} ->
         Logger.debug(
           "User connected with user_id=#{user_id} device_id=#{device_id}"
@@ -42,16 +45,30 @@ defmodule FamichatWeb.UserSocket do
          socket |> assign(:user_id, user_id) |> assign(:device_id, device_id)}
 
       {:error, reason} ->
-        Logger.error(
-          "User connection failed due to invalid token: #{inspect(reason)}"
+        Logger.warning(
+          "User connection failed due to invalid token: #{LogReason.tag(reason)}"
         )
 
         {:error, %{reason: "invalid_token"}}
     end
   end
 
-  def connect(_params, _socket, _connect_info) do
-    {:error, %{reason: "invalid_token"}}
+  defp verify(_params, access_token) when is_binary(access_token),
+    do: Sessions.verify_access_token(access_token)
+
+  defp verify(%{"token" => channel_token}, nil) when is_binary(channel_token),
+    do: Sessions.verify_channel_token(channel_token)
+
+  defp verify(_params, nil), do: {:error, :missing_token}
+
+  defp access_token_from_headers(connect_info) do
+    connect_info
+    |> Map.get(:x_headers, [])
+    |> List.keyfind(@access_token_header, 0)
+    |> case do
+      {_, token} when token != "" -> token
+      _ -> nil
+    end
   end
 
   # Socket id's are topics that allow you to identify all sockets for a given user:

@@ -96,7 +96,7 @@ defmodule FamichatWeb.MessagingGapContractTest do
     first_id = first_response["data"]["payload"]["message_id"]
     assert is_binary(first_id)
 
-    {:ok, receiver_socket} = connect(UserSocket, %{"token" => receiver_token})
+    {:ok, receiver_socket} = connect_with_access_token(receiver_token)
 
     {:ok, _reply, _channel} =
       subscribe_and_join(receiver_socket, MessageChannel, topic)
@@ -126,7 +126,7 @@ defmodule FamichatWeb.MessagingGapContractTest do
     offline_gap = "sent-while-offline"
     resumed = "after-reconnect"
 
-    {:ok, receiver_socket_1} = connect(UserSocket, %{"token" => receiver_token})
+    {:ok, receiver_socket_1} = connect_with_access_token(receiver_token)
 
     {:ok, _reply, channel_1} =
       subscribe_and_join(receiver_socket_1, MessageChannel, topic)
@@ -142,7 +142,7 @@ defmodule FamichatWeb.MessagingGapContractTest do
     gap_id = gap_response["data"]["payload"]["message_id"]
     assert is_binary(gap_id)
 
-    {:ok, receiver_socket_2} = connect(UserSocket, %{"token" => receiver_token})
+    {:ok, receiver_socket_2} = connect_with_access_token(receiver_token)
 
     {:ok, _reply, _channel_2} =
       subscribe_and_join(receiver_socket_2, MessageChannel, topic)

@@ -54,7 +54,7 @@ defmodule FamichatWeb.RecoveryRejoinSecurityFlowTest do
     {:ok, receiver_session} = start_session(receiver, "receiver")
 
     {:ok, receiver_socket} =
-      connect(UserSocket, %{"token" => receiver_session.access_token})
+      connect_with_access_token(receiver_session.access_token)
 
     topic = "message:direct:#{conversation.id}"
 

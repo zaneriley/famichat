@@ -265,7 +265,7 @@ defmodule FamichatWeb.Telemetry do
   defp log_operation(event_name, metadata, duration_ms) do
     # For any other event, log basic information
     Logger.debug(
-      "Event #{inspect(event_name)} executed in #{duration_ms}ms with metadata: #{inspect(metadata)}"
+      "Event #{inspect(event_name)} executed in #{duration_ms}ms with metadata keys: #{inspect(Map.keys(metadata))}"
     )
   end
 
