@@ -86,16 +86,6 @@ const config: Config = {
       "3xl": ["var(--fs-3xl)", { lineHeight: "1" }],
       "4xl": ["var(--fs-4xl)", { lineHeight: "1" }],
     },
-    spacing: {
-      "3xs": "var(--space-3xs)",
-      "2xs": "var(--space-2xs)",
-      "1xs": "var(--space-1xs)",
-      md: "var(--space-md)",
-      "1xl": "var(--space-1xl)",
-      "2xl": "var(--space-2xl)",
-      "3xl": "var(--space-3xl)",
-      "4xl": "var(--space-4xl)",
-    },
     textColor: {
       main: "var(--text-color-main)",
       callout: "var(--text-color-callout)",
@@ -104,6 +94,16 @@ const config: Config = {
       accent: "var(--text-color-accent)",
     },
     extend: {
+      spacing: {
+        "3xs": "var(--space-3xs)",
+        "2xs": "var(--space-2xs)",
+        "1xs": "var(--space-1xs)",
+        md: "var(--space-md)",
+        "1xl": "var(--space-1xl)",
+        "2xl": "var(--space-2xl)",
+        "3xl": "var(--space-3xl)",
+        "4xl": "var(--space-4xl)",
+      },
       transitionProperty: {
         opacity: "opacity",
       },
