@@ -5,6 +5,7 @@ defmodule FamichatWeb.MessageChannelTest do
 
   alias Famichat.Accounts.{HouseholdMembership, User, UserDevice}
   alias Famichat.Auth.Sessions
+  alias Famichat.Auth.Sessions.SessionBinding
 
   alias Famichat.Chat.{
     Conversation,
@@ -1592,7 +1593,12 @@ defmodule FamichatWeb.MessageChannelTest do
       ip: ip,
       trusted_until: trusted_until,
       last_active_at: now,
-      refresh_token_hash: Keyword.get(opts, :refresh_token_hash),
+      # A device needs a live session (a refresh hash) for its tokens to
+      # verify. Sign-out clears the hash and keeps the device.
+      refresh_token_hash:
+        Keyword.get_lazy(opts, :refresh_token_hash, fn ->
+          :crypto.strong_rand_bytes(32)
+        end),
       previous_token_hash: Keyword.get(opts, :previous_token_hash),
       revoked_at: Keyword.get(opts, :revoked_at)
     }
@@ -1605,7 +1611,8 @@ defmodule FamichatWeb.MessageChannelTest do
     token =
       Phoenix.Token.sign(@endpoint, @access_salt, %{
         "user_id" => user.id,
-        "device_id" => device.device_id
+        "device_id" => device.device_id,
+        "sid" => SessionBinding.from_refresh_hash(device.refresh_token_hash)
       })
 
     %{access_token: token, device: device}

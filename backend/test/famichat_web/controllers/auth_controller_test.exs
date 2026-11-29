@@ -272,7 +272,8 @@ defmodule FamichatWeb.AuthControllerTest do
 
     assert_challenge_bytes = assert_challenge_record.challenge
 
-    device_id = Ecto.UUID.generate()
+    # The server chooses the device id. A `device_id` param is ignored.
+    requested_device_id = Ecto.UUID.generate()
 
     assert_http_payload =
       build_webauthn_assertion_payload(
@@ -289,7 +290,7 @@ defmodule FamichatWeb.AuthControllerTest do
       |> post(
         ~p"/api/v1/auth/passkeys/assert",
         Map.merge(assert_http_payload, %{
-          "device_id" => device_id,
+          "device_id" => requested_device_id,
           "trust_device" => true
         })
       )
@@ -299,7 +300,10 @@ defmodule FamichatWeb.AuthControllerTest do
     refresh_token = session_payload["refresh_token"]
     assert access_token
     assert refresh_token
-    assert session_payload["device_id"] == device_id
+    device_id = session_payload["device_id"]
+    assert is_binary(device_id)
+    refute device_id == requested_device_id
+    refute Repo.get_by(UserDevice, device_id: requested_device_id)
 
     # Refresh session
     refreshed =
@@ -405,7 +409,7 @@ defmodule FamichatWeb.AuthControllerTest do
     assert otp_verify_resp["user_id"]
   end
 
-  test "otp verify rejects a device id that belongs to another user",
+  test "otp verify ignores a device_id param that names another user's device",
        %{conn: conn, admin: admin, admin_session: admin_session} do
     conn = put_req_header(conn, "content-type", @json)
 
@@ -432,9 +436,21 @@ defmodule FamichatWeb.AuthControllerTest do
         device_id: admin_session.device_id
       })
 
-    assert json_response(verify_conn, 409) == %{
-             "error" => %{"code" => "device_id_conflict"}
-           }
+    # The server chooses the device id, so the param cannot name a device.
+    # The other user gets a device of their own and the admin's device row is
+    # left untouched.
+    verify_payload = json_response(verify_conn, 201)
+
+    assert is_binary(verify_payload["device_id"])
+    refute verify_payload["device_id"] == admin_session.device_id
+
+    assert Repo.get_by!(UserDevice, device_id: verify_payload["device_id"]).user_id ==
+             other_user.id
+
+    assert {:ok, %{user_id: session_user_id}} =
+             Sessions.verify_access_token(verify_payload["access_token"])
+
+    assert session_user_id == other_user.id
 
     assert Repo.get_by!(UserDevice, device_id: admin_session.device_id) ==
              before

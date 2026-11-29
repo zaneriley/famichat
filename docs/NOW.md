@@ -114,6 +114,7 @@ This list was true on 2026-03-21. It has not been checked again since then.
 | Browser | A small TypeScript message pane. No Svelte. No single-page application. |
 | LiveView scope | Sign-in, lists, settings, admin |
 | Server-side MLS | Deleted. The server never holds a private key. |
+| Device id | One stable device id per browser profile and person. The server keeps it in a signed cookie; a client cannot choose it. Sign-out ends the session and keeps the device. Only removing a device revokes it, and a revoked id is never used again. |
 | Plain text path | Temporary. Deleted at the end of phase 3. |
 | Browser store | Not encrypted in version 1. This returns later with a key derived from a passkey. |
 | Recovery | Deferred. No recovery phrase in version 1. |

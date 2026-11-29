@@ -16,6 +16,7 @@ defmodule FamichatWeb.AuthController do
   }
 
   alias FamichatWeb.ConnHelpers
+  alias FamichatWeb.DeviceCookie
   alias FamichatWeb.LogReason
   alias FamichatWeb.Plugs.EnsureTrusted
   alias FamichatWeb.SessionKeys
@@ -264,20 +265,13 @@ defmodule FamichatWeb.AuthController do
   end
 
   def passkey_register(conn, params) do
-    device_info = %{
-      id: Map.get(params, "device_id", Ecto.UUID.generate()),
-      user_agent: get_req_header(conn, "user-agent") |> List.first(),
-      ip: maybe_ip(conn)
-    }
-
     with {:ok, passkey} <- Passkeys.register_passkey(params),
          {:ok, user} <- Identity.fetch_user(passkey.user_id),
          {:ok, session} <-
-           Sessions.start_session(user, device_info, remember_device?: true) do
+           start_browser_session(conn, user, remember_device?: true) do
       conn
       |> put_status(:created)
-      |> ConnHelpers.put_session_from_issued(session)
-      |> enrich_session(user)
+      |> put_signed_in(user, session)
       |> json(%{
         passkey_id: passkey.id,
         user_id: passkey.user_id,
@@ -347,23 +341,12 @@ defmodule FamichatWeb.AuthController do
   def passkey_assert(conn, params) do
     remember? = Map.get(params, "trust_device", true)
 
-    device_info = %{
-      id: Map.get(params, "device_id", Ecto.UUID.generate()),
-      user_agent: get_req_header(conn, "user-agent") |> List.first(),
-      ip: maybe_ip(conn)
-    }
-
     with {:ok, %{user: user}} <- Passkeys.assert_passkey(params),
          {:ok, session} <-
-           Sessions.start_session(
-             user,
-             device_info,
-             remember_device?: remember?
-           ) do
+           start_browser_session(conn, user, remember_device?: remember?) do
       conn
       |> put_status(:created)
-      |> ConnHelpers.put_session_from_issued(session)
-      |> enrich_session(user)
+      |> put_signed_in(user, session)
       |> json(session)
     else
       {:error, :invalid_credentials} ->
@@ -551,25 +534,18 @@ defmodule FamichatWeb.AuthController do
     |> json(%{error: %{code: "invalid_parameters"}})
   end
 
-  def verify_otp(conn, %{"email" => email, "code" => code} = params) do
+  def verify_otp(conn, %{"email" => email, "code" => code}) do
     rate_limit_token!(conn, :otp_verify, code)
-
-    device_info = %{
-      id: Map.get(params, "device_id", Ecto.UUID.generate()),
-      user_agent: get_req_header(conn, "user-agent") |> List.first(),
-      ip: maybe_ip(conn)
-    }
 
     case Identity.verify_otp(email, code) do
       {:ok, user} ->
         rate_limit_user!(conn, :otp_verify, user.id)
 
-        case Sessions.start_session(user, device_info, remember_device?: true) do
+        case start_browser_session(conn, user, remember_device?: true) do
           {:ok, session} ->
             conn
             |> put_status(:created)
-            |> ConnHelpers.put_session_from_issued(session)
-            |> enrich_session(user)
+            |> put_signed_in(user, session)
             |> json(%{
               user_id: user.id,
               username: user.username,
@@ -717,6 +693,30 @@ defmodule FamichatWeb.AuthController do
     end
   end
 
+  # Every sign-in route starts its session here. The device id comes from the
+  # signed device cookie of this browser, or is minted by the server. It is
+  # never read from request params, so a client cannot choose a device id.
+  defp start_browser_session(conn, user, opts) do
+    device_info = %{
+      user_agent: get_req_header(conn, "user-agent") |> List.first(),
+      ip: maybe_ip(conn)
+    }
+
+    Sessions.start_session_for_browser(
+      user,
+      DeviceCookie.device_id_for(conn, user.id),
+      device_info,
+      opts
+    )
+  end
+
+  defp put_signed_in(conn, user, session) do
+    conn
+    |> ConnHelpers.put_session_from_issued(session)
+    |> DeviceCookie.remember(user.id, session.device_id)
+    |> enrich_session(user)
+  end
+
   defp enrich_session(conn, %Famichat.Accounts.User{} = user) do
     conn
     |> maybe_put_family_context(user)
@@ -778,9 +778,11 @@ defmodule FamichatWeb.AuthController do
     |> json(%{error: %{code: code}})
   end
 
-  # A device id belongs to one user forever. A session start that presents a
-  # device id already bound to another user is rejected; no session is issued
-  # and the existing device row is left untouched.
+  # A device id belongs to one user forever. A session start on a device id
+  # already bound to another user is rejected; no session is issued and the
+  # existing device row is left untouched. The sign-in routes take the device
+  # id from the signed device cookie only, which is keyed by user, so this
+  # cannot be reached from request input. The clause stays as a guard.
   defp device_owner_mismatch(conn, context) do
     Logger.warning(
       "[AuthController] #{context} rejected: device id belongs to another user"
