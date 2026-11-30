@@ -605,7 +605,7 @@
             <input
               type="text"
               id="message-input"
-              class="grow border-none bg-transparent px-4 py-2 focus:ring-0 text-md placeholder-[var(--color-brown-400)] text-[var(--color-brown-900)]"
+              class="min-w-0 grow border-none bg-transparent px-4 py-2 focus:ring-0 text-md placeholder-[var(--color-brown-400)] text-[var(--color-brown-900)]"
               placeholder={
                 if is_nil(@last_seen_message_id),
                   do: gettext("Say hello…"),
