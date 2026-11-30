@@ -2,22 +2,6 @@
    parts of the kitchen table theme in _animal_crossing.css.
    Spacing uses four steps only: 3xs, 2xs, 1xs and md. */
 
-:root {
-  --ac-hairline: color-mix(in srgb, var(--text-base) 14%, transparent);
-
-  /* A little darker than the signal color, so that white text on it has a
-     contrast of more than 4.5 to 1. */
-  --ac-accent: color-mix(in srgb, var(--signal-primary) 88%, black);
-  --ac-header: color-mix(
-    in srgb,
-    var(--surface-primary) 50%,
-    var(--canvas-base)
-  );
-  --ac-bubble-radius: 1.25rem;
-  --ac-bubble-tail-radius: 0.375rem;
-  --ac-control-size: 2.5rem;
-}
-
 /* The chat has its own header, so the site header is not shown above it.
    The chat then fills the screen and the page itself does not scroll. */
 body:has(.ac-chat) nav[role="banner"] {

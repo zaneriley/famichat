@@ -30,6 +30,22 @@
   --text-base: var(--color-brown-900);
   --text-muted: var(--color-brown-500);
   --border-tactile: var(--border-thick) solid var(--color-brown-200);
+
+  /* Layer 3: component tokens */
+  --ac-hairline: color-mix(in srgb, var(--text-base) 14%, transparent);
+  --ac-hairline-strong: color-mix(in srgb, var(--text-base) 32%, transparent);
+
+  /* A little darker than the signal color, so that white text on it has a
+     contrast of more than 4.5 to 1. */
+  --ac-accent: color-mix(in srgb, var(--signal-primary) 88%, black);
+  --ac-header: color-mix(
+    in srgb,
+    var(--surface-primary) 50%,
+    var(--canvas-base)
+  );
+  --ac-bubble-radius: 1.25rem;
+  --ac-bubble-tail-radius: 0.375rem;
+  --ac-control-size: 2.5rem;
 }
 
 /* Dark mode overrides for AC semantic tokens */
@@ -112,31 +128,43 @@ html[data-theme="light"] {
   cursor: pointer;
 }
 
-.ac-primary-button {
-  background-color: var(--signal-primary);
-  color: white;
+.ac-primary-button,
+.ac-secondary-button {
+  display: inline-block;
+  padding: var(--space-1xs) var(--space-md);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  padding: 0.75rem;
-  box-shadow:
-    0 0.25rem 0 rgb(0 0 0 / 15%),
-    0 0.0625rem 0.125rem rgb(0 0 0 / 10%);
-  transition:
-    transform 0.15s var(--easing-bouncy),
-    box-shadow 0.15s ease;
   font-weight: 600;
+  text-align: center;
+  text-decoration: none;
   cursor: pointer;
-  border: none;
+  transition:
+    background-color 0.15s ease,
+    filter 0.15s ease;
 }
 
-.ac-primary-button:focus-visible {
-  outline: 0.1875rem solid var(--signal-primary);
+/* The one main action of a page. */
+.ac-primary-button {
+  background-color: var(--ac-accent);
+  color: var(--text-color-callout);
+}
+
+/* An action of less weight: an outline only. */
+.ac-secondary-button {
+  background-color: transparent;
+  border-color: var(--ac-hairline-strong);
+  color: var(--text-base);
+}
+
+.ac-primary-button:focus-visible,
+.ac-secondary-button:focus-visible {
+  outline: 0.125rem solid var(--signal-primary);
   outline-offset: 0.125rem;
 }
 
-.ac-primary-button:disabled {
-  background-color: #e0dbc8;
-  color: #aba994;
-  box-shadow: none;
+.ac-primary-button:disabled,
+.ac-secondary-button:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -144,73 +172,40 @@ html[data-theme="light"] {
   filter: brightness(1.08);
 }
 
-.ac-primary-button:active:not(:disabled) {
-  transform: translateY(0.125rem);
-  box-shadow:
-    0 0.125rem 0 rgb(0 0 0 / 15%),
-    0 0.0625rem 0.125rem rgb(0 0 0 / 10%);
-}
-
-.ac-secondary-button {
-  background-color: var(--color-cream-100);
-  color: var(--text-base);
-  border: var(--border-tactile);
-  border-radius: var(--radius-pill);
-  padding: 0.75rem;
-  box-shadow:
-    0 0.1875rem 0 var(--color-brown-100),
-    0 0.0625rem 0.125rem rgb(0 0 0 / 6%);
-  transition:
-    transform 0.15s var(--easing-bouncy),
-    box-shadow 0.15s ease,
-    background-color 0.15s ease;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-block;
-}
-
-.ac-secondary-button:focus-visible {
-  outline: 0.1875rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
-}
-
-.ac-secondary-button:disabled {
-  background-color: #e0dbc8;
-  color: #aba994;
-  border-color: #d5d0c0;
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
 .ac-secondary-button:hover:not(:disabled) {
-  background-color: var(--color-cream-50);
-  filter: brightness(1.04);
+  background-color: var(--ac-hairline);
 }
 
-.ac-secondary-button:active:not(:disabled) {
-  transform: translateY(0.125rem);
-  box-shadow:
-    0 0.0625rem 0 var(--color-brown-100),
-    0 0.0625rem 0.125rem rgb(0 0 0 / 6%);
+/* White text on the accent color has a contrast of 5 to 1. */
+.ac-primary-button .text-main {
+  color: var(--text-color-callout);
+}
+
+.ac-canvas .ac-secondary-button .text-deemphasized {
+  color: var(--text-base);
 }
 
 .ac-text-input {
-  background-color: var(--color-cream-50);
-  border: var(--border-tactile);
-  border-radius: var(--radius-pill);
-  padding: 0.75rem 1rem;
+  min-width: 0;
+  padding: var(--space-1xs) var(--space-md);
+  border: 1px solid var(--ac-hairline-strong);
+  border-radius: 0.75rem;
+  background-color: var(--surface-primary);
   color: var(--text-base);
-  box-shadow: inset 0 0.125rem 0.25rem rgb(0 0 0 / 5%);
 }
 
 .ac-text-input:focus {
-  outline: none;
   border-color: var(--signal-primary);
+  outline: 0.125rem solid var(--signal-primary);
+  outline-offset: -0.0625rem;
 }
 
 .ac-text-input::placeholder {
   color: var(--text-muted);
+}
+
+.ac-text-input[readonly] {
+  text-overflow: ellipsis;
 }
 
 .ac-date-badge {

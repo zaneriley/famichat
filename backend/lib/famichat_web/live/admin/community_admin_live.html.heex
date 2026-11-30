@@ -1,11 +1,8 @@
-<div class="flex flex-col gap-2xl p-2xl">
+<div class="ac-canvas ac-page ac-page-wide">
   <%= case @step do %>
     <% :loading -> %>
       <div aria-busy="true" class="flex flex-col items-center gap-md">
-        <span
-          class="animate-spin inline-block w-6 h-6 border-2 border-current border-t-transparent rounded-full"
-          aria-hidden="true"
-        ></span>
+        <span class="ac-spinner" aria-hidden="true"></span>
         <.typography tag="p" size="md" color="deemphasized">
           {gettext("Loading...")}
         </.typography>
@@ -48,9 +45,9 @@
             {gettext("No families yet.")}
           </.typography>
         <% else %>
-          <div class="flex flex-col gap-sm">
+          <div class="flex flex-col gap-1xs">
             <%= for family <- @families do %>
-              <div class="flex items-center justify-between p-md border border-current/10 rounded-lg">
+              <div class="ac-row">
                 <div class="flex flex-col gap-2xs">
                   <.typography tag="p" size="md" color="main">
                     {family.name}
@@ -163,7 +160,7 @@
             type="text"
             value={@setup_url}
             readonly
-            class="ac-text-input w-full font-mono text-sm"
+            class="ac-text-input w-full font-mono"
             aria-label={gettext("Setup link")}
           />
           <button
