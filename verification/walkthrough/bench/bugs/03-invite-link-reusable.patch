@@ -1,0 +1,13 @@
+diff --git a/backend/lib/famichat/auth/onboarding.ex b/backend/lib/famichat/auth/onboarding.ex
+index 7fb9c8c..bc28d89 100644
+--- a/backend/lib/famichat/auth/onboarding.ex
++++ b/backend/lib/famichat/auth/onboarding.ex
+@@ -339,7 +339,7 @@ defmodule Famichat.Auth.Onboarding do
+              interval: Tokens.default_ttl(:invite)
+            ),
+          {:ok, invite} <- Tokens.fetch(:invite, raw_token),
+-         {:ok, _} <- Tokens.consume(invite) do
++         {:ok, _} <- {:ok, invite} do
+       payload =
+         invite.payload
+         |> sanitize_invite_payload()
