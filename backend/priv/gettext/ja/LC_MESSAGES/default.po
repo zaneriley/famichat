@@ -1131,3 +1131,33 @@ msgstr "送信できませんでした。"
 #, elixir-autogen, elixir-format
 msgid "Remove"
 msgstr "取り消す"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "%b %-d"
+msgstr "%-m月%-d日"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "%b %-d, %Y"
+msgstr "%Y年%-m月%-d日"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Message"
+msgstr "メッセージ"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Send"
+msgstr "送信"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Today"
+msgstr "今日"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Yesterday"
+msgstr "昨日"

@@ -32,17 +32,18 @@ const config: Config = {
           "font-size-adjust": "cap-height from-font",
         },
         ".font-gt-flexa": {
+          // GT Flexa is not deployed, so the device's own interface font
+          // shows: that is what a messaging app looks like on each platform.
           "font-family": [
             "GT Flexa",
-            "Noto Sans JP",
-            "Trebuchet MS",
-            "Avenir",
-            "Fira Sans",
-            "-apple-system",
             "system-ui",
+            "-apple-system",
+            "Segoe UI",
+            "Roboto",
+            "Noto Sans JP",
             "sans-serif",
           ].join(", "),
-          "font-weight": "350",
+          "font-weight": "400",
         },
         ".font-noto-serif-jp": {
           "font-family": [

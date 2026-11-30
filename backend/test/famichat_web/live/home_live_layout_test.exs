@@ -1,0 +1,357 @@
+defmodule FamichatWeb.HomeLiveLayoutTest do
+  @moduledoc """
+  How the chat page places messages: the time zone of the times, the date
+  lines, the groups, and the names.
+
+  It also holds the markup that other code reads (the outbox hook and the
+  browser check in `verification/reliable-send/browser/driver.js`).
+  """
+  use FamichatWeb.ConnCase, async: false
+
+  import Ecto.Query
+  import Phoenix.LiveViewTest
+
+  alias Famichat.Auth.Sessions
+  alias Famichat.Chat.Message
+  alias Famichat.Chat.MessageService
+  alias Famichat.ChatFixtures
+  alias FamichatWeb.ChatComponents
+  alias FamichatWeb.SessionKeys
+
+  setup %{conn: conn} do
+    Famichat.Accounts.FirstRun.force_bootstrapped!()
+    on_exit(fn -> Famichat.Accounts.FirstRun.reset_cache() end)
+
+    family = ChatFixtures.family_fixture()
+    user = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})
+    other = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})
+    ChatFixtures.membership_fixture(user, family, :member)
+    ChatFixtures.membership_fixture(other, family, :member)
+
+    # Without a passkey HomeLive redirects to /setup.
+    Famichat.Repo.insert!(%Famichat.Accounts.Passkey{
+      user_id: user.id,
+      credential_id: :crypto.strong_rand_bytes(32),
+      public_key: :crypto.strong_rand_bytes(32),
+      sign_count: 0
+    })
+
+    conversation =
+      ChatFixtures.conversation_fixture(%{
+        conversation_type: :family,
+        family: family
+      })
+
+    {:ok, session} =
+      Sessions.start_session(
+        user,
+        %{id: Ecto.UUID.generate(), user_agent: "test-agent", ip: "127.0.0.1"},
+        remember_device?: true
+      )
+
+    conn =
+      conn
+      |> Plug.Test.init_test_session(%{})
+      |> Plug.Conn.put_session(SessionKeys.access_token(), session.access_token)
+
+    %{
+      conn: conn,
+      family: family,
+      user: user,
+      other: other,
+      conversation: conversation
+    }
+  end
+
+  # Stores a message with a given time (UTC, ISO 8601).
+  defp store_at!(conversation, sender, text, iso_time) do
+    {:ok, message} =
+      MessageService.send_message(%{
+        conversation_id: conversation.id,
+        sender_id: sender.id,
+        content: text
+      })
+
+    {:ok, time, 0} = DateTime.from_iso8601(iso_time)
+
+    Famichat.Repo.update_all(
+      from(m in Message, where: m.id == ^message.id),
+      set: [inserted_at: time]
+    )
+
+    %{message | inserted_at: time}
+  end
+
+  defp open_chat(conn, time_zone) do
+    conn =
+      if time_zone,
+        do: put_connect_params(conn, %{"timezone" => time_zone}),
+        else: conn
+
+    {:ok, view, _html} = live(conn, "/en")
+    view
+  end
+
+  defp doc(view), do: view |> render() |> LazyHTML.from_fragment()
+
+  defp texts(doc, selector) do
+    doc
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  # One entry for each message: the text, and whether it starts a group.
+  defp groups(doc) do
+    doc
+    |> LazyHTML.query("#messages-list .ac-chat-item")
+    |> Enum.map(fn item ->
+      [body] = texts(item, ".ac-chat-bubble")
+      {body, LazyHTML.attribute(item, "data-group-start") != []}
+    end)
+  end
+
+  describe "times" do
+    setup %{conversation: conversation, other: other} do
+      store_at!(conversation, other, "hello", "2020-03-01T20:26:00Z")
+      :ok
+    end
+
+    test "are in the time zone that the browser sends", %{conn: conn} do
+      assert conn |> open_chat("Asia/Tokyo") |> doc() |> texts("time") ==
+               ["Mar 2, 2020", "05:26"]
+
+      assert conn |> open_chat("America/New_York") |> doc() |> texts("time") ==
+               ["Mar 1, 2020", "15:26"]
+    end
+
+    test "are in UTC when the browser sends no zone or an unknown zone",
+         %{conn: conn} do
+      for zone <- [nil, "Mars/Olympus_Mons", 42] do
+        assert conn |> open_chat(zone) |> doc() |> texts("time") ==
+                 ["Mar 1, 2020", "20:26"]
+      end
+    end
+
+    test "are not shown in the first render, before the zone is known",
+         %{conn: conn} do
+      html = conn |> get("/en") |> html_response(200)
+      first_render = LazyHTML.from_document(html)
+
+      assert texts(first_render, "#messages-list .ac-chat-bubble") == ["hello"]
+      assert texts(first_render, "#messages-list time") == []
+    end
+  end
+
+  describe "date lines" do
+    test "a new day in the reader's zone starts with a date line",
+         %{conn: conn, conversation: conversation, other: other} do
+      # 23:59 and 00:01 in Tokyo. The two are on one day in UTC.
+      store_at!(conversation, other, "late", "2026-11-28T14:59:00Z")
+      store_at!(conversation, other, "early", "2026-11-28T15:01:00Z")
+      store_at!(conversation, other, "later", "2026-11-28T15:02:00Z")
+
+      tokyo = conn |> open_chat("Asia/Tokyo") |> doc()
+      assert length(texts(tokyo, ".ac-chat-day")) == 2
+
+      assert groups(tokyo) == [
+               {"late", true},
+               {"early", true},
+               {"later", false}
+             ]
+
+      utc = conn |> open_chat("Etc/UTC") |> doc()
+      assert length(texts(utc, ".ac-chat-day")) == 1
+    end
+  end
+
+  describe "groups" do
+    test "messages of one person that come close together form a group",
+         %{conn: conn, conversation: conversation, user: user, other: other} do
+      store_at!(conversation, other, "a1", "2026-11-28T10:00:00Z")
+      store_at!(conversation, other, "a2", "2026-11-28T10:01:00Z")
+      store_at!(conversation, user, "b1", "2026-11-28T10:02:00Z")
+      store_at!(conversation, user, "b2", "2026-11-28T10:03:00Z")
+      # More than five minutes after b2.
+      store_at!(conversation, user, "b3", "2026-11-28T10:09:00Z")
+
+      view = open_chat(conn, "Etc/UTC")
+
+      assert groups(doc(view)) == [
+               {"a1", true},
+               {"a2", false},
+               {"b1", true},
+               {"b2", false},
+               {"b3", true}
+             ]
+    end
+
+    test "a message that arrives while the page is open joins the last group",
+         %{conn: conn, conversation: conversation, other: other} do
+      store_at!(conversation, other, "a1", "2026-11-28T10:00:00Z")
+      view = open_chat(conn, "Etc/UTC")
+
+      a2 = store_at!(conversation, other, "a2", "2026-11-28T10:01:00Z")
+      a3 = store_at!(conversation, other, "a3", "2026-11-28T10:30:00Z")
+
+      for message <- [a2, a3] do
+        render_hook(view, "message_received", %{
+          "message_id" => message.id,
+          "message_seq" => message.message_seq,
+          "body" => message.content,
+          "user_id" => other.id,
+          "sender_name" => other.username,
+          "timestamp" => DateTime.to_iso8601(message.inserted_at)
+        })
+      end
+
+      assert groups(doc(view)) == [{"a1", true}, {"a2", false}, {"a3", true}]
+    end
+
+    test "a notice from the page is a group of its own",
+         %{conn: conn, conversation: conversation, other: other} do
+      store_at!(conversation, other, "a1", "2026-11-28T10:00:00Z")
+      view = open_chat(conn, "Etc/UTC")
+
+      render_hook(view, "message_received", %{"message_id" => ""})
+
+      assert [{"a1", true}, {"A message could not be displayed.", true}] =
+               groups(doc(view))
+    end
+  end
+
+  describe "names" do
+    test "a chat of two shows no names",
+         %{conn: conn, conversation: conversation, other: other} do
+      store_at!(conversation, other, "a1", "2026-11-28T10:00:00Z")
+
+      assert conn |> open_chat("Etc/UTC") |> doc() |> texts(".ac-chat-sender") ==
+               []
+    end
+
+    test "with more people, the first message of a group of another person has the name",
+         %{
+           conn: conn,
+           conversation: conversation,
+           family: family,
+           user: user,
+           other: other
+         } do
+      third = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})
+      ChatFixtures.membership_fixture(third, family, :member)
+
+      store_at!(conversation, other, "a1", "2026-11-28T10:00:00Z")
+      store_at!(conversation, other, "a2", "2026-11-28T10:01:00Z")
+      store_at!(conversation, third, "c1", "2026-11-28T10:02:00Z")
+      store_at!(conversation, user, "b1", "2026-11-28T10:03:00Z")
+
+      assert conn |> open_chat("Etc/UTC") |> doc() |> texts(".ac-chat-sender") ==
+               [other.username, third.username]
+    end
+  end
+
+  describe "markup that other code reads" do
+    test "a message row, its side, and the bubble text",
+         %{conn: conn, conversation: conversation, user: user, other: other} do
+      store_at!(conversation, other, "from the other", "2026-11-28T10:00:00Z")
+      store_at!(conversation, user, "from me", "2026-11-28T10:01:00Z")
+
+      page = conn |> open_chat("Asia/Tokyo") |> doc()
+      rows = LazyHTML.query(page, "#messages-list [data-role=message]")
+
+      assert Enum.map(rows, &LazyHTML.attribute(&1, "data-send-state")) ==
+               [["sent"], ["sent"]]
+
+      # The browser check reads the side from these two class names.
+      sides =
+        Enum.map(rows, fn row ->
+          [classes] = LazyHTML.attribute(row, "class")
+          "self-end" in String.split(classes)
+        end)
+
+      assert sides == [false, true]
+
+      # The bubble holds the message text and nothing else (no time, no name).
+      assert texts(page, "#messages-list .ac-chat-bubble") ==
+               ["from the other", "from me"]
+
+      assert texts(page, "#messages-list [data-role=message] p") ==
+               ["from the other", "from me"]
+    end
+
+    test "the outbox template has the parts that the hook fills",
+         %{conn: conn} do
+      html = conn |> get("/en") |> html_response(200)
+
+      [_, template] =
+        Regex.run(
+          ~r{<template id="outbox-entry-template">(.*?)</template>}s,
+          html
+        )
+
+      entry = LazyHTML.from_fragment(template)
+
+      # The hook clones the first element and sets its client id.
+      assert [["pending"]] =
+               entry
+               |> LazyHTML.query("[data-role=message]")
+               |> Enum.map(&LazyHTML.attribute(&1, "data-send-state"))
+
+      assert Enum.count(
+               LazyHTML.query(entry, ".ac-chat-bubble [data-outbox-body]")
+             ) ==
+               1
+
+      assert entry
+             |> LazyHTML.query("[data-outbox-when]")
+             |> Enum.map(&LazyHTML.attribute(&1, "data-outbox-when")) ==
+               [["pending"], ["failed"]]
+
+      assert entry
+             |> LazyHTML.query("[data-outbox-when=failed] [data-outbox-action]")
+             |> Enum.map(&LazyHTML.attribute(&1, "data-outbox-action")) ==
+               [["retry"], ["discard"]]
+    end
+  end
+
+  describe "ChatComponents.day_label/2" do
+    setup do
+      {:ok, now} =
+        DateTime.new(
+          ~D[2026-11-29],
+          ~T[09:00:00],
+          "Asia/Tokyo",
+          Tzdata.TimeZoneDatabase
+        )
+
+      %{now: now}
+    end
+
+    defp at(date, now),
+      do: %{now | year: date.year, month: date.month, day: date.day}
+
+    test "names today and yesterday, and gives the date for older days",
+         %{now: now} do
+      assert ChatComponents.day_label(at(~D[2026-11-29], now), now) == "Today"
+
+      assert ChatComponents.day_label(at(~D[2026-11-28], now), now) ==
+               "Yesterday"
+
+      assert ChatComponents.day_label(at(~D[2026-11-27], now), now) == "Nov 27"
+
+      assert ChatComponents.day_label(at(~D[2025-12-31], now), now) ==
+               "Dec 31, 2025"
+    end
+
+    test "uses the Japanese date order in Japanese", %{now: now} do
+      Gettext.put_locale(FamichatWeb.Gettext, "ja")
+
+      assert ChatComponents.day_label(at(~D[2026-11-29], now), now) == "今日"
+      assert ChatComponents.day_label(at(~D[2026-11-27], now), now) == "11月27日"
+
+      assert ChatComponents.day_label(at(~D[2025-12-31], now), now) ==
+               "2025年12月31日"
+    after
+      Gettext.put_locale(FamichatWeb.Gettext, "en")
+    end
+  end
+end

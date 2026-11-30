@@ -9,6 +9,12 @@ defmodule FamichatWeb.HomeLive do
   alias Famichat.Auth.Households
   alias Famichat.Chat
 
+  import FamichatWeb.ChatComponents
+
+  # Messages from one person that come within this time of each other are
+  # shown as one group.
+  @group_window_seconds 300
+
   @impl true
   def mount(params, session, socket) do
     # The access token is read from the server-side session only. It must
@@ -73,12 +79,7 @@ defmodule FamichatWeb.HomeLive do
 
     case conversations do
       [conversation | _] ->
-        page_title =
-          case family_members do
-            [other] -> other.username
-            _ -> family.name
-          end
-
+        page_title = conversation_title(family_members, family)
         conv_type = Atom.to_string(conversation.conversation_type)
 
         result_socket =
@@ -149,6 +150,8 @@ defmodule FamichatWeb.HomeLive do
       security_action: nil,
       revoke_target: params["revoke_target"] |> to_string() |> String.trim(),
       last_seen_message_id: nil,
+      last_shown: nil,
+      time_zone: browser_time_zone(socket),
       dev_mode: Application.get_env(:famichat, :environment) == :dev,
       show_welcome_prompt: false,
       welcome_message: "",
@@ -212,6 +215,8 @@ defmodule FamichatWeb.HomeLive do
        security_action: nil,
        revoke_target: "",
        last_seen_message_id: nil,
+       last_shown: nil,
+       time_zone: nil,
        dev_mode: false,
        show_welcome_prompt: false,
        welcome_message: "",
@@ -630,12 +635,13 @@ defmodule FamichatWeb.HomeLive do
       seq when is_integer(seq) and seq == last + 1 ->
         socket
         |> assign(last_seen_message_id: seq)
-        |> stream_insert(:messages, %{
+        |> show_message(%{
           id: "msg-#{message_id}",
           body: Map.get(payload, "body", ""),
           timestamp: payload_timestamp(payload),
           outgoing: payload["user_id"] == socket.assigns.user_id,
           system_message: false,
+          sender_id: payload["user_id"],
           sender_name: sender_name_for_payload(payload, socket.assigns),
           client_message_id: payload["client_message_id"]
         })
@@ -695,11 +701,7 @@ defmodule FamichatWeb.HomeLive do
         conv_type = Atom.to_string(conversation.conversation_type)
         family_members = load_family_members(family_id, user_id)
 
-        page_title =
-          case family_members do
-            [other] -> other.username
-            _ -> socket.assigns.family && socket.assigns.family.name
-          end
+        page_title = conversation_title(family_members, socket.assigns.family)
 
         result_socket =
           socket
@@ -768,11 +770,7 @@ defmodule FamichatWeb.HomeLive do
     Households.member_role(family_id, user_id) == {:ok, :admin}
   end
 
-  defp load_messages(socket, nil, _user_id) do
-    socket
-    |> stream(:messages, [], reset: true)
-    |> assign(last_seen_message_id: nil)
-  end
+  defp load_messages(socket, nil, _user_id), do: clear_messages(socket)
 
   defp load_messages(socket, conversation_id, user_id) do
     case Famichat.Chat.MessageService.get_conversation_messages_page(
@@ -780,28 +778,24 @@ defmodule FamichatWeb.HomeLive do
            limit: 50
          ) do
       {:ok, %{messages: messages, next_cursor: next_cursor}} ->
-        rendered =
-          Enum.map(messages, fn msg ->
-            %{
-              id: "msg-#{msg.id}",
-              body: msg.content,
-              timestamp: msg.inserted_at,
-              outgoing: msg.sender_id == user_id,
-              system_message: false,
-              sender_name: sender_name_for_record(msg, user_id),
-              client_message_id: msg.client_message_id
-            }
-          end)
+        {shown, last_shown} =
+          messages
+          |> Enum.map(&record_item(&1, user_id))
+          |> Enum.map_reduce(nil, &place(&1, &2, socket.assigns.time_zone))
 
         socket
-        |> stream(:messages, rendered, reset: true)
-        |> assign(last_seen_message_id: next_cursor)
+        |> stream(:messages, shown, reset: true)
+        |> assign(last_seen_message_id: next_cursor, last_shown: last_shown)
 
       {:error, _reason} ->
-        socket
-        |> stream(:messages, [], reset: true)
-        |> assign(last_seen_message_id: nil)
+        clear_messages(socket)
     end
+  end
+
+  defp clear_messages(socket) do
+    socket
+    |> stream(:messages, [], reset: true)
+    |> assign(last_seen_message_id: nil, last_shown: nil)
   end
 
   defp sync_incremental_messages(socket, conversation_id, user_id)
@@ -820,15 +814,7 @@ defmodule FamichatWeb.HomeLive do
       {:ok, %{messages: messages, next_cursor: next_cursor} = page} ->
         updated_socket =
           Enum.reduce(messages, socket, fn msg, acc ->
-            stream_insert(acc, :messages, %{
-              id: "msg-#{msg.id}",
-              body: msg.content,
-              timestamp: msg.inserted_at,
-              outgoing: msg.sender_id == user_id,
-              system_message: false,
-              sender_name: sender_name_for_record(msg, user_id),
-              client_message_id: msg.client_message_id
-            })
+            show_message(acc, record_item(msg, user_id))
           end)
 
         updated_socket =
@@ -852,16 +838,116 @@ defmodule FamichatWeb.HomeLive do
   defp sync_incremental_messages(socket, _conversation_id, _user_id), do: socket
 
   defp put_system_notice(socket, body) do
-    stream_insert(socket, :messages, %{
+    show_message(socket, %{
       id: "sys-#{System.unique_integer([:positive])}",
       body: body,
       timestamp: DateTime.utc_now(),
       outgoing: false,
       system_message: true,
+      sender_id: nil,
       sender_name: "System",
       client_message_id: nil
     })
   end
+
+  defp record_item(msg, user_id) do
+    %{
+      id: "msg-#{msg.id}",
+      body: msg.content,
+      timestamp: msg.inserted_at,
+      outgoing: msg.sender_id == user_id,
+      system_message: false,
+      sender_id: msg.sender_id,
+      sender_name: sender_name_for_record(msg, user_id),
+      client_message_id: msg.client_message_id
+    }
+  end
+
+  ## -- How a message is placed in the list --------------------------------------
+  #
+  # A message only ever goes on the end of the list, so its place depends on
+  # one thing: the message shown before it (`last_shown`). `place/3` adds what
+  # the template needs:
+  #
+  #   * `group_start` - the first message of a group. A group is the messages
+  #     of one person that come close together. Only its last message shows
+  #     the time (the style sheet does that) and only its first shows the name.
+  #   * `new_day` - the first message of a day, in the reader's time zone. It
+  #     gets a date line.
+  #   * `local_time` - the time in the reader's time zone. It is nil before the
+  #     browser has told us the zone; no time is better than a wrong time.
+
+  defp show_message(socket, item) do
+    {shown, last_shown} =
+      place(item, socket.assigns.last_shown, socket.assigns.time_zone)
+
+    socket
+    |> stream_insert(:messages, shown)
+    |> assign(last_shown: last_shown)
+  end
+
+  defp place(item, last_shown, time_zone) do
+    local_time = local_time(item.timestamp, time_zone)
+    day = local_time && DateTime.to_date(local_time)
+    new_day = not is_nil(day) and (is_nil(last_shown) or last_shown.day != day)
+
+    group_start =
+      new_day or is_nil(last_shown) or item.system_message or
+        last_shown.sender_id != item.sender_id or
+        DateTime.diff(item.timestamp, last_shown.timestamp) >
+          @group_window_seconds
+
+    shown =
+      Map.merge(item, %{
+        local_time: local_time,
+        new_day: new_day,
+        group_start: group_start
+      })
+
+    {shown, %{sender_id: item.sender_id, timestamp: item.timestamp, day: day}}
+  end
+
+  defp local_time(_timestamp, nil), do: nil
+
+  defp local_time(timestamp, time_zone),
+    do: DateTime.shift_zone!(timestamp, time_zone, Tzdata.TimeZoneDatabase)
+
+  # The browser sends its time zone when the LiveView connects (see
+  # `assets/js/app.js`). The first, static render does not have it. A zone
+  # that the server does not know is read as UTC.
+  defp browser_time_zone(socket) do
+    if connected?(socket) do
+      zone = get_connect_params(socket)["timezone"]
+
+      if is_binary(zone) and Tzdata.zone_exists?(zone),
+        do: zone,
+        else: "Etc/UTC"
+    end
+  end
+
+  ## -- What the template asks ---------------------------------------------------
+
+  defp conversation_title([other], _family), do: other.username
+  defp conversation_title(_members, %{name: name}), do: name
+  defp conversation_title(_members, _family), do: gettext("Your family")
+
+  # Below the title of a chat of two: the family that the two are in.
+  defp conversation_subtitle([_other], %{name: name}), do: name
+  defp conversation_subtitle(_members, _family), do: nil
+
+  defp message_side(%{system_message: true}), do: "system"
+  defp message_side(%{outgoing: true}), do: "outgoing"
+  defp message_side(_message), do: "incoming"
+
+  # A name above a message is needed only when more than one other person
+  # can write here, and only on the first message of a group.
+  defp sender_label(
+         %{group_start: true, outgoing: false, system_message: false} = message,
+         [_, _ | _]
+       ),
+       do: message.sender_name
+
+  defp sender_label(_message, _family_members), do: nil
 
   defp sender_name_for_record(msg, user_id) do
     cond do
@@ -923,14 +1009,4 @@ defmodule FamichatWeb.HomeLive do
 
   defp maybe_put_after(opts, after_cursor),
     do: Keyword.put(opts, :after, after_cursor)
-
-  defp build_localized_path(current_path, locale) do
-    base_path = FamichatWeb.Layouts.remove_locale_from_path(current_path)
-
-    if base_path == "/" do
-      "/#{locale}"
-    else
-      "/#{locale}#{base_path}"
-    end
-  end
 end

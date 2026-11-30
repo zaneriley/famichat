@@ -15,12 +15,13 @@ defmodule FamichatWeb.Navigation do
 
   All user-visible labels use `gettext/1` for i18n support.
 
-  Helper functions:
-  - `build_localized_path/2`: Generates locale-prefixed paths for the language switcher
+  `language_switcher/1` is a function component with the EN/JA links alone.
   """
   use FamichatWeb, :live_component
   alias FamichatWeb.Router.Helpers, as: Routes
   import FamichatWeb.Components.Typography
+
+  @supported_locales Application.compile_env(:famichat, :supported_locales)
 
   def update(assigns, socket) do
     socket =
@@ -33,12 +34,6 @@ defmodule FamichatWeb.Navigation do
   end
 
   def render(assigns) do
-    assigns =
-      assign(assigns,
-        en_path: build_localized_path(assigns.current_path, "en"),
-        ja_path: build_localized_path(assigns.current_path, "ja")
-      )
-
     ~H"""
     <nav role="banner" class="flex items-center justify-between p-md">
       <.link
@@ -50,39 +45,42 @@ defmodule FamichatWeb.Navigation do
         </.typography>
       </.link>
       <div class="flex flex-wrap items-center gap-md justify-end">
-        <nav aria-label={gettext("Language switcher")}>
-          <ul class="flex gap-md">
-            <li>
-              <.link
-                href={@en_path}
-                aria-current={if @user_locale == "en", do: "page", else: "false"}
-              >
-                <.typography
-                  tag="span"
-                  size="1xs"
-                  color={if @user_locale == "en", do: "main", else: "deemphasized"}
-                >
-                  EN
-                </.typography>
-              </.link>
-            </li>
-            <li>
-              <.link
-                href={@ja_path}
-                aria-current={if @user_locale == "ja", do: "page", else: "false"}
-              >
-                <.typography
-                  tag="span"
-                  size="1xs"
-                  color={if @user_locale == "ja", do: "main", else: "deemphasized"}
-                >
-                  JA
-                </.typography>
-              </.link>
-            </li>
-          </ul>
-        </nav>
+        <.language_switcher
+          current_path={@current_path}
+          user_locale={@user_locale}
+        />
       </div>
+    </nav>
+    """
+  end
+
+  @doc """
+  The links that change the language. The chat header shows them too.
+  """
+  attr :current_path, :string, required: true
+  attr :user_locale, :string, required: true
+
+  def language_switcher(assigns) do
+    assigns = assign(assigns, :locales, @supported_locales)
+
+    ~H"""
+    <nav aria-label={gettext("Language switcher")}>
+      <ul class="flex gap-md">
+        <li :for={locale <- @locales}>
+          <.link
+            href={build_localized_path(@current_path, locale)}
+            aria-current={if @user_locale == locale, do: "page", else: "false"}
+          >
+            <.typography
+              tag="span"
+              size="1xs"
+              color={if @user_locale == locale, do: "main", else: "deemphasized"}
+            >
+              {String.upcase(locale)}
+            </.typography>
+          </.link>
+        </li>
+      </ul>
     </nav>
     """
   end
