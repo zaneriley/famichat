@@ -57,6 +57,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.100.1
+          # Install every component that backend/rust-toolchain.toml asks for
+          # now. Otherwise rustup adds them on first use, and mix compiles the
+          # two NIF crates in parallel, so two installs race and one fails.
+          components: rustfmt, clippy, rust-analyzer
           targets: wasm32-unknown-unknown
 
       - name: Cache Mix dependencies
