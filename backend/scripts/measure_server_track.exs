@@ -49,10 +49,12 @@
 #                         read. Run on main, this gives the recorded keys that
 #                         claim 4 compares with.
 #
-# The KeyPackages of the golden fixture expire on 2027-02-21. After that date
-# the fixture must be generated again before this script can enrol a device.
+# Every device has its own real OpenMLS client (`Famichat.MlsTestClient`, in
+# test/support): the server checks each KeyPackage and commit with OpenMLS
+# (step S3), so the harness makes real ones. That module is compiled in
+# MIX_ENV=test only.
 #
-# Development and test only. It needs MIX_ENV=test or MIX_ENV=dev.
+# Test only. It needs MIX_ENV=test (for `Famichat.MlsTestClient`).
 
 defmodule Measure.LogFormat do
   @moduledoc false
@@ -84,8 +86,12 @@ defmodule Measure.Boot do
       System.halt(2)
     end
 
-    unless Mix.env() in [:test, :dev] do
-      IO.puts(:stderr, "This script needs MIX_ENV=test or MIX_ENV=dev.")
+    unless Mix.env() == :test do
+      IO.puts(
+        :stderr,
+        "This script needs MIX_ENV=test (it uses Famichat.MlsTestClient)."
+      )
+
       System.halt(2)
     end
 
@@ -412,10 +418,18 @@ defmodule Measure.HTTP do
 
     started = System.monotonic_time(:microsecond)
 
-    {:ok, response} =
+    response =
       method
       |> Finch.build(base_url <> path, headers, body)
       |> Finch.request(@finch, receive_timeout: 120_000, pool_timeout: 120_000)
+      |> case do
+        {:ok, response} ->
+          response
+
+        # The reason names the transport error only, never a token or bytes.
+        {:error, %{__exception__: true} = error} ->
+          raise "HTTP #{method} #{path}: #{Exception.message(error)}"
+      end
 
     microseconds = System.monotonic_time(:microsecond) - started
 
@@ -604,7 +618,10 @@ defmodule Measure.Seed do
     user
   end
 
-  @doc "A signed-in device. The tokens stay in memory and are never printed."
+  @doc """
+  A signed-in device with its own MLS client (`:mls`). The tokens stay in
+  memory and are never printed.
+  """
   def device(user) do
     {:ok, session} =
       Sessions.start_session(
@@ -616,7 +633,8 @@ defmodule Measure.Seed do
     %{
       user_id: user.id,
       device_id: session.device_id,
-      token: session.access_token
+      token: session.access_token,
+      mls: Famichat.MlsTestClient.new!(session.device_id)
     }
   end
 
@@ -802,6 +820,8 @@ defmodule Measure.Claims do
   # One function for each claim. Each returns a map with the numbers, whether
   # the claim holds and whether its control detected the broken state.
 
+  alias Famichat.Chat.{MessageRateLimiter, MlsValidator}
+  alias Famichat.MlsTestClient, as: Client
   alias Measure.{DB, HTTP, Scan, Seed}
 
   @api "/api/v1"
@@ -903,19 +923,146 @@ defmodule Measure.Claims do
 
   def client_message_id, do: Ecto.UUID.generate()
 
-  def bytes(ctx, name) do
-    ctx.golden["messages"]
-    |> Enum.find(&(&1["name"] == name))
-    |> Map.fetch!("bytes")
+  # -- Real MLS clients -------------------------------------------------------
+  #
+  # Each device has its own OpenMLS client (`device.mls`). A commit is a map
+  # with the base64 fields of a send: "ciphertext", and "group_info",
+  # "welcome", "welcome_device_ids", "removed_device_ids" when it has them.
+  # A commit stays pending in its sender's client until `accepted/4` (the
+  # server stored it) or `dropped/2` (it did not).
+
+  def gid(conversation_id), do: Ecto.UUID.dump!(conversation_id)
+
+  def key_package(device), do: Client.key_package!(device.mls)
+
+  # Drops the client's group of the conversation, if it has one.
+  def forget(device, conversation_id) do
+    Client.forget(device.mls, gid(conversation_id))
+    :ok
   end
 
-  def commit_0(ctx), do: bytes(ctx, "commit that adds a device")
-  def application_1(ctx), do: bytes(ctx, "application message")
+  @doc "A new group of `creator`; its first commit adds `members`."
+  def first_commit(creator, conversation_id, members \\ []) do
+    forget(creator, conversation_id)
+    group_info = Client.create_group!(creator.mls, conversation_id)
 
-  def commit_1(ctx),
-    do: bytes(ctx, "commit that removes a device, with long authenticated data")
+    conversation_id
+    |> group_commit(creator, members)
+    |> Map.put("group_info", Base.encode64(group_info))
+  end
 
-  def application_2(ctx), do: bytes(ctx, "application message after a removal")
+  @doc "A commit that adds `members`, or renews the sender's leaf when empty."
+  def group_commit(conversation_id, sender, members \\ [])
+
+  def group_commit(conversation_id, sender, []) do
+    %{
+      "ciphertext" => Base.encode64(Client.update!(sender.mls, conversation_id))
+    }
+  end
+
+  def group_commit(conversation_id, sender, members) do
+    {commit, welcome} =
+      Client.add!(
+        sender.mls,
+        conversation_id,
+        Enum.map(members, &key_package/1)
+      )
+
+    %{
+      "ciphertext" => Base.encode64(commit),
+      "welcome" => Base.encode64(welcome),
+      "welcome_device_ids" => Enum.map(members, & &1.device_id)
+    }
+  end
+
+  @doc "A commit that removes `removed`."
+  def removal(conversation_id, sender, removed) do
+    keys = Enum.map(removed, &Client.signature_key!(&1.mls))
+
+    %{
+      "ciphertext" =>
+        Base.encode64(Client.remove!(sender.mls, conversation_id, keys)),
+      "removed_device_ids" => Enum.map(removed, & &1.device_id)
+    }
+  end
+
+  @doc """
+  The server stored `commit` of `sender`: the sender merges it, the other
+  `members` process it, the devices it adds join from its Welcome.
+  """
+  def accepted(conversation_id, sender, commit, members) do
+    Client.merge!(sender.mls, conversation_id)
+    ciphertext = Base.decode64!(commit["ciphertext"])
+    added = commit["welcome_device_ids"] || []
+
+    for member <- members,
+        member.device_id != sender.device_id,
+        member.device_id not in added do
+      Client.process(member.mls, gid(conversation_id), ciphertext)
+    end
+
+    for member <- members, member.device_id in added do
+      forget(member, conversation_id)
+      Client.join!(member.mls, Base.decode64!(commit["welcome"]))
+    end
+
+    :ok
+  end
+
+  def dropped(device, conversation_id) do
+    Client.discard(device.mls, gid(conversation_id))
+    :ok
+  end
+
+  @doc "A real application message (base64) of `sender` at its epoch."
+  def message(sender, conversation_id, text \\ "measure harness message"),
+    do: Base.encode64(Client.send!(sender.mls, conversation_id, text))
+
+  @doc "Sends a commit map as `sender`."
+  def send_commit(device, conversation_id, commit, extra \\ %{}) do
+    send_entry(
+      device,
+      conversation_id,
+      "commit",
+      commit["ciphertext"],
+      commit |> Map.delete("ciphertext") |> Map.merge(extra)
+    )
+  end
+
+  @doc """
+  Empties the conversation and makes a new group: `creator`'s first commit
+  adds `members`, and every client follows.
+  """
+  def start_group(ctx, creator, members \\ [], conversation_id \\ nil) do
+    conversation_id = conversation_id || ctx.conversation
+    reset(ctx, conversation_id)
+    Enum.each(members, &forget(&1, conversation_id))
+    commit = first_commit(creator, conversation_id, members)
+
+    creator
+    |> send_commit(conversation_id, commit)
+    |> expect!(201, "first commit")
+
+    accepted(conversation_id, creator, commit, members)
+  end
+
+  @doc "The server's group: members (signature keys) and epoch, from the database."
+  def server_group(ctx, conversation_id \\ nil) do
+    state =
+      DB.one!(
+        ctx.admin,
+        "SELECT mls_public_group FROM conversations WHERE id = $1",
+        [DB.uuid(conversation_id || ctx.conversation)]
+      )
+
+    case state && MlsValidator.group_summary(state) do
+      {:ok, summary} ->
+        %{members: Enum.sort(summary.members), epoch: summary.epoch}
+
+      _ ->
+        nil
+    end
+  end
 
   def send_entry(device, conversation_id, kind, ciphertext, extra \\ %{}) do
     json =
@@ -966,23 +1113,28 @@ defmodule Measure.Claims do
     device
   end
 
-  # A new person with one device in the golden conversation, enrolled with the
-  # single-use and the last-resort KeyPackage of the fixture.
+  # A new person with one device in the conversation, enrolled with one
+  # single-use and one last-resort KeyPackage of its own client. The
+  # last-resort KeyPackage (base64) is in `:last_resort`.
   def new_member(ctx, label \\ "bob") do
     user = Seed.user(ctx.family, label)
     Seed.join(ctx.conversation, user)
+    device = Seed.device(user)
+    last_resort = Base.encode64(key_package(device))
 
-    user
-    |> Seed.device()
+    device
     |> enrol(%{
-      "key_packages" => [ctx.golden["key_package"]["bytes"]],
-      "last_resort_key_package" =>
-        ctx.golden["last_resort_key_package"]["bytes"]
+      "key_packages" => [Base.encode64(key_package(device))],
+      "last_resort_key_package" => last_resort
     })
+    |> Map.put(:last_resort, last_resort)
   end
 
-  # Puts the golden conversation back to "no MLS group, empty log", by SQL in
-  # the scratch database.
+  def enrol(device),
+    do: enrol(device, %{"key_packages" => [Base.encode64(key_package(device))]})
+
+  # Puts the conversation back to "no MLS group, empty log", by SQL in the
+  # scratch database: no rows, no epoch, no group state on the server.
   def reset(ctx, conversation_id \\ nil) do
     id = DB.uuid(conversation_id || ctx.conversation)
 
@@ -990,7 +1142,7 @@ defmodule Measure.Claims do
 
     DB.query!(
       ctx.admin,
-      "UPDATE conversations SET security_epoch = NULL WHERE id = $1",
+      "UPDATE conversations SET security_epoch = NULL, mls_public_group = NULL WHERE id = $1",
       [id]
     )
 
@@ -1035,15 +1187,7 @@ defmodule Measure.Claims do
     conversations = env_integer("MEASURE_DB_ROUNDS", 200)
     db_writers = length(ctx.connections)
 
-    http =
-      Enum.flat_map(1..resets, fn _ ->
-        reset(ctx)
-
-        [
-          http_commit_race(ctx, commit_0(ctx), 0, writers),
-          http_commit_race(ctx, commit_1(ctx), 1, writers)
-        ]
-      end)
+    http = Enum.flat_map(1..resets, fn _ -> http_rounds(ctx, writers) end)
 
     db_conversations =
       for _ <- 1..conversations, do: Seed.conversation(ctx.family, [])
@@ -1061,18 +1205,13 @@ defmodule Measure.Claims do
       DB.without_trigger(ctx.admin, fn ->
         db = Enum.map(control_conversations, &db_commit_race(ctx, &1, 0))
 
-        http =
-          for _ <- 1..3 do
-            reset(ctx)
-            http_commit_race(ctx, commit_0(ctx), 0, writers)
-          end
+        http = for _ <- 1..3, do: ctx |> http_rounds(writers) |> hd()
 
         {db, http}
       end)
 
     # The trigger is enabled again: one more round must have one winner.
-    reset(ctx)
-    after_control = http_commit_race(ctx, commit_0(ctx), 0, writers)
+    after_control = ctx |> http_rounds(writers) |> hd()
 
     good? = fn round, count ->
       round.winners == 1 and round.rows == 1 and round.stale == count - 1 and
@@ -1085,15 +1224,22 @@ defmodule Measure.Claims do
         good?.(after_control, writers)
 
     broken = fn rounds -> Enum.count(rounds, &(&1.winners > 1)) end
-    control_detects = broken.(control_db) > 0 and broken.(control_http) > 0
+
+    # Over HTTP the OpenMLS check also refuses a second commit for an epoch
+    # (it runs under the conversation's row lock). So with the trigger
+    # disabled HTTP still has one winner: that is the second guard, not a
+    # broken detector. The detector is shown on the database race.
+    control_detects = broken.(control_db) > 0
 
     %{
       id: 1,
       claim: "One commit per epoch",
       measured:
-        "HTTP: #{writers} devices race the golden commit of the same epoch " <>
-          "(real OpenMLS bytes). DB: #{db_writers} connections race a direct " <>
-          "INSERT of a commit row (trigger only).",
+        "HTTP: #{writers} devices race, each with its own real OpenMLS " <>
+          "commit: at epoch 0 each one's first commit of its own group (with " <>
+          "its GroupInfo, adding the others), then at epoch 1, in the winner's " <>
+          "group, each one's update commit. DB: #{db_writers} connections race " <>
+          "a direct INSERT of a commit row (trigger only).",
       numbers:
         "HTTP: #{length(http)} rounds x #{writers} writers, winners per round " <>
           "#{range(http, :winners)}, stale #{sum(http, :stale)} of " <>
@@ -1106,9 +1252,11 @@ defmodule Measure.Claims do
       control:
         "Trigger disabled. DB: #{broken.(control_db)} of #{length(control_db)} " <>
           "rounds had more than one winner (winners per round " <>
-          "#{range(control_db, :winners)}). HTTP: #{broken.(control_http)} of " <>
-          "#{length(control_http)} rounds (winners #{range(control_http, :winners)}). " <>
-          "Trigger enabled again: #{after_control.winners} winner.",
+          "#{range(control_db, :winners)}). HTTP, trigger disabled: " <>
+          "#{broken.(control_http)} of #{length(control_http)} rounds had more " <>
+          "than one winner (winners #{range(control_http, :winners)}): the " <>
+          "OpenMLS check alone also keeps one commit per epoch. Trigger " <>
+          "enabled again: #{after_control.winners} winner.",
       holds: holds,
       control_detects: control_detects,
       data: %{
@@ -1139,14 +1287,53 @@ defmodule Measure.Claims do
     }
   end
 
-  defp http_commit_race(ctx, ciphertext, epoch, writers) do
+  # Two rounds on an empty conversation. Epoch 0: each writer makes its own
+  # group, and its first commit adds the other writers. Epoch 1: every
+  # writer is in the winner's group and sends an update commit.
+  defp http_rounds(ctx, writers) do
+    reset(ctx)
+    devices = take(ctx, writers)
+
+    zero =
+      http_commit_race(ctx, devices, 0, fn device ->
+        others = Enum.reject(devices, &(&1.device_id == device.device_id))
+        first_commit(device, ctx.conversation, others)
+      end)
+
+    one =
+      http_commit_race(ctx, devices, 1, fn device ->
+        group_commit(ctx.conversation, device)
+      end)
+
+    [zero, one]
+  end
+
+  # Every device makes its commit, then all send at the same moment. The
+  # clients then follow the winner.
+  defp http_commit_race(ctx, devices, epoch, make_commit) do
+    commits = Enum.map(devices, make_commit)
+
     {responses, in_flight} =
-      ctx
-      |> take(writers)
-      |> Enum.map(fn device ->
-        fn -> send_entry(device, ctx.conversation, "commit", ciphertext) end
+      devices
+      |> Enum.zip(commits)
+      |> Enum.map(fn {device, commit} ->
+        fn -> send_commit(device, ctx.conversation, commit) end
       end)
       |> race_measured()
+
+    results = Enum.zip([devices, commits, responses])
+
+    case Enum.find(results, fn {_, _, response} -> response.status == 201 end) do
+      {winner, commit, _} ->
+        for {device, _, _} <- results,
+            device.device_id != winner.device_id,
+            do: dropped(device, ctx.conversation)
+
+        accepted(ctx.conversation, winner, commit, devices)
+
+      nil ->
+        :ok
+    end
 
     %{
       in_flight: in_flight,
@@ -1212,25 +1399,45 @@ defmodule Measure.Claims do
     conversation = ctx.conversation
     id = DB.uuid(conversation)
 
-    commit_0 = send_entry(alice, conversation, "commit", commit_0(ctx))
+    first = first_commit(alice, conversation)
+    commit_0 = send_commit(alice, conversation, first)
+    accepted(conversation, alice, first, [])
 
-    current_1 =
-      send_entry(alice, conversation, "application", application_1(ctx))
+    message_1 = message(alice, conversation)
+    current_1 = send_entry(alice, conversation, "application", message_1)
 
-    future = send_entry(alice, conversation, "application", application_2(ctx))
-    commit_1 = send_entry(alice, conversation, "commit", commit_1(ctx))
+    # Alice's client goes to epoch 2 before the server has the commit, and
+    # sends a message of epoch 2.
+    next = group_commit(conversation, alice)
+    Client.merge!(alice.mls, conversation)
+
+    future =
+      send_entry(
+        alice,
+        conversation,
+        "application",
+        message(alice, conversation)
+      )
+
+    commit_1 = send_commit(alice, conversation, next)
     rows_before = count_rows(ctx, "conversation_id = $1", [id])
-    old = send_entry(alice, conversation, "application", application_1(ctx))
+
+    # The message of epoch 1 again, as a new send.
+    old = send_entry(alice, conversation, "application", message_1)
     rows_after = count_rows(ctx, "conversation_id = $1", [id])
 
     current_2 =
-      send_entry(alice, conversation, "application", application_2(ctx))
+      send_entry(
+        alice,
+        conversation,
+        "application",
+        message(alice, conversation)
+      )
 
     # Control: the same old-epoch message with the trigger disabled.
     {control, control_rows} =
       DB.without_trigger(ctx.admin, fn ->
-        response =
-          send_entry(alice, conversation, "application", application_1(ctx))
+        response = send_entry(alice, conversation, "application", message_1)
 
         {response,
          count_rows(
@@ -1275,8 +1482,11 @@ defmodule Measure.Claims do
       claim:
         "A message for an old epoch is rejected; one for the current epoch is accepted",
       measured:
-        "HTTP: the golden sequence (real OpenMLS bytes). DB: direct INSERT of " <>
-          "an application row for epochs 0..3 into each conversation at epoch 2.",
+        "HTTP: one device's real OpenMLS commits and messages: first commit, " <>
+          "message of epoch 1, message of epoch 2 before its commit, the " <>
+          "commit, the epoch 1 message again, a message of epoch 2. DB: " <>
+          "direct INSERT of an application row for epochs 0..3 into each " <>
+          "conversation at epoch 2.",
       numbers:
         "HTTP: current epoch 1 -> #{current_1.status}, epoch 2 while at 1 -> " <>
           "#{future.status}, after the next commit: old epoch 1 -> #{old.status} " <>
@@ -1324,14 +1534,11 @@ defmodule Measure.Claims do
         bob = new_member(ctx)
         conversation = ctx.conversation
 
-        commit_0 =
-          send_entry(alice, conversation, "commit", commit_0(ctx), %{
-            "welcome" => ctx.golden["welcome"]["bytes"],
-            "welcome_device_ids" => [bob.device_id]
-          })
-
-        before =
-          send_entry(alice, conversation, "application", application_1(ctx))
+        first = first_commit(alice, conversation, [bob])
+        commit_0 = send_commit(alice, conversation, first)
+        accepted(conversation, alice, first, [bob])
+        message_1 = message(alice, conversation)
+        before = send_entry(alice, conversation, "application", message_1)
 
         revoke =
           HTTP.call(:delete, "#{@api}/auth/devices/#{bob.device_id}",
@@ -1339,24 +1546,38 @@ defmodule Measure.Claims do
           )
 
         blocked =
-          send_entry(alice, conversation, "application", application_1(ctx))
+          send_entry(
+            alice,
+            conversation,
+            "application",
+            message(alice, conversation)
+          )
 
         # Control, in the first scenario: the same message in the same state
         # with the trigger disabled.
         control =
           if index == 1 do
             DB.without_trigger(ctx.admin, fn ->
-              send_entry(alice, conversation, "application", application_1(ctx))
+              send_entry(
+                alice,
+                conversation,
+                "application",
+                message(alice, conversation)
+              )
             end)
           end
 
-        commit_1 =
-          send_entry(alice, conversation, "commit", commit_1(ctx), %{
-            "removed_device_ids" => [bob.device_id]
-          })
+        remove = removal(conversation, alice, [bob])
+        commit_1 = send_commit(alice, conversation, remove)
+        accepted(conversation, alice, remove, [])
 
         reopened =
-          send_entry(alice, conversation, "application", application_2(ctx))
+          send_entry(
+            alice,
+            conversation,
+            "application",
+            message(alice, conversation)
+          )
 
         %{
           setup: statuses([commit_0, before, revoke]),
@@ -1377,9 +1598,9 @@ defmodule Measure.Claims do
       claim:
         "No message while a removed device is still in the group; the commit that removes it reopens the conversation",
       measured:
-        "HTTP: golden commit adds a device, the device is revoked through " <>
-          "DELETE /auth/devices/:id, then a message, the removing commit, and " <>
-          "a message again.",
+        "HTTP: a real first commit adds a device, the device is revoked " <>
+          "through DELETE /auth/devices/:id, then a message, the real commit " <>
+          "that removes it, and a message again.",
       numbers:
         "#{scenarios} scenarios. Message before the revocation: 201 in " <>
           "#{Enum.count(results, &(Enum.at(&1.setup, 1) == 201))}. Message while " <>
@@ -1408,10 +1629,13 @@ defmodule Measure.Claims do
     id = DB.uuid(ctx.conversation)
 
     before_group = send_plain(alice, ctx.conversation, "hello before the group")
+    first = first_commit(alice, ctx.conversation)
 
     alice
-    |> send_entry(ctx.conversation, "commit", commit_0(ctx))
+    |> send_commit(ctx.conversation, first)
     |> expect!(201, "first commit")
+
+    accepted(ctx.conversation, alice, first, [])
 
     plain_rows = fn ->
       count_rows(ctx, "conversation_id = $1 AND kind = 'plain'", [id])
@@ -1465,7 +1689,7 @@ defmodule Measure.Claims do
       claim:
         "Plain text cannot enter an MLS conversation; plain conversations work as before",
       measured:
-        "HTTP: plain send into the golden conversation before and after its " <>
+        "HTTP: plain send into a conversation before and after its " <>
           "first commit; then a plain conversation: create, send, read, and " <>
           "the JSON keys against the keys recorded on main.",
       numbers:
@@ -1502,29 +1726,42 @@ defmodule Measure.Claims do
   # -- 5. No readable text for MLS rows ---------------------------------------
 
   def no_readable_text(ctx) do
-    marker = ctx.golden["plain_text_marker"]
+    marker = ctx.marker
     alice = take_one(ctx)
     other = take_one(ctx)
     bob = new_member(ctx)
     reset(ctx)
+    conversation = ctx.conversation
 
-    # The whole golden sequence, so that every kind of MLS bytes is stored.
-    # The two application messages hold the marker, encrypted by OpenMLS.
-    sequence = [
-      send_entry(alice, ctx.conversation, "commit", commit_0(ctx), %{
-        "welcome" => ctx.golden["welcome"]["bytes"],
-        "welcome_device_ids" => [bob.device_id]
-      }),
-      send_entry(alice, ctx.conversation, "application", application_1(ctx)),
+    # Every kind of MLS bytes is stored: a first commit with its GroupInfo
+    # and a Welcome, application messages from both members, a commit that
+    # removes a device. The application messages hold the marker, encrypted
+    # by OpenMLS; Bob reads one back, so the marker was really in them.
+    first = first_commit(alice, conversation, [bob])
+    commit_0 = send_commit(alice, conversation, first)
+    accepted(conversation, alice, first, [bob])
+    from_alice = message(alice, conversation, marker)
+    from_bob = message(bob, conversation, marker)
+    sent_1 = send_entry(alice, conversation, "application", from_alice)
+    sent_2 = send_entry(bob, conversation, "application", from_bob)
+
+    bob_reads =
+      Client.process!(bob.mls, conversation, Base.decode64!(from_alice)) ==
+        {:application, marker}
+
+    remove = removal(conversation, alice, [bob])
+    commit_1 = send_commit(alice, conversation, remove)
+    accepted(conversation, alice, remove, [])
+
+    sent_3 =
       send_entry(
         alice,
-        ctx.conversation,
+        conversation,
         "application",
-        bytes(ctx, "application message with long authenticated data")
-      ),
-      send_entry(alice, ctx.conversation, "commit", commit_1(ctx)),
-      send_entry(alice, ctx.conversation, "application", application_2(ctx))
-    ]
+        message(alice, conversation, marker)
+      )
+
+    sequence = [commit_0, sent_1, sent_2, commit_1, sent_3]
 
     read =
       HTTP.call(:get, "#{@api}/conversations/#{ctx.conversation}/messages",
@@ -1608,15 +1845,17 @@ defmodule Measure.Claims do
       id: 5,
       claim: "The server holds no readable text for MLS rows",
       measured:
-        "HTTP: the golden sequence is sent and read back; its application " <>
-          "messages hold a known marker, encrypted. Then DB (harness " <>
+        "HTTP: real OpenMLS commits (with GroupInfo and Welcome) and " <>
+          "application messages that hold a known marker, encrypted; a " <>
+          "member decrypts one to show the marker is in it. Then DB (harness " <>
           "connection): every column of every table, and the server log of " <>
           "the whole run at level debug (console format, and all metadata), " <>
           "are searched for the marker as raw, UTF-16, hex, base64 and " <>
           "decimal bytes (#{length(forms.bytes)} forms).",
       numbers:
         "Sequence #{inspect(statuses(sequence))}, read #{read.status}, " <>
-          "welcomes #{welcomes.status}. MLS rows #{mls_rows}, with text in " <>
+          "welcomes #{welcomes.status}, the member decrypts the marker: " <>
+          "#{bob_reads}. MLS rows #{mls_rows}, with text in " <>
           "content #{with_text}. Database: #{database.tables} tables, " <>
           "#{database.columns} columns (#{database.bytea_columns} bytea), " <>
           "#{database.rows} rows, hits #{length(database.hits)}. Log: " <>
@@ -1637,7 +1876,8 @@ defmodule Measure.Claims do
           "column #{text_found} of #{length(forms.text)} found.",
       holds:
         statuses(sequence) == [201, 201, 201, 201, 201] and read.status == 200 and
-          welcomes.status == 200 and mls_rows > 0 and with_text == 0 and
+          welcomes.status == 200 and bob_reads and mls_rows > 0 and
+          with_text == 0 and
           database.hits == [] and log_hits == 0,
       control_detects:
         plain.status == 201 and control_database.hits != [] and
@@ -1673,10 +1913,10 @@ defmodule Measure.Claims do
     single_use = 50
     claims = 200
     target = new_member(ctx, "target")
-    last_resort = ctx.golden["last_resort_key_package"]["bytes"]
+    last_resort = target.last_resort
 
-    # The device has the golden single-use KeyPackage. The other 49 are rows
-    # of random bytes put in by SQL: a claim does not read the bytes.
+    # The device uploaded one real single-use KeyPackage. The other 49 are
+    # rows of random bytes put in by SQL: a claim does not read the bytes.
     insert_key_packages(ctx, target.device_id, single_use - 1)
 
     responses =
@@ -1731,8 +1971,9 @@ defmodule Measure.Claims do
       claim: "A KeyPackage is given once",
       measured:
         "HTTP: #{claims} concurrent claims for one device that has " <>
-          "#{single_use} single-use KeyPackages (1 golden, #{single_use - 1} " <>
-          "rows of random bytes put in by SQL) and the golden last-resort one.",
+          "#{single_use} single-use KeyPackages (1 real upload, " <>
+          "#{single_use - 1} rows of random bytes put in by SQL) and one real " <>
+          "last-resort one.",
       numbers:
         "Answers 200: #{Enum.count(responses, &(&1.status == 200))} of " <>
           "#{claims}. Distinct single-use KeyPackages given: #{result.distinct} " <>
@@ -1852,14 +2093,10 @@ defmodule Measure.Claims do
   # -- 7. A repeated send makes no second row ---------------------------------
 
   def repeated_send(ctx) do
-    reset(ctx)
-    alice = take_one(ctx)
-
-    alice
-    |> send_entry(ctx.conversation, "commit", commit_0(ctx))
-    |> expect!(201, "first commit")
-
+    [alice, second_device] = take(ctx, 2)
+    start_group(ctx, alice, [second_device])
     id = DB.uuid(ctx.conversation)
+    alice_message = message(alice, ctx.conversation)
 
     rows = fn ->
       count_rows(
@@ -1872,13 +2109,7 @@ defmodule Measure.Claims do
     same = %{"client_message_id" => client_message_id()}
 
     send_same = fn ->
-      send_entry(
-        alice,
-        ctx.conversation,
-        "application",
-        application_1(ctx),
-        same
-      )
+      send_entry(alice, ctx.conversation, "application", alice_message, same)
     end
 
     first = send_same.()
@@ -1895,14 +2126,18 @@ defmodule Measure.Claims do
 
     # Control: one more send with another client message id.
     other =
-      send_entry(alice, ctx.conversation, "application", application_1(ctx))
+      send_entry(
+        alice,
+        ctx.conversation,
+        "application",
+        message(alice, ctx.conversation)
+      )
 
     rows_control = rows.()
 
     # A second race: 8 sends of one new id at once, from another device.
     fresh = %{"client_message_id" => client_message_id()}
-
-    second_device = take_one(ctx)
+    second_message = message(second_device, ctx.conversation)
 
     fresh_burst =
       race(
@@ -1912,7 +2147,7 @@ defmodule Measure.Claims do
               second_device,
               ctx.conversation,
               "application",
-              application_1(ctx),
+              second_message,
               fresh
             )
           end
@@ -1930,9 +2165,9 @@ defmodule Measure.Claims do
       claim:
         "A repeated send with the same client message id makes no second row",
       measured:
-        "HTTP: the golden application message with one client message id: " <>
+        "HTTP: one real application message with one client message id: " <>
           "twice in a row, 8 more at once, then 8 at once with a new id from " <>
-          "another device. " <>
+          "another member device. " <>
           "Rows counted in the database.",
       numbers:
         "First #{first.status}, second #{second.status}, rows " <>
@@ -2266,14 +2501,22 @@ defmodule Measure.Claims do
     alice = take_one(ctx)
     conversation = ctx.conversation
     id = DB.uuid(conversation)
+    first = first_commit(alice, conversation)
 
-    as_message = send_entry(alice, conversation, "application", commit_0(ctx))
+    # A real application message of this conversation's group id, from a
+    # client of its own (Alice's client has a pending commit).
+    outside = Client.new!("measure header check")
+    Client.create_group!(outside, conversation)
 
-    other_group =
-      send_entry(alice, ctx.other_conversation, "commit", commit_0(ctx))
+    a_message =
+      Base.encode64(Client.send!(outside, conversation, "header check"))
 
-    message_as_commit =
-      send_entry(alice, conversation, "commit", application_1(ctx))
+    as_message =
+      send_entry(alice, conversation, "application", first["ciphertext"])
+
+    other_group = send_commit(alice, ctx.other_conversation, first)
+
+    message_as_commit = send_entry(alice, conversation, "commit", a_message)
 
     rows_refused =
       count_rows(ctx, "conversation_id IN ($1, $2)", [
@@ -2282,17 +2525,19 @@ defmodule Measure.Claims do
       ])
 
     # Control: the same commit, not changed.
-    control = send_entry(alice, conversation, "commit", commit_0(ctx))
+    control = send_commit(alice, conversation, first)
+    accepted(conversation, alice, first, [])
 
     # A stated epoch beside the bytes changes nothing.
-    stated =
-      send_entry(alice, conversation, "commit", commit_1(ctx), %{"epoch" => 0})
-
+    message_1 = message(alice, conversation)
+    next = group_commit(conversation, alice)
+    stated = send_commit(alice, conversation, next, %{"epoch" => 0})
+    accepted(conversation, alice, next, [])
     stored_epoch = get_in(stated.json, ["data", "payload", "epoch"])
 
     # Now at epoch 2: a message of epoch 1 that states epoch 2 is still stale.
     lying =
-      send_entry(alice, conversation, "application", application_1(ctx), %{
+      send_entry(alice, conversation, "application", message_1, %{
         "epoch" => 2
       })
 
@@ -2305,8 +2550,8 @@ defmodule Measure.Claims do
       claim:
         "The header check reads kind, group and epoch from the bytes, not from the request",
       measured:
-        "HTTP: the golden commit sent as a message, sent into another " <>
-          "conversation of the sender, a golden message sent as a commit, " <>
+        "HTTP: a real first commit sent as a message, sent into another " <>
+          "conversation of the sender, a real message sent as a commit, " <>
           "and an `epoch` field beside the bytes.",
       numbers:
         "Commit sent as a message: #{as_message.status} #{detail.(as_message)}. " <>
@@ -2359,17 +2604,20 @@ defmodule Measure.Claims do
 
     rows_before = stored.()
 
-    # The device is enrolled with the client of `key_package`. The KeyPackage
-    # `sender_key_package` of the fixture has another signature key.
+    # The device is enrolled with its own client. A KeyPackage of another
+    # client has another signature key.
+    another = Client.new!("measure another client")
+
     refused =
-      upload.(%{"key_packages" => [ctx.golden["sender_key_package"]["bytes"]]})
+      upload.(%{
+        "key_packages" => [Base.encode64(Client.key_package!(another))]
+      })
 
     rows_after = stored.()
 
     control =
       upload.(%{
-        "last_resort_key_package" =>
-          ctx.golden["last_resort_key_package"]["bytes"]
+        "last_resort_key_package" => Base.encode64(key_package(device))
       })
 
     %{
@@ -2377,8 +2625,8 @@ defmodule Measure.Claims do
       claim:
         "The MLS signature key of a device does not change after its first upload",
       measured:
-        "HTTP: a device enrolled with one golden client uploads the " <>
-          "KeyPackage of the other golden client.",
+        "HTTP: a device enrolled with its own OpenMLS client uploads a " <>
+          "valid KeyPackage of another client.",
       numbers:
         "Upload with another signature key: #{refused.status} " <>
           "#{error_code(refused)}, KeyPackage rows #{rows_before} -> #{rows_after}.",
@@ -2400,13 +2648,13 @@ defmodule Measure.Claims do
     alice = take_one(ctx)
     carol = take_one(ctx)
     bob = new_member(ctx)
+    first = first_commit(alice, ctx.conversation, [bob])
 
     alice
-    |> send_entry(ctx.conversation, "commit", commit_0(ctx), %{
-      "welcome" => ctx.golden["welcome"]["bytes"],
-      "welcome_device_ids" => [bob.device_id]
-    })
+    |> send_commit(ctx.conversation, first)
     |> expect!(201, "first commit with a Welcome")
+
+    accepted(ctx.conversation, alice, first, [])
 
     welcomes = fn device ->
       HTTP.call(:get, "#{@api}/conversations/#{ctx.conversation}/welcomes",
@@ -2419,8 +2667,20 @@ defmodule Measure.Claims do
     for_alice = welcomes.(alice)
 
     same_bytes =
-      Enum.map(for_bob.json["data"] || [], & &1["welcome"]) ==
-        [ctx.golden["welcome"]["bytes"]]
+      Enum.map(for_bob.json["data"] || [], & &1["welcome"]) == [
+        first["welcome"]
+      ]
+
+    # Bob joins from the Welcome he was given.
+    joined =
+      case for_bob.json["data"] do
+        [%{"welcome" => welcome}] ->
+          Client.join(bob.mls, Base.decode64!(welcome)) ==
+            {:ok, DB.uuid(ctx.conversation)}
+
+        _ ->
+          false
+      end
 
     count = fn response -> length(response.json["data"] || []) end
 
@@ -2435,12 +2695,13 @@ defmodule Measure.Claims do
           "Sender: #{for_alice.status}, #{count.(for_alice)} Welcomes.",
       control:
         "The named device: #{for_bob.status}, #{count.(for_bob)} Welcome, the " <>
-          "bytes are the golden Welcome: #{same_bytes}.",
+          "bytes are the Welcome that was sent: #{same_bytes}, and the device " <>
+          "joins the group from it: #{joined}.",
       holds:
         for_carol.status == 200 and count.(for_carol) == 0 and
           for_alice.status == 200 and count.(for_alice) == 0,
       control_detects:
-        for_bob.status == 200 and count.(for_bob) == 1 and same_bytes,
+        for_bob.status == 200 and count.(for_bob) == 1 and same_bytes and joined,
       data: %{
         third_device: count.(for_carol),
         sender: count.(for_alice),
@@ -2460,7 +2721,7 @@ defmodule Measure.Claims do
       ctx.other_family
       |> Seed.user("stranger")
       |> Seed.device()
-      |> enrol(%{"key_packages" => [ctx.golden["sender_key_package"]["bytes"]]})
+      |> enrol()
 
     requests = fn device ->
       [
@@ -2474,7 +2735,7 @@ defmodule Measure.Claims do
           token: device.token
         ),
         claim(ctx, device, alice),
-        send_entry(device, conversation, "commit", commit_0(ctx))
+        send_commit(device, conversation, first_commit(device, conversation))
       ]
     end
 
@@ -2507,28 +2768,314 @@ defmodule Measure.Claims do
     }
   end
 
+  # -- 15. The server accepts only what OpenMLS accepts -------------------------
+
+  def openmls_check(ctx) do
+    [alice, bob] = take(ctx, 2)
+    carol = new_member(ctx, "carol")
+
+    stranger =
+      ctx.other_family
+      |> Seed.user("outsider")
+      |> Seed.device()
+      |> enrol()
+
+    # KeyPackages: a real one of a new device, with each byte changed.
+    uploader = ctx.family |> Seed.user("uploader") |> Seed.device()
+    real_key_package = key_package(uploader)
+
+    key_package_answers =
+      for position <- 0..(byte_size(real_key_package) - 1) do
+        changed = flip(real_key_package, position)
+
+        HTTP.call(:post, "#{@api}/me/key_packages",
+          token: uploader.token,
+          json: %{"key_packages" => [Base.encode64(changed)]}
+        ).status
+      end
+
+    key_package_rows =
+      DB.one!(
+        ctx.admin,
+        "SELECT count(*) FROM key_packages WHERE device_id = $1",
+        [
+          uploader.device_id
+        ]
+      )
+
+    key_package_control =
+      HTTP.call(:post, "#{@api}/me/key_packages",
+        token: uploader.token,
+        json: %{"key_packages" => [Base.encode64(real_key_package)]}
+      ).status
+
+    # Commits: Alice's real update commit at epoch 1, with each byte changed,
+    # except the two MACs at its end (see "Not measured").
+    start_group(ctx, alice, [bob])
+    commit = group_commit(ctx.conversation, alice)
+    bytes = Base.decode64!(commit["ciphertext"])
+    checked = byte_size(bytes) - 66
+
+    commit_answers =
+      for position <- 0..(checked - 1) do
+        if rem(position, 15) == 0, do: MessageRateLimiter.reset_for_test()
+        changed = Base.encode64(flip(bytes, position))
+
+        send_commit(alice, ctx.conversation, %{commit | "ciphertext" => changed}).status
+      end
+
+    MessageRateLimiter.reset_for_test()
+    epoch_after_changes = security_epoch(ctx)
+
+    # The same valid commit, sent from Bob's device.
+    wrong_sender = send_commit(bob, ctx.conversation, commit)
+
+    # Control: the commit, not changed, from Alice.
+    commit_control = send_commit(alice, ctx.conversation, commit)
+    accepted(ctx.conversation, alice, commit, [bob])
+
+    # A commit that adds Carol, stating Bob as the added device.
+    adds_carol = group_commit(ctx.conversation, alice, [carol])
+
+    misstated =
+      send_commit(alice, ctx.conversation, adds_carol, %{
+        "welcome_device_ids" => [bob.device_id]
+      })
+
+    stated_control = send_commit(alice, ctx.conversation, adds_carol)
+    accepted(ctx.conversation, alice, adds_carol, [bob, carol])
+
+    # A commit that adds a device of another family (not in the roster).
+    adds_stranger = group_commit(ctx.conversation, alice, [stranger])
+    not_in_roster = send_commit(alice, ctx.conversation, adds_stranger)
+    dropped(alice, ctx.conversation)
+
+    # First commits of another conversation: without the GroupInfo, and with
+    # the GroupInfo of a group of another conversation id.
+    other = ctx.other_conversation
+    reset(ctx, other)
+    first = first_commit(alice, other)
+    no_group_info = send_commit(alice, other, Map.delete(first, "group_info"))
+
+    foreign_info =
+      Base.encode64(
+        Client.create_group!(Client.new!("measure"), Ecto.UUID.generate())
+      )
+
+    wrong_group =
+      send_commit(alice, other, %{first | "group_info" => foreign_info})
+
+    first_control = send_commit(alice, other, first)
+    accepted(other, alice, first, [])
+
+    detail = fn response, field ->
+      "#{response.status} #{get_in(response.json, ["error", "details", field])}"
+    end
+
+    key_package_accepted = Enum.count(key_package_answers, &(&1 == 201))
+    commit_accepted = Enum.count(commit_answers, &(&1 == 201))
+    refused_4xx = fn answers -> Enum.all?(answers, &(&1 in 400..499)) end
+
+    %{
+      id: 15,
+      claim:
+        "The server accepts a KeyPackage or a commit only when OpenMLS accepts it",
+      measured:
+        "HTTP: a real KeyPackage uploaded with each of its " <>
+          "#{byte_size(real_key_package)} bytes changed (one at a time); a " <>
+          "real commit sent with each of its first #{checked} of " <>
+          "#{byte_size(bytes)} bytes changed; the valid commit from another " <>
+          "member's device; a commit whose stated devices are not its own; " <>
+          "a commit that adds a device outside the roster; first commits " <>
+          "without a GroupInfo and with the GroupInfo of another group.",
+      numbers:
+        "KeyPackage with a changed byte: accepted #{key_package_accepted} of " <>
+          "#{length(key_package_answers)}, answers " <>
+          "#{inspect(Enum.frequencies(key_package_answers))}, rows stored " <>
+          "#{key_package_rows}. Commit with a changed byte: accepted " <>
+          "#{commit_accepted} of #{length(commit_answers)}, answers " <>
+          "#{inspect(Enum.frequencies(commit_answers))}, epoch stays " <>
+          "#{epoch_after_changes}. From another member's device: " <>
+          "#{detail.(wrong_sender, "ciphertext")}. Stated devices not the " <>
+          "commit's: #{detail.(misstated, "welcome_device_ids")}. Adds a " <>
+          "device outside the roster: #{detail.(not_in_roster, "ciphertext")}. " <>
+          "First commit without GroupInfo: #{detail.(no_group_info, "group_info")}; " <>
+          "with another group's GroupInfo: #{detail.(wrong_group, "group_info")}.",
+      control:
+        "The same KeyPackage not changed: #{key_package_control}. The same " <>
+          "commit not changed, from its sender: #{commit_control.status}. The " <>
+          "commit that adds Carol, stating Carol: #{stated_control.status}. " <>
+          "The first commit with its own GroupInfo: #{first_control.status}.",
+      holds:
+        key_package_accepted == 0 and refused_4xx.(key_package_answers) and
+          key_package_rows == 0 and commit_accepted == 0 and
+          refused_4xx.(commit_answers) and epoch_after_changes == 1 and
+          wrong_sender.status == 422 and misstated.status == 422 and
+          not_in_roster.status == 422 and no_group_info.status == 422 and
+          wrong_group.status == 422,
+      control_detects:
+        key_package_control == 201 and commit_control.status == 201 and
+          stated_control.status == 201 and first_control.status == 201,
+      data: %{
+        key_package_bytes: byte_size(real_key_package),
+        key_package_answers: Enum.frequencies(key_package_answers),
+        commit_bytes: byte_size(bytes),
+        commit_bytes_changed: checked,
+        commit_answers: Enum.frequencies(commit_answers),
+        wrong_sender: wrong_sender.status,
+        misstated_devices: misstated.status,
+        not_in_roster: not_in_roster.status,
+        no_group_info: no_group_info.status,
+        wrong_group_info: wrong_group.status,
+        control: %{
+          key_package: key_package_control,
+          commit: commit_control.status,
+          stated: stated_control.status,
+          first_commit: first_control.status
+        }
+      }
+    }
+  end
+
+  defp flip(bytes, position) do
+    tail = binary_part(bytes, position + 1, byte_size(bytes) - position - 1)
+
+    binary_part(bytes, 0, position) <>
+      <<Bitwise.bxor(:binary.at(bytes, position), 1)>> <> tail
+  end
+
+  # -- 16. The server's group is the clients' group ----------------------------
+
+  def server_group_follows(ctx) do
+    steps = 40
+    devices = take(ctx, 6)
+    [first | rest] = devices
+    {start_with, outside} = Enum.split(rest, 2)
+    start_group(ctx, first, start_with)
+    :rand.seed(:exsss, {16, 16, 16})
+
+    {members, _, checks} =
+      Enum.reduce(1..steps, {[first | start_with], outside, []}, fn step,
+                                                                    {members,
+                                                                     outside,
+                                                                     checks} ->
+        if rem(step, 10) == 0, do: MessageRateLimiter.reset_for_test()
+        sender = Enum.random(members)
+        others = members -- [sender]
+
+        {commit, members, outside} =
+          case {:rand.uniform(3), outside, others} do
+            {1, [_ | _], _} ->
+              added = Enum.take_random(outside, 1)
+
+              {group_commit(ctx.conversation, sender, added), members ++ added,
+               outside -- added}
+
+            {2, _, [_ | _]} ->
+              removed = Enum.take_random(others, 1)
+
+              {removal(ctx.conversation, sender, removed), members -- removed,
+               outside ++ removed}
+
+            _ ->
+              {group_commit(ctx.conversation, sender), members, outside}
+          end
+
+        response = send_commit(sender, ctx.conversation, commit)
+        everyone = members ++ outside
+        accepted(ctx.conversation, sender, commit, everyone)
+
+        # A removed device forgets the group, so that it can join again.
+        for device <- outside, do: forget(device, ctx.conversation)
+
+        check = %{
+          status: response.status,
+          same:
+            same_group?(
+              ctx,
+              members,
+              Client.epoch!(sender.mls, ctx.conversation)
+            )
+        }
+
+        {members, outside, [check | checks]}
+      end)
+
+    checks = Enum.reverse(checks)
+    matches = Enum.count(checks, & &1.same)
+
+    # Control: a member's client moves on with a commit the server never
+    # gets. The same comparison must now find a difference.
+    member = hd(members)
+    _unsent = group_commit(ctx.conversation, member)
+    local_epoch = Client.merge!(member.mls, ctx.conversation)
+    detected = not same_group?(ctx, nil, local_epoch)
+
+    %{
+      id: 16,
+      claim:
+        "The server's copy of each group has the same members and epoch as the clients' group",
+      measured:
+        "HTTP: #{steps} real commits by random members of a group of up to " <>
+          "#{length(devices)} devices (renew, add, remove). After each, the " <>
+          "server's group state (conversations.mls_public_group, read with " <>
+          "the server's own OpenMLS code) is compared with the devices the " <>
+          "harness put in the group and with the sender client's epoch.",
+      numbers:
+        "Commits accepted #{Enum.count(checks, &(&1.status == 201))} of " <>
+          "#{steps}. Same members and epoch after #{matches} of #{steps}.",
+      control:
+        "A client merges a commit the server never got: difference found " <>
+          "#{detected}.",
+      holds: matches == steps and Enum.all?(checks, &(&1.status == 201)),
+      control_detects: detected,
+      data: %{steps: steps, same: matches, control_detected: detected}
+    }
+  end
+
+  # The server's members are the signature keys of `members` (when given),
+  # and its epoch is `epoch`.
+  defp same_group?(ctx, members, epoch) do
+    case server_group(ctx) do
+      %{members: keys, epoch: ^epoch} ->
+        members == nil or
+          keys ==
+            members |> Enum.map(&Client.signature_key!(&1.mls)) |> Enum.sort()
+
+      _ ->
+        false
+    end
+  end
+
   # -- Timings -----------------------------------------------------------------
 
   def timings(ctx) do
-    reset(ctx)
     samples = 100
+    alice = take_one(ctx)
+    start_group(ctx, alice)
 
-    ctx
-    |> take_one()
-    |> send_entry(ctx.conversation, "commit", commit_0(ctx))
-    |> expect!(201, "first commit")
+    # The server cannot read an application message, so one real message
+    # sent by many devices stands for many messages.
+    a_message = message(alice, ctx.conversation)
 
     appends =
       for _ <- 1..samples do
         response =
-          send_entry(
-            take_one(ctx),
-            ctx.conversation,
-            "application",
-            application_1(ctx)
-          )
+          send_entry(take_one(ctx), ctx.conversation, "application", a_message)
 
         expect!(response, 201, "timed append")
+        response.microseconds
+      end
+
+    # An accepted commit: the OpenMLS check, then the row and the new state.
+    # One device sends them all: the send limit is reset between them.
+    commits =
+      for _ <- 1..samples do
+        MessageRateLimiter.reset_for_test()
+        commit = group_commit(ctx.conversation, alice)
+        response = send_commit(alice, ctx.conversation, commit)
+        expect!(response, 201, "timed commit")
+        accepted(ctx.conversation, alice, commit, [])
         response.microseconds
       end
 
@@ -2548,6 +3095,7 @@ defmodule Measure.Claims do
         "Measured on this machine, one request at a time over HTTP on " <>
           "loopback, with debug logging to a file. For context only.",
       accepted_append: summary(appends),
+      accepted_commit: summary(commits),
       claim: summary(claims)
     }
   end
@@ -2687,7 +3235,6 @@ defmodule Measure.Main do
 
   alias Measure.{Boot, Claims, DB, HTTP, Report, Seed}
 
-  @fixture "test/support/fixtures/mls/golden_messages.json"
   @pool 80
 
   def run(argv) do
@@ -2736,23 +3283,15 @@ defmodule Measure.Main do
     HTTP.start(boot.base_url)
     record? = System.get_env("MEASURE_RECORD_PLAIN_SHAPE") == "1"
 
-    # Recording runs on main, which has no fixture and no MLS routes.
-    golden =
-      if record? do
-        %{"conversation_id" => Ecto.UUID.generate()}
-      else
-        @fixture |> File.read!() |> Jason.decode!()
-      end
-
     step("Seeding #{@pool} people with one signed-in device each")
     family = Seed.family("measure family")
     other_family = Seed.family("other family")
     users = for index <- 1..@pool, do: Seed.user(family, "member#{index}")
     devices = Enum.map(users, &Seed.device/1)
 
+    # Recording runs on main, which has no MLS routes.
     unless record? do
-      enrolment = %{"key_packages" => [golden["sender_key_package"]["bytes"]]}
-      Enum.each(devices, &Claims.enrol(&1, enrolment))
+      Enum.each(devices, &Claims.enrol/1)
     end
 
     {:ok, pool} = Agent.start_link(fn -> {devices, 0} end)
@@ -2761,13 +3300,16 @@ defmodule Measure.Main do
 
     ctx = %{
       boot: boot,
-      golden: golden,
+      # Put into the application messages, encrypted (claim 5).
+      marker:
+        "famichat measure marker " <>
+          Base.encode16(:crypto.strong_rand_bytes(6), case: :lower),
       family: family,
       other_family: other_family,
       pool: pool,
       admin: admin,
       connections: for(_ <- 1..writers, do: DB.connect(boot)),
-      conversation: Seed.conversation(family, users, golden["conversation_id"]),
+      conversation: Seed.conversation(family, users),
       other_conversation: Seed.conversation(family, users),
       raced_conversations: []
     }
@@ -2815,6 +3357,10 @@ defmodule Measure.Main do
     thirteen = Claims.members_only(ctx)
     step("14. Refresh token reuse")
     fourteen = Claims.refresh_reuse(ctx)
+    step("15. OpenMLS check")
+    fifteen = Claims.openmls_check(ctx)
+    step("16. The server's group is the clients' group")
+    sixteen = Claims.server_group_follows(ctx)
     step("Timings")
     timings = Claims.timings(ctx)
     # Last: it searches everything the run stored and logged, and its control
@@ -2837,7 +3383,9 @@ defmodule Measure.Main do
         eleven,
         twelve,
         thirteen,
-        fourteen
+        fourteen,
+        fifteen,
+        sixteen
       ],
       timings: timings,
       trigger_enabled_at_end: DB.trigger_enabled?(ctx.admin),
@@ -2915,6 +3463,9 @@ defmodule Measure.Main do
       accepted append (POST /conversations/:id/messages, 201): \
     median #{timings.accepted_append.median_ms} ms, p95 #{timings.accepted_append.p95_ms} ms, \
     n=#{timings.accepted_append.samples}
+      accepted commit (OpenMLS check, row, new group state; 201): \
+    median #{timings.accepted_commit.median_ms} ms, p95 #{timings.accepted_commit.p95_ms} ms, \
+    n=#{timings.accepted_commit.samples}
       KeyPackage claim (POST /conversations/:id/key_packages/claim, 200): \
     median #{timings.claim.median_ms} ms, p95 #{timings.claim.p95_ms} ms, \
     n=#{timings.claim.samples}
@@ -2987,8 +3538,13 @@ defmodule Measure.Main do
       "Claim 6 has no control that makes the server itself give a " <>
         "KeyPackage twice: that needs a code change. Its control checks " <>
         "the detector, on a real race of harness SQL and on a recorded result.",
-      "Whether a commit or a KeyPackage is valid MLS: the server does not " <>
-        "check signatures (ADR 013, deferred), so there is nothing to measure."
+      "The two MACs at the end of a commit (confirmation tag and " <>
+        "membership tag, 64 bytes) and what a commit encrypts for the " <>
+        "members: they need the group's secrets, which the server does not " <>
+        "have. Claim 15 changes every other byte. The Rust tests of " <>
+        "infra/mls_validator show that these 64 bytes are the only unchecked ones.",
+      "The content of an application message: the server cannot read it. " <>
+        "Claims that time or repeat messages send one real message many times."
     ]
   end
 

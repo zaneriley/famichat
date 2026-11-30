@@ -134,10 +134,11 @@ defmodule FamichatWeb.API.KeyPackageController do
     })
   end
 
-  defp error(conn, :signature_key_mismatch) do
+  defp error(conn, reason)
+       when reason in [:signature_key_mismatch, :signature_key_in_use] do
     conn
     |> put_status(:conflict)
-    |> json(%{error: %{code: "signature_key_mismatch"}})
+    |> json(%{error: %{code: Atom.to_string(reason)}})
   end
 
   defp error(conn, :device_not_active) do

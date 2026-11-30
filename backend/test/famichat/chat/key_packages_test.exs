@@ -6,6 +6,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
   alias Famichat.Accounts.UserDevice
   alias Famichat.Chat.{KeyPackage, KeyPackages, Roster}
   alias Famichat.ChatFixtures
+  alias Famichat.MlsTestClient
 
   setup do
     family = ChatFixtures.family_fixture()
@@ -32,17 +33,19 @@ defmodule Famichat.Chat.KeyPackagesTest do
   describe "a device uploads KeyPackages" do
     test "the first upload sets the credential and the signature key of the device",
          %{bob: bob} do
-      key = signature_key()
-
       assert {:ok, %{available: 2, last_resort: false}} =
                KeyPackages.publish(bob, [
-                 key_package_bytes(key, identity: "bob-phone"),
-                 key_package_bytes(key, identity: "bob-phone")
+                 key_package(bob.device_id),
+                 key_package(bob.device_id)
                ])
 
       device = Repo.get_by!(UserDevice, device_id: bob.device_id)
-      assert device.mls_signature_key == key
-      assert device.mls_credential == <<1::16, 9, "bob-phone">>
+
+      assert device.mls_signature_key ==
+               MlsTestClient.signature_key!(client(bob.device_id))
+
+      # A basic credential (type 1) with the device id as identity.
+      assert device.mls_credential == <<1::16, 36>> <> bob.device_id
     end
 
     test "the credential and the signature key are read from a real OpenMLS KeyPackage",
@@ -63,18 +66,16 @@ defmodule Famichat.Chat.KeyPackagesTest do
     end
 
     test "an upload with another signature key is refused", %{bob: bob} do
-      key = signature_key()
-      {:ok, _} = KeyPackages.publish(bob, [key_package_bytes(key)])
+      key = MlsTestClient.signature_key!(client(bob.device_id))
+      {:ok, _} = KeyPackages.publish(bob, [key_package(bob.device_id)])
+      other = MlsTestClient.key_package!(MlsTestClient.new!("other"))
 
       assert {:error, :signature_key_mismatch} =
-               KeyPackages.publish(bob, [key_package_bytes(signature_key())])
+               KeyPackages.publish(bob, [other])
 
       # One upload cannot mix two clients either.
       assert {:error, :signature_key_mismatch} =
-               KeyPackages.publish(bob, [
-                 key_package_bytes(key),
-                 key_package_bytes(signature_key())
-               ])
+               KeyPackages.publish(bob, [key_package(bob.device_id), other])
 
       assert Repo.get_by!(UserDevice, device_id: bob.device_id).mls_signature_key ==
                key
@@ -82,12 +83,46 @@ defmodule Famichat.Chat.KeyPackagesTest do
       assert {:ok, %{available: 1}} = KeyPackages.supply(bob)
     end
 
+    test "a signature key that another device has is refused",
+         %{alice: alice, bob: bob} do
+      # Alice's device is enrolled with the key of its client.
+      assert {:error, :signature_key_in_use} =
+               KeyPackages.publish(bob, [key_package(alice.device_id)])
+
+      device = Repo.get_by!(UserDevice, device_id: bob.device_id)
+      assert device.mls_signature_key == nil
+      assert Repo.all(KeyPackage) == []
+    end
+
+    test "a KeyPackage whose signature does not hold is refused",
+         %{bob: bob} do
+      real = key_package(bob.device_id)
+      size = byte_size(real)
+
+      # The last byte of the KeyPackage signature.
+      changed =
+        binary_part(real, 0, size - 1) <>
+          <<Bitwise.bxor(:binary.last(real), 1)>>
+
+      assert {:error, {:invalid, :key_packages, :invalid}} =
+               KeyPackages.publish(bob, [changed])
+
+      # Hand-built bytes with a correct clear header and no valid signature.
+      assert {:error, {:invalid, :key_packages, _code}} =
+               KeyPackages.publish(bob, [key_package_bytes(signature_key())])
+
+      assert Repo.all(KeyPackage) == []
+
+      assert Repo.get_by!(UserDevice, device_id: bob.device_id).mls_credential ==
+               nil
+    end
+
     test "a device that enrols joins the roster",
          %{conversation: conversation, alice: alice, bob: bob} do
       assert Enum.map(Roster.devices(conversation), & &1.device_id) ==
                [alice.device_id]
 
-      {:ok, _} = KeyPackages.publish(bob, [key_package_bytes(signature_key())])
+      {:ok, _} = KeyPackages.publish(bob, [key_package(bob.device_id)])
 
       assert conversation
              |> Roster.devices()
@@ -96,7 +131,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
     end
 
     test "the same KeyPackage is stored once", %{bob: bob} do
-      key_package = key_package_bytes(signature_key())
+      key_package = key_package(bob.device_id)
 
       assert {:ok, %{available: 1}} =
                KeyPackages.publish(bob, [key_package, key_package])
@@ -105,9 +140,8 @@ defmodule Famichat.Chat.KeyPackagesTest do
     end
 
     test "a new last-resort KeyPackage replaces the old one", %{bob: bob} do
-      key = signature_key()
-      first = key_package_bytes(key)
-      second = key_package_bytes(key)
+      first = key_package(bob.device_id)
+      second = key_package(bob.device_id)
 
       assert {:ok, %{available: 0, last_resort: true}} =
                KeyPackages.publish(bob, [], first)
@@ -168,7 +202,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
       revoke_device(bob.device_id)
 
       assert {:error, :device_not_active} =
-               KeyPackages.publish(bob, [key_package_bytes(signature_key())])
+               KeyPackages.publish(bob, [key_package(bob.device_id)])
 
       assert {:error, :device_not_active} = KeyPackages.supply(bob)
     end
@@ -176,10 +210,9 @@ defmodule Famichat.Chat.KeyPackagesTest do
 
   describe "a KeyPackage is given once; the last-resort KeyPackage is given again" do
     setup %{bob: bob} do
-      key = signature_key()
-      first = key_package_bytes(key)
-      second = key_package_bytes(key)
-      last_resort = key_package_bytes(key)
+      first = key_package(bob.device_id)
+      second = key_package(bob.device_id)
+      last_resort = key_package(bob.device_id)
 
       {:ok, %{available: 2, last_resort: true}} =
         KeyPackages.publish(bob, [first, second], last_resort)
@@ -216,10 +249,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
       end
 
       # The device uploads more: a claim gives a fresh one again.
-      fresh =
-        key_package_bytes(
-          Repo.get_by!(UserDevice, device_id: bob.device_id).mls_signature_key
-        )
+      fresh = key_package(bob.device_id)
 
       {:ok, %{available: 1}} = KeyPackages.publish(bob, [fresh])
       assert %{key_package: ^fresh, last_resort: false} = claim.()
@@ -261,7 +291,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
          } =
            context do
       tablet = %{bob | device_id: device_fixture(bob_user, enrolled: false)}
-      tablet_key_package = key_package_bytes(signature_key())
+      tablet_key_package = key_package(tablet.device_id)
       {:ok, _} = KeyPackages.publish(tablet, [tablet_key_package])
 
       assert {:ok, [from_tablet, from_phone]} =
@@ -283,8 +313,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
 
   describe "who may claim, and for which devices" do
     setup %{bob: bob} do
-      {:ok, _} =
-        KeyPackages.publish(bob, [key_package_bytes(signature_key())])
+      {:ok, _} = KeyPackages.publish(bob, [key_package(bob.device_id)])
 
       :ok
     end
@@ -362,7 +391,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
 
       on_exit(fn -> :telemetry.detach(handler) end)
 
-      key_package = key_package_bytes(signature_key())
+      key_package = key_package(bob.device_id)
       {:ok, _} = KeyPackages.publish(bob, [key_package])
 
       assert_receive {:publish, published}

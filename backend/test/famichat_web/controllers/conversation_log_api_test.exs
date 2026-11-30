@@ -8,7 +8,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
   import Ecto.Query
   import Famichat.MlsFixtures
 
-  alias Famichat.Accounts.{User, UserDevice}
+  alias Famichat.Accounts.User
   alias Famichat.Auth.Sessions
 
   alias Famichat.Chat.{
@@ -61,19 +61,16 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
            alice: alice,
            bob: bob
          } do
-      ciphertext = commit_bytes(conversation.id, 0)
-      welcome = welcome_bytes()
+      entry = %{
+        commit_entry(conversation.id, alice.device_id, add: [bob.device_id])
+        | client_message_id: "7df624c9-2f30-5c26-afb4-9cddcf0b6e83"
+      }
+
+      %{ciphertext: ciphertext, welcome: welcome} = entry
 
       response =
         alice.conn
-        |> post(path, %{
-          "kind" => "commit",
-          "ciphertext" => Base.encode64(ciphertext),
-          "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
-          "welcome" => Base.encode64(welcome),
-          "welcome_device_ids" => [bob.device_id],
-          "removed_device_ids" => []
-        })
+        |> post(path, commit_body(entry))
         |> json_response(201)
 
       assert %{
@@ -111,10 +108,10 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "a message is appended and sent to the channel",
          %{conversation: conversation, path: path, alice: alice, bob: bob} do
-      post_commit(alice, path, conversation, 0)
+      post_commit(alice, path, conversation, add: [bob.device_id])
       assert_receive %Phoenix.Socket.Broadcast{event: "new_msg"}
 
-      ciphertext = application_bytes(conversation.id, 1)
+      ciphertext = message_bytes(conversation.id, bob.device_id)
 
       payload =
         bob.conn
@@ -145,11 +142,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "a repeated send makes no second row and no second event",
          %{conversation: conversation, path: path, alice: alice} do
-      body = %{
-        "kind" => "commit",
-        "ciphertext" => Base.encode64(commit_bytes(conversation.id, 0)),
-        "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83"
-      }
+      body = commit_body(commit_entry(conversation.id, alice.device_id))
 
       first = alice.conn |> post(path, body) |> json_response(201)
       assert_receive %Phoenix.Socket.Broadcast{event: "new_msg"}
@@ -163,8 +156,8 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "a message for an old epoch is stale: 409 with the epoch and the roster",
          %{conversation: conversation, path: path, alice: alice, bob: bob} do
-      post_commit(alice, path, conversation, 0)
-      post_commit(alice, path, conversation, 1)
+      post_commit(alice, path, conversation)
+      post_commit(alice, path, conversation)
 
       response =
         bob.conn
@@ -197,21 +190,21 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "a second commit for one epoch is stale",
          %{conversation: conversation, path: path, alice: alice, bob: bob} do
-      post_commit(alice, path, conversation, 0)
+      post_commit(alice, path, conversation, add: [bob.device_id])
+
+      # Both members commit at epoch 1. The server takes the first one.
+      from_alice = commit_body(commit_entry(conversation.id, alice.device_id))
+      from_bob = commit_body(commit_entry(conversation.id, bob.device_id))
+      alice.conn |> post(path, from_alice) |> json_response(201)
 
       assert %{
                "error" => %{
                  "code" => "stale",
-                 "details" => %{"security_epoch" => 1}
+                 "details" => %{"security_epoch" => 2}
                }
              } =
                bob.conn
-               |> post(path, %{
-                 "kind" => "commit",
-                 "ciphertext" =>
-                   Base.encode64(commit_bytes(conversation.id, 0)),
-                 "client_message_id" => "af66a3b3-aff0-511b-9cb1-1120536e5aef"
-               })
+               |> post(path, from_bob)
                |> json_response(409)
     end
 
@@ -219,12 +212,13 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
          %{conversation: conversation, path: path, alice: alice} do
       payload =
         alice.conn
-        |> post(path, %{
-          "kind" => "commit",
-          "ciphertext" => Base.encode64(commit_bytes(conversation.id, 0)),
-          "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
-          "epoch" => 41
-        })
+        |> post(
+          path,
+          conversation.id
+          |> commit_entry(alice.device_id)
+          |> commit_body()
+          |> Map.put("epoch", 41)
+        )
         |> json_response(201)
         |> get_in(["data", "payload"])
 
@@ -266,6 +260,20 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       assert refused.(%{"kind" => "proposal", "ciphertext" => "AAAA"}) ==
                %{"kind" => "unknown"}
 
+      first_commit = commit_body(commit_entry(conversation.id, alice.device_id))
+
+      assert refused.(Map.delete(first_commit, "group_info")) ==
+               %{"group_info" => "missing"}
+
+      assert refused.(Map.put(first_commit, "group_info", "not base64!")) ==
+               %{"group_info" => "base64"}
+
+      # A commit of another group of Alice's: valid MLS, not a step of this one.
+      other = commit_body(commit_entry(Ecto.UUID.generate(), alice.device_id))
+
+      assert refused.(Map.put(first_commit, "ciphertext", other["ciphertext"])) ==
+               %{"ciphertext" => "wrong_group"}
+
       assert Repo.aggregate(Message, :count) == 0
     end
 
@@ -290,14 +298,9 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "a device that has not uploaded a KeyPackage, or is not a member, is refused",
          %{conn: conn, conversation: conversation, path: path, family: family} do
-      body = %{
-        "kind" => "commit",
-        "ciphertext" => Base.encode64(commit_bytes(conversation.id, 0)),
-        "client_message_id" => "26d77cab-7b35-5bf8-90ce-4cc856adb9ee"
-      }
-
       carol = ChatFixtures.user_fixture(%{family_id: family.id})
       outsider = client(conn, carol)
+      body = commit_body(commit_entry(conversation.id, outsider.device_id))
 
       assert %{"error" => %{"code" => "not_found"}} =
                outsider.conn |> post(path, body) |> json_response(404)
@@ -321,18 +324,16 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
   describe "GET messages" do
     test "returns the log from a position, with the MLS fields of each row",
          %{conversation: conversation, path: path, alice: alice, bob: bob} do
-      commit = commit_bytes(conversation.id, 0)
-      application = application_bytes(conversation.id, 1)
+      entry = %{
+        commit_entry(conversation.id, alice.device_id, add: [bob.device_id])
+        | client_message_id: "7df624c9-2f30-5c26-afb4-9cddcf0b6e83"
+      }
 
-      alice.conn
-      |> post(path, %{
-        "kind" => "commit",
-        "ciphertext" => Base.encode64(commit),
-        "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
-        "welcome" => Base.encode64(welcome_bytes()),
-        "welcome_device_ids" => [bob.device_id]
-      })
-      |> json_response(201)
+      commit = entry.ciphertext
+
+      alice.conn |> post(path, commit_body(entry)) |> json_response(201)
+      settle(conversation.id, alice.device_id, entry, {:ok, nil, :appended})
+      application = message_bytes(conversation.id, bob.device_id)
 
       bob.conn
       |> post(path, %{
@@ -452,7 +453,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
     test "a conversation that has a group takes no plain text: stale",
          %{conversation: conversation, path: path, alice: alice} do
-      post_commit(alice, path, conversation, 0)
+      post_commit(alice, path, conversation)
 
       assert %{
                "error" => %{
@@ -480,13 +481,9 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       )
 
     if Keyword.get(opts, :enrolled, true) do
-      Repo.update_all(
-        from(d in UserDevice, where: d.device_id == ^device_id),
-        set: [
-          mls_credential: <<1::16>> <> vector(device_id),
-          mls_signature_key: signature_key()
-        ]
-      )
+      enrol_device(device_id)
+    else
+      new_client(device_id)
     end
 
     %{
@@ -500,14 +497,15 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
     }
   end
 
-  defp post_commit(client, path, conversation, epoch) do
-    client.conn
-    |> post(path, %{
-      "kind" => "commit",
-      "ciphertext" => Base.encode64(commit_bytes(conversation.id, epoch)),
-      "client_message_id" => Ecto.UUID.generate()
-    })
-    |> json_response(201)
+  # A real commit of the client, posted; the clients are brought up to date.
+  defp post_commit(client, path, conversation, opts \\ []) do
+    entry = commit_entry(conversation.id, client.device_id, opts)
+
+    response =
+      client.conn |> post(path, commit_body(entry)) |> json_response(201)
+
+    settle(conversation.id, client.device_id, entry, {:ok, nil, :appended})
+    response
   end
 
   defp conversation_member_id(conversation) do

@@ -10,4 +10,5 @@ docker-compose.override.yml
 
 *.pdf
 *.docx
-*.doc
+*.docinfra/target/
+priv/native/

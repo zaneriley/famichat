@@ -11,15 +11,16 @@
 # (The path is inside the web container, relative to backend/. `.tmp/` is
 # ignored by git and is on the bind mount, so the file is also on the host.)
 #
-# It runs in MIX_ENV=test (set MEASURE_MIX_ENV=dev for the dev build): the
-# test build has no code reloader in front of each request. It does not touch
+# It runs in MIX_ENV=test: the test build has the real OpenMLS client of the
+# harness (Famichat.MlsTestClient) and no code reloader in front of each
+# request. It does not touch
 # the test database: the script makes and drops its own.
 set -o errexit
 set -o pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-export MIX_ENV="${MEASURE_MIX_ENV:-test}"
+export MIX_ENV=test
 
 # config/test.exs needs SECRET_KEY_BASE. A random value works for a scratch
 # run.

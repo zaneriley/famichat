@@ -461,7 +461,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 - The server rejects anything sent for an old epoch with one error, `stale`; the client reads the log, catches up, and tries again
 - The roster is the list of devices that should be in a conversation. A gap is a difference between the roster and the MLS group
 - Any member client that sees a gap closes it with a commit. The server does not push a task
-- The server does not validate commits in version 1 (deferred)
+- The server checks each commit and KeyPackage with OpenMLS before it orders or stores it (step S3). The first commit carries the GroupInfo of epoch 0. The server cannot check the MACs of a commit or what it encrypts for the members
 
 ### Frontend & Client Platform (ADR 013)
 - **LiveView** keeps sign-in, lists, settings, and admin
