@@ -1,0 +1,25 @@
+[package]
+name = "famichat_mls_validator"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+publish = false
+description = "Famichat server: checks MLS commits and KeyPackages against the public state of each group (step S3, ADR 013)"
+
+[lib]
+name = "famichat_mls_validator"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rustler = { version = "0.39.0", optional = true }
+openmls = "=0.10.0-rc.1"
+openmls_rust_crypto = "=0.7.0-rc.1"
+openmls_memory_storage = "=0.7.0-rc.1"
+
+[dev-dependencies]
+openmls_basic_credential = "=0.7.0-rc.1"
+
+[features]
+# The Mix build (`use Rustler, features: ["nif"]`) turns this on. Off by
+# default so that `cargo test` links without the Erlang runtime.
+nif = ["dep:rustler"]
