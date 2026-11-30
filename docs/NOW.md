@@ -54,6 +54,7 @@ All of this lives in `Famichat.Chat`. There is no new context.
 - Changes to `messages`: plain rows keep `content` until phase 3; kind is `plain`, `application` or `commit`; MLS rows have ciphertext, an epoch, a sender device id, and a client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes.
 - Commits and messages share one ordered conversation log per conversation. The log uses the existing `message_seq`.
 - The server accepts one commit per epoch. It rejects anything for an old epoch with one error, `stale`.
+- The server checks each commit and KeyPackage with OpenMLS (step S3). The first commit of a conversation carries the GroupInfo of epoch 0.
 - Any member client that sees a gap between the roster and the MLS group closes it with a commit. The server does not push a task.
 
 The words client, conversation log, roster, and gap are defined in [ia-lexicon.md](ia-lexicon.md).
@@ -64,7 +65,6 @@ The words client, conversation log, roster, and gap are defined in [ia-lexicon.m
 
 These are deferred until after phase 3. See the "Deferred" list in ADR 013.
 
-- Commit validation on the server (first step after phase 2, before other families join)
 - History for a new device
 - A recovery phrase and a per-person key
 - Log retention and removal of stale devices

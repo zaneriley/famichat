@@ -6,8 +6,9 @@
 #
 # The first command makes two people, two signed-in devices and one
 # conversation, and prints their tokens with the real OpenMLS bytes of
-# test/support/fixtures/mls/golden_messages.json. This script then walks
-# through every route. Each step prints the request, the answer and the HTTP
+# test/support/fixtures/mls/golden_messages.json. The server checks each
+# KeyPackage and commit with OpenMLS (step S3), so the fixture's own clients
+# enrol the two devices. This script then walks through every route. Each step prints the request, the answer and the HTTP
 # status. Access tokens are short-lived: run both commands one after the other.
 #
 # Development only.
@@ -41,11 +42,17 @@ call "$ALICE_TOKEN" POST "$C/key_packages/claim" "{\"device_ids\":[\"$BOB_DEVICE
 echo; echo "== 4. A message before the first commit is stale"
 call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"application\",\"client_message_id\":\"663dfeb5-4c9a-54b6-966b-ff5e3197817d\",\"ciphertext\":\"$APPLICATION_1\"}"
 
-echo; echo "== 5. The commit of epoch 0, with a Welcome for Bob's device"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"7df624c9-2f30-5c26-afb4-9cddcf0b6e83\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
+echo; echo "== 5a. The first commit without the GroupInfo of epoch 0 is refused (422)"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"0b0a7d1c-6a8e-4d8e-9a55-3f3b1d1c2e01\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
+
+echo; echo "== 5b. ... and with a device list that is not the commit's (422)"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"0b0a7d1c-6a8e-4d8e-9a55-3f3b1d1c2e02\",\"ciphertext\":\"$COMMIT_0\",\"group_info\":\"$GROUP_INFO\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$ALICE_DEVICE\"]}"
+
+echo; echo "== 5. The commit of epoch 0, with the GroupInfo and a Welcome for Bob's device"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"7df624c9-2f30-5c26-afb4-9cddcf0b6e83\",\"ciphertext\":\"$COMMIT_0\",\"group_info\":\"$GROUP_INFO\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
 
 echo; echo "== 6. The same send again: 200, same row, nothing inserted"
-call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"7df624c9-2f30-5c26-afb4-9cddcf0b6e83\",\"ciphertext\":\"$COMMIT_0\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
+call "$ALICE_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"7df624c9-2f30-5c26-afb4-9cddcf0b6e83\",\"ciphertext\":\"$COMMIT_0\",\"group_info\":\"$GROUP_INFO\",\"welcome\":\"$WELCOME\",\"welcome_device_ids\":[\"$BOB_DEVICE\"]}"
 
 echo; echo "== 7. A second commit for epoch 0 (new client_message_id): stale"
 call "$BOB_TOKEN" POST "$C/messages" "{\"kind\":\"commit\",\"client_message_id\":\"bc2faf83-0dbe-51b4-bd9e-0ae77ad49852\",\"ciphertext\":\"$COMMIT_0\"}"

@@ -6,13 +6,16 @@ defmodule Famichat.Chat.KeyPackages do
   The first upload of a device also sets the MLS credential and the signature
   key of that device. They are read from the KeyPackage itself, and they do not
   change afterwards: an upload with another signature key or credential is
-  refused.
+  refused. One signature key names one device: a key that another device
+  already has is refused (`signature_key_in_use`).
 
   A KeyPackage is given once. When a device has none left, its last-resort
   KeyPackage is given, again and again, until the device uploads more.
 
-  The server does not check the signature of a KeyPackage. It reads the clear
-  fields only (`Famichat.Chat.MlsHeader`).
+  Each KeyPackage is checked with OpenMLS (`Famichat.Chat.MlsValidator`): its
+  structure, its signature and the signature of its leaf node. The clear
+  fields that the server stores are read by `Famichat.Chat.MlsHeader`, and
+  the two readings must agree.
   """
   import Ecto.Query
 
@@ -22,6 +25,7 @@ defmodule Famichat.Chat.KeyPackages do
     ConversationAccess,
     KeyPackage,
     MlsHeader,
+    MlsValidator,
     Roster
   }
 
@@ -54,6 +58,7 @@ defmodule Famichat.Chat.KeyPackages do
   @type publish_error ::
           {:error, :device_not_active}
           | {:error, :signature_key_mismatch}
+          | {:error, :signature_key_in_use}
           | {:error, {:invalid, atom(), atom()}}
           | {:error, {:too_large, atom(), pos_integer()}}
 
@@ -211,19 +216,40 @@ defmodule Famichat.Chat.KeyPackages do
         {:error, {:invalid, field, :expired}}
 
       {:ok, key_package} ->
-        case DateTime.from_unix(key_package.not_after) do
-          {:ok, expires_at} ->
-            {:ok,
-             key_package
-             |> Map.put(:bytes, bytes)
-             |> Map.put(:expires_at, %{expires_at | microsecond: {0, 6}})}
-
-          {:error, _reason} ->
-            {:error, {:invalid, field, :lifetime}}
-        end
+        checked(key_package, bytes, field)
 
       {:error, reason} ->
         {:error, {:invalid, field, reason}}
+    end
+  end
+
+  # OpenMLS checks the signatures. It must read the same client as the
+  # header reader.
+  defp checked(key_package, bytes, field) do
+    case MlsValidator.check_key_package(bytes) do
+      {:ok, %{signature_key: signature_key, not_after: not_after}}
+      when signature_key == key_package.signature_key and
+             not_after == key_package.not_after ->
+        stamped(key_package, bytes, field)
+
+      {:ok, _other} ->
+        {:error, {:invalid, field, :mismatch}}
+
+      {:error, code, _detail} ->
+        {:error, {:invalid, field, code}}
+    end
+  end
+
+  defp stamped(key_package, bytes, field) do
+    case DateTime.from_unix(key_package.not_after) do
+      {:ok, expires_at} ->
+        {:ok,
+         key_package
+         |> Map.put(:bytes, bytes)
+         |> Map.put(:expires_at, %{expires_at | microsecond: {0, 6}})}
+
+      {:error, _reason} ->
+        {:error, {:invalid, field, :lifetime}}
     end
   end
 
@@ -256,9 +282,14 @@ defmodule Famichat.Chat.KeyPackages do
           mls_signature_key: signature_key,
           mls_credential: credential
         )
-        |> Repo.update!()
-
-        :ok
+        |> Ecto.Changeset.unique_constraint(:mls_signature_key,
+          name: :user_devices_mls_signature_key_index
+        )
+        |> Repo.update()
+        |> case do
+          {:ok, _device} -> :ok
+          {:error, _changeset} -> {:error, :signature_key_in_use}
+        end
 
       %UserDevice{
         mls_signature_key: ^signature_key,

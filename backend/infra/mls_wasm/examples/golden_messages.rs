@@ -1,10 +1,13 @@
 //! Golden bytes for the server's MLS header reader.
 //!
-//! The Phoenix server never decrypts or validates an MLS message, but it reads
-//! the clear header of each one (`Famichat.Chat.MlsHeader`). This example makes
+//! The Phoenix server never decrypts an MLS message, but it reads the clear
+//! header of each one (`Famichat.Chat.MlsHeader`). This example makes
 //! real OpenMLS messages at known epochs and writes them, with the values the
 //! reader must find, to
-//! `backend/test/support/fixtures/mls/golden_messages.json`.
+//! `backend/test/support/fixtures/mls/golden_messages.json`. It also writes
+//! the GroupInfo of epoch 0, which the server needs with the first commit
+//! (step S3), so that the fixture's commits can be sent to a real server
+//! (`scripts/mls_delivery_demo.sh`).
 //!
 //! Run from `backend/infra`:
 //!
@@ -146,6 +149,13 @@ fn run() -> Result<Value, String> {
     )
     .map_err(|e| format!("create group: {e:?}"))?;
 
+    // The GroupInfo of epoch 0, with the ratchet tree. The server starts its
+    // public state of the group from it, with the first commit (step S3).
+    let group_info = group
+        .export_group_info(alice.provider.crypto(), &alice.signer, true)
+        .map_err(|e| format!("group info: {e:?}"))?;
+    let group_info_bytes = bytes_of(&group_info)?;
+
     let mut messages = Vec::new();
 
     // Epoch 0: Alice adds Bob. One commit and one Welcome.
@@ -234,6 +244,11 @@ fn run() -> Result<Value, String> {
         "group_id_hex": hex(&GROUP_ID),
         "plain_text_marker": "golden plain text marker",
         "messages": messages,
+        "group_info": {
+            "wire_format": "group_info",
+            "epoch": 0,
+            "bytes": B64.encode(&group_info_bytes),
+        },
         "welcome": {
             "wire_format": "welcome",
             "bytes": B64.encode(&welcome_bytes),

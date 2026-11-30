@@ -71,6 +71,7 @@ defmodule Famichat.MixProject do
       {:phoenix_live_view, "~> 1.2.15"},
       {:plug_cowboy, "~> 2.9"},
       {:postgrex, "~> 0.23.0"},
+      {:rustler, "~> 0.38.0", runtime: false},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
       {:swoosh, "~> 1.30.0"},
       {:telemetry_metrics, "~> 1.2.0"},

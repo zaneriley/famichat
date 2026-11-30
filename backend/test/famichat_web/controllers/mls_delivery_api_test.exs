@@ -10,6 +10,7 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.MessageRateLimiter
   alias Famichat.ChatFixtures
+  alias Famichat.MlsTestClient
 
   setup %{conn: conn} do
     MessageRateLimiter.reset_for_test()
@@ -48,11 +49,11 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                alice.conn
                |> post("/api/v1/me/key_packages", %{
                  "key_packages" => [
-                   Base.encode64(key_package_bytes(alice.signature_key)),
-                   Base.encode64(key_package_bytes(alice.signature_key))
+                   Base.encode64(key_package(alice.device_id)),
+                   Base.encode64(key_package(alice.device_id))
                  ],
                  "last_resort_key_package" =>
-                   Base.encode64(key_package_bytes(alice.signature_key))
+                   Base.encode64(key_package(alice.device_id))
                })
                |> json_response(201)
 
@@ -69,7 +70,9 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                alice.conn
                |> post("/api/v1/me/key_packages", %{
                  "key_packages" => [
-                   Base.encode64(key_package_bytes(signature_key()))
+                   Base.encode64(
+                     MlsTestClient.key_package!(MlsTestClient.new!("other"))
+                   )
                  ]
                })
                |> json_response(409)
@@ -91,6 +94,14 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
 
       assert refused.(%{"key_packages" => [Base.encode64(welcome_bytes())]}) ==
                %{"key_packages" => "unexpected_wire_format"}
+
+      # A correct clear header without a valid signature.
+      assert %{"key_packages" => _code} =
+               refused.(%{
+                 "key_packages" => [
+                   Base.encode64(key_package_bytes(signature_key()))
+                 ]
+               })
 
       assert refused.(%{"last_resort_key_package" => 7}) ==
                %{"last_resort_key_package" => "base64"}
@@ -244,22 +255,30 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
 
       assert Base.decode64!(claimed) in bob_key_packages
 
-      # ... and sends the commit that makes the group, with a Welcome for Bob.
-      welcome = welcome_bytes()
+      # ... makes the group, and sends the commit that adds Bob's device,
+      # with the GroupInfo of epoch 0 and a Welcome for Bob.
+      alice_mls = client(alice.device_id)
+      bob_mls = client(bob.device_id)
+      group_info = MlsTestClient.create_group!(alice_mls, conversation.id)
+
+      {commit, welcome} =
+        MlsTestClient.add!(alice_mls, conversation.id, [Base.decode64!(claimed)])
 
       assert %{"data" => %{"payload" => %{"epoch" => 0, "message_seq" => 1}}} =
                alice.conn
                |> post(messages, %{
                  "kind" => "commit",
-                 "ciphertext" =>
-                   Base.encode64(commit_bytes(conversation.id, 0)),
+                 "ciphertext" => Base.encode64(commit),
                  "client_message_id" => "db6ede30-6993-53f2-8266-30fe2bb9c372",
+                 "group_info" => Base.encode64(group_info),
                  "welcome" => Base.encode64(welcome),
                  "welcome_device_ids" => [bob.device_id]
                })
                |> json_response(201)
 
-      # Bob fetches his Welcome.
+      1 = MlsTestClient.merge!(alice_mls, conversation.id)
+
+      # Bob fetches his Welcome and joins.
       assert %{"data" => [bob_welcome], "meta" => %{"next_cursor" => 1}} =
                bob.conn |> get(base <> "/welcomes") |> json_response(200)
 
@@ -273,6 +292,12 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                "inserted_at" => bob_welcome["inserted_at"]
              }
 
+      assert MlsTestClient.join!(
+               bob_mls,
+               Base.decode64!(bob_welcome["welcome"])
+             ) ==
+               conversation.id
+
       assert %{"data" => [], "meta" => %{"next_cursor" => nil}} =
                bob.conn
                |> get(base <> "/welcomes", %{"after" => "1"})
@@ -282,25 +307,34 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
       assert %{"data" => []} =
                alice.conn |> get(base <> "/welcomes") |> json_response(200)
 
-      # They exchange messages in epoch 1.
-      for {client, id} <- [
-            {alice, "36635a30-fc70-57ec-83fa-27579571df0e"},
-            {bob, "4b898b35-b376-5177-81f9-f16f751fef40"},
-            {alice, "1f93f175-fbf4-5da8-93bc-771d086eb1c2"}
+      # They exchange messages in epoch 1, and each reads the other's.
+      for {from, to, id} <- [
+            {alice, bob, "36635a30-fc70-57ec-83fa-27579571df0e"},
+            {bob, alice, "4b898b35-b376-5177-81f9-f16f751fef40"},
+            {alice, bob, "1f93f175-fbf4-5da8-93bc-771d086eb1c2"}
           ] do
+        text = "message " <> id
+        ciphertext = message_bytes(conversation.id, from.device_id, text)
+
         assert %{
                  "data" => %{
                    "payload" => %{"kind" => "application", "epoch" => 1}
                  }
                } =
-                 client.conn
+                 from.conn
                  |> post(messages, %{
                    "kind" => "application",
-                   "ciphertext" =>
-                     Base.encode64(application_bytes(conversation.id, 1)),
+                   "ciphertext" => Base.encode64(ciphertext),
                    "client_message_id" => id
                  })
                  |> json_response(201)
+
+        assert {:application, ^text} =
+                 MlsTestClient.process!(
+                   client(to.device_id),
+                   conversation.id,
+                   ciphertext
+                 )
       end
 
       # Bob's device is revoked. Alice's next message is stale, and the answer
@@ -328,16 +362,22 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
              ]
 
       # Alice closes the gap with a commit that removes the device.
+      removal =
+        MlsTestClient.remove!(alice_mls, conversation.id, [
+          MlsTestClient.signature_key!(bob_mls)
+        ])
+
       assert %{"data" => %{"payload" => %{"epoch" => 1}}} =
                alice.conn
                |> post(messages, %{
                  "kind" => "commit",
-                 "ciphertext" =>
-                   Base.encode64(commit_bytes(conversation.id, 1)),
+                 "ciphertext" => Base.encode64(removal),
                  "client_message_id" => "f09c9d4d-95df-5c73-b112-57d966759514",
                  "removed_device_ids" => [bob.device_id]
                })
                |> json_response(201)
+
+      2 = MlsTestClient.merge!(alice_mls, conversation.id)
 
       # The conversation is open again, in epoch 2.
       assert %{"data" => %{"payload" => %{"epoch" => 2, "message_seq" => 6}}} =
@@ -345,7 +385,9 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                |> post(messages, %{
                  "kind" => "application",
                  "ciphertext" =>
-                   Base.encode64(application_bytes(conversation.id, 2)),
+                   Base.encode64(
+                     message_bytes(conversation.id, alice.device_id)
+                   ),
                  "client_message_id" => "51113092-6562-559a-b980-04a7ef04b6ed"
                })
                |> json_response(201)
@@ -389,10 +431,11 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
 
     authorization = "Bearer #{session.access_token}"
 
+    new_client(device_id)
+
     %{
       user_id: user.id,
       device_id: device_id,
-      signature_key: signature_key(),
       authorization: authorization,
       conn:
         conn
@@ -402,10 +445,8 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
   end
 
   defp upload(client, count) do
-    key_packages =
-      for _ <- 1..count, do: key_package_bytes(client.signature_key)
-
-    last_resort = key_package_bytes(client.signature_key)
+    key_packages = for _ <- 1..count, do: key_package(client.device_id)
+    last_resort = key_package(client.device_id)
 
     client.conn
     |> post("/api/v1/me/key_packages", %{

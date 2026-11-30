@@ -64,6 +64,11 @@ defmodule Famichat.Chat.Conversation do
     # trigger `messages_accept_log_entry` is the one writer.
     field :security_epoch, :integer
 
+    # The public state of the MLS group (`Famichat.Chat.MlsValidator`), after
+    # the last accepted commit. Null until the first commit. Only
+    # `Famichat.Chat.ConversationLog` writes it.
+    field :mls_public_group, :binary, redact: true
+
     has_many :messages, Famichat.Chat.Message, foreign_key: :conversation_id
 
     many_to_many :explicit_users, Famichat.Accounts.User,

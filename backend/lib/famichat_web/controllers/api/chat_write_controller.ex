@@ -27,7 +27,8 @@ defmodule FamichatWeb.API.ChatWriteController do
     * `client_message_id` - chosen by the device; a repeat returns the stored
       row with status 200 and inserts nothing
     * for a commit: `welcome` (base64), `welcome_device_ids`,
-      `removed_device_ids`
+      `removed_device_ids`; the first commit of a conversation also has
+      `group_info` (base64), the GroupInfo of epoch 0 with the ratchet tree
 
   A message or commit for an old epoch gets 409 `stale`, with the current
   epoch and the roster.
@@ -186,13 +187,15 @@ defmodule FamichatWeb.API.ChatWriteController do
 
   defp log_entry(params) do
     with {:ok, ciphertext} <- base64(params, "ciphertext", :required),
-         {:ok, welcome} <- base64(params, "welcome", :optional) do
+         {:ok, welcome} <- base64(params, "welcome", :optional),
+         {:ok, group_info} <- base64(params, "group_info", :optional) do
       {:ok,
        %{
          kind: log_kind(params["kind"]),
          ciphertext: ciphertext,
          client_message_id: params["client_message_id"],
          welcome: welcome,
+         group_info: group_info,
          welcome_device_ids: params["welcome_device_ids"] || [],
          removed_device_ids: params["removed_device_ids"] || []
        }}

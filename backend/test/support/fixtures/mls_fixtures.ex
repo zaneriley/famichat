@@ -2,14 +2,24 @@ defmodule Famichat.MlsFixtures do
   @moduledoc """
   MLS bytes and enrolled devices for tests of the MLS delivery service.
 
-  The hand-built messages have a correct clear header (RFC 9420, section 6)
-  and random bytes where the encrypted or signed parts would be. The server
-  reads only the header, so they stand in for what a client sends. Real bytes
-  from OpenMLS are in `test/support/fixtures/mls/golden_messages.json`
-  (`golden/0`).
+  Each enrolled device that `device_fixture/2` makes has a real OpenMLS
+  client (`Famichat.MlsTestClient`), kept in the process dictionary of the
+  test by device id (`client/1`). The server checks every commit and
+  KeyPackage with OpenMLS, so commits and KeyPackages come from these
+  clients: `commit_entry/3`, `settle/4`, `key_package/1`.
+
+  The hand-built bytes (`commit_bytes/2`, `application_bytes/2`,
+  `welcome_bytes/0`, `key_package_bytes/2`) have a correct clear header
+  (RFC 9420, section 6) and random bytes where the encrypted or signed parts
+  would be. They stand in for an application message, whose content the
+  server cannot check, and for bytes that the server must refuse. Golden bytes
+  from OpenMLS for the header reader are in
+  `test/support/fixtures/mls/golden_messages.json` (`golden/0`).
   """
 
   alias Famichat.Accounts.{User, UserDevice}
+  alias Famichat.Chat.{ConversationLog, MlsHeader}
+  alias Famichat.MlsTestClient, as: Client
   alias Famichat.Repo
 
   @golden_path Path.expand("mls/golden_messages.json", __DIR__)
@@ -85,18 +95,23 @@ defmodule Famichat.MlsFixtures do
   def signature_key, do: :crypto.strong_rand_bytes(32)
 
   @doc """
-  A device of `user`. With `enrolled: true` (the default) it has an MLS
-  credential and a signature key, as after its first KeyPackage upload.
-  Returns the device id.
+  A device of `user`, with a real MLS client (`client/1`). With
+  `enrolled: true` (the default) the device has the credential and signature
+  key of that client, as after its first KeyPackage upload. Returns the
+  device id.
   """
   def device_fixture(%User{} = user, opts \\ []) do
     device_id = Ecto.UUID.generate()
 
+    client = new_client(device_id)
+
     mls =
       if Keyword.get(opts, :enrolled, true) do
+        {:ok, read} = MlsHeader.read_key_package(Client.key_package!(client))
+
         %{
-          mls_credential: <<1::16>> <> vector(device_id),
-          mls_signature_key: signature_key()
+          mls_credential: read.credential,
+          mls_signature_key: read.signature_key
         }
       else
         %{}
@@ -109,6 +124,180 @@ defmodule Famichat.MlsFixtures do
 
     device_id
   end
+
+  @doc """
+  Gives an existing device (made by a sign-in) a real MLS client, and enrols
+  it with the credential and signature key of that client.
+  """
+  def enrol_device(device_id) do
+    client = new_client(device_id)
+    {:ok, read} = MlsHeader.read_key_package(Client.key_package!(client))
+
+    device_id
+    |> then(&Repo.get_by!(UserDevice, device_id: &1))
+    |> Ecto.Changeset.change(
+      mls_credential: read.credential,
+      mls_signature_key: read.signature_key
+    )
+    |> Repo.update!()
+
+    client
+  end
+
+  @doc "The JSON body of `POST /api/v1/conversations/:id/messages` for a commit entry."
+  def commit_body(entry) do
+    %{
+      "kind" => "commit",
+      "ciphertext" => Base.encode64(entry.ciphertext),
+      "client_message_id" => entry.client_message_id,
+      "welcome_device_ids" => entry.welcome_device_ids,
+      "removed_device_ids" => entry.removed_device_ids
+    }
+    |> put_base64("welcome", entry.welcome)
+    |> put_base64("group_info", entry.group_info)
+  end
+
+  defp put_base64(body, _field, nil), do: body
+
+  defp put_base64(body, field, bytes),
+    do: Map.put(body, field, Base.encode64(bytes))
+
+  @doc "A new MLS client for `device_id`, kept for `client/1`."
+  def new_client(device_id) do
+    client = Client.new!(device_id)
+    Process.put({:mls_client, device_id}, client)
+    client
+  end
+
+  @doc "The MLS client of a device made by `device_fixture/2`."
+  def client(device_id) do
+    Process.get({:mls_client, device_id}) ||
+      raise "no MLS client for device #{device_id}"
+  end
+
+  @doc "A new real KeyPackage of the device's client."
+  def key_package(device_id), do: Client.key_package!(client(device_id))
+
+  @doc """
+  A commit by the device `sender` in the group of `conversation_id`, as an
+  entry for `ConversationLog.append/3`. It stays pending in the sender's
+  client: pass the result of the append to `settle/4`.
+
+  When the sender's client has no group for the conversation, it creates one.
+  The first commit of a group (epoch 0) carries its GroupInfo.
+
+  Options:
+
+    * `add: [device_id]` - adds the devices, with a Welcome;
+    * `remove: [device_id]` - removes the devices;
+    * without either, the commit renews the sender's own leaf.
+  """
+  def commit_entry(conversation_id, sender, opts \\ []) do
+    client = client(sender)
+    add = Keyword.get(opts, :add, [])
+    remove = Keyword.get(opts, :remove, [])
+
+    # A group at epoch 0 has had no commit yet: its first commit carries the
+    # GroupInfo.
+    group_info =
+      case Client.epoch(client, Ecto.UUID.dump!(conversation_id)) do
+        {:ok, 0} ->
+          Client.discard!(client, conversation_id)
+          Client.group_info!(client, conversation_id)
+
+        {:ok, _epoch} ->
+          Client.discard!(client, conversation_id)
+          nil
+
+        {:error, _no_group} ->
+          Process.put({:mls_group, conversation_id}, [sender])
+          Client.create_group!(client, conversation_id)
+      end
+
+    {commit, welcome} =
+      cond do
+        add != [] ->
+          Client.add!(client, conversation_id, Enum.map(add, &key_package/1))
+
+        remove != [] ->
+          keys = Enum.map(remove, &(&1 |> client() |> Client.signature_key!()))
+          {Client.remove!(client, conversation_id, keys), nil}
+
+        true ->
+          {Client.update!(client, conversation_id), nil}
+      end
+
+    %{
+      kind: :commit,
+      ciphertext: commit,
+      client_message_id: Ecto.UUID.generate(),
+      group_info: group_info,
+      welcome: welcome,
+      welcome_device_ids: add,
+      removed_device_ids: remove
+    }
+  end
+
+  @doc """
+  Brings the clients up to date after `ConversationLog.append/3` of a commit
+  entry, and returns `result`. When the server stored the commit, the sender
+  merges it, the other members process it, and the added devices join from
+  the Welcome. Otherwise the sender drops it.
+  """
+  def settle(conversation_id, sender, entry, result) do
+    case result do
+      {:ok, _row, :appended} ->
+        members = Process.get({:mls_group, conversation_id}, [sender])
+        Client.merge!(client(sender), conversation_id)
+
+        for member <- members, member != sender do
+          Client.process(
+            client(member),
+            Ecto.UUID.dump!(conversation_id),
+            entry.ciphertext
+          )
+        end
+
+        for removed <- entry.removed_device_ids do
+          Client.forget(client(removed), Ecto.UUID.dump!(conversation_id))
+        end
+
+        for added <- entry.welcome_device_ids do
+          Client.join!(client(added), entry.welcome)
+        end
+
+        Process.put(
+          {:mls_group, conversation_id},
+          Enum.uniq(members ++ entry.welcome_device_ids) --
+            entry.removed_device_ids
+        )
+
+      _refused ->
+        Client.discard(client(sender), Ecto.UUID.dump!(conversation_id))
+    end
+
+    result
+  end
+
+  @doc """
+  Builds a commit with `commit_entry/3`, merges `fields` into the entry,
+  appends it as `sender` (`%{user_id, device_id}`) and settles the clients.
+  """
+  def append_commit(conversation_id, sender, opts \\ [], fields \\ []) do
+    entry =
+      conversation_id
+      |> commit_entry(sender.device_id, opts)
+      |> Map.merge(Map.new(fields))
+
+    result = ConversationLog.append(conversation_id, sender, entry)
+    settle(conversation_id, sender.device_id, entry, result)
+  end
+
+  @doc """
+  A real application message from the device, at the epoch of its client.
+  """
+  def message_bytes(conversation_id, sender, plaintext \\ "hello"),
+    do: Client.send!(client(sender), conversation_id, plaintext)
 
   @doc "Revokes a device, as `Famichat.Auth.Sessions.revoke_device/2` does."
   def revoke_device(device_id) do

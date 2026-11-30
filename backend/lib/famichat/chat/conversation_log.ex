@@ -15,9 +15,20 @@ defmodule Famichat.Chat.ConversationLog do
   There is one error for all of them: `stale`. It carries the current epoch and
   the roster, so that the client can read the log, catch up, and try again.
 
-  The server does not check a commit cryptographically yet (ADR 013,
-  "Deferred"). It trusts the `welcome_device_ids` and `removed_device_ids` that
-  the sender states for a commit.
+  Each commit is checked with OpenMLS before it is ordered (step S3,
+  `Famichat.Chat.MlsValidator`). The server keeps the public state of the
+  group in `conversations.mls_public_group`; the first commit brings the
+  GroupInfo of epoch 0, from which that state starts (a GroupInfo with a
+  later commit is not read). A commit must be a
+  valid next step of the group, signed by the sending device. The devices it
+  adds and removes are read from the commit itself; the `welcome_device_ids`
+  and `removed_device_ids` that the sender states must be the same. A device
+  that a commit adds must be in the roster.
+
+  The server cannot check the confirmation tag or the membership tag of a
+  commit (only members have the keys), nor what a commit encrypts for the
+  members. A member that sends a commit that is bad in those parts can block
+  the group; recovery is a later step.
   """
   import Ecto.Query
 
@@ -28,6 +39,7 @@ defmodule Famichat.Chat.ConversationLog do
     ConversationAccess,
     Message,
     MlsHeader,
+    MlsValidator,
     Roster
   }
 
@@ -52,6 +64,7 @@ defmodule Famichat.Chat.ConversationLog do
           required(:ciphertext) => binary(),
           required(:client_message_id) => String.t(),
           optional(:welcome) => binary() | nil,
+          optional(:group_info) => binary() | nil,
           optional(:welcome_device_ids) => [String.t()],
           optional(:removed_device_ids) => [String.t()]
         }
@@ -171,9 +184,9 @@ defmodule Famichat.Chat.ConversationLog do
          :ok <- enrolled(device),
          {:ok, conversation} <- member_conversation(conversation_id, user_id),
          {:ok, epoch} <- epoch_from_header(kind, ciphertext, conversation),
-         {:ok, commit_fields} <- commit_fields(kind, entry) do
+         {:ok, stated} <- stated_fields(kind, entry) do
       attrs =
-        Map.merge(commit_fields, %{
+        Map.merge(stated, %{
           conversation_id: conversation.id,
           sender_id: user_id,
           sender_device_id: device_id,
@@ -185,9 +198,170 @@ defmodule Famichat.Chat.ConversationLog do
 
       case stored(conversation.id, user_id, client_message_id) do
         %Message{} = row -> {:ok, row, :repeated}
-        nil -> insert(conversation, attrs)
+        nil when kind == :application -> insert(conversation, attrs)
+        nil -> append_commit(conversation, device, entry, attrs)
       end
     end
+  end
+
+  # A commit: check it against the public state of the group and store the
+  # new state with the row, in one transaction. The row lock makes commits of
+  # one conversation run one after another, so each one is checked against
+  # the state that the one before it left. It is the lock that the trigger
+  # takes first anyway (see migration 20261130100001 for the lock order).
+  defp append_commit(conversation, device, entry, attrs) do
+    Repo.transaction(fn ->
+      locked =
+        Repo.one!(
+          from c in Conversation,
+            where: c.id == ^conversation.id,
+            lock: "FOR NO KEY UPDATE"
+        )
+
+      # A send of the same commit may have finished while this one waited.
+      case stored(locked.id, attrs.sender_id, attrs.client_message_id) do
+        %Message{} = row -> {row, :repeated}
+        nil -> checked_insert(locked, device, entry, attrs)
+      end
+    end)
+    |> case do
+      {:ok, {row, outcome}} -> {:ok, row, outcome}
+      {:error, :stale} -> rejected(:stale, conversation)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp checked_insert(conversation, device, entry, attrs) do
+    with {:ok, state} <- public_state(conversation, device, entry),
+         {:ok, {new_state, summary}} <- check_commit(state, attrs.ciphertext),
+         :ok <- sent_by(summary, device),
+         {:ok, changes} <- device_changes(conversation, summary),
+         :ok <- as_stated(changes, attrs),
+         {:ok, row} <- insert_row(attrs) do
+      conversation
+      |> Ecto.Changeset.change(mls_public_group: new_state)
+      |> Repo.update!()
+
+      {row, :appended}
+    else
+      {:error, %Ecto.Changeset{}} ->
+        Repo.rollback({:invalid, :entry, :rejected})
+
+      {:error, reason} ->
+        Repo.rollback(reason)
+    end
+  end
+
+  # The state before this commit. Before the first commit there is none: the
+  # sender brings the GroupInfo of epoch 0, and the group must be this
+  # conversation's, with the sender as its one member.
+  defp public_state(
+         %Conversation{mls_public_group: nil} = conversation,
+         device,
+         entry
+       ) do
+    with {:ok, group_info} <- group_info(entry),
+         {:ok, {state, summary}} <- start_group(group_info) do
+      cond do
+        summary.group_id != Ecto.UUID.dump!(conversation.id) ->
+          {:error, {:invalid, :group_info, :wrong_group}}
+
+        summary.epoch != 0 ->
+          {:error, {:invalid, :group_info, :wrong_epoch}}
+
+        summary.members != [device.mls_signature_key] ->
+          {:error, {:invalid, :group_info, :members}}
+
+        true ->
+          {:ok, state}
+      end
+    end
+  end
+
+  # After the first commit the stored state is the one that counts. A
+  # GroupInfo that comes with a later commit is not read: the commit of a
+  # device that lost the race for the first commit is then for an old epoch
+  # (stale), as any other late commit.
+  defp public_state(%Conversation{mls_public_group: state}, _device, _entry),
+    do: {:ok, state}
+
+  defp group_info(entry) do
+    case Map.get(entry, :group_info) do
+      bytes when is_binary(bytes) and byte_size(bytes) > 0 ->
+        if byte_size(bytes) <= max_bytes(:commit) do
+          {:ok, bytes}
+        else
+          {:error, {:too_large, :group_info, max_bytes(:commit)}}
+        end
+
+      _ ->
+        {:error, {:invalid, :group_info, :missing}}
+    end
+  end
+
+  defp start_group(group_info) do
+    case MlsValidator.start_group(group_info) do
+      {:ok, started} -> {:ok, started}
+      {:error, :bad_state, detail} -> raise "MLS public state: #{detail}"
+      {:error, code, _detail} -> {:error, {:invalid, :group_info, code}}
+    end
+  end
+
+  # A commit for another epoch is stale: the client catches up and tries
+  # again. Any other refusal is an invalid commit.
+  defp check_commit(state, ciphertext) do
+    case MlsValidator.apply_commit(state, ciphertext) do
+      {:ok, applied} -> {:ok, applied}
+      {:error, :wrong_epoch, _detail} -> {:error, :stale}
+      {:error, :bad_state, detail} -> raise "MLS public state: #{detail}"
+      {:error, code, _detail} -> {:error, {:invalid, :ciphertext, code}}
+    end
+  end
+
+  # The member that signed the commit is the device that sends it.
+  defp sent_by(%{sender: key}, %UserDevice{mls_signature_key: key}), do: :ok
+
+  defp sent_by(_summary, _device),
+    do: {:error, {:invalid, :ciphertext, :wrong_sender}}
+
+  # The devices that the commit adds and removes, by their signature keys. A
+  # device that is added must be in the roster (an active, enrolled device of
+  # a member). A removed key that no device has any more is left out: no
+  # device can be in the roster with it.
+  defp device_changes(conversation, %{added: added, removed: removed}) do
+    roster = MapSet.new(Roster.devices(conversation), & &1.device_id)
+    added_ids = device_ids_of(added)
+    removed_ids = device_ids_of(removed)
+
+    if length(added_ids) == length(added) and
+         Enum.all?(added_ids, &MapSet.member?(roster, &1)) do
+      {:ok, %{welcome_device_ids: added_ids, removed_device_ids: removed_ids}}
+    else
+      {:error, {:invalid, :ciphertext, :added_device_not_in_roster}}
+    end
+  end
+
+  defp device_ids_of([]), do: []
+
+  defp device_ids_of(keys) do
+    Repo.all(
+      from d in UserDevice,
+        where: d.mls_signature_key in ^keys,
+        select: d.device_id
+    )
+  end
+
+  # The device lists that the sender stated must be the ones in the commit.
+  defp as_stated(changes, attrs) do
+    Enum.reduce_while([:welcome_device_ids, :removed_device_ids], :ok, fn field,
+                                                                          :ok ->
+      if Enum.sort(Map.fetch!(changes, field)) ==
+           Enum.sort(Map.fetch!(attrs, field)) do
+        {:cont, :ok}
+      else
+        {:halt, {:error, {:invalid, field, :not_in_commit}}}
+      end
+    end)
   end
 
   defp insert(conversation, attrs) do
@@ -325,8 +499,9 @@ defmodule Famichat.Chat.ConversationLog do
     end
   end
 
-  defp commit_fields(:application, entry) do
+  defp stated_fields(:application, entry) do
     if Map.get(entry, :welcome) in [nil, ""] and
+         Map.get(entry, :group_info) in [nil, ""] and
          Map.get(entry, :welcome_device_ids, []) == [] and
          Map.get(entry, :removed_device_ids, []) == [] do
       {:ok, %{}}
@@ -335,12 +510,10 @@ defmodule Famichat.Chat.ConversationLog do
     end
   end
 
-  defp commit_fields(:commit, entry) do
+  defp stated_fields(:commit, entry) do
     with {:ok, added} <- device_ids(entry, :welcome_device_ids),
          {:ok, removed} <- device_ids(entry, :removed_device_ids),
-         {:ok, welcome} <- welcome(entry, added),
-         :ok <- known_devices(added, :welcome_device_ids),
-         :ok <- known_devices(removed, :removed_device_ids) do
+         {:ok, welcome} <- welcome(entry, added) do
       {:ok,
        %{
          welcome: welcome,
@@ -387,22 +560,6 @@ defmodule Famichat.Chat.ConversationLog do
       {:ok, :welcome} -> :ok
       {:ok, _other} -> {:error, {:invalid, :welcome, :wrong_kind}}
       {:error, reason} -> {:error, {:invalid, :welcome, reason}}
-    end
-  end
-
-  defp known_devices([], _field), do: :ok
-
-  defp known_devices(ids, field) do
-    known =
-      Repo.aggregate(
-        from(d in UserDevice, where: d.device_id in ^ids),
-        :count
-      )
-
-    if known == length(ids) do
-      :ok
-    else
-      {:error, {:invalid, field, :unknown_device}}
     end
   end
 
