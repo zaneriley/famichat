@@ -1,0 +1,225 @@
+//! Known-answer cases for the execute part: one case for each check that
+//! the random runs of `core_gate` do not reach often enough.
+
+#[path = "support/model_server.rs"]
+#[allow(dead_code)]
+mod model_server;
+#[path = "support/net.rs"]
+#[allow(dead_code)]
+mod net;
+#[path = "support/sim/mod.rs"]
+mod sim;
+
+use mls_wasm::decide::{ClientMessageId, DeviceId, DeviceSet, LogPosition, Report, Roster};
+use mls_wasm::execute::{
+    Device, Event, Output, RosterVersion, ServerRow, LIFETIME_MARGIN_SECS, LIFETIME_SECS,
+};
+use model_server::UserId;
+use net::Net;
+use openmls::group::LeafNodeLifetimePolicy;
+use openmls::prelude::{
+    tls_codec::Deserialize as _, HashType, KeyPackageIn, OpenMlsCrypto, OpenMlsProvider as _,
+    ProtocolVersion,
+};
+use sim::{Recorder, SimProvider};
+
+const A: DeviceId = DeviceId(0xA);
+const B: DeviceId = DeviceId(0xB);
+const C: DeviceId = DeviceId(0xC);
+
+fn device(me: DeviceId) -> Device<SimProvider> {
+    let provider = SimProvider::new(&format!("device-{}", me.0), me.0 as u64, 0, Recorder::new());
+    Device::new(provider, me).expect("device")
+}
+
+fn set(devices: &[DeviceId]) -> DeviceSet {
+    devices.iter().copied().collect()
+}
+
+/// A and B in one group at epoch 1, and A's message `m1` at position 1.
+fn pair() -> Net {
+    let mut net = Net::new(3);
+    net.enrol(A, UserId(1), 1);
+    net.enrol(B, UserId(2), 1);
+    net.push(A, Event::NewConversation);
+    net.settle(20);
+    net.send(A, ClientMessageId(1), b"m1");
+    net.settle(20);
+    assert_eq!(net.server.log().len(), 2);
+    net
+}
+
+#[test]
+fn a_key_package_is_valid_from_one_hour_before_to_84_days_after() {
+    let a = device(A);
+    let now = 1_800_000_000;
+    let bytes = a.key_package(now, false).expect("KeyPackage");
+    let key_package = KeyPackageIn::tls_deserialize_exact(&bytes)
+        .expect("bytes")
+        .validate_with_lifetime_policy(
+            a.provider().crypto(),
+            ProtocolVersion::Mls10,
+            LeafNodeLifetimePolicy::VerifyAt(now),
+        )
+        .expect("valid");
+    let lifetime = key_package.life_time();
+    assert_eq!(lifetime.not_before(), now - 60 * 60);
+    assert_eq!(lifetime.not_after(), now + 84 * 24 * 60 * 60);
+    assert_eq!(LIFETIME_MARGIN_SECS, 3_600);
+    assert_eq!(LIFETIME_SECS, 7_257_600);
+}
+
+#[test]
+fn only_what_the_person_sees_is_saved_with_the_state() {
+    let id = ClientMessageId(1);
+    let position = LogPosition::new(0);
+    let epoch = mls_wasm::decide::Epoch::new(0);
+    let local = [
+        Output::Show {
+            position,
+            sender: A,
+            text: Vec::new(),
+        },
+        Output::Sent { position, id },
+        Output::WelcomeRefused,
+        Output::Stopped(Report::BadRow),
+    ];
+    let remote = [
+        Output::PostMessage {
+            id,
+            epoch,
+            bytes: Vec::new(),
+        },
+        Output::PostCommit {
+            id,
+            epoch,
+            bytes: Vec::new(),
+            welcome: None,
+            adds: DeviceSet::new(),
+            removes: DeviceSet::new(),
+        },
+        Output::ClaimKeyPackages(DeviceSet::new()),
+        Output::StartWait,
+        Output::FetchLog { from: position },
+        Output::FetchRoster,
+        Output::FetchWelcome,
+    ];
+    assert!(local.iter().all(Output::is_local));
+    assert!(!remote.iter().any(Output::is_local));
+}
+
+#[test]
+fn a_conversation_keeps_its_group_id() {
+    assert_eq!(
+        device(A).open(b"conversation-x").group_id(),
+        b"conversation-x"
+    );
+}
+
+#[test]
+fn a_commit_id_is_a_uuid_v8_made_from_the_commit_bytes() {
+    let net = pair();
+    let row = &net.server.log()[0].row;
+    let digest = net.nodes[&A]
+        .device
+        .provider()
+        .crypto()
+        .hash(HashType::Sha2_256, &net.bytes[&0])
+        .expect("hash");
+    let mut expected = [0u8; 16];
+    expected.copy_from_slice(&digest[..16]);
+    expected[6] = (expected[6] & 0x0f) | 0x80;
+    expected[8] = (expected[8] & 0x3f) | 0x80;
+    let id = row.id.0.to_be_bytes();
+    assert_eq!(id, expected);
+    assert_eq!(id[6] >> 4, 8, "version 8");
+    assert_eq!(id[8] >> 6, 0b10, "RFC 9562 variant");
+}
+
+#[test]
+fn an_old_row_of_an_own_message_ends_a_repeated_send() {
+    let mut net = pair();
+    let row = net.row(1);
+    let node = net.nodes.get_mut(&A).expect("A");
+    let now = 0;
+    // The person sends the same message again, for example after a restart
+    // of the message pane. The core posts it again.
+    let send = Event::Send {
+        id: ClientMessageId(1),
+        text: b"m1".to_vec(),
+    };
+    node.device.step(&mut node.conversation, now, send);
+    assert_eq!(node.conversation.state().view().unsent().len(), 1);
+    // The server gives the stored row back. The core read it before.
+    node.device
+        .step(&mut node.conversation, now, Event::Row(row));
+    assert!(node.conversation.state().view().unsent().is_empty());
+}
+
+#[test]
+fn a_row_that_does_not_open_stops_the_client_with_its_kind() {
+    let net = pair();
+    let next = net.server.log().len() as u64;
+    let epoch = net.server.security_epoch();
+    let node = &net.nodes[&B];
+    let bad_row = |bytes: &[u8]| ServerRow {
+        position: LogPosition::new(next),
+        epoch,
+        sender: A,
+        id: ClientMessageId(99),
+        bytes: bytes.to_vec(),
+    };
+
+    // An old commit of A: its epoch is gone.
+    let mut conversation = node.conversation.clone();
+    let commit = bad_row(&net.bytes[&0]);
+    let outputs = node.device.step(&mut conversation, 0, Event::Row(commit));
+    assert_eq!(outputs, vec![Output::Stopped(Report::BadCommit)]);
+
+    // A message of A with a changed ciphertext.
+    let mut conversation = node.conversation.clone();
+    let mut bytes = net.bytes[&1].clone();
+    let last = bytes.last_mut().expect("bytes");
+    *last ^= 1;
+    let outputs = node
+        .device
+        .step(&mut conversation, 0, Event::Row(bad_row(&bytes)));
+    assert_eq!(outputs, vec![Output::Stopped(Report::BadRow)]);
+}
+
+#[test]
+fn a_key_package_must_name_the_device_it_was_claimed_for() {
+    let a = device(A);
+    let b = device(B);
+    let c = device(C);
+    let now = 1_800_000_000;
+    let roster = Event::Roster {
+        roster: Roster {
+            devices: set(&[A, B]),
+            own_person: set(&[A, B]),
+        },
+        version: RosterVersion(1),
+    };
+    let claim = |conversation: &mut _| {
+        a.step(conversation, now, Event::NewConversation);
+        let outputs = a.step(conversation, now, roster.clone());
+        assert_eq!(outputs, vec![Output::ClaimKeyPackages(set(&[B]))]);
+    };
+
+    // A KeyPackage of C, given as the KeyPackage of B, is not used.
+    let mut conversation = a.open(b"conversation-k");
+    claim(&mut conversation);
+    let of_c = c.key_package(now, false).expect("KeyPackage");
+    let outputs = a.step(&mut conversation, now, Event::KeyPackages(vec![(B, of_c)]));
+    assert_eq!(outputs, vec![Output::FetchRoster]);
+
+    // The KeyPackage of B is used.
+    let mut conversation = a.open(b"conversation-l");
+    claim(&mut conversation);
+    let of_b = b.key_package(now, false).expect("KeyPackage");
+    let outputs = a.step(&mut conversation, now, Event::KeyPackages(vec![(B, of_b)]));
+    assert!(
+        matches!(&outputs[..], [Output::PostCommit { adds, .. }] if *adds == set(&[B])),
+        "{outputs:?}"
+    );
+}
