@@ -1,0 +1,11 @@
+# Gitleaks reads this file from the repository root.
+[extend]
+useDefault = true
+
+# "signature_key" in this repo is always an MLS Ed25519 public key
+# (32 bytes, base64). Public by design: every KeyPackage carries it.
+# Only a JSON line with that exact field and shape is allowed.
+[allowlist]
+description = "Public MLS signature keys"
+regexTarget = "line"
+regexes = ['''"signature_key": "[A-Za-z0-9+/]{43}="''']
