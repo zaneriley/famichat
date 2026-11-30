@@ -1,5 +1,5 @@
 <%= if is_nil(@user_id) do %>
-  <div class="flex h-screen flex-col items-center justify-center gap-md">
+  <div class="ac-canvas ac-page ac-page-center">
     <.typography tag="h1" size="2xl" color="main">
       {app_name()}
     </.typography>
@@ -18,7 +18,7 @@
 <% else %>
   <%= if @no_family do %>
     <%!-- No family membership — guide the user --%>
-    <div class="flex h-screen flex-col items-center justify-center gap-md p-2xl">
+    <div class="ac-canvas ac-page ac-page-center">
       <.typography tag="h1" size="2xl" color="main">
         {app_name()}
       </.typography>
@@ -43,7 +43,7 @@
   <% else %>
     <%= if is_nil(@conversation_id) do %>
       <%!-- No conversation yet — show empty state based on role --%>
-      <div class="flex h-screen flex-col items-center justify-center gap-md p-2xl">
+      <div class="ac-canvas ac-page ac-page-center">
         <%!-- Family name heading --%>
         <.typography tag="h1" size="2xl" color="main">
           {if @family, do: @family.name, else: gettext("Your family")}
@@ -58,8 +58,10 @@
             <div class="flex gap-1xs flex-wrap justify-center">
               <%= for %{family: f, role: _role} <- @all_memberships do %>
                 <%= if f.id == @active_family_id do %>
-                  <span class="rounded-full px-md py-2xs border-2 border-[var(--color-brown-600)] text-sm font-medium text-[var(--color-brown-900)]">
-                    {f.name}
+                  <span class="ac-chip" aria-current="true">
+                    <.typography tag="span" size="1xs" color="main">
+                      {f.name}
+                    </.typography>
                   </span>
                 <% else %>
                   <form
@@ -72,11 +74,10 @@
                       value={Plug.CSRFProtection.get_csrf_token()}
                     />
                     <input type="hidden" name="family_id" value={f.id} />
-                    <button
-                      type="submit"
-                      class="rounded-full px-md py-2xs border border-[var(--color-brown-200)] text-sm text-[var(--color-brown-600)] hover:border-[var(--color-brown-400)] transition-colors"
-                    >
-                      {f.name}
+                    <button type="submit" class="ac-chip">
+                      <.typography tag="span" size="1xs" color="deemphasized">
+                        {f.name}
+                      </.typography>
                     </button>
                   </form>
                 <% end %>
@@ -163,7 +164,7 @@
           <%= if @show_welcome_prompt do %>
             <div
               id="welcome-prompt-modal"
-              class="flex flex-col gap-1xs rounded-lg border border-[var(--color-brown-200)] bg-[var(--surface-primary)] p-md"
+              class="ac-row flex-col items-stretch"
             >
               <.typography tag="h2" size="md" color="main">
                 {gettext("Welcome them!")}
@@ -194,7 +195,6 @@
                     kind="plain"
                     type="button"
                     phx-click="skip-welcome-prompt"
-                    class="flex-1"
                   >
                     {gettext("Skip")}
                   </.pill_button>
