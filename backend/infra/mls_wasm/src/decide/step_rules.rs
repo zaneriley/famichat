@@ -185,15 +185,25 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
                 );
             }
         }
-        if let Some(row) = row.filter(|r| r.position != o.next) {
+        // The execute part opens the bytes of a row only if `reads_row`.
+        if let Some(row) = row.filter(|r| !o.reads_row(r.position)) {
             let fetch = [Effect::FetchLog { from: o.next }];
             let missing = was_member && row.position > o.next;
-            assert!(new == *old, "C6: a row out of order changes nothing");
-            let expected = if missing { &fetch[..] } else { &[] };
-            assert!(
-                effects.iter().eq(expected.iter()),
-                "C6: a missing position stops the read"
-            );
+            // A row out of order changes nothing, but a message of this
+            // device in the log is no longer unsent.
+            let mut expected = o.clone();
+            if row.position < o.next && row.sender == o.me && row.kind == RowKind::Message {
+                expected.unsent.retain(|u| u.id != row.id);
+            }
+            // A change to the view can fill a counter and stop the client.
+            if !stopped {
+                assert!(*n == expected, "C6: a row out of order changes nothing");
+                let expected = if missing { &fetch[..] } else { &[] };
+                assert!(
+                    effects.iter().eq(expected.iter()),
+                    "C6: a missing position stops the read"
+                );
+            }
         }
     }
 
@@ -204,6 +214,13 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
             if !adds.is_subset(&o.roster) || !removes.is_disjoint(&o.roster) {
                 assert!(!n.roster_fresh, "C9");
             }
+        }
+        // A commit closes the gap that a fresh roster shows.
+        if count(|e| matches!(e, Effect::MakeCommit { .. })) > 0 {
+            assert!(
+                o.roster_fresh || matches!(input, Input::Roster(_) | Input::Stale { .. }),
+                "no commit from an old roster"
+            );
         }
         let closes_gap = |e: &Effect| matches!(e, Effect::StartWait | Effect::ClaimKeyPackages(_));
         if count(closes_gap) > 0 {
@@ -322,6 +339,16 @@ mod proofs {
         }
     }
 
+    fn any_report() -> Report {
+        match kani::any::<u8>() {
+            0 => Report::BadCommit,
+            1 => Report::BadRow,
+            2 => Report::OwnCommitUnknown,
+            3 => Report::CounterFull,
+            _ => Report::LocalError,
+        }
+    }
+
     fn any_welcome() -> Input {
         Input::Welcome {
             position: LogPosition(kani::any()),
@@ -356,6 +383,7 @@ mod proofs {
         c1_key_packages: C1, 1, Input::KeyPackages(any_set());
         c1_welcome: C1, 1, any_welcome();
         c1_retry: C1, 1, Input::Retry;
+        c1_refused: C1, 1, Input::Refused(any_report());
         // C3, for each input that can touch the pending commit.
         c3_log_row: C3, 0, Input::Row(any_row());
         c3_stale: C3, 0, any_stale();
@@ -378,10 +406,18 @@ mod proofs {
         c6_log_row: C6, 0, Input::Row(any_row());
         c6_welcome: C6, 0, any_welcome();
         c6_effects_log_row: C6Effects, 0, Input::Row(any_row());
-        // C9 and the shape of the state, for a log row.
+        // C9, for a log row and for each input that can make a commit or
+        // close a gap.
         c9_log_row: C9, 0, Input::Row(any_row());
+        c9_stale: C9, 0, any_stale();
+        c9_roster: C9, 0, Input::Roster(any_roster());
+        c9_wait_elapsed: C9, 0, Input::WaitElapsed;
+        c9_key_packages: C9, 0, Input::KeyPackages(any_set());
+        c9_retry: C9, 0, Input::Retry;
+        // The shape of the state.
         shape_log_row: Shape, 0, Input::Row(any_row());
         shape_welcome: Shape, 0, any_welcome();
+        shape_refused: Shape, 1, Input::Refused(any_report());
     }
 
     // A large proof: the solver needs about 17 GB of memory and 200 s. A
@@ -482,6 +518,8 @@ mod tests {
             Input::Retry,
             Input::Send(ClientMessageId(1)),
             Input::Send(ClientMessageId(9)),
+            Input::Refused(Report::BadCommit),
+            Input::Refused(Report::LocalError),
         ];
         // Commits that add and remove different devices, and one that adds
         // and removes the same device.

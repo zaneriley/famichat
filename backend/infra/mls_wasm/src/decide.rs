@@ -141,6 +141,10 @@ pub enum Input {
     },
     /// A timer tick or a restart. The client sends again what is not done.
     Retry,
+    /// The execute part refused the next log row: its bytes are not a valid
+    /// MLS message for this group, or the execute part failed on its own
+    /// work. The client stops.
+    Refused(Report),
 }
 
 /// One instruction for the execution part or the host.
@@ -189,6 +193,8 @@ pub enum Report {
     OwnCommitUnknown,
     /// A counter reached the end of its range.
     CounterFull,
+    /// The execute part failed on its own work, for example in its store.
+    LocalError,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -345,6 +351,10 @@ impl View {
         &self.roster
     }
 
+    pub fn own_person(&self) -> &DeviceSet {
+        &self.own_person
+    }
+
     pub fn roster_fresh(&self) -> bool {
         self.roster_fresh
     }
@@ -356,6 +366,13 @@ impl View {
     #[cfg(not(kani))]
     pub fn unsent(&self) -> &[Unsent] {
         &self.unsent
+    }
+
+    /// True if `decide` reads the content of the log row at this position.
+    /// For each other row, a step changes nothing or only asks for the
+    /// missing rows, so the execute part need not open its bytes.
+    pub fn reads_row(&self, position: LogPosition) -> bool {
+        self.membership == Membership::Member && position == self.next
     }
 
     /// Roster devices that are not in the group, and group devices that are
@@ -474,6 +491,7 @@ fn step(view: &mut View, effects: &mut Effects, input: Input) -> Result<(), Repo
             members,
         } => return join(view, effects, position, epoch, members),
         Input::Retry => retry(view, effects),
+        Input::Refused(report) => return Err(report),
     }
     settle(view, effects, false);
     Ok(())
@@ -487,16 +505,20 @@ fn take_roster(view: &mut View, roster: Roster) {
 
 fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), Report> {
     // A device outside the group reads no rows. It waits for a Welcome.
-    // A row that was read before changes nothing.
-    if view.membership != Membership::Member || row.position < view.next {
+    // A row that was read before changes nothing, with one exception: a
+    // message of this device in the log is no longer unsent. A repeated
+    // request to send a message that is in the log ends here.
+    if !view.reads_row(row.position) {
+        if row.position < view.next && row.sender == view.me && row.kind == RowKind::Message {
+            view.unsent.retain(|u| u.id != row.id);
+        }
+        if view.membership == Membership::Member && row.position > view.next {
+            effects.push(Effect::FetchLog { from: view.next });
+        }
         return Ok(());
     }
-    // C6: rows are read strictly in position order. A missing position stops
-    // the read until the log gives it.
-    if row.position > view.next {
-        effects.push(Effect::FetchLog { from: view.next });
-        return Ok(());
-    }
+    // C6: rows are read strictly in position order (`reads_row`). A missing
+    // position stops the read until the log gives it.
     if row.epoch != view.epoch {
         return Err(Report::BadRow);
     }
@@ -608,7 +630,10 @@ fn take_key_packages(
         return Ok(());
     }
     view.work = Work::Idle;
-    if !view.roster.contains(view.me) {
+    // A commit after the claim can make the roster old. The gap is then not
+    // known, so the client makes no commit. It claims again when the new
+    // roster comes.
+    if !view.roster.contains(view.me) || !view.roster_fresh {
         return Ok(());
     }
     let (wanted, removes) = view.gap();
