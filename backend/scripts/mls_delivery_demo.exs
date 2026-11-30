@@ -104,6 +104,7 @@ variables = [
   ALICE_KEY_PACKAGE: golden["sender_key_package"]["bytes"],
   BOB_KEY_PACKAGE: golden["key_package"]["bytes"],
   BOB_LAST_RESORT: golden["last_resort_key_package"]["bytes"],
+  GROUP_INFO: golden["group_info"]["bytes"],
   COMMIT_0: message.("commit that adds a device"),
   WELCOME: golden["welcome"]["bytes"],
   APPLICATION_1: message.("application message"),

@@ -1,5 +1,5 @@
 [workspace]
-members = ["mls_wasm", "mls_validator", "outbox"]
+members = ["mls_wasm", "mls_test_client", "mls_validator", "mls_validator_nif", "outbox"]
 resolver = "2"
 
 [profile.release]

@@ -101,7 +101,8 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 - A device that loses its store loses its keys and its history. Version 1 does not fix this.
 - A new device sees no earlier messages in version 1.
 - Commits are sent as public MLS handshake messages, so the server can read which devices a commit adds and removes. Messages stay encrypted. This was decided on 2026-11-29 so that the server can check commits later without a change of wire format.
-- Until the validator step is done, the server does not check commits. A member client that misbehaves can break a group for the other members. It cannot read anything it should not read.
+- The server checks each commit with OpenMLS before it orders it (step S3, 2026-11-30). It keeps the public state of each group (`conversations.mls_public_group`). The first commit of a conversation brings the GroupInfo of epoch 0. A commit must be a valid next step of the group and must be signed by the device that sends it. The server reads the added and removed devices from the commit itself, and an added device must be in the roster. Each KeyPackage is checked too, and one signature key names one device.
+- The server cannot check the two MACs of a commit (confirmation tag and membership tag) or what a commit encrypts for the members: they need the group's secrets. So a member client that misbehaves in those parts can still break a group for the other members. It cannot read anything it should not read. Recovery from a broken group is later work.
 - Version 1 does not encrypt the browser store. Someone who can read the browser profile on a device can read that device's keys and messages.
 - Until phase 3 ends, messages are plain text on the server.
 
@@ -109,7 +110,6 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 
 These are not in version 1. Do not build them yet.
 
-- Commit validation on the server. This is the first step after phase 2: one Rust NIF that holds the public group state of each conversation and checks each commit before the server orders it. It must be done before other families join.
 - History for a new device.
 - A recovery phrase and a per-person key.
 - Log retention and removal of stale devices.

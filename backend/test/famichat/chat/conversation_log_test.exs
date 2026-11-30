@@ -6,12 +6,13 @@ defmodule Famichat.Chat.ConversationLogTest do
   alias Famichat.Chat.{
     Conversation,
     ConversationLog,
-    ConversationParticipant,
     Message,
-    MessageService
+    MessageService,
+    MlsValidator
   }
 
   alias Famichat.ChatFixtures
+  alias Famichat.MlsTestClient
 
   setup do
     family = ChatFixtures.family_fixture()
@@ -43,7 +44,7 @@ defmodule Famichat.Chat.ConversationLogTest do
     test "the first commit is for epoch 0 and moves the conversation to epoch 1",
          %{conversation: conversation, alice: alice} do
       assert {:ok, %Message{} = row, :appended} =
-               append_commit(conversation, alice, 0)
+               append_commit(conversation.id, alice)
 
       assert row.kind == :commit
       assert row.epoch == 0
@@ -54,39 +55,227 @@ defmodule Famichat.Chat.ConversationLogTest do
 
     test "a second commit for the same epoch is stale",
          %{conversation: conversation, alice: alice, bob: bob} do
-      assert {:ok, _row, :appended} = append_commit(conversation, alice, 0)
-      assert {:error, :stale, state} = append_commit(conversation, bob, 0)
+      {:ok, _, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
 
-      assert state.security_epoch == 1
-      assert security_epoch(conversation) == 1
-      assert [%Message{kind: :commit}] = log(conversation)
+      # Both members commit at epoch 1. The server takes the first one.
+      from_alice = commit_entry(conversation.id, alice.device_id)
+      from_bob = commit_entry(conversation.id, bob.device_id)
+
+      assert {:ok, _row, :appended} =
+               ConversationLog.append(conversation.id, alice, from_alice)
+
+      assert {:error, :stale, state} =
+               ConversationLog.append(conversation.id, bob, from_bob)
+
+      assert state.security_epoch == 2
+      assert security_epoch(conversation) == 2
+      assert [%Message{epoch: 0}, %Message{epoch: 1}] = log(conversation)
     end
 
     test "a commit for a later epoch is stale too",
          %{conversation: conversation, alice: alice} do
-      assert {:error, :stale, %{security_epoch: nil}} =
-               append_commit(conversation, alice, 1)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
-      assert log(conversation) == []
+      # Alice's client moves to epoch 2 without the server.
+      client = client(alice.device_id)
+      _commit = MlsTestClient.update!(client, conversation.id)
+      2 = MlsTestClient.merge!(client, conversation.id)
+
+      assert {:error, :stale, %{security_epoch: 1}} =
+               append_commit(conversation.id, alice)
+
+      assert length(log(conversation)) == 1
     end
 
     test "each accepted commit moves the conversation one epoch on",
          %{conversation: conversation, alice: alice, bob: bob} do
-      for epoch <- 0..3 do
+      {:ok, _, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
+
+      for epoch <- 1..4 do
         sender = if rem(epoch, 2) == 0, do: alice, else: bob
 
-        assert {:ok, _row, :appended} =
-                 append_commit(conversation, sender, epoch)
+        assert {:ok, %Message{epoch: ^epoch}, :appended} =
+                 append_commit(conversation.id, sender)
 
         assert security_epoch(conversation) == epoch + 1
       end
     end
   end
 
+  describe "the server checks each commit with OpenMLS" do
+    test "the first commit must bring the GroupInfo of epoch 0",
+         %{conversation: conversation, alice: alice} do
+      assert {:error, {:invalid, :group_info, :missing}} =
+               append_commit(conversation.id, alice, [], group_info: nil)
+
+      assert security_epoch(conversation) == nil
+    end
+
+    test "the GroupInfo must be of this conversation, with the sender as its one member",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      other = Ecto.UUID.generate()
+      wrong_group = MlsTestClient.create_group!(client(alice.device_id), other)
+
+      assert {:error, {:invalid, :group_info, :wrong_group}} =
+               append_commit(conversation.id, alice, [],
+                 group_info: wrong_group
+               )
+
+      bobs_group =
+        MlsTestClient.create_group!(client(bob.device_id), conversation.id)
+
+      assert {:error, {:invalid, :group_info, :members}} =
+               append_commit(conversation.id, alice, [], group_info: bobs_group)
+
+      assert {:error, {:invalid, :group_info, :malformed}} =
+               append_commit(conversation.id, alice, [], group_info: "not mls")
+
+      assert log(conversation) == []
+    end
+
+    test "a first commit that loses the race is stale, and its GroupInfo is not read",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      # Alice and Bob each make a group and send its first commit.
+      from_alice = commit_entry(conversation.id, alice.device_id)
+      from_bob = commit_entry(conversation.id, bob.device_id)
+
+      assert {:ok, _row, :appended} =
+               ConversationLog.append(conversation.id, alice, from_alice)
+
+      assert {:error, :stale, %{security_epoch: 1}} =
+               ConversationLog.append(conversation.id, bob, from_bob)
+
+      {:ok, summary} =
+        MlsValidator.group_summary(
+          Repo.get!(Conversation, conversation.id).mls_public_group
+        )
+
+      assert summary.members == [
+               MlsTestClient.signature_key!(client(alice.device_id))
+             ]
+    end
+
+    test "a commit that the GroupInfo does not lead to is refused",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      # Alice sends her GroupInfo with a commit of Bob's own group: the commit
+      # is not a step of Alice's group, and Alice did not sign it.
+      alice_info =
+        MlsTestClient.create_group!(client(alice.device_id), conversation.id)
+
+      entry =
+        conversation.id
+        |> commit_entry(bob.device_id)
+        |> Map.put(:group_info, alice_info)
+
+      assert {:error, {:invalid, :ciphertext, :invalid}} =
+               ConversationLog.append(conversation.id, alice, entry)
+
+      assert log(conversation) == []
+    end
+
+    test "a commit with a changed byte is refused",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      {:ok, _, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
+
+      entry = commit_entry(conversation.id, bob.device_id)
+      # A byte of the signed content: the last byte of the leaf node's
+      # encryption key is about 100 bytes after the start.
+      <<head::binary-size(100), byte, tail::binary>> = entry.ciphertext
+      changed = %{entry | ciphertext: head <> <<Bitwise.bxor(byte, 1)>> <> tail}
+
+      assert {:error, {:invalid, :ciphertext, _code}} =
+               ConversationLog.append(conversation.id, bob, changed)
+
+      assert {:ok, _, :appended} =
+               ConversationLog.append(conversation.id, bob, entry)
+    end
+
+    test "a commit signed by another member is refused",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      {:ok, _, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
+
+      # Alice's valid commit, sent from Bob's device.
+      entry = commit_entry(conversation.id, alice.device_id)
+
+      assert {:error, {:invalid, :ciphertext, :wrong_sender}} =
+               ConversationLog.append(conversation.id, bob, entry)
+
+      assert security_epoch(conversation) == 1
+    end
+
+    test "the stated devices must be the ones that the commit adds and removes",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      assert {:error, {:invalid, :welcome_device_ids, :not_in_commit}} =
+               append_commit(conversation.id, alice, [add: [bob.device_id]],
+                 welcome_device_ids: [alice.device_id]
+               )
+
+      {:ok, _, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
+
+      assert {:error, {:invalid, :removed_device_ids, :not_in_commit}} =
+               append_commit(conversation.id, alice, [],
+                 removed_device_ids: [bob.device_id]
+               )
+
+      assert {:error, {:invalid, :removed_device_ids, :not_in_commit}} =
+               append_commit(conversation.id, alice, [remove: [bob.device_id]],
+                 removed_device_ids: []
+               )
+    end
+
+    test "a device that is added must be in the roster",
+         %{conversation: conversation, alice: alice, family: family} do
+      carol = ChatFixtures.user_fixture(%{family_id: family.id})
+      carol_device = device_fixture(carol)
+
+      assert {:error, {:invalid, :ciphertext, :added_device_not_in_roster}} =
+               append_commit(conversation.id, alice, add: [carol_device])
+
+      assert log(conversation) == []
+    end
+
+    test "a revoked device cannot be added",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      revoke_device(bob.device_id)
+
+      assert {:error, {:invalid, :ciphertext, :added_device_not_in_roster}} =
+               append_commit(conversation.id, alice, add: [bob.device_id])
+    end
+
+    test "the members of the server's group are the members of the clients' group",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      {:ok, _, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
+
+      {:ok, summary} =
+        MlsValidator.group_summary(
+          Repo.get!(Conversation, conversation.id).mls_public_group
+        )
+
+      keys =
+        Enum.map(
+          [alice, bob],
+          &MlsTestClient.signature_key!(client(&1.device_id))
+        )
+
+      assert Enum.sort(summary.members) == Enum.sort(keys)
+      assert summary.epoch == 1
+
+      assert summary.epoch ==
+               MlsTestClient.epoch!(client(bob.device_id), conversation.id)
+    end
+  end
+
   describe "a message for an old epoch is stale" do
     test "a message for the current epoch is accepted",
          %{conversation: conversation, alice: alice, bob: bob} do
-      {:ok, commit, :appended} = append_commit(conversation, alice, 0)
+      {:ok, commit, :appended} =
+        append_commit(conversation.id, alice, add: [bob.device_id])
 
       assert {:ok, %Message{} = row, :appended} =
                append_application(conversation, bob, 1)
@@ -98,8 +287,8 @@ defmodule Famichat.Chat.ConversationLogTest do
 
     test "a message for an old or a future epoch is stale",
          %{conversation: conversation, alice: alice, bob: bob} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
-      {:ok, _, :appended} = append_commit(conversation, alice, 1)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       assert {:error, :stale, %{security_epoch: 2}} =
                append_application(conversation, bob, 1)
@@ -122,7 +311,7 @@ defmodule Famichat.Chat.ConversationLogTest do
            bob_user: bob_user
          } do
       _not_enrolled = device_fixture(bob_user, enrolled: false)
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       assert {:error, :stale, state} = append_application(conversation, bob, 0)
 
@@ -143,10 +332,7 @@ defmodule Famichat.Chat.ConversationLogTest do
     test "and a commit that removes it reopens the conversation",
          %{conversation: conversation, alice: alice, bob: bob} do
       {:ok, _, :appended} =
-        append_commit(conversation, alice, 0,
-          welcome: welcome_bytes(),
-          welcome_device_ids: [bob.device_id]
-        )
+        append_commit(conversation.id, alice, add: [bob.device_id])
 
       assert {:ok, _, :appended} = append_application(conversation, alice, 1)
 
@@ -159,11 +345,10 @@ defmodule Famichat.Chat.ConversationLogTest do
       assert state.security_epoch == 1
       assert Enum.map(state.roster, & &1.device_id) == [alice.device_id]
 
-      assert {:ok, _, :appended} =
-               append_commit(conversation, alice, 1,
-                 removed_device_ids: [bob.device_id]
-               )
+      assert {:ok, %Message{removed_device_ids: [removed]}, :appended} =
+               append_commit(conversation.id, alice, remove: [bob.device_id])
 
+      assert removed == bob.device_id
       assert {:ok, _, :appended} = append_application(conversation, alice, 2)
     end
   end
@@ -171,7 +356,7 @@ defmodule Famichat.Chat.ConversationLogTest do
   describe "a repeated send makes no second row" do
     test "a repeated message returns the stored row",
          %{conversation: conversation, alice: alice} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       entry = %{
         kind: :application,
@@ -192,11 +377,7 @@ defmodule Famichat.Chat.ConversationLogTest do
 
     test "a repeated commit returns the stored row and is not stale",
          %{conversation: conversation, alice: alice} do
-      entry = %{
-        kind: :commit,
-        ciphertext: commit_bytes(conversation.id, 0),
-        client_message_id: "b1bd5603-53c0-5bfd-805d-aa1838961fa1"
-      }
+      entry = commit_entry(conversation.id, alice.device_id)
 
       assert {:ok, first, :appended} =
                ConversationLog.append(conversation.id, alice, entry)
@@ -211,7 +392,7 @@ defmodule Famichat.Chat.ConversationLogTest do
 
     test "two devices may use the same client message id",
          %{conversation: conversation, alice: alice, bob: bob} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       for sender <- [alice, bob] do
         assert {:ok, _, :appended} =
@@ -239,8 +420,8 @@ defmodule Famichat.Chat.ConversationLogTest do
   describe "the server reads the clear MLS header" do
     test "the epoch of a row is the epoch in the header",
          %{conversation: conversation, alice: alice} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
-      {:ok, _, :appended} = append_commit(conversation, alice, 1)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       assert {:ok, %Message{epoch: 2}, :appended} =
                append_application(conversation, alice, 2)
@@ -270,7 +451,7 @@ defmodule Famichat.Chat.ConversationLogTest do
 
     test "a message must be a PrivateMessage that holds an application message",
          %{conversation: conversation, alice: alice} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       assert {:error, {:invalid, :ciphertext, :wrong_kind}} =
                ConversationLog.append(conversation.id, alice, %{
@@ -315,7 +496,7 @@ defmodule Famichat.Chat.ConversationLogTest do
       sender = %{user_id: alice.user_id, device_id: bob.device_id}
 
       assert {:error, :device_not_active} =
-               append_commit(conversation, sender, 0)
+               append_commit(conversation.id, sender)
     end
 
     test "a revoked device is refused",
@@ -323,16 +504,17 @@ defmodule Famichat.Chat.ConversationLogTest do
       revoke_device(alice.device_id)
 
       assert {:error, :device_not_active} =
-               append_commit(conversation, alice, 0)
+               append_commit(conversation.id, alice)
     end
 
     test "a device that has not uploaded a KeyPackage is refused",
          %{conversation: conversation, alice: alice, alice_user: alice_user} do
       device_id = device_fixture(alice_user, enrolled: false)
       sender = %{alice | device_id: device_id}
+      entry = commit_entry(conversation.id, alice.device_id)
 
       assert {:error, :device_not_enrolled} =
-               append_commit(conversation, sender, 0)
+               ConversationLog.append(conversation.id, sender, entry)
     end
 
     test "a user who is not a member of the conversation is refused",
@@ -340,7 +522,7 @@ defmodule Famichat.Chat.ConversationLogTest do
       carol = ChatFixtures.user_fixture(%{family_id: family.id})
       sender = %{user_id: carol.id, device_id: device_fixture(carol)}
 
-      assert {:error, :not_found} = append_commit(conversation, sender, 0)
+      assert {:error, :not_found} = append_commit(conversation.id, sender)
 
       assert {:error, :not_found} =
                ConversationLog.state(conversation.id, carol.id)
@@ -349,14 +531,14 @@ defmodule Famichat.Chat.ConversationLogTest do
     test "an unknown conversation is not found", %{alice: alice} do
       unknown = %Conversation{id: Ecto.UUID.generate()}
 
-      assert {:error, :not_found} = append_commit(unknown, alice, 0)
+      assert {:error, :not_found} = append_commit(unknown.id, alice)
     end
   end
 
   describe "size limits" do
     test "a message over the limit is refused",
          %{conversation: conversation, alice: alice} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
       limit = ConversationLog.max_bytes(:application)
 
       assert {:error, {:too_large, :ciphertext, ^limit}} =
@@ -371,15 +553,13 @@ defmodule Famichat.Chat.ConversationLogTest do
   describe "a commit and its Welcome" do
     test "a commit that adds devices carries a Welcome for them",
          %{conversation: conversation, alice: alice, bob: bob} do
-      welcome = welcome_bytes()
+      entry =
+        commit_entry(conversation.id, alice.device_id, add: [bob.device_id])
 
       assert {:ok, row, :appended} =
-               append_commit(conversation, alice, 0,
-                 welcome: welcome,
-                 welcome_device_ids: [bob.device_id]
-               )
+               ConversationLog.append(conversation.id, alice, entry)
 
-      assert row.welcome == welcome
+      assert row.welcome == entry.welcome
       assert row.welcome_device_ids == [bob.device_id]
       assert row.removed_device_ids == []
     end
@@ -387,80 +567,70 @@ defmodule Famichat.Chat.ConversationLogTest do
     test "a Welcome without devices, or devices without a Welcome, is refused",
          %{conversation: conversation, alice: alice, bob: bob} do
       assert {:error, {:invalid, :welcome_device_ids, :missing}} =
-               append_commit(conversation, alice, 0, welcome: welcome_bytes())
+               append_commit(conversation.id, alice, [add: [bob.device_id]],
+                 welcome_device_ids: []
+               )
 
       assert {:error, {:invalid, :welcome, :missing}} =
-               append_commit(conversation, alice, 0,
-                 welcome_device_ids: [bob.device_id]
+               append_commit(conversation.id, alice, [add: [bob.device_id]],
+                 welcome: nil
                )
     end
 
     test "a Welcome must be an MLS Welcome",
          %{conversation: conversation, alice: alice, bob: bob} do
       assert {:error, {:invalid, :welcome, :wrong_kind}} =
-               append_commit(conversation, alice, 0,
-                 welcome: commit_bytes(conversation.id, 0),
-                 welcome_device_ids: [bob.device_id]
+               append_commit(conversation.id, alice, [add: [bob.device_id]],
+                 welcome: commit_bytes(conversation.id, 0)
                )
     end
 
-    test "a device id that the server does not know is refused",
-         %{conversation: conversation, alice: alice} do
-      assert {:error, {:invalid, :welcome_device_ids, :unknown_device}} =
-               append_commit(conversation, alice, 0,
-                 welcome: welcome_bytes(),
-                 welcome_device_ids: ["no-such-device"]
-               )
-
-      assert {:error, {:invalid, :removed_device_ids, :unknown_device}} =
-               append_commit(conversation, alice, 0,
-                 removed_device_ids: ["no-such-device"]
-               )
-    end
-
-    test "a message cannot carry a Welcome",
+    test "a message cannot carry a Welcome or a GroupInfo",
          %{conversation: conversation, alice: alice, bob: bob} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
+
+      message = %{
+        kind: :application,
+        ciphertext: application_bytes(conversation.id, 1),
+        client_message_id: "efde2fa8-0f5b-5255-9235-3a08e6dcaec2"
+      }
 
       assert {:error, {:invalid, :welcome, :only_for_commit}} =
-               ConversationLog.append(conversation.id, alice, %{
-                 kind: :application,
-                 ciphertext: application_bytes(conversation.id, 1),
-                 client_message_id: "efde2fa8-0f5b-5255-9235-3a08e6dcaec2",
-                 welcome: welcome_bytes(),
-                 welcome_device_ids: [bob.device_id]
-               })
+               ConversationLog.append(
+                 conversation.id,
+                 alice,
+                 Map.merge(message, %{
+                   welcome: welcome_bytes(),
+                   welcome_device_ids: [bob.device_id]
+                 })
+               )
+
+      assert {:error, {:invalid, :welcome, :only_for_commit}} =
+               ConversationLog.append(
+                 conversation.id,
+                 alice,
+                 Map.put(message, :group_info, "group info")
+               )
     end
 
     test "a device reads its Welcomes from a position in the log",
          %{conversation: conversation, alice: alice, bob: bob} do
-      first_welcome = welcome_bytes()
-      second_welcome = welcome_bytes()
-
       {:ok, first, :appended} =
-        append_commit(conversation, alice, 0,
-          welcome: first_welcome,
-          welcome_device_ids: [bob.device_id]
-        )
+        append_commit(conversation.id, alice, add: [bob.device_id])
 
       {:ok, _, :appended} =
-        append_commit(conversation, alice, 1,
-          removed_device_ids: [bob.device_id]
-        )
+        append_commit(conversation.id, alice, remove: [bob.device_id])
 
       {:ok, second, :appended} =
-        append_commit(conversation, alice, 2,
-          welcome: second_welcome,
-          welcome_device_ids: [bob.device_id]
-        )
+        append_commit(conversation.id, alice, add: [bob.device_id])
 
       assert {:ok, [one, two]} = ConversationLog.welcomes(conversation.id, bob)
 
       assert {one.welcome, one.message_seq} ==
-               {first_welcome, first.message_seq}
+               {first.welcome, first.message_seq}
 
       assert {two.welcome, two.message_seq} ==
-               {second_welcome, second.message_seq}
+               {second.welcome, second.message_seq}
 
       assert {:ok, [only]} =
                ConversationLog.welcomes(conversation.id, bob,
@@ -475,115 +645,28 @@ defmodule Famichat.Chat.ConversationLogTest do
   end
 
   describe "the server orders real OpenMLS messages" do
-    setup %{family: family, alice_user: alice_user, bob_user: bob_user} do
-      conversation =
-        %Conversation{id: golden()["conversation_id"]}
-        |> Conversation.create_changeset(%{
-          family_id: family.id,
-          conversation_type: :group,
-          metadata: %{"name" => "golden"}
-        })
-        |> Repo.insert!()
-
-      for user <- [alice_user, bob_user] do
-        %ConversationParticipant{}
-        |> ConversationParticipant.changeset(%{
-          conversation_id: conversation.id,
-          user_id: user.id
-        })
-        |> Repo.insert!()
-      end
-
-      %{golden_conversation: conversation}
-    end
-
-    test "commits and messages are accepted in the order of their epochs, and none out of it",
-         %{golden_conversation: conversation, alice: alice, bob: bob} do
-      welcome = Base.decode64!(golden()["welcome"]["bytes"])
-
-      append = fn name, kind, fields ->
-        ConversationLog.append(
-          conversation.id,
-          alice,
-          Map.merge(
-            %{
-              kind: kind,
-              ciphertext: golden_bytes(name),
-              client_message_id: Ecto.UUID.generate()
-            },
-            fields
-          )
-        )
-      end
-
-      # A message of epoch 1 before the first commit.
-      assert {:error, :stale, _} =
-               append.("application message", :application, %{})
-
-      assert {:ok, %Message{epoch: 0}, :appended} =
-               append.("commit that adds a device", :commit, %{
-                 welcome: welcome,
-                 welcome_device_ids: [bob.device_id]
-               })
-
-      assert {:ok, %Message{epoch: 1}, :appended} =
-               append.("application message", :application, %{})
-
-      assert {:ok, %Message{epoch: 1}, :appended} =
-               append.(
-                 "application message with long authenticated data",
-                 :application,
-                 %{}
-               )
-
-      # The commit of epoch 0 again, as a new send.
-      assert {:error, :stale, %{security_epoch: 1}} =
-               append.("commit that adds a device", :commit, %{
-                 welcome: welcome,
-                 welcome_device_ids: [bob.device_id]
-               })
-
-      assert {:ok, %Message{epoch: 1}, :appended} =
-               append.(
-                 "commit that removes a device, with long authenticated data",
-                 :commit,
-                 %{removed_device_ids: [bob.device_id]}
-               )
-
-      assert {:error, :stale, %{security_epoch: 2}} =
-               append.("application message", :application, %{})
-
-      assert {:ok, %Message{epoch: 2}, :appended} =
-               append.("application message after a removal", :application, %{})
-
-      assert Enum.map(log(conversation), &{&1.kind, &1.epoch}) == [
-               {:commit, 0},
-               {:application, 1},
-               {:application, 1},
-               {:commit, 1},
-               {:application, 2}
-             ]
-    end
-
-    test "a marker search finds no plain text in the database",
-         %{golden_conversation: conversation, alice: alice, bob: bob} do
-      marker = golden()["plain_text_marker"]
+    test "members read each other's messages, and the server holds no plain text",
+         %{conversation: conversation, alice: alice, bob: bob} do
+      marker = "famichat-plain-text-marker-" <> Ecto.UUID.generate()
 
       {:ok, _, :appended} =
-        ConversationLog.append(conversation.id, alice, %{
-          kind: :commit,
-          ciphertext: golden_bytes("commit that adds a device"),
-          client_message_id: "a8226e42-2825-5254-9a11-52c99228fc2a",
-          welcome: Base.decode64!(golden()["welcome"]["bytes"]),
-          welcome_device_ids: [bob.device_id]
-        })
+        append_commit(conversation.id, alice, add: [bob.device_id])
+
+      ciphertext = message_bytes(conversation.id, alice.device_id, marker)
 
       {:ok, _, :appended} =
         ConversationLog.append(conversation.id, alice, %{
           kind: :application,
-          ciphertext: golden_bytes("application message"),
-          client_message_id: "55596544-4ac1-5840-9b16-0405c38f96a0"
+          ciphertext: ciphertext,
+          client_message_id: Ecto.UUID.generate()
         })
+
+      assert {:application, ^marker} =
+               MlsTestClient.process!(
+                 client(bob.device_id),
+                 conversation.id,
+                 ciphertext
+               )
 
       %Postgrex.Result{rows: rows} =
         Repo.query!(
@@ -596,6 +679,7 @@ defmodule Famichat.Chat.ConversationLogTest do
       for [row] <- rows do
         refute row =~ marker
         refute row =~ Base.encode16(marker, case: :lower)
+        refute row =~ Base.encode64(marker)
       end
     end
   end
@@ -622,7 +706,7 @@ defmodule Famichat.Chat.ConversationLogTest do
 
     test "a conversation with a group takes no plain text",
          %{conversation: conversation, alice: alice} do
-      {:ok, _, :appended} = append_commit(conversation, alice, 0)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
 
       assert {:error, :stale} =
                MessageService.send_message(%{
@@ -652,17 +736,18 @@ defmodule Famichat.Chat.ConversationLogTest do
 
       on_exit(fn -> :telemetry.detach(handler) end)
 
-      ciphertext = commit_bytes(conversation.id, 0)
-      welcome = welcome_bytes()
+      entry =
+        commit_entry(conversation.id, alice.device_id, add: [bob.device_id])
+
+      %{ciphertext: ciphertext, welcome: welcome} = entry
 
       {:ok, row, :appended} =
-        ConversationLog.append(conversation.id, alice, %{
-          kind: :commit,
-          ciphertext: ciphertext,
-          client_message_id: "26d77cab-7b35-5bf8-90ce-4cc856adb9ee",
-          welcome: welcome,
-          welcome_device_ids: [bob.device_id]
-        })
+        settle(
+          conversation.id,
+          alice.device_id,
+          entry,
+          ConversationLog.append(conversation.id, alice, entry)
+        )
 
       assert_receive {:append, metadata}
 
@@ -677,27 +762,18 @@ defmodule Famichat.Chat.ConversationLogTest do
 
       refute Enum.any?(Map.values(metadata), &(&1 in [ciphertext, welcome]))
 
-      assert {:error, :stale, _} = append_commit(conversation, bob, 0)
-      assert_receive {:append, %{result: :stale, security_epoch: 1}}
+      # Bob's commit at epoch 1, after Alice's commit at epoch 1.
+      from_bob = commit_entry(conversation.id, bob.device_id)
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
+
+      assert {:error, :stale, _} =
+               ConversationLog.append(conversation.id, bob, from_bob)
+
+      assert_receive {:append, %{result: :stale, security_epoch: 2}}
     end
   end
 
   # -- Helpers ----------------------------------------------------------------
-
-  defp append_commit(conversation, sender, epoch, fields \\ []) do
-    ConversationLog.append(
-      conversation.id,
-      sender,
-      Map.merge(
-        %{
-          kind: :commit,
-          ciphertext: commit_bytes(conversation.id, epoch),
-          client_message_id: Ecto.UUID.generate()
-        },
-        Map.new(fields)
-      )
-    )
-  end
 
   defp append_application(conversation, sender, epoch) do
     ConversationLog.append(conversation.id, sender, %{

@@ -91,9 +91,10 @@ defmodule Famichat.Chat.KeyPackagesConcurrencyTest do
       device_id: device_fixture(bob, enrolled: false)
     }
 
-    key = signature_key()
-    key_packages = for _ <- 1..@key_packages, do: key_package_bytes(key)
-    last_resort = key_package_bytes(key)
+    key_packages =
+      for _ <- 1..@key_packages, do: key_package(bob_client.device_id)
+
+    last_resort = key_package(bob_client.device_id)
     {:ok, _supply} = KeyPackages.publish(bob_client, key_packages, last_resort)
 
     %{

@@ -421,6 +421,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "famichat_mls_test_client"
+version = "0.1.0"
+dependencies = [
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "rustler",
+]
+
+[[package]]
 name = "famichat_mls_validator"
 version = "0.1.0"
 dependencies = [
@@ -428,6 +438,13 @@ dependencies = [
  "openmls_basic_credential",
  "openmls_memory_storage",
  "openmls_rust_crypto",
+]
+
+[[package]]
+name = "famichat_mls_validator_nif"
+version = "0.1.0"
+dependencies = [
+ "famichat_mls_validator",
  "rustler",
 ]
 

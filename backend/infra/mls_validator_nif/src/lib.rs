@@ -1,5 +1,16 @@
-//! Rustler wrapper of `crate::check` (compiled with the `nif` feature).
+//! The NIF functions of `Famichat.Chat.MlsValidator` (step S3, ADR 013).
+//!
+//! A thin wrapper of `famichat_mls_validator::check`. The functions run on a
+//! dirty CPU scheduler. A panic becomes an Erlang exception (the release
+//! profile keeps `panic = "unwind"` for this reason).
+//!
+//! Return values:
+//!
+//!   * `{:ok, value}` or `{:error, code, detail}`, where `code` is an atom from
+//!     `check::Error::code` and `detail` is text for logs.
+//!   * Devices are named by their MLS signature keys (binaries).
 
+use famichat_mls_validator::check;
 use rustler::{Atom, Binary, Encoder, Env, OwnedBinary, Term};
 
 mod atoms {
@@ -40,12 +51,12 @@ fn map<'a>(env: Env<'a>, pairs: &[(Atom, Term<'a>)]) -> Term<'a> {
     Term::map_from_pairs(env, &pairs).expect("map with unique keys")
 }
 
-fn error<'a>(env: Env<'a>, error: crate::check::Error) -> Term<'a> {
+fn error<'a>(env: Env<'a>, error: check::Error) -> Term<'a> {
     let code = Atom::from_str(env, error.code()).expect("atom");
     (atoms::error(), code, error.detail()).encode(env)
 }
 
-fn group_summary_term<'a>(env: Env<'a>, summary: &crate::check::GroupSummary) -> Term<'a> {
+fn group_summary_term<'a>(env: Env<'a>, summary: &check::GroupSummary) -> Term<'a> {
     map(
         env,
         &[
@@ -60,7 +71,7 @@ fn group_summary_term<'a>(env: Env<'a>, summary: &crate::check::GroupSummary) ->
 /// `{:ok, %{signature_key, credential, not_after}}`.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn check_key_package<'a>(env: Env<'a>, bytes: Binary<'a>) -> Term<'a> {
-    match crate::check::check_key_package(bytes.as_slice()) {
+    match check::check_key_package(bytes.as_slice()) {
         Ok(info) => (
             atoms::ok(),
             map(
@@ -80,7 +91,7 @@ fn check_key_package<'a>(env: Env<'a>, bytes: Binary<'a>) -> Term<'a> {
 /// `start_group(group_info)` → `{:ok, {state, %{group_id, epoch, members}}}`.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn start_group<'a>(env: Env<'a>, group_info: Binary<'a>) -> Term<'a> {
-    match crate::check::start_group(group_info.as_slice()) {
+    match check::start_group(group_info.as_slice()) {
         Ok((state, summary)) => (
             atoms::ok(),
             (bin(env, &state), group_summary_term(env, &summary)),
@@ -94,7 +105,7 @@ fn start_group<'a>(env: Env<'a>, group_info: Binary<'a>) -> Term<'a> {
 /// `{:ok, {new_state, %{epoch, new_epoch, sender, added, removed, members}}}`.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn apply_commit<'a>(env: Env<'a>, state: Binary<'a>, commit: Binary<'a>) -> Term<'a> {
-    match crate::check::apply_commit(state.as_slice(), commit.as_slice()) {
+    match check::apply_commit(state.as_slice(), commit.as_slice()) {
         Ok((new_state, summary)) => (
             atoms::ok(),
             (
@@ -120,7 +131,7 @@ fn apply_commit<'a>(env: Env<'a>, state: Binary<'a>, commit: Binary<'a>) -> Term
 /// `group_summary(state)` → `{:ok, %{group_id, epoch, members}}`.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn group_summary<'a>(env: Env<'a>, state: Binary<'a>) -> Term<'a> {
-    match crate::check::group_summary(state.as_slice()) {
+    match check::group_summary(state.as_slice()) {
         Ok(summary) => (atoms::ok(), group_summary_term(env, &summary)).encode(env),
         Err(e) => error(env, e),
     }
