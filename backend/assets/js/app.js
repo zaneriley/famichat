@@ -8,6 +8,7 @@ import MessageChannelHook from "./hooks/message_channel_hook";
 import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
 import PasskeyRegisterHook from "./hooks/passkey_register_hook";
+import { readStorage } from "./safe_storage";
 
 // Dev detection: localhost/127.0.0.1 are dev environments.
 // ?debug=1 enables verbose debug overlay (dev-only, not a production backdoor).
@@ -62,6 +63,9 @@ if (!csrfToken) {
 // Initialize LiveSocket
 const liveSocket = new LiveSocket("/live", Socket, {
   hooks: Hooks,
+  // Without these, a browser that blocks site data stops the whole page.
+  localStorage: readStorage("localStorage"),
+  sessionStorage: readStorage("sessionStorage"),
   params: {
     _csrf_token: csrfToken,
     // The chat shows times and dates in the reader's time zone.

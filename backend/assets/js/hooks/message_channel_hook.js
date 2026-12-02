@@ -111,7 +111,29 @@ const MessageChannelHook = {
       this.listObserver.observe(list, { childList: true });
     }
 
+    // Without storage (blocked, or full) unsent text lives only in this
+    // page. Say so, and ask before the page closes while text is unsent.
+    this.storageOff = !storageWorks(() => window.localStorage);
+    this.showStorageNotice();
+    this.onBeforeUnload = (event) => {
+      if (!mustWarnBeforeLeaving(this.outbox, this.storageOff)) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", this.onBeforeUnload);
+
+    // A hidden tab can miss live updates. Read the log when it comes back.
+    this.onVisible = () => {
+      if (document.visibilityState === "visible") this.tell("catch_up", {});
+    };
+    document.addEventListener("visibilitychange", this.onVisible);
+
     this.dispatch({ type: "restore", entries: this.loadStoredEntries() });
+  },
+
+  showStorageNotice() {
+    const notice = this.el.querySelector("#outbox-storage-off");
+    if (notice) notice.hidden = !this.storageOff;
   },
 
   // -- Outbox ---------------------------------------------------------------
@@ -271,7 +293,11 @@ const MessageChannelHook = {
       }
       this.storedKeys = new Set(keep.keys());
     } catch (_error) {
-      // Storage can be off (private mode). The outbox then lives in memory.
+      // Storage is off or full. The outbox then lives only in this page.
+      if (!this.storageOff) {
+        this.storageOff = true;
+        this.showStorageNotice();
+      }
     }
   },
 
@@ -466,6 +492,8 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    window.removeEventListener("beforeunload", this.onBeforeUnload);
+    document.removeEventListener("visibilitychange", this.onVisible);
     this.el.removeEventListener("submit", this.onSubmit, true);
     this.el.removeEventListener("click", this.onClick);
     if (this.listObserver) this.listObserver.disconnect();
@@ -492,5 +520,30 @@ const MessageChannelHook = {
     return `message:${type}:${id}`;
   },
 };
+
+/**
+ * True when the storage can keep a value. A browser that blocks site data
+ * throws already when the page reads `window.localStorage`, so the caller
+ * passes a function that reads it.
+ */
+export function storageWorks(getStorage) {
+  try {
+    const storage = getStorage();
+    const key = `${STORAGE_PREFIX}:probe`;
+    storage.setItem(key, "1");
+    storage.removeItem(key);
+    return true;
+  } catch (_error) {
+    return false;
+  }
+}
+
+/**
+ * True when closing the page would lose text: storage is off and an entry is
+ * not yet stored on the server. An acked entry is on the server.
+ */
+export function mustWarnBeforeLeaving(outbox, storageOff) {
+  return storageOff && outbox.entries.some((entry) => entry.status !== "acked");
+}
 
 export default MessageChannelHook;
