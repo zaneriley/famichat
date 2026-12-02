@@ -5,7 +5,9 @@ defmodule Famichat.Chat.Roster do
 
   The roster is every device that is not revoked and has uploaded an MLS
   credential, of every current member of the conversation. It is computed from
-  memberships and devices each time. It is not stored.
+  memberships and devices each time. It is not stored. Its version,
+  `conversations.roster_version`, is stored: a number that only goes up, which
+  database triggers raise with each change to the roster.
 
   A difference between the roster and the MLS group is a gap. The server does
   not close a gap and does not push a task to close it: a member client reads
@@ -26,15 +28,35 @@ defmodule Famichat.Chat.Roster do
   @spec devices(Conversation.t()) :: [entry()]
   def devices(%Conversation{} = conversation) do
     conversation
+    |> roster_query()
+    |> order_by([u, device: d], asc: u.id, asc: d.device_id)
+    |> select([u, device: d], %{device_id: d.device_id, user_id: u.id})
+    |> Repo.all()
+  end
+
+  # The one definition of the roster. The triggers of migration
+  # 20261202100000 bump `conversations.roster_version` on every change to it.
+  defp roster_query(conversation) do
+    conversation
     |> ConversationQueries.members()
     |> join(:inner, [u], d in UserDevice, on: d.user_id == u.id, as: :device)
     |> where(
       [device: d],
       is_nil(d.revoked_at) and not is_nil(d.mls_credential)
     )
-    |> order_by([u, device: d], asc: u.id, asc: d.device_id)
-    |> select([u, device: d], %{device_id: d.device_id, user_id: u.id})
+  end
+
+  @doc """
+  Returns the MLS signature keys of the roster devices of `conversation`.
+  """
+  @spec signature_keys(Conversation.t()) :: MapSet.t(binary())
+  def signature_keys(%Conversation{} = conversation) do
+    conversation
+    |> roster_query()
+    |> where([device: d], not is_nil(d.mls_signature_key))
+    |> select([device: d], d.mls_signature_key)
     |> Repo.all()
+    |> MapSet.new()
   end
 
   @doc """

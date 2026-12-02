@@ -62,6 +62,15 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 - A gap is a difference between the roster and the MLS group.
 - Any member client that sees a gap closes it with a commit. It adds the missing devices and removes the extra ones.
 - The server does not push a task to do this.
+- Each roster read and each `stale` answer carries the roster version (`roster_version`, 2026-12-02). It is a number that only goes up. The database raises it in the same transaction as each change to the roster. One version always comes with the same roster, so a client can tell which of two roster reads is newer.
+
+### A group with no device left
+
+- A group is orphaned when none of its devices is in the roster: the last active device was revoked, or its person left. No device can then sign a commit, so no device can ever join again.
+- Each roster read and each `stale` answer says `group_orphaned`.
+- While a group is orphaned, and only then, a roster device may start it again (2026-12-02). It sends a new first commit, for epoch 0, with the GroupInfo of the new group. The server checks this under the conversation's row lock, so when two devices try at once, one wins and the other gets `stale`.
+- In the log, a commit for epoch 0 is the start of a group. A client that reads one after other commits starts over with the Welcome that the new group gives it.
+- The messages of the old group stay in the log. The new group cannot read them.
 
 ### Plain text path
 

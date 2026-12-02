@@ -28,10 +28,12 @@ defmodule FamichatWeb.API.ChatWriteController do
       row with status 200 and inserts nothing
     * for a commit: `welcome` (base64), `welcome_device_ids`,
       `removed_device_ids`; the first commit of a conversation also has
-      `group_info` (base64), the GroupInfo of epoch 0 with the ratchet tree
+      `group_info` (base64), the GroupInfo of epoch 0 with the ratchet tree.
+      So does the first commit of a group that starts again, which is
+      allowed only while the group is orphaned (`group_orphaned`).
 
   A message or commit for an old epoch gets 409 `stale`, with the current
-  epoch and the roster.
+  epoch, the roster, its `roster_version` and `group_orphaned`.
   """
   def create_message(
         %{assigns: %{current_user_id: user_id, current_device_id: device_id}} =
@@ -174,15 +176,12 @@ defmodule FamichatWeb.API.ChatWriteController do
   end
 
   # The one answer for anything sent for an old epoch. It carries what the
-  # client needs to catch up: the current epoch and the roster.
-  defp stale(conn, %{security_epoch: security_epoch, roster: roster}) do
+  # client needs to catch up: the current epoch, the roster and its version,
+  # and whether the group is orphaned (`Famichat.Chat.ConversationLog`).
+  defp stale(conn, state) do
     conn
     |> put_status(:conflict)
-    |> json(
-      error_payload("stale",
-        details: %{security_epoch: security_epoch, roster: roster}
-      )
-    )
+    |> json(error_payload("stale", details: state))
   end
 
   defp log_entry(params) do

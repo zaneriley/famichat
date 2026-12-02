@@ -43,6 +43,15 @@
 #   MEASURE_DB_ROUNDS     conversations for the database commit race (each
 #                         gives two rounds), default 200
 #   MEASURE_DB_WRITERS    concurrent database writers per round, default 8
+#   MEASURE_ROSTER_STEPS  random roster changes for claim 17, default 150
+#   MEASURE_ROSTER_READERS, MEASURE_ROSTER_READS
+#                         concurrent roster readers and reads each (claim 18),
+#                         default 6 and 60
+#   MEASURE_RESTART_TRIALS
+#                         groups for claim 19 (half orphaned), default 30
+#   MEASURE_RESTART_ROUNDS, MEASURE_RESTART_RACERS
+#                         orphaned groups and devices racing in each (claim 20),
+#                         default 20 and 8
 #   MEASURE_KEEP_DB=1     do not drop the scratch database (to look at it)
 #   MEASURE_RECORD_PLAIN_SHAPE=1
 #                         only print the JSON keys of a plain text send and
@@ -3047,6 +3056,687 @@ defmodule Measure.Claims do
     end
   end
 
+  # -- 17. The roster version follows the roster -----------------------------
+
+  @roster_triggers [
+    {"user_devices", "user_devices_roster_bump"},
+    {"conversation_users", "conversation_users_roster_bump"},
+    {"family_memberships", "family_memberships_roster_bump"}
+  ]
+
+  def roster_version_follows(ctx) do
+    steps = env_integer("MEASURE_ROSTER_STEPS", 150)
+    world = roster_world(ctx, "r17")
+    :rand.seed(:exsss, {17, 17, 17})
+
+    {world, checks} =
+      Enum.reduce(1..steps, {world, []}, fn _step, {world, checks} ->
+        {world, check} = roster_step(ctx, world)
+        {world, [check | checks]}
+      end)
+
+    checks = Enum.reverse(checks)
+    reads = Enum.flat_map(checks, & &1.reads)
+    changed = Enum.filter(reads, & &1.roster_changed)
+    missed = Enum.count(changed, &(not &1.version_up))
+    down = Enum.count(reads, & &1.version_down)
+    extra = Enum.count(reads, &(&1.version_up and not &1.roster_changed))
+
+    lowered = lower_version(ctx, world.group)
+
+    # Control 1: the same random steps with the roster triggers off. A roster
+    # change without a new version must now be found.
+    {control_world, control_checks} =
+      without_roster_triggers(ctx, fn ->
+        world = roster_world(ctx, "r17c")
+
+        Enum.reduce(1..40, {world, []}, fn _step, {world, checks} ->
+          {world, check} = roster_step(ctx, world)
+          {world, [check | checks]}
+        end)
+      end)
+
+    _ = control_world
+
+    control_missed =
+      control_checks
+      |> Enum.flat_map(& &1.reads)
+      |> Enum.count(&(&1.roster_changed and not &1.version_up))
+
+    # Control 2: with the "only up" trigger off, lowering is accepted.
+    control_lowered =
+      without_triggers(
+        ctx,
+        [{"conversations", "conversations_roster_version_only_up"}],
+        fn ->
+          lower_version(ctx, world.group)
+        end
+      )
+
+    %{
+      id: 17,
+      claim:
+        "The roster version goes up with every change to the roster, and never goes down",
+      measured:
+        "HTTP: #{steps} random steps on a group conversation and a family " <>
+          "conversation (enrol a device, revoke a device over " <>
+          "DELETE /auth/devices, sign in without enrolling, a person joins or " <>
+          "leaves the group or the family). After each step both rosters are " <>
+          "read with GET /roster and compared with the read before. Then a " <>
+          "direct SQL UPDATE tries to lower the version.",
+      numbers:
+        "Roster reads #{length(reads)}. Roster changed #{length(changed)}, " <>
+          "version went up for #{length(changed) - missed}, missed #{missed}. " <>
+          "Version went down #{down}. Version up with the same roster " <>
+          "#{extra} (allowed: a member without enrolled devices joins or " <>
+          "leaves). Lowering by SQL: #{lowered}.",
+      control:
+        "Roster triggers off for 40 steps: roster changes without a new " <>
+          "version found #{control_missed}. Only-up trigger off: lowering " <>
+          "#{control_lowered}.",
+      holds:
+        missed == 0 and down == 0 and changed != [] and lowered == :refused,
+      control_detects: control_missed > 0 and control_lowered == :accepted,
+      data: %{
+        steps: steps,
+        reads: length(reads),
+        changed: length(changed),
+        missed: missed,
+        down: down,
+        extra: extra,
+        lowered: lowered,
+        control_missed: control_missed,
+        control_lowered: control_lowered
+      }
+    }
+  end
+
+  # A family with its family conversation and a group conversation. The
+  # observer is a member of both, with one device that is never changed: it
+  # reads the rosters.
+  defp roster_world(ctx, label) do
+    family = Seed.family(label)
+    observer = Seed.user(family, "observer")
+    observer_device = enrol(Seed.device(observer))
+    members = for i <- 1..3, do: Seed.user(family, "member#{i}")
+    group = Seed.conversation(family, [observer | members])
+
+    family_chat =
+      Seed.conversation(family, [], Ecto.UUID.generate())
+      |> tap(
+        &DB.query!(
+          ctx.admin,
+          "UPDATE conversations SET conversation_type = 'family' WHERE id = $1",
+          [DB.uuid(&1)]
+        )
+      )
+
+    world = %{
+      family: family,
+      observer: observer_device,
+      group: group,
+      family_chat: family_chat,
+      in_group: members,
+      out_of_group: [],
+      devices: []
+    }
+
+    Map.put(world, :last, read_rosters(world))
+  end
+
+  defp read_rosters(world) do
+    for id <- [world.group, world.family_chat], into: %{} do
+      response =
+        :get
+        |> HTTP.call("#{@api}/conversations/#{id}/roster",
+          token: world.observer.token
+        )
+        |> expect!(200, "roster read")
+
+      data = response.json["data"]
+
+      {id,
+       %{
+         version: data["roster_version"],
+         roster: data["roster"] |> Enum.map(& &1["device_id"]) |> Enum.sort()
+       }}
+    end
+  end
+
+  defp roster_step(ctx, world) do
+    MessageRateLimiter.reset_for_test()
+    people = world.in_group ++ world.out_of_group
+    active = Enum.filter(world.devices, & &1.active)
+
+    world =
+      case {:rand.uniform(6), active, world.out_of_group} do
+        {1, _, _} ->
+          device = enrol(Seed.device(Enum.random(people)))
+          %{world | devices: [Map.put(device, :active, true) | world.devices]}
+
+        {2, [_ | _], _} ->
+          device = Enum.random(active)
+
+          :delete
+          |> HTTP.call("/api/v1/auth/devices/#{device.device_id}",
+            token: device.token
+          )
+          |> expect!(204, "revoke")
+
+          devices =
+            Enum.map(world.devices, fn d ->
+              if d.device_id == device.device_id,
+                do: %{d | active: false},
+                else: d
+            end)
+
+          %{world | devices: devices}
+
+        {3, _, _} ->
+          _signed_in_only = Seed.device(Enum.random(people))
+          world
+
+        {4, _, _} when length(world.in_group) > 1 ->
+          person = Enum.random(world.in_group)
+
+          DB.query!(
+            ctx.admin,
+            "DELETE FROM conversation_users WHERE conversation_id = $1 AND user_id = $2",
+            [DB.uuid(world.group), DB.uuid(person.id)]
+          )
+
+          %{
+            world
+            | in_group: world.in_group -- [person],
+              out_of_group: [person | world.out_of_group]
+          }
+
+        {5, _, [_ | _]} ->
+          person = Enum.random(world.out_of_group)
+          Seed.join(world.group, person)
+
+          %{
+            world
+            | in_group: [person | world.in_group],
+              out_of_group: world.out_of_group -- [person]
+          }
+
+        _ ->
+          # A new person joins the family (and so the family conversation).
+          person = Seed.user(world.family, "joiner")
+          %{world | out_of_group: [person | world.out_of_group]}
+      end
+
+    now = read_rosters(world)
+
+    reads =
+      for {id, after_step} <- now do
+        before = Map.fetch!(world.last, id)
+
+        %{
+          roster_changed: after_step.roster != before.roster,
+          version_up: after_step.version > before.version,
+          version_down: after_step.version < before.version
+        }
+      end
+
+    {%{world | last: now}, %{reads: reads}}
+  end
+
+  defp lower_version(ctx, conversation_id) do
+    case Postgrex.query(
+           ctx.admin,
+           "UPDATE conversations SET roster_version = roster_version - 1 WHERE id = $1",
+           [DB.uuid(conversation_id)]
+         ) do
+      {:ok, _} -> :accepted
+      {:error, %Postgrex.Error{postgres: %{pg_code: "23514"}}} -> :refused
+      {:error, _other} -> :other_error
+    end
+  end
+
+  defp without_roster_triggers(ctx, fun),
+    do: without_triggers(ctx, @roster_triggers, fun)
+
+  defp without_triggers(ctx, triggers, fun) do
+    Enum.each(triggers, fn {table, name} ->
+      DB.query!(ctx.admin, "ALTER TABLE #{table} DISABLE TRIGGER #{name}")
+    end)
+
+    try do
+      fun.()
+    after
+      Enum.each(triggers, fn {table, name} ->
+        DB.query!(ctx.admin, "ALTER TABLE #{table} ENABLE TRIGGER #{name}")
+      end)
+    end
+  end
+
+  # -- 18. A roster answer's version names that roster ------------------------
+
+  def roster_answer_consistent(ctx) do
+    readers = env_integer("MEASURE_ROSTER_READERS", 6)
+    reads_each = env_integer("MEASURE_ROSTER_READS", 60)
+    world = roster_world(ctx, "r18")
+    member = hd(world.in_group)
+    stop = :atomics.new(1, [])
+
+    writer =
+      Task.async(fn -> churn(world, member, stop, 0) end)
+
+    answers =
+      1..readers
+      |> Enum.map(fn _ ->
+        Task.async(fn ->
+          for _ <- 1..reads_each do
+            world |> read_rosters() |> Map.fetch!(world.group)
+          end
+        end)
+      end)
+      |> Task.await_many(300_000)
+
+    :atomics.put(stop, 1, 1)
+    churned = Task.await(writer, 300_000)
+
+    all = List.flatten(answers)
+    split = versions_with_two_rosters(all)
+    down = Enum.count(answers, &went_down?/1)
+
+    # Control: a reader that reads the version, waits a little, then reads
+    # the roster without checking the version again, while the same churn
+    # runs. The same check must find a version with two rosters.
+    stop = :atomics.new(1, [])
+    writer = Task.async(fn -> churn(world, member, stop, 0) end)
+
+    control =
+      for _ <- 1..(readers * reads_each) do
+        version =
+          DB.one!(
+            ctx.admin,
+            "SELECT roster_version FROM conversations WHERE id = $1",
+            [
+              DB.uuid(world.group)
+            ]
+          )
+
+        Process.sleep(2)
+
+        roster =
+          world
+          |> read_rosters()
+          |> Map.fetch!(world.group)
+          |> Map.fetch!(:roster)
+
+        %{version: version, roster: roster}
+      end
+
+    :atomics.put(stop, 1, 1)
+    _ = Task.await(writer, 300_000)
+    control_split = versions_with_two_rosters(control)
+
+    %{
+      id: 18,
+      claim:
+        "The roster and the version in one answer belong together: one version never comes with two rosters",
+      measured:
+        "HTTP: #{readers} readers each read GET /roster #{reads_each} times " <>
+          "while a writer enrols and revokes devices of a member without a " <>
+          "pause. All answers are grouped by version.",
+      numbers:
+        "Answers #{length(all)}, versions seen #{all |> Enum.map(& &1.version) |> Enum.uniq() |> length()}, " <>
+          "roster changes by the writer #{churned}. Versions with two rosters: " <>
+          "#{split}. Readers that saw the version go down: #{down}.",
+      control:
+        "A reader that reads the version and the roster without the second " <>
+          "version read: versions with two rosters #{control_split}.",
+      holds: split == 0 and down == 0 and churned > 0,
+      control_detects: control_split > 0,
+      data: %{
+        answers: length(all),
+        churned: churned,
+        split: split,
+        down: down,
+        control_split: control_split
+      }
+    }
+  end
+
+  defp churn(world, member, stop, count) do
+    if :atomics.get(stop, 1) == 1 do
+      count
+    else
+      device = enrol(Seed.device(member))
+
+      :delete
+      |> HTTP.call("/api/v1/auth/devices/#{device.device_id}",
+        token: device.token
+      )
+      |> expect!(204, "revoke")
+
+      churn(world, member, stop, count + 2)
+    end
+  end
+
+  defp versions_with_two_rosters(answers) do
+    answers
+    |> Enum.group_by(& &1.version, & &1.roster)
+    |> Enum.count(fn {_version, rosters} ->
+      rosters |> Enum.uniq() |> length() > 1
+    end)
+  end
+
+  defp went_down?(answers) do
+    answers
+    |> Enum.map(& &1.version)
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.any?(fn [a, b] -> b < a end)
+  end
+
+  # -- 19. An orphaned group can start again; another group cannot -----------
+
+  def orphaned_group_restart(ctx) do
+    trials = env_integer("MEASURE_RESTART_TRIALS", 30)
+    :rand.seed(:exsss, {19, 19, 19})
+    # Odd trials take every device of the group out of the roster, even
+    # trials keep at least one in it.
+    results =
+      for trial <- 1..trials,
+          do: restart_trial(ctx, orphan_all: rem(trial, 2) == 1)
+
+    orphaned = Enum.filter(results, & &1.orphaned)
+    alive = Enum.reject(results, & &1.orphaned)
+    flag_right = Enum.count(results, & &1.flag_right)
+    restarted = Enum.count(orphaned, &(&1.status == 201))
+    refused = Enum.count(alive, &(&1.status == 409 and &1.unchanged))
+    readable = Enum.count(orphaned, & &1.message_read)
+
+    # Control: rule 3 of the trigger as it was before (the whole log is one
+    # group). An orphaned group that starts again must then take no message.
+    control =
+      with_old_rule_three(ctx, fn -> restart_trial(ctx, orphan_all: true) end)
+
+    control_detects = control.status == 201 and control.message_status == 409
+
+    %{
+      id: 19,
+      claim:
+        "A group with no device in the roster can start again with a new first commit; a group with one cannot",
+      measured:
+        "HTTP: #{trials} groups of 3 devices (a first commit, an add, a " <>
+          "renew). In half of them every device leaves the roster, in the " <>
+          "other half 0 to 2 random devices do (revoked, or its person " <>
+          "leaves the conversation). " <>
+          "Then a new device of a member sends a new first commit with the " <>
+          "GroupInfo of a new group that adds another new device. GET /roster " <>
+          "says group_orphaned before the send.",
+      numbers:
+        "Orphaned #{length(orphaned)}, started again #{restarted}; after it a " <>
+          "message is accepted at epoch 1 and the added device reads it " <>
+          "#{readable}. Not orphaned #{length(alive)}, refused with 409 stale " <>
+          "and the group unchanged #{refused}. group_orphaned right " <>
+          "#{flag_right} of #{trials}.",
+      control:
+        "Rule 3 over the whole log (as before): first commit #{control.status}, " <>
+          "next message #{control.message_status}.",
+      holds:
+        orphaned != [] and alive != [] and restarted == length(orphaned) and
+          readable == length(orphaned) and refused == length(alive) and
+          flag_right == trials,
+      control_detects: control_detects,
+      data: %{
+        trials: trials,
+        orphaned: length(orphaned),
+        restarted: restarted,
+        readable: readable,
+        alive: length(alive),
+        refused: refused,
+        flag_right: flag_right,
+        control: control
+      }
+    }
+  end
+
+  defp restart_trial(ctx, opts \\ []) do
+    MessageRateLimiter.reset_for_test()
+    family = ctx.family
+    people = for i <- 1..3, do: Seed.user(family, "g#{i}")
+    conversation = Seed.conversation(family, people)
+    [a, b, c] = Enum.map(people, &enrol(Seed.device(&1)))
+
+    start_group(ctx, a, [b], conversation)
+    commit = group_commit(conversation, a, [c])
+    a |> send_commit(conversation, commit) |> expect!(201, "add")
+    accepted(conversation, a, commit, [a, b, c])
+    renew = group_commit(conversation, b)
+    b |> send_commit(conversation, renew) |> expect!(201, "renew")
+    accepted(conversation, b, renew, [a, b, c])
+
+    group = [a, b, c]
+
+    # Out of the roster: revoked, or its person left.
+    gone =
+      if Keyword.get(opts, :orphan_all, false),
+        do: group,
+        else: Enum.take_random(group, :rand.uniform(3) - 1)
+
+    {left, revoked} =
+      if gone != [] and :rand.uniform(4) == 1,
+        do: Enum.split(gone, 1),
+        else: {[], gone}
+
+    for device <- revoked do
+      :delete
+      |> HTTP.call("/api/v1/auth/devices/#{device.device_id}",
+        token: device.token
+      )
+      |> expect!(204, "revoke")
+    end
+
+    for device <- left do
+      DB.query!(
+        ctx.admin,
+        "DELETE FROM conversation_users WHERE conversation_id = $1 AND user_id = $2",
+        [DB.uuid(conversation), DB.uuid(device.user_id)]
+      )
+    end
+
+    orphaned = length(gone) == 3
+
+    staying =
+      Enum.find(people, &(&1.id not in Enum.map(left, fn d -> d.user_id end)))
+
+    newcomer = enrol(Seed.device(staying))
+    reader = enrol(Seed.device(staying))
+
+    flag =
+      :get
+      |> HTTP.call("#{@api}/conversations/#{conversation}/roster",
+        token: newcomer.token
+      )
+      |> expect!(200, "roster")
+      |> Map.fetch!(:json)
+      |> get_in(["data", "group_orphaned"])
+
+    before = server_state(ctx, conversation)
+    first = first_commit(newcomer, conversation, [reader])
+    response = send_commit(newcomer, conversation, first)
+
+    {message_status, message_read} =
+      if response.status == 201 do
+        accepted(conversation, newcomer, first, [newcomer, reader])
+        text = "after the new start #{System.unique_integer([:positive])}"
+        bytes = message(newcomer, conversation, text)
+        sent = send_entry(newcomer, conversation, "application", bytes)
+
+        read =
+          sent.status == 201 and
+            Client.process!(reader.mls, conversation, Base.decode64!(bytes)) ==
+              {:application, text}
+
+        {sent.status, read}
+      else
+        dropped(newcomer, conversation)
+        {nil, false}
+      end
+
+    %{
+      orphaned: orphaned,
+      flag_right: flag == orphaned,
+      status: response.status,
+      unchanged: server_state(ctx, conversation) == before,
+      message_status: message_status,
+      message_read: message_read
+    }
+  end
+
+  defp server_state(ctx, conversation) do
+    %{rows: [row]} =
+      DB.query!(
+        ctx.admin,
+        "SELECT security_epoch, mls_public_group FROM conversations WHERE id = $1",
+        [DB.uuid(conversation)]
+      )
+
+    row
+  end
+
+  @rule_three_migration "priv/repo/migrations/20261202100001_scope_removal_rule_to_current_group.exs"
+
+  # Puts back the trigger function of migration 20261130100001 (rule 3 over
+  # the whole log) for `fun`, then the current one. Both statements are read
+  # from the migration that changed it: the first is its `up`, the second
+  # its `down`.
+  defp with_old_rule_three(ctx, fun) do
+    [new, old] =
+      Regex.scan(
+        ~r/CREATE OR REPLACE FUNCTION messages_accept_log_entry\(\).*?\$\$ LANGUAGE plpgsql;/s,
+        File.read!(@rule_three_migration)
+      )
+      |> Enum.map(&hd/1)
+
+    DB.query!(ctx.admin, old)
+
+    try do
+      fun.()
+    after
+      DB.query!(ctx.admin, new)
+    end
+  end
+
+  # -- 20. Two devices start an orphaned group at once: one wins --------------
+
+  def orphaned_restart_race(ctx) do
+    rounds = env_integer("MEASURE_RESTART_ROUNDS", 20)
+    racers = env_integer("MEASURE_RESTART_RACERS", 8)
+    results = for _ <- 1..rounds, do: restart_race(ctx, racers)
+
+    one_winner = Enum.count(results, &(&1.winners == 1))
+    losers_stale = Enum.count(results, & &1.losers_stale)
+    server_is_winner = Enum.count(results, & &1.server_is_winner)
+    in_flight = results |> Enum.map(& &1.in_flight) |> Enum.max()
+    control = Enum.count(results, & &1.loser_valid_alone)
+
+    %{
+      id: 20,
+      claim:
+        "When devices start an orphaned group at the same moment, exactly one wins",
+      measured:
+        "HTTP: #{rounds} orphaned groups. In each, #{racers} new devices of " <>
+          "members send their own new first commit at once. Then the server's " <>
+          "group is read.",
+      numbers:
+        "Rounds with exactly one winner #{one_winner} of #{rounds}; all others " <>
+          "409 stale in #{losers_stale}; the server's group is the winner's " <>
+          "#{server_is_winner}. Most requests in flight at once: #{in_flight}.",
+      control:
+        "The losers' commits were valid: after the winner's device is revoked, " <>
+          "one loser's commit sent alone is accepted in #{control} of #{rounds} rounds.",
+      holds:
+        one_winner == rounds and losers_stale == rounds and
+          server_is_winner == rounds,
+      control_detects: control == rounds,
+      data: %{
+        rounds: rounds,
+        racers: racers,
+        one_winner: one_winner,
+        losers_stale: losers_stale,
+        server_is_winner: server_is_winner,
+        in_flight: in_flight,
+        loser_valid_alone: control
+      }
+    }
+  end
+
+  defp restart_race(ctx, racers) do
+    MessageRateLimiter.reset_for_test()
+    family = ctx.family
+    people = for i <- 1..2, do: Seed.user(family, "race#{i}")
+    conversation = Seed.conversation(family, people)
+    [a, b] = Enum.map(people, &enrol(Seed.device(&1)))
+    start_group(ctx, a, [b], conversation)
+
+    for device <- [a, b] do
+      :delete
+      |> HTTP.call("/api/v1/auth/devices/#{device.device_id}",
+        token: device.token
+      )
+      |> expect!(204, "revoke")
+    end
+
+    devices =
+      for i <- 1..racers, do: enrol(Seed.device(Enum.at(people, rem(i, 2))))
+
+    commits = Enum.map(devices, &first_commit(&1, conversation))
+
+    {responses, in_flight} =
+      devices
+      |> Enum.zip(commits)
+      |> Enum.map(fn {device, commit} ->
+        fn -> send_commit(device, conversation, commit) end
+      end)
+      |> race_measured()
+
+    outcomes = Enum.zip([devices, commits, responses])
+    winners = Enum.filter(outcomes, fn {_, _, r} -> r.status == 201 end)
+    losers = outcomes -- winners
+
+    server_is_winner =
+      case winners do
+        [{winner, _, _}] ->
+          server_group(ctx, conversation).members == [
+            Client.signature_key!(winner.mls)
+          ]
+
+        _ ->
+          false
+      end
+
+    # Control: revoke the winner; one loser's commit, unchanged, is accepted.
+    loser_valid_alone =
+      case {winners, losers} do
+        {[{winner, _, _}], [{loser, commit, _} | _]} ->
+          :delete
+          |> HTTP.call("/api/v1/auth/devices/#{winner.device_id}",
+            token: winner.token
+          )
+          |> expect!(204, "revoke")
+
+          MessageRateLimiter.reset_for_test()
+          send_commit(loser, conversation, commit).status == 201
+
+        _ ->
+          false
+      end
+
+    %{
+      winners: length(winners),
+      losers_stale: Enum.all?(losers, fn {_, _, r} -> stale?(r) end),
+      server_is_winner: server_is_winner,
+      in_flight: in_flight,
+      loser_valid_alone: loser_valid_alone
+    }
+  end
+
   # -- Timings -----------------------------------------------------------------
 
   def timings(ctx) do
@@ -3361,6 +4051,14 @@ defmodule Measure.Main do
     fifteen = Claims.openmls_check(ctx)
     step("16. The server's group is the clients' group")
     sixteen = Claims.server_group_follows(ctx)
+    step("17. Roster version follows the roster")
+    seventeen = Claims.roster_version_follows(ctx)
+    step("18. Roster answer is consistent")
+    eighteen = Claims.roster_answer_consistent(ctx)
+    step("19. Orphaned group starts again")
+    nineteen = Claims.orphaned_group_restart(ctx)
+    step("20. Orphaned group restart race")
+    twenty = Claims.orphaned_restart_race(ctx)
     step("Timings")
     timings = Claims.timings(ctx)
     # Last: it searches everything the run stored and logged, and its control
@@ -3385,7 +4083,11 @@ defmodule Measure.Main do
         thirteen,
         fourteen,
         fifteen,
-        sixteen
+        sixteen,
+        seventeen,
+        eighteen,
+        nineteen,
+        twenty
       ],
       timings: timings,
       trigger_enabled_at_end: DB.trigger_enabled?(ctx.admin),
