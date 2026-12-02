@@ -1161,3 +1161,8 @@ msgstr "今日"
 #, elixir-autogen, elixir-format
 msgid "Yesterday"
 msgstr "昨日"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "This browser does not keep unsent messages. Keep this page open until they send."
+msgstr "このブラウザは送信前のメッセージを保存しません。送信が終わるまで、このページを閉じないでください。"

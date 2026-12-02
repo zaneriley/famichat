@@ -28,8 +28,16 @@ These sentences are the specification. Each check below tests them.
   WebAssembly (`backend/assets/wasm/famichat_outbox.wasm`). The JavaScript
   (`assets/js/outbox.js`) only carries JSON across the boundary. The LiveView
   is not in the send path.
+- The server replies ok when the message is stored, also when the live update
+  to other tabs fails. The stored message is the truth; the readers find it in
+  the next step.
 - HomeLive shows messages in `message_seq` order and reads the log when it
-  sees a gap.
+  sees a gap, every 10 seconds, and when the tab becomes visible again. So a
+  lost live update of the last message is repaired without a new message.
+- If the browser does not keep site data (private mode, blocked storage), the
+  page shows a notice and asks before it closes while a message is unsent. The
+  page itself does not break: LiveView gets a storage in memory
+  (`assets/js/safe_storage.js`).
 
 ## The checks
 
@@ -40,7 +48,7 @@ These sentences are the specification. Each check below tests them.
 | WebAssembly file | The file in the repository is the same, byte for byte, as a new build of the Rust source. | `backend/scripts/build-outbox-wasm.sh --check` | yes (also a lint gate) |
 | Outbox model check (WebAssembly) | The same model, run on the WebAssembly file through the browser's JavaScript. It must give the same number of states as the Rust model. | `backend/assets/tests/js/outbox_model.test.js` | yes |
 | Server tests | The reply comes after the store; a retry stores one message and is not broadcast again; the form has no server copy. | `backend/test/famichat_web/channels/message_channel_test.exs`, `backend/test/famichat_web/live/home_live_send_test.exs` | yes (ExUnit job) |
-| Browser history check | A real browser with real key events, two users, three tabs, and faults (offline, reload, lost request, closed socket). A checker compares what was typed, what each person saw, and the server log. | `browser/` | no, run by hand (see below) |
+| Browser history check | A real browser with real key events, two users, three tabs, and faults (offline, reload, lost request, lost reply, lost live update, closed socket). A checker compares what was typed, what each person saw, and the server log. Three fixed scenarios also run (see below). | `browser/` | yes (`browser-history` job: 3 scenarios and 8 random seeds) |
 
 Only the browser history check can find a bug of the type that started this
 work, because the bug needed real key timing and a real browser.
@@ -61,7 +69,20 @@ PSQL="<psql command for that database>" \
 ```
 
 Exit code 0 means that each seed gave a history with no violation. On the code
-before this fix, the same command reports lost messages for each seed.
+before the first fix, the same command reports lost messages for each seed.
+
+`FAULTS=all|none|<list>` picks the faults (`offline`, `reload`, `lose-request`,
+`lose-reply`, `lose-update`, `kill-ws`). `SCENARIO=<name>` runs fixed steps
+instead of a random walk:
+
+| Scenario | What it does | Old code |
+|----------|--------------|----------|
+| `lost-last-update` | The live update of the last message to one reader is lost. The reader must still show it. | fails (S5) |
+| `lost-reply` | The server stores the message, and the reply to the sender is lost. The retry must not make a copy. | passes |
+| `storage-off` | The browser refuses `localStorage`. The page must work, show a notice, and ask before it closes with unsent text. | fails (page breaks, S1) |
+
+`browser/restart-app.sh` is the `RESET` command that CI uses (needs `mix`,
+`psql`, and the app environment variables).
 
 ## Limits
 
@@ -71,3 +92,6 @@ before this fix, the same command reports lost messages for each seed.
 - The browser must allow WebAssembly. The security policy has `'wasm-unsafe-eval'` for this (it does not allow `eval()` of JavaScript). If the outbox cannot load, the text stays in the box and the page shows an error.
 - After a change to `backend/infra/outbox`, run `backend/scripts/build-outbox-wasm.sh` and commit the new `.wasm` file. CI fails if you do not.
 - Unsent text is kept in `localStorage` in plain text until the server shows it.
+  Without storage it is kept only in memory: a closed tab loses it, after a warning.
+- A device that is revoked during a send gets an error reply, also when the
+  message was stored. This is on purpose: the device has no access any more.

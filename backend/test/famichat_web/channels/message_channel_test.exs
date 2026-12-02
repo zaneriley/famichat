@@ -876,6 +876,36 @@ defmodule FamichatWeb.MessageChannelTest do
       }
     end
 
+    test "a stored message gets an ok reply also when the broadcast fails", %{
+      socket: socket
+    } do
+      Application.put_env(:famichat, :chat_broadcast_fun, fn _pubsub,
+                                                             _topic,
+                                                             _broadcast ->
+        {:error, :test_failure}
+      end)
+
+      on_exit(fn -> Application.delete_env(:famichat, :chat_broadcast_fun) end)
+
+      client_message_id = Ecto.UUID.generate()
+
+      ref =
+        push(socket, "new_msg", %{
+          "body" => "stored, not broadcast",
+          "client_message_id" => client_message_id
+        })
+
+      # Before this rule the reply was {:error, "broadcast_failed"}, and the
+      # sender saw "This didn't send" for a message that the log holds.
+      assert_reply ref, :ok, %{
+        message_id: message_id,
+        client_message_id: ^client_message_id
+      }
+
+      assert Repo.get!(Message, message_id).content == "stored, not broadcast"
+      refute_broadcast "new_msg", _
+    end
+
     test "a send without a client message id also gets a reply", %{
       socket: socket
     } do
