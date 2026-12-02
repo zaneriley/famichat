@@ -143,6 +143,8 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
                 assert!(n.members.is_subset(&n.roster), "C4");
                 assert!(n.membership == Membership::Member && *epoch == n.epoch);
                 assert!(!matches!(n.work, Work::Pending(_)));
+                // A device that joins later can read the message.
+                assert!(n.has_others(), "no message into a group of one");
                 // A retry uses the id that the person's request had.
                 assert!(n.unsent.iter().any(|u| u.id == *id));
             }

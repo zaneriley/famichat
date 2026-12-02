@@ -368,6 +368,11 @@ impl View {
         &self.unsent
     }
 
+    /// True when the group holds a device other than this one.
+    pub fn has_others(&self) -> bool {
+        self.members.iter().any(|device| device != self.me)
+    }
+
     /// True if `decide` reads the content of the log row at this position.
     /// For each other row, a step changes nothing or only asks for the
     /// missing rows, so the execute part need not open its bytes.
@@ -707,7 +712,9 @@ fn settle(view: &mut View, effects: &mut Effects, waited: bool) {
     // C4: no message leaves while the group holds a device that is not in
     // the roster. The client removes the device first.
     // OpenMLS makes no message while a commit is pending.
-    if removes.is_empty() && !matches!(view.work, Work::Pending(_)) {
+    // A message waits while the group holds only this device: no device
+    // that joins later can read a message of an earlier epoch.
+    if removes.is_empty() && !matches!(view.work, Work::Pending(_)) && view.has_others() {
         let epoch = view.epoch;
         for unsent in view
             .unsent
