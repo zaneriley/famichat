@@ -11,13 +11,17 @@
 #
 # Needs Java 11 or later. Downloads tla2tools.jar v1.8.0 once (pinned by
 # SHA-256) to $TLA_JAR or ./.cache/tla2tools.jar.
+# v1.8.0 is a rolling prerelease: upstream replaces the jar from time to time.
+# When the SHA check fails, download the new jar, run this script with it, and
+# update jar_sha only if every line still comes out "ok". v1.7.4 is not a
+# substitute: it does not name the violated temporal properties.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here"
 
 jar="${TLA_JAR:-$here/.cache/tla2tools.jar}"
 jar_url="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-jar_sha="df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469"
+jar_sha="71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7"
 
 if [ ! -f "$jar" ]; then
   mkdir -p "$(dirname "$jar")"

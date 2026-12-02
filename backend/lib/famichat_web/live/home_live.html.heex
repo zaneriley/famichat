@@ -425,6 +425,18 @@
           yet. The MessageChannel hook fills this from its outbox, so it also
           works while the page is offline. --%>
           <div
+            id="outbox-storage-off"
+            phx-update="ignore"
+            role="status"
+            hidden
+          >
+            <.typography tag="p" size="2xs" color="deemphasized">
+              {gettext(
+                "This browser does not keep unsent messages. Keep this page open until they send."
+              )}
+            </.typography>
+          </div>
+          <div
             id="outbox"
             class="ac-chat-list"
             phx-update="ignore"

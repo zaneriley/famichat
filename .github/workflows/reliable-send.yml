@@ -43,3 +43,119 @@ jobs:
 
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
+
+  browser-history:
+    name: Browser history check (real app, faults)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      FAMICHAT_NATIVE: 1
+      MIX_ENV: test
+      PORT: 8101
+      URL_PORT: 8101
+      URL_SCHEME: http
+      URL_HOST: localhost
+      SECRET_KEY_BASE: test-secret-key-base-that-is-at-least-64-bytes-long-for-phoenix-to-accept-it
+      POSTGRES_USER: famichat
+      POSTGRES_PASSWORD: password
+      POSTGRES_HOST: localhost
+      POSTGRES_DB: browser
+      POSTGRES_PORT: 5432
+      APP_LOG: ${{ github.workspace }}/browser-history/app.log
+      # The driver reads the message log from this database (the app adds "_test").
+      PSQL: env PGPASSWORD=password psql -h localhost -U famichat -d browser_test
+      RESET: verification/reliable-send/browser/restart-app.sh
+      # The driver loads Playwright from the assets packages.
+      NODE_PATH: ${{ github.workspace }}/backend/assets/node_modules
+
+    services:
+      postgres:
+        image: postgres:18.7-bookworm
+        env:
+          POSTGRES_USER: famichat
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: famichat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U famichat"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.5"
+          otp-version: "29"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Cache Mix dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            backend/deps
+            backend/_build
+          key: ${{ runner.os }}-mix-test-${{ hashFiles('backend/mix.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-mix-test-
+            ${{ runner.os }}-mix-
+
+      - name: Cache Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            backend/infra/target
+          key: ${{ runner.os }}-rust-${{ hashFiles('backend/infra/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-
+
+      - name: Install dependencies
+        run: |
+          (cd backend && mix deps.get && mix compile)
+          (cd backend/assets && npm ci && npx playwright install --with-deps chromium)
+
+      - name: Build assets
+        working-directory: backend/assets
+        run: |
+          NODE_ENV=production node esbuild.config.mjs
+          npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
+
+      - name: Run fixed scenarios
+        run: |
+          mkdir -p browser-history
+          bad=0
+          for scenario in lost-last-update lost-reply storage-off; do
+            echo "== scenario $scenario =="
+            SCENARIO="$scenario" verification/reliable-send/browser/run-seeds.sh \
+              http://localhost:8101 "browser-history/$scenario" 1 || bad=1
+          done
+          exit $bad
+
+      - name: Run random walks with all faults
+        run: |
+          verification/reliable-send/browser/run-seeds.sh \
+            http://localhost:8101 browser-history/random 1 2 3 4 5 6 7 8
+
+      - name: Upload histories
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-history-${{ github.run_id }}-${{ github.run_attempt }}
+          path: browser-history
+          if-no-files-found: warn

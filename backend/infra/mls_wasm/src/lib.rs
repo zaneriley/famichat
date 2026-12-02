@@ -19,6 +19,8 @@
 //   The `#[wasm_bindgen]` export is a thin wrapper that converts the inner result to JsValue.
 
 pub mod decide;
+#[cfg(not(kani))]
+pub mod execute;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use openmls::prelude::{

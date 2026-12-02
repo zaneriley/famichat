@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import MessageChannelHook from "../../js/hooks/message_channel_hook.js";
+import MessageChannelHook, {
+  mustWarnBeforeLeaving,
+  storageWorks,
+} from "../../js/hooks/message_channel_hook.js";
 
 type HookContext = {
   el: {
@@ -141,5 +144,37 @@ describe("MessageChannelHook when the outbox cannot load", () => {
     expect(context.saveStoredEntries).toHaveBeenLastCalledWith([
       { cid: "a", body: "hello", status: "sending" },
     ]);
+  });
+});
+
+describe("MessageChannelHook without storage", () => {
+  it("finds out when storage refuses a value", () => {
+    const refuses = {
+      setItem: () => {
+        throw new DOMException("denied", "SecurityError");
+      },
+      removeItem: () => {},
+    };
+    expect(storageWorks(() => refuses)).toBe(false);
+    expect(
+      storageWorks(() => {
+        throw new DOMException("blocked", "SecurityError");
+      }),
+    ).toBe(false);
+    expect(storageWorks(() => window.localStorage)).toBe(true);
+  });
+
+  it("asks before the page closes only when unsent text would be lost", () => {
+    const unsent = { entries: [{ cid: "a", status: "queued" }] };
+    const failed = { entries: [{ cid: "a", status: "failed" }] };
+    const stored = { entries: [{ cid: "a", status: "acked" }] };
+    const empty = { entries: [] };
+
+    expect(mustWarnBeforeLeaving(unsent, true)).toBe(true);
+    expect(mustWarnBeforeLeaving(failed, true)).toBe(true);
+    expect(mustWarnBeforeLeaving(stored, true)).toBe(false);
+    expect(mustWarnBeforeLeaving(empty, true)).toBe(false);
+    // With storage the text comes back after a reload, so no question.
+    expect(mustWarnBeforeLeaving(unsent, false)).toBe(false);
   });
 });
