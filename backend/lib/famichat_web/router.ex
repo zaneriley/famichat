@@ -161,6 +161,10 @@ defmodule FamichatWeb.Router do
     plug FamichatWeb.Plugs.ValidateInviteToken
   end
 
+  pipeline :enrollment_binding do
+    plug FamichatWeb.Plugs.EnrollmentBinding
+  end
+
   pipeline :validate_family_setup do
     plug FamichatWeb.Plugs.ValidateFamilySetupToken
   end
@@ -176,7 +180,12 @@ defmodule FamichatWeb.Router do
 
   # Family setup link — validated at HTTP layer before LiveView mounts.
   scope "/:locale", FamichatWeb do
-    pipe_through [:browser, :locale, :validate_family_setup]
+    pipe_through [
+      :browser,
+      :locale,
+      :validate_family_setup,
+      :enrollment_binding
+    ]
 
     live_session :family_setup_session, on_mount: FamichatWeb.LiveHelpers do
       live "/families/start/:token", AuthLive.FamilySetupLive, :index
@@ -195,7 +204,7 @@ defmodule FamichatWeb.Router do
   # First-run admin setup — no auth required, locale-prefixed.
   # The LiveView itself gates on "admin already exists" and redirects away.
   scope "/:locale", FamichatWeb do
-    pipe_through [:browser, :locale]
+    pipe_through [:browser, :locale, :enrollment_binding]
 
     live_session :admin_setup, on_mount: {FamichatWeb.LiveHelpers, :default} do
       live "/setup", AdminLive.SetupLive, :index

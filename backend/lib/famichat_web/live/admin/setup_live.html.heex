@@ -289,6 +289,17 @@
           </.typography>
         </a>
       </div>
+    <% :setup_in_progress -> %>
+      <div class="flex flex-col gap-md">
+        <.typography tag="h1" size="2xl" color="main">
+          {gettext("Someone is already setting up this family space.")}
+        </.typography>
+        <.typography tag="p" size="md" color="deemphasized">
+          {gettext(
+            "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
+          )}
+        </.typography>
+      </div>
     <% :already_bootstrapped -> %>
       <div class="flex flex-col gap-md">
         <.typography tag="h1" size="2xl" color="main">

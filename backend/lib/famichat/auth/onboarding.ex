@@ -137,6 +137,10 @@ defmodule Famichat.Auth.Onboarding do
           %User{}
           |> User.changeset(user_attrs)
           |> Ecto.Changeset.put_change(:community_admin, true)
+          |> Ecto.Changeset.put_change(
+            :enrollment_session_hash,
+            enrollment_hash(opts)
+          )
           |> Repo.insert()
         end)
         |> Ecto.Multi.run(:membership, fn _repo,
@@ -798,10 +802,14 @@ defmodule Famichat.Auth.Onboarding do
   Returns `{:error, :expired}` if the token has expired.
   Returns `{:error, :already_completed}` if the family setup has been
   fully completed (user has an active passkey).
+  Returns `{:error, :used}` if a pending user exists but
+  `enrollment_binding` is not the value from the browser that created it.
   """
-  @spec peek_family_setup(String.t()) ::
-          {:ok, map()} | {:error, :invalid | :expired | :already_completed}
-  def peek_family_setup(raw_token) when is_binary(raw_token) do
+  @spec peek_family_setup(String.t(), String.t() | nil) ::
+          {:ok, map()}
+          | {:error, :invalid | :expired | :used | :already_completed}
+  def peek_family_setup(raw_token, enrollment_binding)
+      when is_binary(raw_token) do
     hash = TokenStorage.hash(raw_token)
     context = Tokens.Policy.legacy_context(:family_setup)
 
@@ -813,11 +821,14 @@ defmodule Famichat.Auth.Onboarding do
         {:error, :invalid}
 
       %Famichat.Accounts.UserToken{} = token ->
-        peek_stored_family_setup(token)
+        peek_stored_family_setup(token, enrollment_binding)
     end
   end
 
-  defp peek_stored_family_setup(%Famichat.Accounts.UserToken{} = token) do
+  defp peek_stored_family_setup(
+         %Famichat.Accounts.UserToken{} = token,
+         enrollment_binding
+       ) do
     cond do
       DateTime.compare(token.expires_at, DateTime.utc_now()) == :lt ->
         {:error, :expired}
@@ -828,14 +839,30 @@ defmodule Famichat.Auth.Onboarding do
       true ->
         # Check if a pending user was already created for this token
         pending_user = Repo.get_by(User, registration_token_id: token.id)
-        family_setup_peek_result(token.payload, pending_user)
+
+        family_setup_peek_result(
+          token.payload,
+          pending_user,
+          enrollment_binding
+        )
     end
   end
 
-  defp family_setup_peek_result(payload, nil), do: {:ok, %{payload: payload}}
+  defp family_setup_peek_result(payload, nil, _binding),
+    do: {:ok, %{payload: payload}}
 
-  defp family_setup_peek_result(payload, %User{} = pending_user) do
-    # Re-issue passkey registration token for the pending user
+  defp family_setup_peek_result(payload, %User{} = pending_user, binding) do
+    # Someone already redeemed this link. Only the browser that did so may
+    # get a passkey registration token for the pending user. Any other
+    # browser sees the link as used.
+    if enrollment_bound?(pending_user, binding) do
+      reissue_pending_family_admin_token(payload, pending_user)
+    else
+      {:error, :used}
+    end
+  end
+
+  defp reissue_pending_family_admin_token(payload, %User{} = pending_user) do
     case reissue_passkey_token(pending_user.id) do
       {:ok, passkey_token} ->
         {:ok,
@@ -954,7 +981,39 @@ defmodule Famichat.Auth.Onboarding do
     end
   end
 
+  @doc """
+  Returns true only when `enrollment_binding` (the value from the browser's
+  session, see `FamichatWeb.Plugs.EnrollmentBinding`) is the one that was
+  given when `user` was created by `bootstrap_admin/2` or
+  `complete_family_setup/2`.
+
+  A user created without a binding (for example through the JSON API)
+  matches no browser.
+  """
+  @spec enrollment_bound?(User.t(), String.t() | nil) :: boolean()
+  def enrollment_bound?(
+        %User{enrollment_session_hash: stored},
+        enrollment_binding
+      )
+      when is_binary(stored) and is_binary(enrollment_binding) and
+             enrollment_binding != "" do
+    Plug.Crypto.secure_compare(stored, TokenStorage.hash(enrollment_binding))
+  end
+
+  def enrollment_bound?(_user, _enrollment_binding), do: false
+
   ## Helpers ----------------------------------------------------------------
+
+  defp enrollment_hash(opts) when is_map(opts) do
+    case Map.get(opts, :enrollment_binding) ||
+           Map.get(opts, "enrollment_binding") do
+      binding when is_binary(binding) and binding != "" ->
+        TokenStorage.hash(binding)
+
+      _ ->
+        nil
+    end
+  end
 
   defp assert_reissuable_user_state(%User{status: status})
        when status in [:active, :pending],
@@ -1107,8 +1166,16 @@ defmodule Famichat.Auth.Onboarding do
     end
   end
 
-  defp insert_pending_user(user_attrs) do
-    case %User{} |> User.changeset(user_attrs) |> Repo.insert() do
+  defp insert_pending_user(user_attrs, enrollment_session_hash \\ nil) do
+    changeset =
+      %User{}
+      |> User.changeset(user_attrs)
+      |> Ecto.Changeset.put_change(
+        :enrollment_session_hash,
+        enrollment_session_hash
+      )
+
+    case Repo.insert(changeset) do
       {:ok, user} ->
         {:ok, user}
 
@@ -1312,7 +1379,7 @@ defmodule Famichat.Auth.Onboarding do
               Famichat.Accounts.CommunityScope.default_id()
         }
 
-        insert_pending_user(user_attrs)
+        insert_pending_user(user_attrs, enrollment_hash(attrs))
     end
   end
 
