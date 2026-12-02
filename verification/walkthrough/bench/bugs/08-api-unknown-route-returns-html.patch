@@ -1,0 +1,13 @@
+diff --git a/backend/lib/famichat_web/router.ex b/backend/lib/famichat_web/router.ex
+index e58681d..e739389 100644
+--- a/backend/lib/famichat_web/router.ex
++++ b/backend/lib/famichat_web/router.ex
+@@ -241,7 +241,7 @@ defmodule FamichatWeb.Router do
+   # above. Phoenix matches routes in declaration order.
+   scope "/api", FamichatWeb do
+     pipe_through :api
+-    match :*, "/*path", FallbackController, :not_found
++    match :*, "/*path", FallbackController, :not_found_html
+   end
+ 
+   # Browser catch-all: any path not matched above gets a proper 404 page.
