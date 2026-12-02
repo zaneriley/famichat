@@ -1166,3 +1166,13 @@ msgstr "昨日"
 #, elixir-autogen, elixir-format
 msgid "This browser does not keep unsent messages. Keep this page open until they send."
 msgstr "このブラウザは送信前のメッセージを保存しません。送信が終わるまで、このページを閉じないでください。"
+
+#: lib/famichat_web/live/admin/setup_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Someone is already setting up this family space."
+msgstr "このファミリースペースは、ほかの人が設定中です。"
+
+#: lib/famichat_web/live/admin/setup_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
+msgstr "設定は、始めたブラウザでしか完了できません。あなたが始めた場合は、そのブラウザに戻ってください。"

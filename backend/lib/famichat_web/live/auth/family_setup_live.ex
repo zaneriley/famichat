@@ -20,12 +20,20 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
 
   alias Famichat.Auth.Onboarding
   alias Famichat.Auth.Passkeys
+  alias FamichatWeb.Plugs.EnrollmentBinding
 
   @recoverable_codes ~w(cancelled aborted network passkey_registration_failed
                         challenge_failed invalid_challenge expired used)
 
   @impl true
-  def mount(%{"token" => raw_token}, _session, socket) do
+  def mount(%{"token" => raw_token}, session, socket) do
+    socket =
+      assign(
+        socket,
+        :enrollment_binding,
+        EnrollmentBinding.from_session(session)
+      )
+
     if connected?(socket) do
       mount_connected(raw_token, socket)
     else
@@ -56,8 +64,13 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
 
   # Reconnect after the token was consumed by complete_family_setup/2.
   # Recover state without re-consuming, mirroring InviteLive's peek pattern.
+  # Only the browser that consumed the token gets the passkey step back;
+  # peek_family_setup/2 returns {:error, :used} for any other browser.
   defp recover_from_used_token(raw_token, socket) do
-    case Onboarding.peek_family_setup(raw_token) do
+    case Onboarding.peek_family_setup(
+           raw_token,
+           socket.assigns.enrollment_binding
+         ) do
       {:ok, %{user: user, passkey_register_token: passkey_token} = result} ->
         {:ok,
          socket
@@ -242,7 +255,8 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
 
   defp complete_setup(socket, username) do
     case Onboarding.complete_family_setup(socket.assigns.token, %{
-           "username" => username
+           "username" => username,
+           "enrollment_binding" => socket.assigns.enrollment_binding
          }) do
       {:ok, %{user: user, passkey_register_token: token}} ->
         socket

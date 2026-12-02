@@ -33,6 +33,7 @@ defmodule Famichat.Accounts.User do
           last_login_at: DateTime.t() | nil,
           enrollment_required_since: DateTime.t() | nil,
           registration_token_id: Ecto.UUID.t() | nil,
+          enrollment_session_hash: binary() | nil,
           community_admin: boolean() | nil
         }
 
@@ -51,6 +52,8 @@ defmodule Famichat.Accounts.User do
       default: :invited
 
     field :registration_token_id, :binary_id
+    # Set only by Famichat.Auth.Onboarding (never cast from params).
+    field :enrollment_session_hash, :binary, redact: true
 
     field :password_hash, :string
     field :confirmed_at, :utc_datetime_usec
