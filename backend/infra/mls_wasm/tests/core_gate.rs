@@ -110,13 +110,18 @@ fn check_settled(net: &Net) -> usize {
         let position = stored.row.position;
         let sender = stored.row.sender;
         let text = &net.texts[&(sender, stored.row.id)];
-        // Before the first commit, the group is the device that made it.
-        let group = if net.server.commits_in(index) == 0 {
-            [sender].into_iter().collect()
-        } else {
-            net.server.group_after(index)
-        };
+        // A message waits until the group holds another device, so no
+        // message comes before the first commit.
+        assert!(
+            net.server.commits_in(index) > 0,
+            "no message before the first commit"
+        );
+        let group = net.server.group_after(index);
         assert!(group.contains(sender), "a message comes from a member");
+        assert!(
+            group.iter().any(|d| d != sender),
+            "no message into a group of one"
+        );
         for (device, node) in &net.nodes {
             let shown: Vec<_> = node
                 .shown

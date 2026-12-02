@@ -828,7 +828,9 @@ impl World {
                 && view.epoch() == epoch
                 && view.next() == end
                 && view.work() == &Work::Idle
-                && view.unsent().is_empty()
+                // A message waits while the group holds only this device:
+                // it leaves when another device joins.
+                && (view.unsent().is_empty() || !view.has_others())
                 && view.roster() == &roster
         });
         clients_done && self.server.group() == roster

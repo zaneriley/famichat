@@ -108,11 +108,27 @@ fn the_view_shows_the_roster_and_the_unsent_messages() {
     let (state, _) = run(&waiting(), vec![Input::Send(ClientMessageId(7))]);
     assert_eq!(state.view().roster(), &set(&[1, 2]));
     assert!(state.view().roster_fresh());
+    // The group holds only device 1, so the message waits.
     let unsent = Unsent {
         id: ClientMessageId(7),
-        posted_in: Some(Epoch(0)),
+        posted_in: None,
     };
     assert_eq!(state.view().unsent(), &[unsent]);
+}
+
+#[test]
+fn a_message_waits_until_the_group_holds_another_device() {
+    let (state, effects) = decide(&pending(), Input::Send(ClientMessageId(7)));
+    assert_eq!(effects, vec![]);
+    // The first commit adds device 2. The message leaves in epoch 1, which
+    // device 2 can read.
+    let (state, effects) = decide(&state, commit(0, 0, 1, &[2], &[]));
+    let post = Effect::EncryptAndPost {
+        id: ClientMessageId(7),
+        epoch: Epoch(1),
+    };
+    assert_eq!(effects, vec![Effect::MergePendingCommit, post]);
+    assert!(state.view.has_others());
 }
 
 #[test]
@@ -321,13 +337,10 @@ fn a_retry_asks_again_for_what_is_not_done() {
 
 #[test]
 fn the_wait_continues_while_the_gap_is_open_and_ends_when_it_closes() {
-    // A send during the wait starts no second wait.
+    // A send during the wait starts no second wait. The group holds only
+    // device 1, so the message waits too.
     let (state, effects) = decide(&waiting(), Input::Send(ClientMessageId(7)));
-    let post = Effect::EncryptAndPost {
-        id: ClientMessageId(7),
-        epoch: Epoch(0),
-    };
-    assert_eq!(effects, vec![post]);
+    assert_eq!(effects, vec![]);
     assert_eq!(state.view.work, Work::Waiting);
     // Device 2 leaves the roster. The gap is closed with no commit.
     let roster = Input::Roster(roster_of(&[1], &[1]));
