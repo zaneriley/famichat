@@ -2,11 +2,13 @@ defmodule FamichatWeb.Plugs.EnrollmentBinding do
   @moduledoc """
   Gives the browser a random enrollment binding in its session cookie.
 
-  The sign-up LiveViews (`SetupLive`, `FamilySetupLive`) store a hash of this
-  value on the user they create. Later, only a browser whose session holds the
-  same value may resume that user's passkey step (or, for the first-run admin,
-  the first-invite step). This stops a stranger who opens `/setup` or a
-  forwarded setup link from taking over a sign-up that someone else started.
+  The sign-up LiveViews (`SetupLive`, `FamilySetupLive`, `InviteLive`) store a
+  hash of this value on the user they create or the invite they consume.
+  Later, only a browser whose session holds the same value may resume that
+  sign-up (the passkey step, the invite's username step, or, for the first-run
+  admin, the first-invite step). This stops a stranger who opens `/setup` or a
+  forwarded setup or invite link from taking over a sign-up that someone else
+  started.
 
   The value is created once per session and then kept, so a reload or a
   LiveView reconnect in the same browser still matches.

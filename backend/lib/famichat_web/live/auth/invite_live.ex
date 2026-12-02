@@ -7,9 +7,11 @@ defmodule FamichatWeb.AuthLive.InviteLive do
     1. `:loading` — SSR-only placeholder rendered during the disconnected mount.
        No DB calls are made. Replaced immediately by the connected mount.
     2. `:accept` — connected mount consumes the invite token via
-       `Onboarding.accept_invite/1` and shows the username form. On reconnect,
-       recovers state from the session via `Onboarding.peek_invite/1` without
-       re-consuming the token.
+       `Onboarding.accept_invite/2` and shows the username form. On reconnect,
+       recovers state via `Onboarding.peek_invite/2` without re-consuming the
+       token. Only the browser that consumed the invite gets it back, matched
+       by `FamichatWeb.Plugs.EnrollmentBinding`; any other browser sees
+       "already used".
     3. `:register` — after username submission, shows the passkey registration
        button. A JS hook (`PasskeyRegister`) drives the WebAuthn flow entirely
        client-side, then pushes `"register-success"` or `"register-error"` back
@@ -81,6 +83,7 @@ defmodule FamichatWeb.AuthLive.InviteLive do
 
   alias Famichat.Auth.Identity
   alias Famichat.Auth.Onboarding
+  alias FamichatWeb.Plugs.EnrollmentBinding
 
   @recoverable_codes ~w(cancelled aborted network passkey_registration_failed
                         challenge_failed invalid_challenge expired used)
@@ -88,7 +91,14 @@ defmodule FamichatWeb.AuthLive.InviteLive do
   @fatal_codes ~w(unsupported already_registered missing_registration_token used_registration_token)
 
   @impl true
-  def mount(%{"token" => token}, _session, socket) do
+  def mount(%{"token" => token}, session, socket) do
+    socket =
+      assign(
+        socket,
+        :enrollment_binding,
+        EnrollmentBinding.from_session(session)
+      )
+
     if connected?(socket) do
       mount_connected(token, socket)
     else
@@ -107,7 +117,7 @@ defmodule FamichatWeb.AuthLive.InviteLive do
   end
 
   defp mount_connected(token, socket) do
-    case Onboarding.accept_invite(token) do
+    case Onboarding.accept_invite(token, socket.assigns.enrollment_binding) do
       {:ok, %{payload: payload, registration_token: registration_token}} ->
         # First mount — normal happy path.
         {:ok, assign_accept_step(socket, payload, registration_token)}
@@ -134,9 +144,14 @@ defmodule FamichatWeb.AuthLive.InviteLive do
   end
 
   # Reconnect after the invite was already consumed (AUDIT-010). Recover
-  # payload and re-issue a registration token without re-consuming.
+  # payload and re-issue a registration token without re-consuming. Only the
+  # browser that consumed the invite gets it back; peek_invite/2 returns
+  # {:error, :used} for any other browser.
   defp recover_used_invite(token, socket) do
-    case Onboarding.peek_invite(token) do
+    case Onboarding.peek_invite(token, socket.assigns.enrollment_binding) do
+      {:error, :used} ->
+        {:ok, mount_invalid(socket, :used)}
+
       {:ok, payload, registration_token} ->
         {:ok, assign_accept_step(socket, payload, registration_token)}
 

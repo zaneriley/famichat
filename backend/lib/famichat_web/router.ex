@@ -171,7 +171,7 @@ defmodule FamichatWeb.Router do
 
   # Invite route — validated at HTTP layer before LiveView mounts.
   scope "/:locale", FamichatWeb do
-    pipe_through [:browser, :locale, :validate_invite]
+    pipe_through [:browser, :locale, :validate_invite, :enrollment_binding]
 
     live_session :invite_session, on_mount: FamichatWeb.LiveHelpers do
       live "/invites/:token", AuthLive.InviteLive, :index

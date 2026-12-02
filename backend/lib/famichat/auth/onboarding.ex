@@ -333,17 +333,30 @@ defmodule Famichat.Auth.Onboarding do
     end
   end
 
-  @spec accept_invite(String.t()) ::
+  @doc """
+  Consumes an invite token and returns a registration token for the invitee.
+
+  `enrollment_binding` is the value from the browser's session (see
+  `FamichatWeb.Plugs.EnrollmentBinding`). Its hash is stored on the invite,
+  so that later only the same browser can get the invite back with
+  `peek_invite/2`. Callers without a browser (the JSON API) pass nothing;
+  such an invite cannot be resumed by any browser.
+
+  Only one caller can consume an invite, also when two run at the same time.
+  The other gets `{:error, :used}`.
+  """
+  @spec accept_invite(String.t(), String.t() | nil) ::
           {:ok, %{payload: map(), registration_token: String.t()}}
           | {:error, term()}
-  def accept_invite(raw_token) when is_binary(raw_token) do
+  def accept_invite(raw_token, enrollment_binding \\ nil)
+      when is_binary(raw_token) do
     with :ok <-
            RateLimit.check(@invite_accept_bucket, raw_token,
              limit: 5,
              interval: Tokens.default_ttl(:invite)
            ),
          {:ok, invite} <- Tokens.fetch(:invite, raw_token),
-         {:ok, _} <- Tokens.consume(invite) do
+         :ok <- consume_invite(invite, enrollment_binding) do
       payload =
         invite.payload
         |> sanitize_invite_payload()
@@ -378,16 +391,22 @@ defmodule Famichat.Auth.Onboarding do
   already been accepted (the `:used` path).
 
   Returns `{:ok, payload, registration_token}` even if `used_at` is set (i.e.,
-  already consumed), as long as the token exists and has not expired.
+  already consumed), as long as the token exists and has not expired, and
+  `enrollment_binding` is the value from the browser that consumed it with
+  `accept_invite/2`.
+  Returns `{:error, :used}` for any other browser. Without this check,
+  anyone who got the link could take the invitee's place in the family
+  until the invitee finished the passkey step.
   Returns `{:error, :invalid}` if the token does not exist.
   Returns `{:error, :expired}` if the token has expired.
   Returns `{:error, :reinvite_needed}` if a new registration token cannot be
   issued (e.g. missing required payload fields).
   """
-  @spec peek_invite(String.t()) ::
+  @spec peek_invite(String.t(), String.t() | nil) ::
           {:ok, map(), String.t()}
-          | {:error, :invalid | :expired | :reinvite_needed}
-  def peek_invite(raw_token) when is_binary(raw_token) do
+          | {:error,
+             :invalid | :expired | :used | :already_completed | :reinvite_needed}
+  def peek_invite(raw_token, enrollment_binding) when is_binary(raw_token) do
     hash = TokenStorage.hash(raw_token)
     context = Famichat.Auth.Tokens.Policy.legacy_context(:invite)
 
@@ -399,17 +418,26 @@ defmodule Famichat.Auth.Onboarding do
         {:error, :invalid}
 
       %Famichat.Accounts.UserToken{} = token ->
-        peek_stored_invite(token)
+        peek_stored_invite(token, enrollment_binding)
     end
   end
 
-  defp peek_stored_invite(%Famichat.Accounts.UserToken{} = token) do
+  defp peek_stored_invite(
+         %Famichat.Accounts.UserToken{} = token,
+         enrollment_binding
+       ) do
     cond do
       DateTime.compare(token.expires_at, DateTime.utc_now()) == :lt ->
         {:error, :expired}
 
       invite_already_completed?(token.id) ->
         {:error, :already_completed}
+
+      not binding_matches?(
+        token.payload["enrollment_session_hash"],
+        enrollment_binding
+      ) ->
+        {:error, :used}
 
       true ->
         reissue_invite_registration(token)
@@ -995,12 +1023,50 @@ defmodule Famichat.Auth.Onboarding do
         %User{enrollment_session_hash: stored},
         enrollment_binding
       )
-      when is_binary(stored) and is_binary(enrollment_binding) and
-             enrollment_binding != "" do
-    Plug.Crypto.secure_compare(stored, TokenStorage.hash(enrollment_binding))
+      when is_binary(stored) do
+    binding_matches?(Base.encode64(stored), enrollment_binding)
   end
 
   def enrollment_bound?(_user, _enrollment_binding), do: false
+
+  # `stored_hash` is the Base64 of TokenStorage.hash/1 of the binding that
+  # was given when the user or invite was claimed. Nil matches nothing.
+  defp binding_matches?(stored_hash, enrollment_binding)
+       when is_binary(stored_hash) and is_binary(enrollment_binding) and
+              enrollment_binding != "" do
+    Plug.Crypto.secure_compare(
+      stored_hash,
+      Base.encode64(TokenStorage.hash(enrollment_binding))
+    )
+  end
+
+  defp binding_matches?(_stored_hash, _enrollment_binding), do: false
+
+  # Marks the invite used and stores the hash of the browser's binding, in
+  # one UPDATE that only matches while the invite is unused. Two browsers
+  # that open the link at the same time cannot both consume it.
+  defp consume_invite(%Famichat.Accounts.UserToken{} = invite, binding) do
+    payload =
+      case enrollment_hash(%{enrollment_binding: binding}) do
+        nil ->
+          invite.payload
+
+        hash ->
+          Map.put(
+            invite.payload,
+            "enrollment_session_hash",
+            Base.encode64(hash)
+          )
+      end
+
+    {count, _} =
+      from(t in Famichat.Accounts.UserToken,
+        where: t.id == ^invite.id and is_nil(t.used_at)
+      )
+      |> Repo.update_all(set: [used_at: DateTime.utc_now(), payload: payload])
+
+    if count == 1, do: :ok, else: {:error, :used}
+  end
 
   ## Helpers ----------------------------------------------------------------
 
