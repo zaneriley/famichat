@@ -61,13 +61,20 @@ defmodule Famichat.Chat.Conversation do
 
     # The epoch the next commit must name. Null: the conversation has no MLS
     # group yet and is a plain text conversation. Read only: the database
-    # trigger `messages_accept_log_entry` is the one writer.
+    # trigger `messages_accept_log_entry` writes it, and
+    # `Famichat.Chat.ConversationLog` clears it when an orphaned group starts
+    # again.
     field :security_epoch, :integer
 
     # The public state of the MLS group (`Famichat.Chat.MlsValidator`), after
     # the last accepted commit. Null until the first commit. Only
     # `Famichat.Chat.ConversationLog` writes it.
     field :mls_public_group, :binary, redact: true
+
+    # A number that only goes up: database triggers raise it in the same
+    # transaction as each change that can change the roster
+    # (`Famichat.Chat.Roster`). Read only.
+    field :roster_version, :integer, read_after_writes: true
 
     has_many :messages, Famichat.Chat.Message, foreign_key: :conversation_id
 

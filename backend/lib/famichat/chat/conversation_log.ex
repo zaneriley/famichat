@@ -29,6 +29,28 @@ defmodule Famichat.Chat.ConversationLog do
   commit (only members have the keys), nor what a commit encrypts for the
   members. A member that sends a commit that is bad in those parts can block
   the group; recovery is a later step.
+
+  ## Starting the group again
+
+  A group is orphaned when none of its devices is in the roster any more: the
+  last active device was revoked, or its user left. No device can then sign a
+  commit, so no device can ever join. In that state, and only then, a roster
+  device may start the group again: it sends a new first commit (for epoch 0,
+  with the GroupInfo of the new group, the sender as its one member). Under
+  the conversation row lock the server checks that the group is orphaned,
+  starts the public state from the GroupInfo, and clears `security_epoch` so
+  that the database accepts the commit for epoch 0. In the log a commit for
+  epoch 0 is the start of a group: a client that reads one after other
+  commits starts over with the Welcome that the new group gives it. The
+  messages of the old group stay in the log; the new group cannot read them.
+
+  ## Roster version
+
+  `state/2` and the `stale` answer carry `roster_version`
+  (`conversations.roster_version`): a number that only goes up, raised in the
+  same transaction as each change to the roster. The version and the roster
+  in one answer are read under one lock, so one version always comes with
+  the same roster.
   """
   import Ecto.Query
 
@@ -69,10 +91,15 @@ defmodule Famichat.Chat.ConversationLog do
           optional(:removed_device_ids) => [String.t()]
         }
 
-  @typedoc "What a client needs to catch up."
+  @typedoc """
+  What a client needs to catch up. `group_orphaned`: no device of the MLS
+  group is in the roster, so a roster device may start the group again.
+  """
   @type state :: %{
           security_epoch: pos_integer() | nil,
-          roster: [Roster.entry()]
+          roster_version: pos_integer(),
+          roster: [Roster.entry()],
+          group_orphaned: boolean()
         }
 
   @type append_error ::
@@ -232,11 +259,12 @@ defmodule Famichat.Chat.ConversationLog do
   end
 
   defp checked_insert(conversation, device, entry, attrs) do
-    with {:ok, state} <- public_state(conversation, device, entry),
+    with {:ok, state, start} <- public_state(conversation, device, entry),
          {:ok, {new_state, summary}} <- check_commit(state, attrs.ciphertext),
          :ok <- sent_by(summary, device),
          {:ok, changes} <- device_changes(conversation, summary),
          :ok <- as_stated(changes, attrs),
+         :ok <- start_again(conversation, start),
          {:ok, row} <- insert_row(attrs) do
       conversation
       |> Ecto.Changeset.change(mls_public_group: new_state)
@@ -252,14 +280,39 @@ defmodule Famichat.Chat.ConversationLog do
     end
   end
 
-  # The state before this commit. Before the first commit there is none: the
-  # sender brings the GroupInfo of epoch 0, and the group must be this
-  # conversation's, with the sender as its one member.
+  # The state before this commit, and how the group starts: `:continue` (the
+  # stored state), `:first` (no group yet) or `:again` (the stored group is
+  # orphaned). Before the first commit there is no state: the sender brings
+  # the GroupInfo of epoch 0, and the group must be this conversation's, with
+  # the sender as its one member. An orphaned group starts again the same way.
   defp public_state(
          %Conversation{mls_public_group: nil} = conversation,
          device,
          entry
        ) do
+    with {:ok, state} <- new_group(conversation, device, entry),
+         do: {:ok, state, :first}
+  end
+
+  # After the first commit the stored state is the one that counts. A
+  # GroupInfo that comes with a later commit is not read: the commit of a
+  # device that lost the race for the first commit is then for an old epoch
+  # (stale), as any other late commit. The exception is an orphaned group.
+  defp public_state(
+         %Conversation{mls_public_group: state} = conversation,
+         device,
+         entry
+       ) do
+    if orphaned?(conversation, state) and
+         Map.get(entry, :group_info) not in [nil, ""] do
+      with {:ok, new_state} <- new_group(conversation, device, entry),
+           do: {:ok, new_state, :again}
+    else
+      {:ok, state, :continue}
+    end
+  end
+
+  defp new_group(conversation, device, entry) do
     with {:ok, group_info} <- group_info(entry),
          {:ok, {state, summary}} <- start_group(group_info) do
       cond do
@@ -278,12 +331,35 @@ defmodule Famichat.Chat.ConversationLog do
     end
   end
 
-  # After the first commit the stored state is the one that counts. A
-  # GroupInfo that comes with a later commit is not read: the commit of a
-  # device that lost the race for the first commit is then for an old epoch
-  # (stale), as any other late commit.
-  defp public_state(%Conversation{mls_public_group: state}, _device, _entry),
-    do: {:ok, state}
+  # No device of the group is in the roster: none can sign a commit.
+  defp orphaned?(_conversation, nil), do: false
+
+  defp orphaned?(conversation, state) do
+    case MlsValidator.group_summary(state) do
+      {:ok, %{members: members}} ->
+        roster = Roster.signature_keys(conversation)
+        not Enum.any?(members, &MapSet.member?(roster, &1))
+
+      {:error, _code, detail} ->
+        raise "MLS public state: #{detail}"
+    end
+  end
+
+  # A group that starts again: the database accepts a commit for epoch 0
+  # only while the conversation has no epoch (rule 1 of
+  # `messages_accept_log_entry`). The row lock is held, and the insert that
+  # follows sets the epoch to 1 in the same transaction.
+  defp start_again(conversation, :again) do
+    {1, _} =
+      Repo.update_all(
+        from(c in Conversation, where: c.id == ^conversation.id),
+        set: [security_epoch: nil]
+      )
+
+    :ok
+  end
+
+  defp start_again(_conversation, _start), do: :ok
 
   defp group_info(entry) do
     case Map.get(entry, :group_info) do
@@ -397,9 +473,8 @@ defmodule Famichat.Chat.ConversationLog do
       end
   end
 
-  defp rejected(:stale, conversation) do
-    {:error, :stale, state_of(Repo.get!(Conversation, conversation.id))}
-  end
+  defp rejected(:stale, conversation),
+    do: {:error, :stale, state_of(conversation)}
 
   defp rejected(%Ecto.Changeset{}, _conversation),
     do: {:error, {:invalid, :entry, :rejected}}
@@ -415,11 +490,27 @@ defmodule Famichat.Chat.ConversationLog do
     )
   end
 
-  defp state_of(%Conversation{} = conversation) do
-    %{
-      security_epoch: conversation.security_epoch,
-      roster: Roster.devices(conversation)
-    }
+  # The version and the roster come from one state. The read holds a FOR
+  # SHARE lock on the conversation row. Each change to the roster raises the
+  # version in its own transaction, and that takes a FOR NO KEY UPDATE lock on
+  # the same row, so no change can commit between the reads.
+  defp state_of(%Conversation{id: id}) do
+    {:ok, state} =
+      Repo.transaction(fn ->
+        conversation =
+          Repo.one!(
+            from c in Conversation, where: c.id == ^id, lock: "FOR SHARE"
+          )
+
+        %{
+          security_epoch: conversation.security_epoch,
+          roster_version: conversation.roster_version,
+          roster: Roster.devices(conversation),
+          group_orphaned: orphaned?(conversation, conversation.mls_public_group)
+        }
+      end)
+
+    state
   end
 
   # -- Checks -----------------------------------------------------------------
