@@ -386,3 +386,85 @@ fn well_formed_refuses_each_bad_shape() {
     });
     assert!(!twice.well_formed());
 }
+
+#[test]
+fn a_refused_row_stops_the_client() {
+    stopped_with(
+        &pair(),
+        Input::Refused(Report::BadCommit),
+        Report::BadCommit,
+    );
+    stopped_with(
+        &pending(),
+        Input::Refused(Report::LocalError),
+        Report::LocalError,
+    );
+}
+
+#[test]
+fn only_the_next_row_of_a_member_is_read() {
+    let member = pair();
+    assert!(member.view().reads_row(LogPosition(1)));
+    assert!(!member.view().reads_row(LogPosition(0)));
+    assert!(!member.view().reads_row(LogPosition(2)));
+    let outside = State::new(DeviceId(1));
+    assert!(!outside.view().reads_row(LogPosition(0)));
+    let (stopped, _) = decide(&member, Input::Refused(Report::BadRow));
+    assert!(!stopped.view().reads_row(LogPosition(1)));
+}
+
+#[test]
+fn a_repeated_send_of_a_message_in_the_log_ends_when_the_row_comes_back() {
+    let (state, _) = run(&pair(), vec![Input::Send(ClientMessageId(7))]);
+    let (state, effects) = decide(&state, message(1, 1, 1, 7));
+    assert_eq!(effects, vec![]);
+    assert!(state.view.unsent.is_empty());
+    // The host asks again to send message 7. The server answers with the
+    // stored row, which this device read before.
+    let (state, effects) = decide(&state, Input::Send(ClientMessageId(7)));
+    let post = Effect::EncryptAndPost {
+        id: ClientMessageId(7),
+        epoch: Epoch(1),
+    };
+    assert_eq!(effects, vec![post]);
+    let (state, effects) = decide(&state, message(1, 1, 1, 7));
+    assert_eq!(effects, vec![]);
+    assert!(state.view.unsent.is_empty());
+    assert_eq!(state.view.next, LogPosition(2));
+    // An old row of another device, or an old commit row, changes nothing.
+    let (again, _) = decide(&state, Input::Send(ClientMessageId(8)));
+    nothing_happens(&again, message(1, 1, 2, 8));
+    nothing_happens(&again, commit(0, 0, 1, &[2], &[]));
+}
+
+#[test]
+fn key_packages_after_an_old_roster_make_no_commit() {
+    // Device 1 claims a KeyPackage for device 3.
+    let inputs = vec![
+        Input::Roster(roster_of(&[1, 2, 3], &[1])),
+        Input::WaitElapsed,
+    ];
+    let (state, effects) = run(&pair(), inputs);
+    assert_eq!(effects, vec![Effect::ClaimKeyPackages(set(&[3]))]);
+    // Device 2 adds devices 3 and 4 first. Device 4 is not in the roster of
+    // device 1, so the roster of device 1 is old.
+    let (state, effects) = run(&state, vec![commit(1, 1, 2, &[3, 4], &[])]);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::FetchRoster,
+            Effect::ApplyCommit {
+                position: LogPosition(1)
+            }
+        ]
+    );
+    // The KeyPackage comes after that. With the old roster, device 4 looks
+    // like a device to remove. The client makes no commit.
+    let (state, effects) = decide(&state, Input::KeyPackages(set(&[3])));
+    assert_eq!(effects, vec![]);
+    assert_eq!(state.view.work, Work::Idle);
+    // The new roster shows no gap.
+    let (state, effects) = decide(&state, Input::Roster(roster_of(&[1, 2, 3, 4], &[1])));
+    assert_eq!(effects, vec![]);
+    assert_eq!(state.view.work, Work::Idle);
+}
