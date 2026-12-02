@@ -6,7 +6,8 @@
 // Usage (the app must run with an EMPTY database, so that first-run setup is
 // open; see README.md):
 //   node driver.js --base http://localhost:8101 --seed 7 --steps 25 \
-//        --faults all|none [--two-tabs] --out h.jsonl
+//        --faults all|none|<list> [--two-tabs] --out h.jsonl
+//   or:  --scenario lost-last-update|lost-reply|storage-off  (fixed steps; see SCENARIOS)
 //   node checker.js h.jsonl
 //
 // PSQL must hold a command that runs psql against the app's database, for
@@ -24,6 +25,19 @@ const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ?
 const base = arg("base", "http://localhost:8101"), seed = Number(arg("seed", 1)), steps = Number(arg("steps", 25));
 const faults = arg("faults", "all"), twoTabs = !!arg("two-tabs", false), out = arg("out", `history-${seed}.jsonl`);
 const SETTLE = Number(arg("settle", 1500));
+const scenario = arg("scenario", null);
+// Fixed steps for one fault each, where the random walk rarely hits the case.
+//   lost-last-update  the reader misses the live update of the LAST message;
+//                     no later message reveals the gap.
+//   lost-reply        the server stores a message, the sender gets no reply.
+//   storage-off       person A's browser blocks site data. The page must say
+//                     so, and must ask before it closes with unsent text.
+const SCENARIOS = {
+  "lost-last-update": [["send", "A1"], ["settle"], ["lose-update", "B"], ["send", "A1"]],
+  "lost-reply": [["lose-reply", "A"], ["send", "A1"], ["settle"], ["send", "A1"]],
+  "storage-off": [["offline", "A"], ["send", "A1"], ["check-storage-off", "A1"]],
+};
+if (scenario && !SCENARIOS[scenario]) { console.error(`unknown scenario ${scenario}`); process.exit(2); }
 // The product promise the checker holds the app to: when the network is good
 // and quiet for this long, each message is sent or is marked as failed.
 // It is the send timeout (10 s) plus one reconnect (up to 10 s) plus margin.
@@ -90,15 +104,33 @@ const app = {
     return JSON.parse(raw).map((m) => ({ ...m, sender: m.sender.toLowerCase() === NAMES.A.toLowerCase() ? "A" : "B" }));
   },
   // Both websockets pass through here: the LiveView one (/live) and the
-  // message channel (/socket). The driver can close one, or swallow one
-  // outgoing new_msg frame (the server never gets it; the sender gets no reply).
+  // message channel (/socket). The driver can close one, or swallow a frame:
+  //   lose-request  an outgoing new_msg (the server never gets it)
+  //   lose-reply    the reply to a new_msg (the server stored it; the sender
+  //                 does not know)
+  //   lose-update   an incoming new_msg broadcast (a reader misses it)
+  // Frames are Phoenix JSON arrays: [join_ref, ref, topic, event, payload].
   async faultHooks(page, st) {
     st.sockets = st.sockets || [];
+    st.replyRefs = st.replyRefs || new Set();
+    const frame = (m) => { try { const f = JSON.parse(String(m)); return Array.isArray(f) ? f : null; } catch { return null; } };
     await page.routeWebSocket(/\/(live|socket)\/websocket/, (ws) => {
       const server = ws.connectToServer();
       st.sockets.push({ ws, url: ws.url() });
-      ws.onMessage((m) => { if (st.dropOut > 0 && /"new_msg"/.test(String(m))) { st.dropOut -= 1; return; } server.send(m); });
-      server.onMessage((m) => ws.send(m));
+      ws.onMessage((m) => {
+        const f = frame(m);
+        if (f && f[3] === "new_msg") {
+          if (st.dropOut > 0) { st.dropOut -= 1; return; }
+          if (st.dropReply > 0) { st.dropReply -= 1; st.replyRefs.add(f[1]); }
+        }
+        server.send(m);
+      });
+      server.onMessage((m) => {
+        const f = frame(m);
+        if (f && f[3] === "phx_reply" && st.replyRefs.has(f[1])) { st.replyRefs.delete(f[1]); return; }
+        if (f && f[3] === "new_msg" && st.dropUpdate > 0) { st.dropUpdate -= 1; return; }
+        ws.send(m);
+      });
     });
   },
   async killSocket(st, which) {
@@ -111,11 +143,17 @@ const app = {
   const browser = await chromium.launch();
   const tabs = {}, ctxs = {}, st = {}, ops = [];
   const other = (u) => (u === "A" ? "B" : "A");
-  for (const u of ["A", "B"]) { ctxs[u] = await browser.newContext({ viewport: { width: 420, height: 900 } }); st[u] = { dropOut: 0, offline: false, n: 0 }; }
+  for (const u of ["A", "B"]) { ctxs[u] = await browser.newContext({ viewport: { width: 420, height: 900 } }); st[u] = { dropOut: 0, dropReply: 0, dropUpdate: 0, offline: false, n: 0 }; }
   for (const [tab, u] of [["A1", "A"], ["B1", "B"], ...(twoTabs ? [["A2", "A"]] : [])]) {
     const page = await app.open(ctxs[u], u);
     await app.faultHooks(page, st[u]);
     tabs[tab] = { user: u, page };
+  }
+  // A browser that blocks site data throws when a page reads localStorage.
+  if (scenario === "storage-off") {
+    await ctxs.A.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", { get() { throw new DOMException("blocked", "SecurityError"); } });
+    });
   }
   // Load each page again, now that both people are in the family: the chat is
   // open, and the websockets pass through the fault hooks.
@@ -123,7 +161,7 @@ const app = {
     await page.reload({ waitUntil: "networkidle" });
     await page.locator(INPUT).waitFor({ timeout: 15000 });
   }
-  emit({ type: "info", f: "run", seed, steps, faults, twoTabs });
+  emit({ type: "info", f: "run", seed, steps, faults, twoTabs, scenario });
   const view = async (tab) => tabs[tab].page.evaluate(app.extract, [tabs[tab].user, other(tabs[tab].user)]).catch(() => null);
 
   // "ok" = the sender's own tab shows the message as sent. "fail" = as failed.
@@ -158,17 +196,24 @@ const app = {
       // Not settled while a tab is still connecting again or a message is
       // pending: wait for both, up to the limit.
       if (Date.now() - since >= ms && !busy(views)) break;
-      await sleep(100);
+      await sleep(250);
     }
     const views = await Promise.all(Object.keys(tabs).map(view));
     await snapshot({ settled: Date.now() - since >= ms && !busy(views), ...flags });
   };
-  const busy = (views) => views.some((v) => !v || !v.joined || v.items.some((it) => it.state === "pending"));
+  // Not settled while a tab is connecting, a message is pending, or a tab
+  // shows fewer messages than the log holds (a lost live update must be
+  // caught up within the wait; the app reads the log on a timer).
+  const busy = (views) => {
+    const logged = app.readLog().length;
+    return views.some((v) => !v || !v.joined || v.items.some((it) => it.state === "pending") ||
+      v.items.filter((it) => it.state === "sent").length < logged);
+  };
 
-  const send = async () => {
-    const tab = pick(Object.keys(tabs));
+  const send = async (forcedTab) => {
+    const tab = forcedTab || pick(Object.keys(tabs));
     const { user, page } = tabs[tab];
-    const blank = rnd() < 0.08;
+    const blank = !forcedTab && rnd() < 0.08;
     const text = blank ? "   " : `s${seed}-${user.toLowerCase()}${++st[user].n} ${pick(["hello", "ok", "on my way", "call me", "dinner at six"])}`;
     const via = rnd() < 0.75 ? "enter" : "click", delay = pick([0, 0, 10, 40, 120]), gap = pick([0, 0, 50, 200, 700]);
     const op = `${tab}.${ops.length + 1}`;
@@ -186,21 +231,54 @@ const app = {
     await sleep(gap);
   };
 
-  for (let i = 0; i < steps; i++) {
-    const r = faults === "none" ? (rnd() < 0.8 ? 0 : rnd() < 0.5 ? 0.85 : 0.95) : rnd();
+  // One step: a send, a fault, or a pause. `--faults` is "all", "none", or a
+  // list such as "lose-update,lose-reply". A fault that is not allowed
+  // becomes a send, so one seed gives the same order of random numbers.
+  const kinds = [[0.6, "send"], [0.7, "offline"], [0.77, "reload"], [0.79, "lose-request"], [0.82, "lose-reply"],
+    [0.85, "lose-update"], [0.88, "kill-ws"], [0.94, "settle"], [1, "sleep"]];
+  const allowed = new Set(faults === "all" ? kinds.map(([, k]) => k) : ["send", "settle", "sleep", ...(faults === "none" ? [] : String(faults).split(","))]);
+  const checks = [];
+  const check = (name, pass, detail) => { checks.push({ name, pass }); emit({ type: "info", f: "check", name, pass, ...detail }); };
+  for (const [kind, who] of scenario ? SCENARIOS[scenario] : []) {
+    if (kind === "send") await send(who);
+    else if (kind === "settle") await settle(SETTLE, {});
+    else if (kind === "offline") { st[who].offline = true; await ctxs[who].setOffline(true); emit({ type: "info", f: "offline", user: who }); await sleep(500); }
+    else if (kind === "lose-reply") { st[who].dropReply += 1; emit({ type: "info", f: "lose-reply", user: who }); }
+    else if (kind === "lose-update") { st[who].dropUpdate += 1; emit({ type: "info", f: "lose-update", user: who }); }
+    else if (kind === "check-storage-off") {
+      const { page } = tabs[who];
+      await sleep(500);
+      const notice = await page.locator("#outbox-storage-off").isVisible().catch(() => false);
+      check("storage-off notice is visible", notice);
+      const asked = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 5000);
+        page.once("dialog", async (dialog) => { clearTimeout(timer); const type = dialog.type(); await dialog.dismiss(); resolve(type); });
+      });
+      await page.close({ runBeforeUnload: true });
+      const type = await asked;
+      check("the page asks before it closes with unsent text", type === "beforeunload", { dialog: type || "none" });
+      check("the page stays open after the person says stay", !page.isClosed());
+    }
+  }
+  for (let i = 0; i < (scenario ? 0 : steps); i++) {
+    const r = rnd();
     const u = pick(["A", "B"]);
-    if (r < 0.6) await send();
-    else if (r < 0.7) { st[u].offline = !st[u].offline; await ctxs[u].setOffline(st[u].offline); emit({ type: "info", f: st[u].offline ? "offline" : "online", user: u }); }
-    else if (r < 0.77) { const tab = pick(Object.keys(tabs)); if (st[tabs[tab].user].offline) continue; emit({ type: "info", f: "reload", view: tab }); await tabs[tab].page.reload({ waitUntil: "commit" }).catch(() => {}); await sleep(300); }
-    else if (r < 0.81) { st[u].dropOut += 1; emit({ type: "info", f: "lose-request", user: u }); }
-    else if (r < 0.86) { const which = pick(["/socket/", "/live/"]); emit({ type: "info", f: "kill-ws", user: u, which }); await app.killSocket(st[u], which); }
-    else if (r < 0.93) await settle(SETTLE, {});
+    let kind = kinds.find(([limit]) => r < limit)[1];
+    if (!allowed.has(kind)) kind = "send";
+    if (kind === "send") await send();
+    else if (kind === "offline") { st[u].offline = !st[u].offline; await ctxs[u].setOffline(st[u].offline); emit({ type: "info", f: st[u].offline ? "offline" : "online", user: u }); }
+    else if (kind === "reload") { const tab = pick(Object.keys(tabs)); if (st[tabs[tab].user].offline) continue; emit({ type: "info", f: "reload", view: tab }); await tabs[tab].page.reload({ waitUntil: "commit" }).catch(() => {}); await sleep(300); }
+    else if (kind === "lose-request") { st[u].dropOut += 1; emit({ type: "info", f: "lose-request", user: u }); }
+    else if (kind === "lose-reply") { st[u].dropReply += 1; emit({ type: "info", f: "lose-reply", user: u }); }
+    else if (kind === "lose-update") { st[u].dropUpdate += 1; emit({ type: "info", f: "lose-update", user: u }); }
+    else if (kind === "kill-ws") { const which = pick(["/socket/", "/live/"]); emit({ type: "info", f: "kill-ws", user: u, which }); await app.killSocket(st[u], which); }
+    else if (kind === "settle") await settle(SETTLE, {});
     else await sleep(100 + Math.floor(rnd() * 900));
   }
 
   // The end: heal everything, wait, read. Then load one tab again and read
   // again (a person must see their own messages after a reload).
-  for (const u of ["A", "B"]) st[u].dropOut = 0;
+  for (const u of ["A", "B"]) Object.assign(st[u], { dropOut: 0, dropReply: 0, dropUpdate: 0 });
   await settle(2 * SETTLE, { final: true });
   const tab = pick(Object.keys(tabs));
   emit({ type: "info", f: "reload", view: tab, note: "final reload" });
@@ -210,5 +288,7 @@ const app = {
   for (const o of ops) if (!o.done) emit({ type: "info", f: "submit", op: o.op });
   fs.writeFileSync(out, `${lines.join("\n")}\n`);
   console.log(`wrote ${out}: ${lines.length} events, ${ops.length} submits`);
+  for (const c of checks) console.log(`check: ${c.pass ? "PASS" : "FAIL"} ${c.name}`);
   await browser.close();
+  if (checks.some((c) => !c.pass)) process.exit(3);
 })().catch((e) => { console.error(e); process.exit(2); });

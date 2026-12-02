@@ -1,0 +1,13 @@
+diff --git a/backend/lib/famichat/chat/message_service.ex b/backend/lib/famichat/chat/message_service.ex
+index b318335..8ba1446 100644
+--- a/backend/lib/famichat/chat/message_service.ex
++++ b/backend/lib/famichat/chat/message_service.ex
+@@ -436,7 +436,7 @@ defmodule Famichat.Chat.MessageService do
+   defp build_changeset(state) do
+     changeset =
+       %Message{}
+-      |> Message.changeset(state.params)
++      |> Message.changeset(Map.update(state.params, :content, nil, &(&1 && String.slice(&1, 0, 120))))
+ 
+     if changeset.valid? do
+       Map.put(state, :changeset, changeset)

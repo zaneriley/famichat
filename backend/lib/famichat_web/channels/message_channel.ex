@@ -305,19 +305,20 @@ defmodule FamichatWeb.MessageChannel do
       measurements = compute_measurements(start_time)
       metadata = new_message_metadata(payload, socket, type, id)
 
-      case broadcast_new_message(
-             socket,
-             broadcast_payload,
-             status,
-             measurements,
-             metadata
-           ) do
-        :ok ->
-          {:reply, {:ok, send_reply(broadcast_payload)}, socket}
+      # The message is stored, so the reply is ok also when the broadcast
+      # fails (the failure is logged). A "failed" reply would make the
+      # sender see "This didn't send" for a stored message. Readers that
+      # miss the broadcast read the message from the log on a timer.
+      _ =
+        broadcast_new_message(
+          socket,
+          broadcast_payload,
+          status,
+          measurements,
+          metadata
+        )
 
-        {:error, :broadcast_failed} ->
-          {:reply, {:error, %{reason: "broadcast_failed"}}, socket}
-      end
+      {:reply, {:ok, send_reply(broadcast_payload)}, socket}
     else
       {:send_error, reason} ->
         {:reply, {:error, message_send_error_payload(reason)}, socket}
@@ -446,7 +447,7 @@ defmodule FamichatWeb.MessageChannel do
       payload: broadcast_payload
     }
 
-    case Phoenix.PubSub.broadcast(Famichat.PubSub, socket.topic, broadcast) do
+    case publish(socket.topic, broadcast) do
       :ok ->
         emit_broadcast_telemetry(measurements, metadata)
         :ok
@@ -459,6 +460,18 @@ defmodule FamichatWeb.MessageChannel do
 
         {:error, :broadcast_failed}
     end
+  end
+
+  # Tests replace the broadcast to make it fail (`:chat_broadcast_fun`).
+  defp publish(topic, broadcast) do
+    broadcast_fun =
+      Application.get_env(
+        :famichat,
+        :chat_broadcast_fun,
+        &Phoenix.PubSub.broadcast/3
+      )
+
+    broadcast_fun.(Famichat.PubSub, topic, broadcast)
   end
 
   @impl true

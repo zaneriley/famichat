@@ -56,6 +56,8 @@ defmodule FamichatWeb.HomeLive do
         Famichat.PubSub,
         "family:#{family.id}:member_joined"
       )
+
+      schedule_catch_up()
     end
 
     {:ok, conversations} = get_user_conversations(user.id, family.id)
@@ -340,6 +342,10 @@ defmodule FamichatWeb.HomeLive do
 
   def handle_event("message_stored", _params, socket), do: {:noreply, socket}
 
+  # The hook sends this when the browser tab becomes visible again.
+  def handle_event("catch_up", _params, socket),
+    do: {:noreply, catch_up(socket)}
+
   @impl true
   def handle_event("sign-out", _params, socket) do
     {:noreply, redirect(socket, to: locale_path(socket, "/logout"))}
@@ -550,6 +556,16 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
+  # A live update can be lost (a dropped frame, a failed broadcast). Without
+  # this timer the page would show the message only when the next one comes.
+  # The page reads the log after its last message on a timer, and when the
+  # browser tab becomes visible again.
+  @impl true
+  def handle_info(:catch_up, socket) do
+    schedule_catch_up()
+    {:noreply, catch_up(socket)}
+  end
+
   @impl true
   def handle_info(:auto_connect, socket) do
     # Triggered on connected mount to join the channel without user interaction.
@@ -658,6 +674,25 @@ defmodule FamichatWeb.HomeLive do
           socket.assigns.conversation_id,
           socket.assigns.user_id
         )
+    end
+  end
+
+  defp schedule_catch_up do
+    interval =
+      Application.get_env(:famichat, :chat_catch_up_interval_ms, 10_000)
+
+    Process.send_after(self(), :catch_up, interval)
+  end
+
+  defp catch_up(socket) do
+    if socket.assigns.channel_joined do
+      sync_incremental_messages(
+        socket,
+        socket.assigns.conversation_id,
+        socket.assigns.user_id
+      )
+    else
+      socket
     end
   end
 

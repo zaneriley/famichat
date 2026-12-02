@@ -170,6 +170,34 @@ defmodule FamichatWeb.HomeLiveSendTest do
   end
 
   describe "channel token" do
+    test "a message whose live update was lost shows on the catch-up timer", %{
+      view: view,
+      other: other,
+      conversation: conversation
+    } do
+      # Stored, but the page never gets the live update (a lost frame).
+      store!(conversation, other, "the update for this was lost")
+      refute render(view) =~ "the update for this was lost"
+
+      # The timer fires (every 10 s in the app).
+      send(view.pid, :catch_up)
+      html = render(view)
+
+      assert html =~ "the update for this was lost"
+    end
+
+    test "the page reads the log when the tab becomes visible again", %{
+      view: view,
+      other: other,
+      conversation: conversation
+    } do
+      store!(conversation, other, "sent while the tab was hidden")
+      refute render(view) =~ "sent while the tab was hidden"
+
+      render_hook(view, "catch_up", %{})
+      assert render(view) =~ "sent while the tab was hidden"
+    end
+
     test "the hook can get a fresh token for a reconnect", %{view: view} do
       render_hook(view, "channel-token", %{})
       assert_reply(view, %{channel_token: token})

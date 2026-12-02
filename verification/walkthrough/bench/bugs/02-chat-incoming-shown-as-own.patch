@@ -1,0 +1,13 @@
+diff --git a/backend/lib/famichat_web/live/home_live.ex b/backend/lib/famichat_web/live/home_live.ex
+index 57b3cf9..5f4705d 100644
+--- a/backend/lib/famichat_web/live/home_live.ex
++++ b/backend/lib/famichat_web/live/home_live.ex
+@@ -937,7 +937,7 @@ defmodule FamichatWeb.HomeLive do
+ 
+   defp message_side(%{system_message: true}), do: "system"
+   defp message_side(%{outgoing: true}), do: "outgoing"
+-  defp message_side(_message), do: "incoming"
++  defp message_side(_message), do: "outgoing"
+ 
+   # A name above a message is needed only when more than one other person
+   # can write here, and only on the first message of a group.
