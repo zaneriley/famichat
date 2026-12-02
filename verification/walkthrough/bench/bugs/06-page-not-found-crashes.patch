@@ -1,0 +1,12 @@
+diff --git a/backend/lib/famichat_web/controllers/fallback_controller.ex b/backend/lib/famichat_web/controllers/fallback_controller.ex
+index ad6007a..c3a06fa 100644
+--- a/backend/lib/famichat_web/controllers/fallback_controller.ex
++++ b/backend/lib/famichat_web/controllers/fallback_controller.ex
+@@ -9,6 +9,7 @@ defmodule FamichatWeb.FallbackController do
+ 
+   def not_found_html(conn, _params) do
+     locale = infer_locale(conn)
++    if conn.request_path =~ ~r{^/(en|ja)/}, do: raise("page lookup failed")
+     Gettext.put_locale(FamichatWeb.Gettext, locale)
+ 
+     conn

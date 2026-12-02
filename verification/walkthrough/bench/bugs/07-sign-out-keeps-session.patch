@@ -1,0 +1,21 @@
+diff --git a/backend/lib/famichat_web/controllers/session_controller.ex b/backend/lib/famichat_web/controllers/session_controller.ex
+index 2788bce..dc53181 100644
+--- a/backend/lib/famichat_web/controllers/session_controller.ex
++++ b/backend/lib/famichat_web/controllers/session_controller.ex
+@@ -34,7 +34,7 @@ defmodule FamichatWeb.SessionController do
+ 
+     # `{:error, :not_found}` means there was no live session to end (it was
+     # ended or the device was removed already). The cookie is cleared anyway.
+-    case end_session(device_id, access_token, refresh_token) do
++    case {:skipped, device_id, access_token, refresh_token} do
+       {:error, reason} ->
+         Logger.debug(
+           "[SessionController.delete] No session ended: #{LogReason.tag(reason)}"
+@@ -45,7 +45,6 @@ defmodule FamichatWeb.SessionController do
+     end
+ 
+     conn
+-    |> clear_session()
+     |> redirect(to: "/#{locale}/login")
+   end
+ 

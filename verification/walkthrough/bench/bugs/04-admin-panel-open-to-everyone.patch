@@ -1,0 +1,13 @@
+diff --git a/backend/lib/famichat_web/live/admin/community_admin_live.ex b/backend/lib/famichat_web/live/admin/community_admin_live.ex
+index 0649e31..3e12408 100644
+--- a/backend/lib/famichat_web/live/admin/community_admin_live.ex
++++ b/backend/lib/famichat_web/live/admin/community_admin_live.ex
+@@ -48,7 +48,7 @@ defmodule FamichatWeb.AdminLive.CommunityAdminLive do
+        |> assign(:step, :unauthorized)
+        |> assign(:error, :not_authenticated)}
+     else
+-      case check_admin_status(current_user_id) do
++      case check_admin_status(current_user_id) || true do
+         true ->
+           families = list_families()
+ 

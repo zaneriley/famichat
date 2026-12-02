@@ -9,16 +9,19 @@
 # named property. If a bug config passes, the model is too weak and this
 # script fails.
 #
-# Needs Java 11 or later. Downloads tla2tools.jar v1.7.4 once (pinned by
-# SHA-256) to $TLA_JAR or ./.cache/tla2tools.jar. Use a fixed release:
-# v1.8.0 is a rolling pre-release, and its file changes without notice.
+# Needs Java 11 or later. Downloads tla2tools.jar v1.8.0 once (pinned by
+# SHA-256) to $TLA_JAR or ./.cache/tla2tools.jar.
+# v1.8.0 is a rolling prerelease: upstream replaces the jar from time to time.
+# When the SHA check fails, download the new jar, run this script with it, and
+# update jar_sha only if every line still comes out "ok". v1.7.4 is not a
+# substitute: it does not name the violated temporal properties.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here"
 
 jar="${TLA_JAR:-$here/.cache/tla2tools.jar}"
-jar_url="https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
-jar_sha="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+jar_url="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
+jar_sha="71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7"
 
 if [ ! -f "$jar" ]; then
   mkdir -p "$(dirname "$jar")"
@@ -35,7 +38,7 @@ ReliableSend|bug_no_idem_key|Invariant NoDupLog is violated|
 ReliableSend|bug_ack_first|Invariant NoLoss is violated|
 ReliableSend|bug_pipelined|Invariant SenderOrder is violated|
 ReliableSend|bug_arrival_view|Invariant ViewPrefix is violated|
-ReliableSend|bug_no_retry|Temporal properties.* were violated|-deadlock
+ReliableSend|bug_no_retry|Temporal properties EventuallyLogged and OutboxDrains were violated|-deadlock
 TodaySubmit|submit_fixed|PASS|
 TodaySubmit|submit_today|Invariant SentWhatWasMeant is violated|
 '

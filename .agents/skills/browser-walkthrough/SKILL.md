@@ -1,7 +1,7 @@
 ---
 name: browser-walkthrough
-description: Run a multi-agent browser QA pass against a fresh Famichat instance. Spawns 7 agents (bootstrap, invite, family, locale/errors, link basher, API basher, triage) that test every CUJ and click every interactive element.
-argument-hint: "[--skip-api] [--only bootstrap,invite,family,locale,links,api,triage]"
+description: Run a multi-agent browser QA pass against a fresh Famichat instance. Spawns 8 agents (bootstrap, invite, family, locale/errors, chat, link basher, API basher, triage) that test every CUJ and click every interactive element. Exploration only, never a release gate; every PASS must name a check that ran.
+argument-hint: "[--skip-api] [--only bootstrap,invite,family,locale,chat,links,api,triage]"
 ---
 
 # Browser Walkthrough — Agent-Per-CUJ QA
@@ -11,6 +11,19 @@ You are orchestrating a multi-agent QA pass of Famichat's user-facing flows. Eac
 Use today's date (YYYY-MM-DD) wherever `{DATE}` appears below.
 
 Do NOT fix bugs during the walkthrough. Do NOT modify source files until Phase 3 (promote).
+
+## What this walkthrough is for (read first)
+
+Decided by Z on 2026-11-30 after the literature review in
+`/mnt/project-files/literature/2026-11-30-agent-browser-testing/` (source ids below refer to its manifest).
+
+- **Exploration only.** The walkthrough finds candidate problems. It is never a release gate and never proof that a flow works. Scripted checks (Playwright journeys, the reliable-send history check, ExUnit) are the gates.
+- **An agent's word is not evidence.** Agents often report success for work that did not happen (p300, p303, p304). So every PASS must name a check that ran; every FAIL must reproduce in a fresh browser. See "Evidence rules" in the shared preamble.
+- **The server decides chat results.** The chat agent records what it typed and what each screen shows with scripts, and `verification/reliable-send/browser/checker.js` gives the verdict, not the agent.
+- **Agents do not judge timing.** Message order under faults, reconnects and races stay in the scripted history check.
+- **A confirmed finding becomes a scripted test** that fails on the bug (Phase 3).
+- **Where to run:** nightly or on demand, on the Mac Studio (`/Users/homelab/repos`) or a cloud thread. Not on each commit.
+- **Measured performance:** see `verification/walkthrough/bench/README.md`. Re-run the bench after a large change to this skill.
 
 ## Invocation
 
@@ -32,7 +45,8 @@ If `$ARGUMENTS` contains `--only`, parse the comma-separated list and only run t
 | 2 — Invite Flow | Yes | Agent 1 | Create invite + accept invite (CUJ 3-4) |
 | 3 — Family Creation | Yes | Agent 1 | Self-service family + admin panel + setup link (CUJ 5-7) |
 | 4 — Locale & Errors | Yes | soft dep on Agent 1 | Japanese locale + error paths + edge cases (CUJ 8-10) |
-| 5 — Link Basher | Yes | Agents 1-4 | Click every interactive element on every reachable page |
+| 8 — Chat | Yes (two sessions) | Agents 1 + 2 | Two people send and receive messages (CUJ 11); verdict from the history checker |
+| 5 — Link Basher | Yes | Agents 1-4, 8 | Click every interactive element on every reachable page |
 | 6 — API Basher | No (curl) | Agent 1 (for token) | Hit all API endpoints with valid + invalid requests |
 | 7 — Triage | No | All above | Read all findings, dedupe against BACKLOG.md |
 
@@ -40,7 +54,7 @@ If `$ARGUMENTS` contains `--only`, parse the comma-separated list and only run t
 - Phase 0: Setup (orchestrator)
 - Phase 1a: Agent 1 (bootstrap) — must complete first
 - Phase 1b: Agent 6 (API basher) — starts in background after Agent 1
-- Phase 1c: Agent 2 → Agent 3 → Agent 4 (sequential browser agents)
+- Phase 1c: Agent 2 → Agent 8 → Agent 3 → Agent 4 (sequential browser agents; Agent 8 runs right after Agent 2 so the family has exactly two people)
 - Phase 1d: Agent 5 (link basher) — after all CUJ agents
 - Phase 2: Agent 7 (triage)
 - Phase 3: Promote to backlog
@@ -63,9 +77,16 @@ curl -sf http://localhost:9000/api/v1/health | jq .
 # Expected: {"status":"ok"}
 ```
 
-### 0.2 Set up virtual authenticator
+### 0.2 Browser tool and virtual authenticator
 
-Run via `browser_run_code`:
+Agents drive the browser with **playwright-cli** (`npm i -g @playwright/cli@0.1.25`; its own guide is `node_modules/playwright-core/lib/tools/skills/playwright-cli/SKILL.md`). It works through Bash, so every subagent can use it, in the cloud and on the Mac. If the session has Playwright MCP tools instead, the same steps apply with `browser_*` tools.
+
+- One **named session per person**: `playwright-cli -s=<person> open <url>`. Each session has its own cookies and its own passkeys, so two people never share an authenticator.
+- In each new session (and after each `tab-new`), add a passkey authenticator:
+  `playwright-cli -s=<person> run-code --filename=verification/walkthrough/passkey.js`
+- Start a trace in each session at once: `playwright-cli -s=<person> tracing-start`, and stop it at the end of the agent's work with `tracing-stop`. Copy the trace file into `.tmp/{DATE}-browser-walkthrough/traces/`.
+
+With Playwright MCP, run the same authenticator code via `browser_run_code`:
 
 ```js
 async (page) => {
@@ -99,6 +120,8 @@ Write `.tmp/{DATE}-browser-walkthrough/state.json`:
   "invited_username": null,
   "family_setup_url": null,
   "api_access_token": null,
+  "psql": null,
+  "chat_history": null,
   "p0_blocker": null,
   "agents_completed": []
 }
@@ -107,20 +130,26 @@ Write `.tmp/{DATE}-browser-walkthrough/state.json`:
 ### 0.4 Create screenshots directory
 
 ```bash
-mkdir -p .tmp/{DATE}-browser-walkthrough/screenshots
+mkdir -p .tmp/{DATE}-browser-walkthrough/{screenshots,traces,chat}
 ```
+
+### 0.5 Write the database command into state.json
+
+The chat agent and the evidence rules read server state. Find a psql command that reaches the app's database (for example `docker exec pg psql -U famichat -d famichat_test` or `docker compose exec -T db psql -U postgres -d famichat_dev`), test it with `-At -c "select 1"`, and store it in `state.json` as `"psql": "<command>"`.
 
 ---
 
 ## Shared agent preamble
 
-Inject this block at the top of every browser agent's prompt (Agents 1-5).
+Inject this block at the top of every browser agent's prompt (Agents 1-5 and 8).
 
 ```
 ## Browser testing protocol
 
-You have Playwright MCP browser tools. The app runs at http://localhost:9000.
-A CDP virtual authenticator is already configured — passkey ceremonies work automatically.
+You drive the browser with playwright-cli through Bash (or Playwright MCP `browser_*` tools if you have them). The app runs at http://localhost:9000.
+Use one named session per person (`playwright-cli -s=<person> ...`). Wherever a step says "open a new tab" for a different person, open a new named session for that person instead. In each new session or tab, first run
+`playwright-cli -s=<person> run-code --filename=verification/walkthrough/passkey.js` so passkey ceremonies work, then `playwright-cli -s=<person> tracing-start`.
+Read the page with `snapshot` (accessibility tree), not with screenshots. Use screenshots as evidence.
 
 ### For EVERY page you visit
 
@@ -138,17 +167,34 @@ A CDP virtual authenticator is already configured — passkey ceremonies work au
 
 ### Result codes
 
-- **PASS** — behaved as expected
-- **FAIL** — crashed, showed wrong content, or didn't respond
-- **UNEXPECTED** — didn't crash but behavior was surprising or confusing
-- **BLOCKED** — could not test due to earlier failure
+- **PASS** — behaved as the EXPECTED line says, AND you name the check that showed it (see Evidence rules)
+- **FAIL** — differs from an EXPECTED line, crashed, or did not respond, AND it reproduced in a fresh session
+- **UNEXPECTED** — no EXPECTED line covers it, but a family member would find it wrong or confusing. Say so: "no written expectation"
+- **INCONCLUSIVE** — you could not tell: no check was possible, a click or wait timed out, the page was still loading, or a FAIL did not reproduce
+- **BLOCKED** — could not test due to an earlier failure
 
-### On FAIL or UNEXPECTED, IMMEDIATELY capture
+### Evidence rules (these decide what counts)
 
-- `browser_console_messages` (level: "error")
-- `browser_network_requests` (includeStatic: false)
-- `browser_take_screenshot` → `.tmp/{DATE}-browser-walkthrough/screenshots/<descriptive-name>.png`
-- If the docker container logs are accessible: `docker compose logs web --tail=40`
+Agents often report success for work that did not happen, and harness faults often look like app faults. So:
+
+1. **No check, no PASS.** Every PASS row has a `Check:` that ran and that you did not decide by looking: the exact text found by `playwright-cli find` or `snapshot` (quote it), the final URL, an HTTP status, or a database row read with the psql command in state.json. "Looks fine" is INCONCLUSIVE.
+2. **The EXPECTED lines are the oracle.** Do not invent requirements. Behaviour that no EXPECTED line covers is UNEXPECTED, never FAIL.
+3. **State changes are checked in the database** where they can be: an account was created, an invite was used, a message was stored. Put the query and its result in the Check.
+4. **Reproduce before FAIL.** Before you write FAIL, repeat the steps from the start in a NEW session (`playwright-cli -s=<person>-repro open ...`, new authenticator). If it does not happen again, write INCONCLUSIVE with both attempts.
+5. **Suspect the harness first.** A screenshot taken before the page updated, a click on the wrong ref, text typed into the wrong field, or a dead session can all look like bugs. Take a new `snapshot` before you judge. If the session stops reacting to clicks, close it and open a new one.
+6. **0 actions proves nothing.** If a step did nothing visible, check that your action actually ran (snapshot ref still exists, `console`, `requests`) before you judge the app.
+7. **Never edit, delete or retry your way to a PASS.**
+8. **Checks without a browser** (curl, SQL): the exact command and the response (status, content type, first lines of the body) are the evidence; running the command a second time is the reproduction. No screenshot is needed.
+
+### Evidence to keep
+
+- Every run: the trace from `tracing-start`/`tracing-stop` in `.tmp/{DATE}-browser-walkthrough/traces/`.
+- Every PASS: the Check line.
+- Every FAIL, UNEXPECTED and INCONCLUSIVE, at once:
+  - `playwright-cli -s=<person> console error` and `requests`
+  - `playwright-cli -s=<person> screenshot` → `.tmp/{DATE}-browser-walkthrough/screenshots/<descriptive-name>.png`
+  - the exact steps from a fresh start, so a person can repeat it
+  - if the docker container logs are accessible: `docker compose logs web --tail=40`
 
 ### State file
 
@@ -159,7 +205,8 @@ Write back any new state you produce (new URLs, tokens, usernames) when done.
 
 - Do NOT fix bugs. Document only.
 - Do NOT modify source files.
-- Do NOT run mix commands, git operations, or anything that changes the app.
+- Do NOT run mix commands, git operations, or anything that changes the app. Read-only SQL through the psql command in state.json is allowed.
+- Do NOT read the app's source code to decide what is correct. Only the EXPECTED lines and what a family member would expect count.
 - If a passkey ceremony hangs for >10 seconds, capture console messages and move on.
 - If a page crashes (500, "We can't find the internet"), capture everything and continue to next step.
 - Write findings to your output file AS YOU GO — do not hold results in memory.
@@ -275,7 +322,7 @@ Step 3: If no invite mechanism exists on home, try:
 
 ### CUJ 4: Invitee accepts invite (different user context)
 
-Step 4: Open a NEW browser tab (browser_tabs action: "new")
+Step 4: Open a NEW session for the invitee: `playwright-cli -s=parker open about:blank`, then run passkey.js and tracing-start in it
 Step 5: Navigate to the invite URL from Step 2
 - EXPECTED: Invite acceptance page with a username form
 - EXHAUSTIVE: Test every element on the invite page
@@ -291,7 +338,7 @@ Step 8: Complete passkey registration
 - Click the passkey register button
 - EXPECTED: Success → either auto-signed-in or redirected to login
 
-Step 9: If redirected to login, open another new tab and sign in as "parker"
+Step 9: If redirected to login, sign in as "parker" in the parker session
 - Navigate to /en/login, click passkey sign-in
 - EXPECTED: Authenticated → home page
 - EXHAUSTIVE: Test every element on parker's home page
@@ -299,12 +346,95 @@ Step 9: If redirected to login, open another new tab and sign in as "parker"
 
 Step 10: Navigate back to the invite URL (reuse it)
 - EXPECTED: Friendly "already used" or "already have an account" message, NOT a crash
+- Check in the database that only one account joined through this invite
+
+Step 11: Sign out and back in (parker session)
+- Click "Sign out", then open http://localhost:9000/en/
+- EXPECTED: the sign-in page, not parker's home (sign out really ended the session)
+- Sign in again with the passkey (same session, same authenticator) so later agents can use it
 
 ### After completing all steps
 
 Update state.json with:
 - invite_url: "<the URL used>"
 - invited_username: "parker"
+```
+
+---
+
+## Agent 8: Chat (CUJ 11)
+
+**Trigger:** Agent 2 completed (Agent 8 invites its own chat partner, so it does not depend on Agent 2's accounts)
+**Output file:** `.tmp/{DATE}-browser-walkthrough/agent-8-chat.md`
+**State writes:** `chat_history`
+
+### Agent 8 prompt
+
+```
+{SHARED_PREAMBLE}
+
+You are the Chat Agent. Your job is to check, as two family members, that messages sent are received, in order, once, with the right text, by the right person.
+
+Read state.json first. You need admin_username, invited_username and psql.
+
+Write findings to: .tmp/{DATE}-browser-walkthrough/agent-8-chat.md
+
+### How the verdict is made (important)
+
+You do NOT decide whether chat works. You record, with scripts, what you typed and what each screen showed, and the history checker decides from that and the server's message log. Your job is to use the chat like a family would, in many small ways, and to keep the record complete.
+
+Set these once (A = the admin, B = the invited person; use the real usernames from state.json):
+
+  H=.tmp/{DATE}-browser-walkthrough/chat/history.jsonl
+  export PSQL="<psql from state.json>"
+  node verification/walkthrough/history.js "$H" start <admin_username> <invited_username>
+
+Record rules:
+- BEFORE you press Enter on a message, run: node verification/walkthrough/history.js "$H" invoke <op> <A|B> <exact text>
+  op is unique (a1, a2, b1, ...). Every message text in the run must be unique. Type the text with `type` (real key presses), not `fill`, then `press Enter`.
+- To record what a person's page shows, run:
+  playwright-cli -s=<A|B> --raw run-code --filename=verification/walkthrough/read-view.js | node verification/walkthrough/history.js "$H" view <A|B>
+- Never write history lines by hand. Never remove lines.
+
+### CUJ 11: Two people chat
+
+Step 1: Make your own chat partner, so earlier agents' accounts cannot get in the way. In the admin's session (A), create a fresh invite the way Agent 2 did. Open a NEW session `-s=chat-b`, run passkey.js and tracing-start in it, open the invite, and join as "chatpartner" (use another name if taken) with a passkey. B is this new person, and its username goes in `history.js start`.
+Then open the chat page (/en/) in both A and B. The admin's page opens the conversation with the newest family member, which is B.
+- Check before sending anything: send nothing until you have confirmed that A and B see the same conversation (for example the same conversation id in the page, or the same existing messages). If they do not, write BLOCKED with what each page shows.
+- EXPECTED: both pages show the conversation and an empty message list, with the text box ready
+- Record a view of A and of B
+
+Step 2: A sends one short message ("Hello from A <time>"). Wait 3 seconds. Record views of A and B.
+- EXPECTED: B sees it without reloading; it shows as sent by A on both screens
+
+Step 3: B replies. Wait 3 seconds. Record views of A and B.
+- EXPECTED: A sees the reply without reloading, after A's message
+
+Step 4: A sends three messages quickly, one after the other. Wait 3 seconds. Record views.
+- EXPECTED: all three arrive once each, in the order typed, on both screens
+
+Step 5: Vary the messages the way a family would: a long message (over 200 characters), one in Japanese, one with an emoji, one with a line of only spaces (this one must not be sent). Record views after each.
+- EXPECTED: text appears exactly as typed; the blank one sends nothing
+
+Step 6: Reload B's page. Record a view of B.
+- EXPECTED: the same messages, same order, nothing lost or doubled
+
+Step 7: Send one message from each person within one second of each other. Wait 3 seconds. Record views.
+- EXPECTED: both appear once on both screens, in the same order on both
+
+Step 8: End. Wait 10 seconds without doing anything. Then record FINAL views of both and the server log, and run the checker:
+  playwright-cli -s=A --raw run-code --filename=verification/walkthrough/read-view.js | node verification/walkthrough/history.js "$H" view A --final
+  playwright-cli -s=B --raw run-code --filename=verification/walkthrough/read-view.js | node verification/walkthrough/history.js "$H" view B --final
+  node verification/walkthrough/history.js "$H" log
+  node verification/walkthrough/history.js "$H" check
+
+### Result
+
+- The checker output IS the result for CUJ 11. Paste it in full. `RESULT: valid` means PASS (Check: "history checker valid, N submits"). `RESULT: INVALID` means FAIL: list each violation and the step it came from, with a screenshot of both screens.
+- If the checker exits 2 (bad history), the run is INCONCLUSIVE; say why.
+- Separately, record anything a family member would find wrong that the checker cannot see (layout, wrong name shown, wrong time, confusing text) as UNEXPECTED, with screenshots. These do not change the checker result.
+
+Update state.json with chat_history: "<path of $H>".
 ```
 
 ---
@@ -479,7 +609,7 @@ Step 16: Try double-clicking submit buttons quickly
 
 ## Agent 5: Link Basher
 
-**Trigger:** All CUJ agents (1-4) completed
+**Trigger:** All CUJ agents (1-4 and 8) completed
 **Output file:** `.tmp/{DATE}-browser-walkthrough/agent-5-link-basher.md`
 
 ### Agent 5 prompt
@@ -588,6 +718,7 @@ For every endpoint, test these scenarios using curl:
 4. **Wrong method** — send GET to a POST endpoint and vice versa (expect 404 or 405)
 
 For each test, record:
+- The exact curl command (it is the evidence and the way to reproduce)
 - HTTP status code
 - Content-Type header (API routes should return `application/json`, browser routes should return `text/html`)
 - Whether the body contains stack traces, internal file paths, or Elixir module names (security issue if so)
@@ -617,7 +748,7 @@ For each endpoint:
 
 ## Phase 2: Triage (Agent 7)
 
-After ALL agents (1-6) complete, spawn the Triage Agent.
+After ALL agents (1-6 and 8) complete, spawn the Triage Agent.
 
 ### Agent 7 prompt
 
@@ -629,6 +760,7 @@ Read ALL of these files:
 - .tmp/{DATE}-browser-walkthrough/agent-2-invite-flow.md
 - .tmp/{DATE}-browser-walkthrough/agent-3-family-creation.md
 - .tmp/{DATE}-browser-walkthrough/agent-4-locale-errors.md
+- .tmp/{DATE}-browser-walkthrough/agent-8-chat.md (and the checker output in it)
 - .tmp/{DATE}-browser-walkthrough/agent-5-link-basher.md
 - .tmp/{DATE}-browser-walkthrough/agent-6-api-basher.md
 - docs/BACKLOG.md (to check for open duplicates)
@@ -638,7 +770,10 @@ Skip any agent files that don't exist (those agents may have been skipped).
 
 ### Your job
 
-1. Extract every FAIL and UNEXPECTED from the agent reports
+1. Extract every FAIL, UNEXPECTED and INCONCLUSIVE from the agent reports. Apply the evidence rules strictly:
+   - A FAIL without a fresh-session reproduction, steps and a screenshot is INCONCLUSIVE, not a finding.
+   - A PASS without a Check line counts as INCONCLUSIVE in the summary (it shows where the walkthrough proves nothing).
+   - The chat result is the history checker's result. Do not overrule it either way.
 2. For each finding, check if it's already tracked in BACKLOG.md or already done in BACKLOG-ARCHIVE.md (grep for key nouns)
 3. Assign severity to NEW findings:
    - P0-dogfood: Blocks handing the URL to family. Crashes, data loss, auth bypass, can't complete a core CUJ.
@@ -660,7 +795,9 @@ Use this structure:
 - Passed: N
 - Failed: N
 - Unexpected: N
+- Inconclusive: N (including PASS rows with no Check)
 - Blocked: N
+- Chat history checker: valid / INVALID (N violations) / not run
 
 ## New findings (not already in BACKLOG.md)
 
@@ -671,6 +808,10 @@ Use this structure:
 
 - [description] — already tracked in BACKLOG.md as "[existing item]"
 - ...
+
+## Promote to a scripted test
+
+For each confirmed FAIL: the steps, and which scripted layer should catch it (Playwright journey, reliable-send history check, ExUnit test).
 
 ## Needs human judgment
 
@@ -684,6 +825,8 @@ Use this structure:
 
 After triage is complete, invoke `/promote .tmp/{DATE}-browser-walkthrough/triage.md` to update canonical docs.
 
+Then, for each confirmed FAIL that is fixed, add a scripted test (Playwright journey, history-check scenario or ExUnit test) and show that it fails on the code before the fix. The walkthrough found it; the scripted test keeps it fixed. Do not mark the finding done without that test.
+
 If `/promote` is not available, do it manually:
 1. Read `docs/BACKLOG.md`
 2. For each new finding from triage, add it to the appropriate severity section
@@ -694,11 +837,11 @@ If `/promote` is not available, do it manually:
 
 ## Orchestration rules
 
-1. **Spawn agents sequentially for browser work.** Only one agent can use Playwright at a time. The API Basher runs in background (parallel) since it uses curl.
+1. **Spawn agents sequentially for browser work.** One browser agent at a time keeps the app state simple. The API Basher runs in background (parallel) since it uses curl.
 
 2. **Write findings incrementally.** Each agent writes to its own file as it goes. Do not hold results in memory.
 
-3. **Screenshot on failure.** Every FAIL or UNEXPECTED gets a screenshot in `.tmp/{DATE}-browser-walkthrough/screenshots/`. Name: `agent{N}-{descriptive-name}.png`.
+3. **Evidence always.** Every agent keeps a trace of its whole run in `traces/`. Every FAIL, UNEXPECTED or INCONCLUSIVE gets a screenshot in `.tmp/{DATE}-browser-walkthrough/screenshots/` (name: `agent{N}-{descriptive-name}.png`) and steps from a fresh start. Every PASS has a Check line.
 
 4. **Verify state between agents.** After each browser agent completes, read `state.json` and verify the expected state was written before spawning the next agent.
 
@@ -710,7 +853,9 @@ If `/promote` is not available, do it manually:
 
 8. **Context budget.** Each agent should complete within ~40 tool interactions. If an agent exceeds this, it should summarize progress so far and stop. Quality over quantity.
 
-9. **Known Playwright limitation.** Passkey credentials from the virtual authenticator are shared across all tabs — "different users" in different tabs still share the same authenticator. This is acceptable for testing but should be noted if it causes confusion.
+9. **One session per person.** Passkeys live in the authenticator of one page. Use a separate playwright-cli session (`-s=<person>`) for each person and run passkey.js in it, so people never share credentials.
+
+10. **Do not overrule the checkers.** The orchestrator and the triage agent never turn an agent's INCONCLUSIVE into PASS, and never turn a valid history-checker result into FAIL (or the reverse) by reading screenshots.
 
 ## Rules
 

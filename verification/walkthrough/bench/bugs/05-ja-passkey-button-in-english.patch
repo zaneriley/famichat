@@ -1,0 +1,13 @@
+diff --git a/backend/priv/gettext/ja/LC_MESSAGES/default.po b/backend/priv/gettext/ja/LC_MESSAGES/default.po
+index 862186c..a49a5dd 100644
+--- a/backend/priv/gettext/ja/LC_MESSAGES/default.po
++++ b/backend/priv/gettext/ja/LC_MESSAGES/default.po
+@@ -344,7 +344,7 @@ msgstr "%{app_name} にサインイン"
+ #: lib/famichat_web/live/auth/login_live.html.heex:35
+ #, elixir-autogen, elixir-format
+ msgid "Sign in with passkey"
+-msgstr "パスキーでサインイン"
++msgstr ""
+ 
+ #: lib/famichat_web/live/admin/setup_live.html.heex:301
+ #, elixir-autogen, elixir-format
