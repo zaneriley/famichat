@@ -101,8 +101,14 @@ defmodule FamichatWeb.FrontDoorLiveTest do
          %{conn: conn} do
       assert {:ok, %{user: _user, family: _family, passkey_register_token: _}} =
                Onboarding.bootstrap_admin("bootstrap_resume_user", %{
-                 "family_name" => "Bootstrap Resume Family"
+                 "family_name" => "Bootstrap Resume Family",
+                 enrollment_binding: "front-door-browser"
                })
+
+      conn =
+        Plug.Test.init_test_session(conn, %{
+          FamichatWeb.SessionKeys.enrollment_binding() => "front-door-browser"
+        })
 
       {:ok, view, _html} = live(conn, "/en/setup")
 

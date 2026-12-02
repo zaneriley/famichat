@@ -56,6 +56,7 @@ All of this lives in `Famichat.Chat`. There is no new context.
 - The server accepts one commit per epoch. It rejects anything for an old epoch with one error, `stale`.
 - The server checks each commit and KeyPackage with OpenMLS (step S3). The first commit of a conversation carries the GroupInfo of epoch 0.
 - Any member client that sees a gap between the roster and the MLS group closes it with a commit. The server does not push a task.
+- Each roster read and each `stale` answer carries `roster_version` (only goes up) and `group_orphaned`. An orphaned group (no device of it in the roster) can start again with a new first commit.
 
 The words client, conversation log, roster, and gap are defined in [ia-lexicon.md](ia-lexicon.md).
 

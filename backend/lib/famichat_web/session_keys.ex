@@ -24,6 +24,9 @@ defmodule FamichatWeb.SessionKeys do
   @spec invite_token() :: :invite_token
   def invite_token, do: :invite_token
 
+  @spec enrollment_binding() :: :enrollment_binding
+  def enrollment_binding, do: :enrollment_binding
+
   @spec all_keys() :: [
           :access_token
           | :refresh_token
@@ -32,6 +35,7 @@ defmodule FamichatWeb.SessionKeys do
           | :active_family_id
           | :redirect_count
           | :invite_token
+          | :enrollment_binding
         ]
   def all_keys do
     [
@@ -41,7 +45,8 @@ defmodule FamichatWeb.SessionKeys do
       user_locale(),
       active_family_id(),
       redirect_count(),
-      invite_token()
+      invite_token(),
+      enrollment_binding()
     ]
   end
 end

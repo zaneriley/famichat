@@ -26,6 +26,15 @@ defmodule FamichatWeb.AdminLive.SetupLive do
        another or proceed to login.
 
     6. `:already_bootstrapped`: Shown when admin already exists.
+
+    7. `:setup_in_progress`: Shown to a browser that did not start a
+       bootstrap whose passkey step is still open.
+
+  ## Who may resume
+
+  Steps 3 and 4 are resumed (after a reload or reconnect) only for the browser
+  that ran step 2, matched by `FamichatWeb.Plugs.EnrollmentBinding`, or, for
+  step 4, a browser signed in as the admin. Everyone else gets step 6 or 7.
   """
 
   use FamichatWeb, :live_view
@@ -39,9 +48,16 @@ defmodule FamichatWeb.AdminLive.SetupLive do
   alias Famichat.Auth.Onboarding
   alias Famichat.Auth.Passkeys
   alias Famichat.Auth.Identity
+  alias Famichat.Auth.Sessions
+  alias FamichatWeb.Plugs.EnrollmentBinding
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
+    socket =
+      socket
+      |> assign(:enrollment_binding, EnrollmentBinding.from_session(session))
+      |> assign(:signed_in_user_id, signed_in_user_id(session))
+
     cond do
       connected?(socket) ->
         mount_connected(socket)
@@ -65,29 +81,15 @@ defmodule FamichatWeb.AdminLive.SetupLive do
     # branch (count > 1 case).
     case Onboarding.fetch_incomplete_bootstrap() do
       {:ok, user, family} ->
-        # User created but passkey not yet registered — let them retry the ceremony.
-        case Onboarding.reissue_passkey_token(user.id) do
-          {:ok, token} ->
-            {:ok,
-             socket
-             |> setup_socket(:register_passkey)
-             |> assign(:passkey_register_token, token)
-             |> assign(:admin_user_id, user.id)
-             |> assign(:family_id, family.id)
-             |> assign(:username, user.username)}
-
-          {:error, :already_registered} ->
-            # Passkey exists after all — bootstrap is complete.
-            {:ok,
-             socket
-             |> setup_socket(:already_bootstrapped)
-             |> push_navigate(to: locale_path(socket, "/login"))}
-
-          {:error, _reason} ->
-            {:ok,
-             socket
-             |> setup_socket(:already_bootstrapped)
-             |> push_navigate(to: locale_path(socket, "/login"))}
+        # User created but passkey not yet registered. Only the browser that
+        # created the admin may retry the ceremony. Anyone else sees a
+        # static page and never gets a passkey registration token. (Not a
+        # redirect to /login: LocaleRedirection sends /login back here
+        # while bootstrap is incomplete.)
+        if Onboarding.enrollment_bound?(user, socket.assigns.enrollment_binding) do
+          resume_passkey_step(socket, user, family)
+        else
+          {:ok, setup_socket(socket, :setup_in_progress)}
         end
 
       {:error, :not_found} ->
@@ -114,21 +116,68 @@ defmodule FamichatWeb.AdminLive.SetupLive do
        )}
   end
 
-  defp mount_awaiting_invite_or_fresh(socket) do
-    case Onboarding.fetch_admin_awaiting_first_invite() do
-      {:ok, user, family} ->
+  defp resume_passkey_step(socket, user, family) do
+    case Onboarding.reissue_passkey_token(user.id) do
+      {:ok, token} ->
         {:ok,
          socket
-         |> setup_socket(:issue_invite)
+         |> setup_socket(:register_passkey)
+         |> assign(:passkey_register_token, token)
          |> assign(:admin_user_id, user.id)
          |> assign(:family_id, family.id)
          |> assign(:username, user.username)}
+
+      {:error, _reason} ->
+        # :already_registered means the passkey exists after all, so
+        # bootstrap is complete. Other errors also end at /login.
+        {:ok, redirect_away(socket)}
+    end
+  end
+
+  defp redirect_away(socket) do
+    socket
+    |> setup_socket(:already_bootstrapped)
+    |> push_navigate(to: locale_path(socket, "/login"))
+  end
+
+  defp mount_awaiting_invite_or_fresh(socket) do
+    case Onboarding.fetch_admin_awaiting_first_invite() do
+      {:ok, user, family} ->
+        if may_act_as_admin?(socket, user) do
+          resume_issue_invite_step(socket, user, family)
+        else
+          # A stranger must not mint invites into the admin's family.
+          {:ok, redirect_away(socket)}
+        end
 
       {:error, :not_found} ->
         # Neither incomplete bootstrap nor awaiting invite. Determine whether
         # this is a fresh install (count == 0) or a fully-bootstrapped instance.
         mount_fresh_or_bootstrapped(socket)
     end
+  end
+
+  # The admin is the browser that ran bootstrap (same enrollment binding) or
+  # a browser signed in as the admin.
+  defp may_act_as_admin?(socket, user) do
+    socket.assigns.signed_in_user_id == user.id or
+      Onboarding.enrollment_bound?(user, socket.assigns.enrollment_binding)
+  end
+
+  defp signed_in_user_id(session) do
+    case Sessions.verify_access_token(session["access_token"]) do
+      {:ok, %{user_id: user_id}} -> user_id
+      _ -> nil
+    end
+  end
+
+  defp resume_issue_invite_step(socket, user, family) do
+    {:ok,
+     socket
+     |> setup_socket(:issue_invite)
+     |> assign(:admin_user_id, user.id)
+     |> assign(:family_id, family.id)
+     |> assign(:username, user.username)}
   end
 
   defp mount_fresh_or_bootstrapped(socket) do
@@ -171,7 +220,8 @@ defmodule FamichatWeb.AdminLive.SetupLive do
       if family_name == "", do: "My Family", else: family_name
 
     case Onboarding.bootstrap_admin(username, %{
-           "family_name" => family_name_or_default
+           "family_name" => family_name_or_default,
+           enrollment_binding: socket.assigns.enrollment_binding
          }) do
       {:ok, %{user: user, family: family, passkey_register_token: token}} ->
         {:noreply,
@@ -209,7 +259,15 @@ defmodule FamichatWeb.AdminLive.SetupLive do
 
   @impl true
   def handle_event("register-success", _params, socket) do
-    {:noreply, assign(socket, :step, :issue_invite)}
+    # The client sends this event, so check that the passkey really exists
+    # before the invite step is shown.
+    admin_user_id = socket.assigns.admin_user_id
+
+    if is_binary(admin_user_id) and Passkeys.has_active_passkey?(admin_user_id) do
+      {:noreply, assign(socket, :step, :issue_invite)}
+    else
+      {:noreply, assign(socket, :error, :unexpected)}
+    end
   end
 
   # Recoverable errors — re-issue the passkey token so the button works on the

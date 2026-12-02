@@ -13,6 +13,9 @@ defmodule FamichatWeb.API.ConversationLogController do
   GET /api/v1/conversations/:id/roster
 
   `security_epoch` is `null` while the conversation has no MLS group.
+  `roster_version` only goes up. `group_orphaned` is true when no device of
+  the MLS group is in the roster: a roster device may then start the group
+  again with a new first commit.
   """
   def roster(
         %{assigns: %{current_user_id: user_id}} = conn,
