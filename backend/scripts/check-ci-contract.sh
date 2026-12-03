@@ -128,10 +128,12 @@ require_absent "${wasm_cargo}" '[profile.release]' 'mls_wasm Cargo.toml still ca
 require_match "${dockerfile}" 'default-toolchain 1.100.1' 'Dockerfile does not install the pinned Rust toolchain'
 require_match "${dockerfile}" 'rustup target add wasm32-unknown-unknown' 'Dockerfile does not install the wasm target'
 require_match "${dockerfile}" 'cargo-deny' 'Dockerfile does not install cargo-deny'
+require_match "${dockerfile}" 'cargo-machete' 'Dockerfile does not install cargo-machete'
 
 require_match "${lint_workflow}" 'toolchain: 1.100.1' 'lint workflow does not pin Rust to 1.100.1'
 require_match "${lint_workflow}" 'targets: wasm32-unknown-unknown' 'lint workflow does not install the wasm target'
 require_match "${lint_workflow}" 'cargo-deny' 'lint workflow does not install cargo-deny'
+require_match "${lint_workflow}" 'cargo-machete' 'lint workflow does not install cargo-machete'
 require_match "${lint_workflow}" 'run: ./run ci:lint' 'lint workflow does not run the canonical ci:lint command'
 
 require_match "${test_workflow}" 'toolchain: 1.100.1' 'test workflow does not pin Rust to 1.100.1'
