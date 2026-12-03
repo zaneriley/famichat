@@ -18,6 +18,7 @@ required_gates=(
   "rust:lint:workspace"
   "rust:clippy:ratchet"
   "rust:decide:purity"
+  "rust:deny"
 )
 
 ci_lint_body="$(awk '

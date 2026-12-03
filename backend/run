@@ -2862,6 +2862,7 @@ function ci:tooling-test {
     bash test/tooling/rust_workspace_lints_test.sh
     bash test/tooling/rust_clippy_ratchet_test.sh
     bash test/tooling/rust_decide_purity_test.sh
+    bash test/tooling/rust_deny_rules_test.sh
 }
 
 function outbox:wasm:build {
