@@ -98,15 +98,23 @@ Avoid in active docs/code (the full machine-read list is "Retired Terms" in `ia-
 
 ## Automated Drift Check
 
-### Naming drift (grep-based)
+### Naming drift (retired names)
 
 Run:
 
 ```bash
-cd backend && ./run docs:boundary-check
+cd backend && ./run lint:lexicon
 ```
 
-This check is also wired into `./run ci:lint` and `./run lint:all`.
+`./run docs:boundary-check` is an alias. The check is a blocking step of `./run ci:lint` and part of `./run lint:all`.
+
+It reads the "Retired Terms" table in `ia-lexicon.md` each time it runs, so a new row there is checked at once. It scans three scopes:
+
+1. `code`: `backend/lib`, `backend/test`, `backend/config`, `backend/priv/repo` (not migrations, which are history), `backend/assets/js` and `assets/tests`, the Rust crates under `backend/infra`, and `.github/workflows`.
+2. `docs`: `docs/**/*.md`, except this file, `ia-lexicon.md`, `BACKLOG-ARCHIVE.md`, and ADRs 001 to 014 (dated records). New ADRs are checked.
+3. `ui`: gettext strings, in `priv/gettext/**/*.po` and in `gettext()` calls.
+
+Old uses are listed in `backend/lint-baseline/lexicon-<scope>.txt` and counted down (`backend/scripts/lint/ratchet.sh`): a new use fails, and a fixed use fails until its line is deleted from the baseline. For a real exception, put `lexicon:allow <term> <reason>` on the same line. The matching rules are in `backend/scripts/lint/lexicon_check.py`.
 
 ### Compile-time boundary enforcement
 
@@ -117,23 +125,6 @@ cd backend && ./run cmd mix compile
 ```
 
 The `boundary` hex package (`:boundary` compiler, `mix.exs` line 83) validates all `use Boundary` annotations at compile time. It checks that every cross-module call respects declared `deps` and `exports`. Violations appear as compiler warnings. The `:boundary` compiler is active for all non-test builds (`compilers/1` in `mix.exs` line 38).
-
-Current check scope (active docs):
-1. `docs/SPEC.md`
-2. `docs/ia-lexicon.md`
-3. `docs/ia-boundary-guardrails.md`
-4. `docs/NOW.md`
-5. `docs/BACKLOG.md`
-6. `docs/brand-positioning.md`
-7. `docs/DECISIONS.md`
-
-Note (2026-11-29): the `docs:boundary-check` script in `backend/run` is out of date. It must be updated to match this document and the lexicon:
-
-1. It still lists `docs/E2EE_INTEGRATION.md` (removed) and ADR 012 (superseded by [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)).
-2. It does not scan `docs/ia-lexicon.md`, `docs/ia-boundary-guardrails.md`, or `docs/BACKLOG.md`, although this list says so.
-3. Its rule for `key package inventory policy` tells the writer to use "client inventory policy wording". That term is retired.
-4. Its rules for `CookieOrBearerAuth`, `CryptoService`, `WorkerSupervisor`, and `boot token` point to names from the dropped Svelte plan.
-5. Its rule for `MLSStateStore` points to `ConversationSecurityStateStore`, which belongs to the deleted server-side MLS path.
 
 ## Terms With a Limited Scope
 
@@ -146,5 +137,5 @@ Note (2026-11-29): the `docs:boundary-check` script in `backend/run` is out of d
 
 Any new naming proposal that affects security/state/policy boundaries must:
 1. update `docs/ia-lexicon.md` first,
-2. pass `docs:boundary-check`,
+2. pass `./run lint:lexicon`,
 3. then update implementation docs/code.
