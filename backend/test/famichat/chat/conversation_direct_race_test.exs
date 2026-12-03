@@ -7,6 +7,7 @@ defmodule Famichat.Chat.ConversationDirectRaceTest do
   alias Famichat.ChatFixtures
   alias Famichat.Repo
 
+  @tag req: "CNV-01"
   test "concurrent direct conversation creation results in a single record" do
     family = ChatFixtures.family_fixture()
     user1 = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})

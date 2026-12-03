@@ -9,6 +9,7 @@ defmodule Famichat.Chat.SelfTest do
   alias Famichat.Repo
 
   describe "get_or_create/1" do
+    @tag req: "CNV-04"
     test "creates a self conversation with one participant when missing" do
       family = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family.id})
@@ -28,6 +29,7 @@ defmodule Famichat.Chat.SelfTest do
       assert participant_ids == [user.id]
     end
 
+    @tag req: "CNV-04"
     test "returns existing self conversation without creating duplicates" do
       family = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family.id})

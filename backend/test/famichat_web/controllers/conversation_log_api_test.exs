@@ -277,6 +277,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       assert Repo.aggregate(Message, :count) == 0
     end
 
+    @tag req: "SEC-04"
     test "bytes over the size limit are refused with 413",
          %{path: path, alice: alice} do
       limit = ConversationLog.max_bytes(:application)

@@ -247,6 +247,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                append_commit(conversation.id, alice, add: [bob.device_id])
     end
 
+    @tag req: "MEM-09"
     test "the members of the server's group are the members of the clients' group",
          %{conversation: conversation, alice: alice, bob: bob} do
       {:ok, _, :appended} =
@@ -354,6 +355,7 @@ defmodule Famichat.Chat.ConversationLogTest do
   end
 
   describe "a repeated send makes no second row" do
+    @tag req: "MSG-02"
     test "a repeated message returns the stored row",
          %{conversation: conversation, alice: alice} do
       {:ok, _, :appended} = append_commit(conversation.id, alice)
@@ -390,6 +392,7 @@ defmodule Famichat.Chat.ConversationLogTest do
       assert length(log(conversation)) == 1
     end
 
+    @tag req: ["MSG-02", "DEV-04"]
     test "two devices may use the same client message id",
          %{conversation: conversation, alice: alice, bob: bob} do
       {:ok, _, :appended} = append_commit(conversation.id, alice)
@@ -613,6 +616,7 @@ defmodule Famichat.Chat.ConversationLogTest do
                )
     end
 
+    @tag req: "DEV-03"
     test "a device reads its Welcomes from a position in the log",
          %{conversation: conversation, alice: alice, bob: bob} do
       {:ok, first, :appended} =

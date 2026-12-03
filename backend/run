@@ -252,6 +252,12 @@ function elixir:lint {
   _dc web bash scripts/lint/credo.sh
 }
 
+function requirements:check {
+  # Fail when a built requirement in docs/requirements.yml has no tagged test,
+  # or a test names an id that is not in the register.
+  mix famichat.requirements
+}
+
 function elixir:format {
   # Run the mix formatter
   mix format
@@ -3280,6 +3286,7 @@ function ci:lint {
     shell:lint
     lint:dockerfile "${@}"
     lint:lexicon
+    requirements:check
     lint:session-keys
     lint:phx-hooks
     elixir:compile:check

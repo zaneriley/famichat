@@ -87,6 +87,7 @@ defmodule FamichatWeb.MessagingGapContractTest do
     assert bodies == [first, second]
   end
 
+  @tag req: ["MSG-04", "DEV-04"]
   test "reconnected device catches offline gap via read API and keeps receiving live",
        %{
          sender_conn: sender_conn,
