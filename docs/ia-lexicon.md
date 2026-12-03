@@ -157,14 +157,7 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 
 ## Policy Terms
 
-> **Note (2026-12-03):** `ConversationSecurityPolicy`, `encryption_flag`, `key_id`, `version_tag` and the `security_state` channel event belong to the deleted server-side MLS path. They are retired and are removed in the subtraction review. Do not build on them.
-
-1. `conversation security policy`
-   - Chat-domain policy that decides whether a conversation requires encrypted message handling and fail-closed behavior.
-2. `conversation security requirement`
-   - The policy decision outcome for a conversation context (`required` or `not_required`).
-3. Requirement-decision policy module: `Famichat.Chat.ConversationSecurityPolicy`.
-4. Compatibility note: legacy API wording like `requires_encryption?/1` can remain for compatibility, but docs should describe this as conversation security policy behavior.
+Retired on 2026-12-03. `ConversationSecurityPolicy`, "conversation security policy" and "conversation security requirement" belonged to the deleted server-side MLS path. Under ADR 013 every conversation is encrypted by the client core, so the server makes no encryption decision. See "Retired Terms".
 
 ---
 
@@ -192,7 +185,8 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `hide_conversation`, `unhide_conversation`, `hidden_by_users`, `ConversationVisibilityService`, `soft delete` | `archive`, `unarchive` | code, docs, ui |
 | `content event` | `message event` | code, docs |
 | `message_type` | `message event` kind (client core) | code |
-| `delete for everyone`, `redact` | `unsend` | code, docs, ui |
+| `delete for everyone` | `unsend` | code, docs, ui |
+| `redact` (as a message action; log and telemetry scrubbing keeps the word) | `unsend` | docs, ui |
 | `delete for me` | `hide` | code, docs, ui |
 | `purge` | `erase` | code, docs |
 | `read cursor`, `last_acked_seq`, `user_read_cursors` | `read position`, `read_seq` | code, docs |
@@ -207,11 +201,13 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `Famichat.Crypto.MLS`, `mls_nif` | nothing: deleted | code, docs |
 | `session snapshot` | nothing | code, docs |
 | `channel_bootstrap_token` | `channel_token` | code, docs |
+| `ConversationEncryptionPolicy`, `ConversationTypePolicy`, `conversation security policy`, `message security state`, `encryption policy` | nothing: the server makes no encryption decision; the client core encrypts every message | code, docs |
+| `CookieOrBearerAuth`, `CryptoService`, `WorkerSupervisor`, `boot token` | nothing: dropped Svelte plan | code, docs |
 | `boot context`, `FamichatWeb.BootContext`, `SPA shell page`, `SpaController`, `SpaCSPHeader`, `ApiAuth` | nothing: dropped Svelte plan | code, docs |
 | `FamichatWeb.SystemChannel`, `session_terminated` | nothing: dropped Svelte plan | code, docs |
 | `ConversationCrypto`, `CryptoWorkerManager`, `MlsWorkerApi` | the client core (`famichat_mls_core`) | code, docs |
 | `famichat_mls_keystore`, `famichat_messages` | the client core store | code, docs |
-| `KeyPackage`, `Welcome`, `commit`, `epoch`, `credential`, `roster`, `gap` | plain words for people; MLS words never reach the interface | ui |
+| `KeyPackage`, `epoch`, `MLS` | plain words for people; MLS words never reach the interface (the rule also covers Welcome, commit, credential, roster and gap in their MLS sense; they are common English words, so the check does not scan for them) | ui |
 
 ---
 

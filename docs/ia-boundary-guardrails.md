@@ -11,14 +11,14 @@ Keep naming and ownership boundaries stable so implementation work does not drif
 
 1. `conversation`, `message`, `family` remain locked core entities.
 2. Durable messaging crypto state term: `conversation security state`. Under ADR 013 it lives only on devices.
-3. Chat-domain policy term: `conversation security policy`.
+3. `conversation security policy` is retired (2026-12-03): the server makes no encryption decision.
 4. MLS words are used as they are: `KeyPackage`, `Welcome`, `commit`, `epoch`, `credential`.
 5. Four words of our own: `client` (the MLS member on one device), `conversation log`, `roster`, `gap`.
 6. `client inventory` is retired.
 
 ## Ownership Boundary
 
-1. `Famichat.Chat` owns conversations, messages, policy decisions, and the MLS delivery service: KeyPackages, the conversation log, and the roster. There is no new context for MLS work.
+1. `Famichat.Chat` owns conversations, messages, and the MLS delivery service: KeyPackages, the conversation log, and the roster. There is no new context for MLS work.
 2. The server holds no MLS private state. The client core on each device (`famichat_mls_core`, today `backend/infra/mls_wasm`) owns all private keys and all MLS group state. The server cannot read or overwrite it.
 3. MLS nouns are allowed in Chat-owned module, table, and field names (for example `key_packages`, `security_epoch`).
 
@@ -83,12 +83,11 @@ docs/requirements.yml    docs/ia-lexicon.md    docs/api/openapi.json
 ## Naming Guardrails
 
 Use:
-1. `Famichat.Chat.ConversationSecurityPolicy`
-2. `KeyPackage` / `key_packages`, `Welcome`, `commit`, `epoch`, `credential` (MLS meaning) in Chat code names
-3. `client`, `conversation log`, `roster`, `gap`
-4. `channel_token` as the canonical term for WebSocket auth tokens
+1. `KeyPackage` / `key_packages`, `Welcome`, `commit`, `epoch`, `credential` (MLS meaning) in Chat code names
+2. `client`, `conversation log`, `roster`, `gap`
+3. `channel_token` as the canonical term for WebSocket auth tokens
 
-Avoid in active docs/code:
+Avoid in active docs/code (the full machine-read list is "Retired Terms" in `ia-lexicon.md`):
 1. `ConversationEncryptionPolicy`
 2. `ConversationTypePolicy` for security-only behavior
 3. `message security state` for durable conversation state naming
