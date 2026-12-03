@@ -106,7 +106,20 @@ Each rule gets a proof, like every other requirement in the register. This work 
 - **Backup test:** restore a backup and check that the mailbox is empty.
 - **Rust checks (Kani, proptest)** for device-to-device transfer and rejoin in the client core.
 
+## Cipher suite (decided 2026-12-03)
+
+Z chose the hybrid post-quantum suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (OpenMLS feature `draft-ietf-mls-pq-ciphersuites`). The key exchange is post-quantum. Signatures stay Ed25519; ML-DSA comes later. Source: `/mnt/project-files/literature/2026-12-03-post-quantum-messaging/brief.md`.
+
+The mailbox rule and post-quantum encryption work together. Neither is enough alone: the suite protects ciphertext someone already copied, and the mailbox leaves little to copy, including metadata no suite hides.
+
+Work this adds (register ids SEC-01..05):
+
+- SEC-01 one source for the suite (today 7 constants), exported by the Rust core and read by Elixir through the validator.
+- SEC-02 a path to move a conversation to a new MLS group (suite change at RFC time, ML-DSA later, a broken algorithm).
+- SEC-03 the reverse proxy offers X25519MLKEM768 TLS.
+- SEC-04 size limits written per suite, with a test for each suite.
+- SEC-05 core tests run for every allowed suite in CI; the server records the suite per conversation and per KeyPackage.
+
 ## Open
 
-- **Cipher suite and quantum safety.** The review is done (`/mnt/project-files/literature/2026-12-03-post-quantum-messaging/brief.md`) and waits for Z's OK. It recommends the hybrid suite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 before any real family data, and defers ML-DSA signatures. Its points for this posture: (1) the suite must have one source in code, not seven; (2) the hybrid suite fits the current size caps, and ML-DSA would not; (3) plan a way to move a conversation to a new MLS group, because the suite's code point changes when the RFC is final; (4) the reverse proxy must offer post-quantum TLS (X25519MLKEM768). The mailbox rule and post-quantum encryption are complementary. Neither is enough alone.
 - **Encrypted backup.** Needs its own decision (key source: passkey, recovery phrase, or family members).
