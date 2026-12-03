@@ -94,9 +94,11 @@ defmodule Famichat.DataRetentionTest do
         "tables" => %{"users" => %{"class" => "account", "all" => ["id"]}}
       }
 
-      assert [problem] =
-               problems(inv, [{"users", "id"}, {"users", "last_seen_at"}])
+      # lexicon:allow last_seen a column ADR 014 forbids, used as the control
+      columns = [{"users", "id"}, {"users", "last_seen_at"}]
+      assert [problem] = problems(inv, columns)
 
+      # lexicon:allow last_seen a column ADR 014 forbids, used as the control
       assert problem =~ "users.last_seen_at has no retention class"
     end
 

@@ -41,6 +41,7 @@ backend/lib/famichat/chat/conversation.ex|participant
 backend/lib/famichat/chat/conversation.ex|soft delete
 backend/lib/famichat/chat/conversation_access.ex|participant
 backend/lib/famichat/chat/conversation_participant.ex|ConversationParticipant
+backend/lib/famichat/chat/conversation_participant.ex|conversation_users
 backend/lib/famichat/chat/conversation_participant.ex|last seen
 backend/lib/famichat/chat/conversation_participant.ex|participant
 backend/lib/famichat/chat/conversation_queries.ex|ConversationParticipant

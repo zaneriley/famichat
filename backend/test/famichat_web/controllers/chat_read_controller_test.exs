@@ -413,12 +413,9 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
 
     assert unread_count(authed_conn, conversation.id) == 2
 
-    :ok =
-      Famichat.Chat.advance_read_cursor(
-        user.id,
-        conversation.id,
-        second.message_seq
-      )
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    advance = &Famichat.Chat.advance_read_cursor/3
+    :ok = advance.(user.id, conversation.id, second.message_seq)
 
     assert unread_count(authed_conn, conversation.id) == 0
   end
@@ -437,13 +434,11 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
         content: "second"
       })
 
-    :ok =
-      Famichat.Chat.advance_read_cursor(
-        user.id,
-        conversation.id,
-        second.message_seq
-      )
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    advance = &Famichat.Chat.advance_read_cursor/3
+    :ok = advance.(user.id, conversation.id, second.message_seq)
 
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
     :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1)
     assert unread_count(authed_conn, conversation.id) == 0
   end
@@ -458,6 +453,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     user: user,
     conversation: conversation
   } do
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
     :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1)
 
     {:ok, _mine} =

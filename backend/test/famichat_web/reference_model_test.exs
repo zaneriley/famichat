@@ -99,6 +99,7 @@ defmodule FamichatWeb.ReferenceModelTest do
   defp step(world, model, {:start, a, b}) do
     {status, body} =
       api(world, a, :post, ~p"/api/v1/conversations", %{
+        # lexicon:allow participant the request field name today; renamed in PR 1
         "participant_id" => person(world, b).id
       })
 
