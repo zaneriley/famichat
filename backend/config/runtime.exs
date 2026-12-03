@@ -289,7 +289,4 @@ vault_key =
       """
   end
 
-config :famichat, Famichat.Vault,
-  ciphers: [
-    default: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: vault_key}
-  ]
+config :famichat, Famichat.Vault, key: vault_key

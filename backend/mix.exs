@@ -36,7 +36,7 @@ defmodule Famichat.MixProject do
   def application do
     [
       mod: {Famichat.Application, []},
-      extra_applications: [:logger, :runtime_tools, :cloak]
+      extra_applications: [:logger, :runtime_tools, :crypto]
     ]
   end
 
@@ -84,7 +84,6 @@ defmodule Famichat.MixProject do
       {:yamerl, "~> 0.10.0"},
       {:uuid, "~> 1.1.8"},
       {:telemetry_test, "~> 0.1.2", only: :test},
-      {:cloak_ecto, "~> 1.3"},
       {:wax_, "~> 0.7"},
       {:boundary, "~> 0.12", runtime: false}
     ]
