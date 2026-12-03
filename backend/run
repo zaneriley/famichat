@@ -139,70 +139,35 @@ function docs {
   echo "View EPUB docs at 'doc/Famichat.epub'"
 }
 
-function docs:boundary-check {
-  # Check IA/DDD naming boundary drift in active docs.
-  if ! command -v rg >/dev/null 2>&1; then
-    echo "ripgrep (rg) not found, skipping docs:boundary-check" >&2
-    return 0
-  fi
+function lint:lexicon {
+  # Fail on retired names from the "Retired Terms" table in
+  # docs/ia-lexicon.md, in code, docs and interface text (gettext strings).
+  # Old uses are counted down in lint-baseline/lexicon-<scope>.txt; see
+  # scripts/lint/lexicon_check.py and scripts/lint/ratchet.sh.
+  # RATCHET_UPDATE=1 rewrites the baselines (only to delete fixed lines).
+  local scope keys status=0
 
-  local project_root
-  project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-  local -a docs_files=(
-    "${project_root}/docs/SPEC.md"
-    "${project_root}/docs/NOW.md"
-    "${project_root}/docs/E2EE_INTEGRATION.md"
-    "${project_root}/docs/decisions/012-spa-wasm-client-architecture.md"
-    "${project_root}/docs/brand-positioning.md"
-    "${project_root}/docs/DECISIONS.md"
-  )
-
-  local -a patterns=(
-    "\\bConversationEncryptionPolicy\\b"
-    "\\bConversationTypePolicy\\b"
-    "\\bmessage security state\\b"
-    "\\bencryption policy\\b"
-    "\\bCookieOrBearerAuth\\b"
-    "\\bCryptoService\\b"
-    "\\bWorkerSupervisor\\b"
-    "\\bboot[_ ]token\\b"
-    "\\bchannel_bootstrap_token\\b"
-  )
-
-  local -a suggestions=(
-    "Use Famichat.Chat.ConversationSecurityPolicy."
-    "Use ConversationTypePolicy only for broader conversation-type concerns, not security-only policy."
-    "Use conversation security state for durable conversation-scoped security state."
-    "Use conversation security policy for chat-domain policy wording."
-    "Use ApiAuth — names the capability, not the mechanism."
-    "Use ConversationCrypto (domain interface) or MlsWorkerApi (protocol interface)."
-    "Use CryptoWorkerManager — avoids OTP Supervisor collision."
-    "Use boot context — sessionStorage.__boot_token superseded by cookie-based auth."
-    "Use channel_token — canonical term; endpoint is POST /api/v1/auth/channel_tokens."
-  )
-
-  local violations=0
-  local i
-  for i in "${!patterns[@]}"; do
-    local matches
-    matches="$(rg -n -H -i --pcre2 "${patterns[$i]}" "${docs_files[@]}" || true)"
-
-    if [[ -n "${matches}" ]]; then
-      violations=$((violations + 1))
-      echo "Boundary drift rule hit: ${patterns[$i]}" >&2
-      echo "${matches}" >&2
-      echo "Suggestion: ${suggestions[$i]}" >&2
-      echo "" >&2
+  for scope in code docs ui; do
+    if ! keys="$(python3 -I scripts/lint/lexicon_check.py --scope "${scope}" \
+      --baseline "lint-baseline/lexicon-${scope}.txt")"; then
+      echo "lint:lexicon: the ${scope} scan did not run (see above)" >&2
+      status=1
+      continue
+    fi
+    if ! printf '%s\n' "${keys}" | bash scripts/lint/ratchet.sh "lexicon-${scope}"; then
+      status=1
     fi
   done
 
-  if [[ "${violations}" -gt 0 ]]; then
-    echo "Docs IA/DDD boundary check failed (${violations} rule group(s))." >&2
-    return 1
+  if [[ "${status}" -ne 0 ]]; then
+    echo "lint:lexicon failed: use the name in the \"Use instead\" column of docs/ia-lexicon.md, or add 'lexicon:allow <term> <reason>' on the line for a real exception." >&2
   fi
+  return "${status}"
+}
 
-  echo "Docs IA/DDD boundary check passed ✅"
+function docs:boundary-check {
+  # Alias of lint:lexicon (the naming check used to cover a few docs only).
+  lint:lexicon "${@}"
 }
 
 function lint:session-keys {
@@ -2831,6 +2796,9 @@ function ci:tooling-test {
     bash test/tooling/rust_required_checks_test.sh
     # Prove that ci:lint fails when Credo, Biome or stylelint fails.
     bash test/tooling/lint_gates_blocking_test.sh
+    # Prove that the naming check catches retired names and fails loudly on a
+    # broken lexicon table.
+    bash test/tooling/lexicon_check_test.sh
 }
 
 function outbox:wasm:build {
@@ -3238,7 +3206,7 @@ function ci:lint {
     ci:tooling-test
     shell:lint
     lint:dockerfile "${@}"
-    docs:boundary-check
+    lint:lexicon
     lint:session-keys
     lint:phx-hooks
     elixir:compile:check
@@ -3306,7 +3274,7 @@ function ci:run-all {
 # -----------------------------------------------------------------------------
 
 function lint:all {
-    docs:boundary-check
+    lint:lexicon
     elixir:lint
     rust:lint
     js:lint
