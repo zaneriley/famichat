@@ -1,0 +1,15 @@
+# The server never holds a private key or the private state of a group
+# (ADR 013). famichat_mls_validator runs on the server (through
+# famichat_mls_validator_nif), so it may use only the public state of a
+# group (OpenMLS PublicGroup). These types hold keys or private group state.
+#
+# tests/check.rs plays the clients, so it allows these types with a reason.
+# clippy reads this file for this crate only.
+
+disallowed-types = [
+  { path = "openmls::group::MlsGroup", reason = "private group state; the server uses PublicGroup (ADR 013)" },
+  { path = "openmls::group::StagedWelcome", reason = "joins a group with private keys; the server is never a member (ADR 013)" },
+  { path = "openmls::key_packages::KeyPackageBundle", reason = "holds the private keys of a KeyPackage (ADR 013)" },
+  { path = "openmls_basic_credential::SignatureKeyPair", reason = "a signature private key; the server never holds one (ADR 013)" },
+  { path = "openmls_rust_crypto::OpenMlsRustCrypto", reason = "the provider of a client, with its key store; the server uses RustCrypto" },
+]

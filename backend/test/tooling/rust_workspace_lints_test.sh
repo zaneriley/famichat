@@ -3,6 +3,8 @@
 # Proves that the workspace lint table holds:
 #   - `./run rust:lint` fails on a planted file that breaks each lint of
 #     [workspace.lints], and passes once the file is gone;
+#   - `./run rust:lint` fails when the server crate famichat_mls_validator
+#     names a client type that holds keys (infra/mls_validator/clippy.toml);
 #   - `./run rust:lint:workspace` fails when a crate does not take the
 #     workspace lints.
 
@@ -25,6 +27,13 @@ for lint in clippy::exit clippy::allow_attributes_without_reason clippy::string_
 done
 unplant "${planted}"
 expect_pass "rust:lint passes once the planted file is gone" ./run rust:lint
+
+# infra/mls_validator/clippy.toml: the server crate holds no private MLS state.
+plant "test/fixtures/rust_lint_violations/server_private_state.rs" "${planted}"
+expect_fail "rust:lint fails when the server crate names a client type with keys" ./run rust:lint
+expect_output "disallowed type \`openmls::group::MlsGroup\`"
+expect_output "disallowed type \`openmls_rust_crypto::OpenMlsRustCrypto\`"
+unplant "${planted}"
 
 expect_pass "rust:lint:workspace passes on the workspace" ./run rust:lint:workspace
 
