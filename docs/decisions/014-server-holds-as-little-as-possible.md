@@ -108,5 +108,5 @@ Each rule gets a proof, like every other requirement in the register. This work 
 
 ## Open
 
-- **Cipher suite and quantum safety.** Suite `0x0001` is under review in a separate literature review on recent cryptography work and post-quantum options. This ADR does not choose a suite. Its rules hold for any suite. A post-quantum suite lowers the harvest-now risk but does not remove the metadata risk, so the mailbox rule stays.
+- **Cipher suite and quantum safety.** The review is done (`/mnt/project-files/literature/2026-12-03-post-quantum-messaging/brief.md`) and waits for Z's OK. It recommends the hybrid suite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 before any real family data, and defers ML-DSA signatures. Its points for this posture: (1) the suite must have one source in code, not seven; (2) the hybrid suite fits the current size caps, and ML-DSA would not; (3) plan a way to move a conversation to a new MLS group, because the suite's code point changes when the RFC is final; (4) the reverse proxy must offer post-quantum TLS (X25519MLKEM768). The mailbox rule and post-quantum encryption are complementary. Neither is enough alone.
 - **Encrypted backup.** Needs its own decision (key source: passkey, recovery phrase, or family members).
