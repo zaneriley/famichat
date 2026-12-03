@@ -315,7 +315,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - Persistent local storage in the browser is structurally required: the client core must keep its keys and MLS state between visits
 - Version 1 does **not** encrypt the browser store. Encryption returns later with a key derived from a passkey (deferred in ADR 013)
 - Version 1 has no recovery phrase and gives a new device no earlier history. Both are deferred in ADR 013
-- Log retention on the server is deferred in ADR 013
+- Server retention is decided in [ADR 014](decisions/014-server-holds-as-little-as-possible.md): the server is a mailbox. It deletes each log entry when every member device has it, and at a cap
 - The store layout belongs to the client core (`famichat_mls_core`) and is decided in phase 1. The Dexie.js and Svelte details from the old plan no longer apply
 
 ### Current Architecture vs Security Goal
