@@ -2,10 +2,16 @@
 //! the random runs of `core_gate` do not reach often enough.
 
 #[path = "support/model_server.rs"]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared test support; this test uses only a part of it"
+)]
 mod model_server;
 #[path = "support/net.rs"]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared test support; this test uses only a part of it"
+)]
 mod net;
 #[path = "support/sim/mod.rs"]
 mod sim;

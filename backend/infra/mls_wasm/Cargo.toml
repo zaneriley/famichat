@@ -1,8 +1,8 @@
 [package]
 name = "mls_wasm"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.94"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "Famichat OpenMLS → WASM spike (not production code)"
 
@@ -39,5 +39,5 @@ rand_chacha = "0.10.0"
 ed25519-dalek = "3.0.0"
 sha2 = "0.11.2"
 
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+[lints]
+workspace = true

@@ -7,7 +7,8 @@
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
-    clippy::panic
+    clippy::panic,
+    reason = "assertions for tests and proofs; a failed rule must panic"
 )]
 
 use super::*;

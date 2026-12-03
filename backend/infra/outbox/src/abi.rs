@@ -7,6 +7,11 @@
 //! Output: `{"state": State, "effects": [Effect], "stored": [Entry]}`
 //!         or `{"error": "..."}` when the input is not valid.
 
+#![allow(
+    unsafe_code,
+    reason = "the WebAssembly ABI passes raw pointers to and from JavaScript"
+)]
+
 use crate::{step, stored_entries, Effect, Entry, Event, State};
 use serde::{Deserialize, Serialize};
 

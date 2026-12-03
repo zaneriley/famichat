@@ -1,8 +1,8 @@
 [package]
 name = "famichat_outbox"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.94"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "Famichat outbox: the sender's list of messages that the server has not yet shown"
 
@@ -12,3 +12,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+[lints]
+workspace = true

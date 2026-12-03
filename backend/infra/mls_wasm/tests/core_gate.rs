@@ -11,7 +11,10 @@
 //!   `CORE_GATE_RUNS` sets the number of runs.
 
 #[path = "support/model_server.rs"]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared test support; this test uses only a part of it"
+)]
 mod model_server;
 #[path = "support/net.rs"]
 mod net;

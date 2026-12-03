@@ -2749,6 +2749,11 @@ function rust:lint {
   ' _ "${manifest_path}"
 }
 
+function rust:lint:workspace {
+  # Fail when a Rust crate does not take [workspace.lints], rust-version and edition
+  bash scripts/lint/rust-workspace-lints.sh
+}
+
 # shellcheck disable=SC2120
 function rust:test {
   # Run Rust tests
@@ -2831,6 +2836,8 @@ function ci:tooling-test {
     bash test/tooling/rust_required_checks_test.sh
     # Prove that ci:lint fails when Credo, Biome or stylelint fails.
     bash test/tooling/lint_gates_blocking_test.sh
+    # Prove that each Rust lint gate fails on a planted violation.
+    bash test/tooling/rust_workspace_lints_test.sh
 }
 
 function outbox:wasm:build {
@@ -3246,6 +3253,7 @@ function ci:lint {
     elixir:security-check
     elixir:lint
     rust:lint
+    rust:lint:workspace
     # shellcheck disable=SC2119
     rust:deny
     outbox:wasm:check

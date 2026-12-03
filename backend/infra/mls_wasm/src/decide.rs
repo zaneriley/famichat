@@ -443,7 +443,10 @@ pub fn decide(state: &State, input: Input) -> (State, Effects) {
 
 /// The old state, stopped. The steps of the failed input are not kept.
 // The list model for Kani has no macro like `vec!`.
-#[allow(clippy::vec_init_then_push)]
+#[allow(
+    clippy::vec_init_then_push,
+    reason = "the list model for Kani has no macro like `vec!`"
+)]
 fn stop(state: &State, report: Report) -> (State, Effects) {
     let mut stopped = state.clone();
     stopped.view.membership = Membership::Stopped;
