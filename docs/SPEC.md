@@ -327,7 +327,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - Acceptable only while the operator and the users trust each other fully. Not acceptable before other families trust the server with their private messages
 
 **Target state (decided — [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)):**
-- MLS (RFC 9420, OpenMLS 0.9.2, cipher suite `0x0001`), one MLS member per device
+- MLS (RFC 9420, OpenMLS), hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (decided 2026-12-03, replaces `0x0001`), one MLS member per device
 - All keys live on devices in one Rust crate, the client core `famichat_mls_core` (today `backend/infra/mls_wasm`), built as WASM for the browser and as native code for tests
 - The server is an MLS delivery service: it stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text
 - A small TypeScript message pane in the browser loads the client core. LiveView keeps sign-in, lists, settings, and admin
