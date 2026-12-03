@@ -1,7 +1,7 @@
 # ADR 014: The Server Holds As Little As Possible
 
 **Date**: 2026-12-03
-**Status**: Accepted (the cap length is open; see "Open")
+**Status**: Accepted
 **Builds on**: [ADR 013](013-server-is-an-mls-delivery-service.md) (the server is an MLS delivery service), the Security & Trust Model in [SPEC.md](../SPEC.md)
 **Replaces**: the "log retention is deferred" notes in ADR 013 and DECISIONS.md. It confirms the 2026-03-19 decision "server-side ciphertext retention: short (30 days / all-device ACK); local store is canonical".
 
@@ -30,7 +30,7 @@ The product must still be pleasant to use. If the UX is bad, families will not u
 ### 1. The server is a mailbox, not an archive
 
 - The server keeps a log entry (message, commit, attachment blob) only until **every current member device has confirmed delivery**. Then it deletes the entry's bytes.
-- It deletes the entry at the **cap** even if some device never confirmed it. The cap is 30 days (see "Open").
+- It deletes the entry at the **cap** even if some device never confirmed it. The cap is 30 days (Z, 2026-12-03).
 - The entry's sequence number stays as a small tombstone, so order and gap checks still work. The tombstone holds no content, no size and no sender.
 - Delivered receipts are therefore required, not optional. The mailbox needs them to know when to delete.
 
@@ -108,6 +108,5 @@ Each rule gets a proof, like every other requirement in the register. This work 
 
 ## Open
 
-- **Cap length.** 30 days (recommended, and the 2026-03-19 decision) or 7 days. To be confirmed by Z.
 - **Cipher suite and quantum safety.** Suite `0x0001` is under review in a separate literature review on recent cryptography work and post-quantum options. This ADR does not choose a suite. Its rules hold for any suite. A post-quantum suite lowers the harvest-now risk but does not remove the metadata risk, so the mailbox rule stays.
 - **Encrypted backup.** Needs its own decision (key source: passkey, recovery phrase, or family members).

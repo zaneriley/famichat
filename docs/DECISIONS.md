@@ -27,7 +27,7 @@ Resolved decisions and explicitly rejected items. Reference document — answers
 - [x] Decide: cold-start key access model — DECIDED: instant open (persistent CryptoKey); optional passkey/biometric as wishlist → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
 - [x] Decide: server-side ciphertext retention — DECIDED: short (30 days / all-device ACK); local store is canonical → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
   - **Note (2026-11-29):** Version 1 has no log retention rule. Log retention is deferred in ADR 013.
-  - **Note (2026-12-03):** [ADR 014](decisions/014-server-holds-as-little-as-possible.md) decides retention: the server deletes each entry when all member devices have it, and at a cap (30 days unless Z picks 7).
+  - **Note (2026-12-03):** [ADR 014](decisions/014-server-holds-as-little-as-possible.md) decides retention: the server deletes each entry when all member devices have it, and at a 30-day cap.
 - [x] Decide: recovery phrase model — DECIDED: 12-word phrase for L3; social recovery (1-2 family members) as wishlist for L4+ → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
   - **Note (2026-11-29):** Version 1 has no recovery phrase. The recovery phrase and a per-person key are deferred in ADR 013.
 - [x] Decide: move `Famichat.Chat.Family` schema to `Famichat.Accounts`? — RESOLVED: no; Family stays in Chat for L1; adding Accounts→Chat dep creates a cycle; FamilyContext cross-boundary reach is documented and accepted → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
