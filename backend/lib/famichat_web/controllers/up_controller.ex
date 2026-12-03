@@ -8,7 +8,7 @@ defmodule FamichatWeb.UpController do
   end
 
   def databases(conn, _params) do
-    Ecto.Adapters.SQL.query!(Famichat.Repo, "SELECT 1")
+    Famichat.Repo.query!("SELECT 1")
 
     conn
     |> put_resp_content_type("text/html")
