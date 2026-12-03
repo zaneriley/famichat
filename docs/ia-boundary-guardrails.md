@@ -119,6 +119,30 @@ cd backend && ./run cmd mix compile
 
 The `boundary` hex package (`:boundary` compiler, `mix.exs` line 83) validates all `use Boundary` annotations at compile time. It checks that every cross-module call respects declared `deps` and `exports`. Violations appear as compiler warnings. The `:boundary` compiler is active for all non-test builds (`compilers/1` in `mix.exs` line 38).
 
+`./run elixir:compile:check` compiles with `--warnings-as-errors`, so a boundary violation fails `./run ci:lint`. The rules it holds:
+
+1. A context uses another context only if it lists it in `deps`, and only the modules that context `exports`. That covers schemas: a context reaches another context's schema only through an export.
+2. `Famichat.Notifications` depends on `Famichat.Chat`. Chat does not list Notifications, and if it did, the two would form a dependency cycle, which the compiler rejects.
+3. The web layer (`FamichatWeb`) checks the `:ecto` and `:ecto_sql` apps and allows only `Ecto.Changeset`, `Ecto.UUID` and two exceptions it rescues. It cannot build an `Ecto.Query` or run SQL. `Repo` calls in the web layer are caught by the Credo check `NoRepoInWeb`.
+4. Test files are not checked. Tests read and write through `Repo` and call internal modules on purpose.
+
+`test/tooling/elixir_boundary_control_test.sh` plants one violation of each rule and checks that the compile fails.
+
+### Other Elixir gates in `./run ci:lint`
+
+Old code that breaks a rule is listed, one finding per line and without line numbers, in `backend/lint-baseline/<rule>.txt` (see `backend/scripts/lint/ratchet.sh`). A new finding fails; a fixed finding must be deleted from the list.
+
+| Gate | Forbids | Baseline |
+|---|---|---|
+| `elixir:lint` | Credo issues, strict. Custom checks: `NoRepoInWeb`; `NoCrossContextRepo` (a context passes another context's schema to `Repo`, queries it with `in`, or calls its `changeset`); `SchemaInContextFolder` (a schema with a table outside `lib/famichat/<context>/`). Also `@spec` on public context functions, `UnsafeToAtom`, `ABCSize`, `SkipTestWithoutComment` and others | `credo.txt` |
+| `elixir:xref:cycles` | a file joining a compile-time cycle | `xref-cycles.txt` |
+| `elixir:deps:unused` | a package in `mix.lock` that nothing uses | none |
+| `elixir:deps:audit` | a retired Hex package or a new security advisory | `hex-audit.txt` |
+| `elixir:dialyzer:check` | a new Dialyzer warning | `dialyzer.txt` |
+| `elixir:test:warnings` (in `ci:test`) | a new compiler warning in a test file | `test-warnings.txt` |
+
+Each gate has a control in `backend/test/tooling/` that plants a violation and checks that the gate fails.
+
 Current check scope (active docs):
 1. `docs/SPEC.md`
 2. `docs/ia-lexicon.md`
