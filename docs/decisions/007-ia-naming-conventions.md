@@ -1,3 +1,5 @@
+> **Superseded (2026-12-03):** the tables below are history. The current names are in `docs/ia-lexicon.md` (see "Messaging Terms") and the contexts in `docs/ia-boundary-guardrails.md`.
+
 > **Correction (2026-11-29): `docs/ia-lexicon.md` wins.** This record prefers `household` over `family`. The lexicon decides the opposite: `family` is the canonical noun, and `household` survives only in legacy code names (`Famichat.Auth.Households`, `HouseholdMembership`) and in the role label `household admin`. Where this record and the lexicon disagree, follow the lexicon.
 
 here’s a concise, copy‑pastable **ia lexicon + style guide** you can drop into `/docs/ia-lexicon.md`. it encodes the decisions we’ve been making so other engineers can replicate them.

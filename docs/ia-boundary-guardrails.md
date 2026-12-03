@@ -1,6 +1,6 @@
 # IA/DDD Boundary Guardrails
 
-**Last Updated**: 2026-11-29
+**Last Updated**: 2026-12-03
 **Authority Inputs**: [ia-lexicon.md](ia-lexicon.md), [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)
 
 ## Goal
@@ -25,6 +25,60 @@ Keep naming and ownership boundaries stable so implementation work does not drif
 4. `Famichat.Accounts.FamilyContext` owns active-family resolution. It depends on Accounts schemas and Repo only; it does NOT depend on `Famichat.Auth` (to avoid circular dependencies). It is not part of `Famichat.Chat` or `Famichat.Auth`.
 5. "Set up your family space" is shown on the public front door as a secondary action (below the sign-in button) when the instance is bootstrapped and `self_service_enabled` is `true`. Self-service family creation is rate-limited (3 per IP per hour) and creates isolated family spaces; it does not grant access to existing families. The URL itself is the admission gate -- the operator chose to share the server address, and that is a trust decision. An operator toggle (`self_service_enabled`, default `true`) controls whether this CTA appears; when `false`, the front door reverts to invite-only. This toggle is planned as a boolean at MLP, evolving to a tri-state (`:open`, `:approval_required`, `:closed`) at L3.
 6. The interface never shows an MLS word to a person.
+
+## Messaging Contexts and Aggregates (decided 2026-12-03)
+
+### Contexts
+
+| Context | Owns | Code |
+|---|---|---|
+| Identity | persons, devices, sessions, passkeys, invites | `Famichat.Auth.*`, `Famichat.Accounts` |
+| Family | families, family members, family roles | `Famichat.Auth.Households` and `Famichat.Chat.Family` today. All family member writes go through one module. |
+| Conversations | conversations, conversation members, the conversation log, read and delivered positions, per-person settings, roster, KeyPackages, attachments | `Famichat.Chat` |
+| Notifications | push subscriptions, push delivery | `Famichat.Notifications` (new). Depends on Chat; Chat does not depend on it. |
+| Client core | message events and their fold, local history, search, history transfer | `backend/infra/mls_wasm` (to be `famichat_mls_core`). The server never reads message events. |
+
+Crossings: a family member change changes conversation members in the same transaction. A removed device leaves every roster. A new log entry triggers push. The client core sends and reads opaque bytes only.
+
+### Aggregates and their rules
+
+| Aggregate | Rules (requirement ids) |
+|---|---|
+| Family | At least one family admin. A family member leaving removes their conversation members in the same transaction (CNV-03, MEM-08). |
+| Conversation (conversation + members + roles + roster_version) | Type never changes. Direct: 2 members, one per pair. Self: 1. Family: members equal family members. A group with members has an admin. Members share the family. Closed: no new entries. Every member change raises `roster_version` and writes one system event (CNV-01..04, 07, 11; MEM-01..07). |
+| Conversation log | Seq unique, no gaps. Same client id gives the same entry. Only members append. Epoch rule (`stale`). A member reads only entries from their join seq. Erased entries keep seq and lose bytes. Bytes erased when all devices delivered, or at 30 days (MSG-01..05, 09; MEM-06; RET-01..03). |
+| Positions | Only go up. Never past the latest seq. Sending marks your own entry read (SIG-02, 03, 05). |
+| Person settings | Per person. Mute ends at its time. A new message unarchives unless muted. Privacy settings filter what others see (CNV-08..10, 12; SIG-08). |
+| Device | Removed is final: tokens stop, sockets close, rosters drop it, its push subscription goes (DEV-01..05, NTF-01). |
+| Attachment | Only members read it. It never outlives its log entry. Family quota holds (ATT-01..04, RET-03). |
+
+Typing and online status are not aggregates: nothing is stored. The fold rules (edit by the sender only, highest seq wins, nothing after unsend) are checked in Rust in the client core.
+
+### Folder tree (organizing axis: domain object)
+
+Code moves into this tree when a PR touches it. There is no big-bang rename.
+
+```text
+backend/lib/famichat/chat/
+  conversations/   conversation, close, family conversation
+  membership/      conversation member (row + role), add, remove, leave
+  log/             log entry, append, catch up, erase, retention
+  positions/       read and delivered positions, unread count
+  settings/        archive, mute, pin, unread flag, privacy settings
+  mls/             key packages, roster, validator, header
+  attachments/     blob, upload, download
+backend/lib/famichat/notifications/
+backend/lib/famichat_web/controllers/api/   one controller per resource:
+  conversation, member, log, position, setting, attachment
+backend/infra/famichat_mls_core/src/        message_event, fold, store
+docs/requirements.yml    docs/ia-lexicon.md    docs/api/openapi.json
+```
+
+### Known departures (fix before the feature that builds on them)
+
+1. Blocking: two membership paths (`conversation_queries.ex` computes family members; other types use `conversation_participants`; roles are in `group_conversation_privileges`). Fix: one `conversation_members` table.
+2. Blocking: `POST /conversations/:id/messages` accepts commits. Fix: `POST /conversations/:id/log` for MLS entries.
+3. Blocking: the browser acks on arrival and the server stores it as `last_acked_seq`, which unread counts read as "read". Fix: separate `read_seq` and `delivered_seq`.
 
 ## Naming Guardrails
 

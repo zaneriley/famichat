@@ -1,6 +1,6 @@
 # Famichat IA Lexicon
 
-**Last Updated**: 2026-11-29
+**Last Updated**: 2026-12-03
 **Scope**: Canonical product and engineering terms used across roadmap, architecture, and sprint docs.
 
 ---
@@ -102,7 +102,62 @@ Use the words from RFC 9420 without translation. Do not invent a Famichat word f
 
 ---
 
+## Messaging Terms (decided 2026-12-03)
+
+Authority: the messaging requirements register (`docs/requirements.yml`, ids such as `MSG-07`), [ADR 014](decisions/014-server-holds-as-little-as-possible.md), and Z's approval of the domain model on 2026-12-03. One name per concept. The "Retire" column lists names that new code and documents must not use.
+
+### People, families, devices
+
+| Name | Means | Retire |
+|---|---|---|
+| `person` | A human who uses Famichat. Docs and interface word. The schema stays `User`. | `account` (as a person) |
+| `family` | A group of people who live their daily life in Famichat. | `household` in new code (legacy modules keep it until touched) |
+| `family member` | A person in a family, with a role (`family admin`, `member`). One schema name: `FamilyMember`. | `HouseholdMembership`, `FamilyMembership` alias |
+| `device` | One browser profile (or native install) of one person, with a stable id. | `client` for anything that is not the MLS member |
+
+### Conversations
+
+| Name | Means | Retire |
+|---|---|---|
+| `conversation` | A place where messages are sent. Types: `direct`, `group`, `family`, `self`. The type never changes (ADR 001). | `letter` (as a conversation type) |
+| `conversation member` | A person in a conversation, with a role (`admin`, `member`) and the seq at which they joined. One table, `conversation_members`, for every type, the family conversation too. A family member joining or leaving changes these rows in the same transaction. | `participant`, `explicit_users`, `explicit_participants`, `privilege`, `GroupConversationPrivileges`, `remove_privilege` |
+| `add`, `remove`, `leave`, `promote`, `demote` | The verbs for conversation members. | `assign_member`, `assign_admin` |
+| `archive` | Per person: move a conversation out of the main list. | `hide_conversation`, `hidden_by_users`, `soft delete`, `visibility` |
+| `mute`, `pin` | Per person settings on a conversation. | |
+| `close` | An admin ends a group. No new entries. The log is erased. | |
+
+### Log and messages
+
+| Name | Means | Retire |
+|---|---|---|
+| `conversation log` | The ordered entries of one conversation. Kept only until every member device has them, and at most 30 days (ADR 014). "Mailbox" describes this rule; it is not a second name for the log. | |
+| `log entry` | One row in the log. Kinds: `message`, `commit`, `system event`, `tombstone`. MLS entries are sent to `POST /conversations/:id/log`. | using `message` for a commit |
+| `message` | What a person sends and sees. | `message_type`, message `status` |
+| `message event` | The one item inside an encrypted message: `text`, `edit`, `reaction`, `unsend`, `attachment`, with optional `reply_to` and `mentions`. The client core folds message events into what each message shows. The server never reads them. | `content event` |
+| `system event` | A log entry the server writes for a member change, rename or close. | |
+| `seq` | The position of an entry in its log (column `message_seq`). | |
+| `unsend` | A person removes their own message for everyone. | `delete for everyone`, `redact` |
+| `hide` | A person removes a message from their own view only. | `delete for me` |
+| `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. | `delete` (for log entries), `purge` |
+| `tombstone` | What remains of an erased entry: its seq only. | |
+
+### Receipts and signals
+
+| Name | Means | Retire |
+|---|---|---|
+| `read position` | Per person and conversation: the highest seq they have seen (`read_seq`). | `read cursor`, `last_acked_seq`, `ack` for reading |
+| `delivered position` | Per device and conversation: the highest seq it has stored (`delivered_seq`). The mailbox erases by it. | `message_ack` for delivery, status `:delivered` |
+| `unread count` | Entries after my read position that are not mine and not erased. | |
+| `typing`, `online` | Signals kept in memory only. Never stored. | `last seen` |
+
+### Agents
+
+1. An agent that reads or sends messages is a `device`. It runs the client core (native build) like any other device, and members see it like any new device.
+2. REST serves only what the server owns: conversations, members, positions, settings, devices, attachments as opaque blobs.
+
 ## Policy Terms
+
+> **Note (2026-12-03):** `ConversationSecurityPolicy`, `encryption_flag`, `key_id`, `version_tag` and the `security_state` channel event belong to the deleted server-side MLS path. They are retired and are removed in the subtraction review. Do not build on them.
 
 1. `conversation security policy`
    - Chat-domain policy that decides whether a conversation requires encrypted message handling and fail-closed behavior.
@@ -122,6 +177,8 @@ Use the words from RFC 9420 without translation. Do not invent a Famichat word f
 ---
 
 ## Retired Terms
+
+From the messaging domain model (2026-12-03): every name in a "Retire" column under "Messaging Terms" above, plus the mechanism words `Service`, `Dispatch`, `Helper`, `Utils`, `ReadController` and `WriteController` in new module names. Name a module by its concept.
 
 These terms come from two dropped plans: the server-side MLS NIF and the Svelte single-page application (ADR 011, ADR 012). Do not use them in new documents or code. Old code and old documents may still contain them until phase 0 of ADR 013 is done.
 
