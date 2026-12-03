@@ -2749,6 +2749,21 @@ function rust:lint {
   ' _ "${manifest_path}"
 }
 
+function rust:clippy:ratchet {
+  # Ratchet panic, print, cast and doc lints on production Rust code (lint-baseline/rust-clippy.txt)
+  local manifest_path
+  local clippy_json
+  manifest_path="$(_ensure_rust_manifest)" || return $?
+  _ensure_rust_toolchain || return $?
+
+  clippy_json="$(mktemp)"
+  cmd bash scripts/lint/rust-clippy-ratchet.sh clippy "${manifest_path}" >"${clippy_json}"
+  local status=0
+  bash scripts/lint/rust-clippy-ratchet.sh check <"${clippy_json}" || status=$?
+  rm -f "${clippy_json}"
+  return "${status}"
+}
+
 function rust:lint:workspace {
   # Fail when a Rust crate does not take [workspace.lints], rust-version and edition
   bash scripts/lint/rust-workspace-lints.sh
@@ -2838,6 +2853,7 @@ function ci:tooling-test {
     bash test/tooling/lint_gates_blocking_test.sh
     # Prove that each Rust lint gate fails on a planted violation.
     bash test/tooling/rust_workspace_lints_test.sh
+    bash test/tooling/rust_clippy_ratchet_test.sh
 }
 
 function outbox:wasm:build {
@@ -3254,6 +3270,7 @@ function ci:lint {
     elixir:lint
     rust:lint
     rust:lint:workspace
+    rust:clippy:ratchet
     # shellcheck disable=SC2119
     rust:deny
     outbox:wasm:check

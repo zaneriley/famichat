@@ -16,6 +16,7 @@ required_gates=(
   "css:lint:check"
   "rust:lint"
   "rust:lint:workspace"
+  "rust:clippy:ratchet"
 )
 
 ci_lint_body="$(awk '

@@ -19,16 +19,29 @@ control_cleanup() {
 }
 trap control_cleanup EXIT
 
-# plant <source> <destination>: copies a file into the tree until exit.
+# plant <source> <destination>: copies a file into the tree until exit. A
+# directory that plant makes is removed with the file.
 plant() {
-  mkdir -p "$(dirname "$2")"
+  local dir
+  dir="$(dirname "$2")"
+  if [[ ! -d "${dir}" ]]; then
+    mkdir -p "${dir}"
+    planted_paths+=("${dir}")
+  fi
   cp "$1" "$2"
   planted_paths+=("$2")
 }
 
-# unplant <destination>: removes a planted file now.
+# unplant <destination>: removes a planted file now, and its directory when
+# plant made it.
 unplant() {
+  local path
   rm -f "$1"
+  for path in "${planted_paths[@]}"; do
+    if [[ "${path}" == "$(dirname "$1")" ]]; then
+      rm -rf "${path}"
+    fi
+  done
 }
 
 # expect_pass <description> <command...>
