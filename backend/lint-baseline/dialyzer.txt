@@ -1,0 +1,84 @@
+lib/famichat/auth/identity.ex|The function call issue will not succeed.|1
+lib/famichat/auth/onboarding.ex|The created anonymous function has no local return.|1
+lib/famichat/auth/onboarding.ex|The function call issue will not succeed.|1
+lib/famichat/auth/onboarding.ex|The pattern can never match the type {:error, :already_registered / :invalid_user_state / :user_not_found}.|1
+lib/famichat/auth/onboarding.ex|The pattern pattern <#{'kind':=_kind@1}, _expected_kind@1> can never match the type, because it is covered by previous clauses.|1
+lib/famichat/auth/onboarding.ex|The pattern pattern <_, _> can never match the type, because it is covered by previous clauses.|1
+lib/famichat/auth/onboarding.ex|The pattern variable _ can never match the type, because it is covered by previous clauses.|1
+lib/famichat/auth/onboarding.ex|Type mismatch in call without opaque term in insert.|1
+lib/famichat/auth/onboarding.ex|Type mismatch in call without opaque term in run.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function assertion_options/3 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function base_response/6 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function build_assertion_challenge/3 has no local return.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function build_registration_challenge/1 has no local return.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function check_sign_count_regression/2 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function check_user_verified/1 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function complete_registration/3 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function default_transports/0 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function encode_cose_key_json/1 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function encode_user_handle/1 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function finalize_challenge/1 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function issue_discoverable_assertion_challenge/0 has no local return.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function map_wax_error/1 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function maybe_activate_pending_user/1 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function persist_challenge/4 has no local return.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function persist_discoverable_challenge/1 has no local return.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function pubkey_cred_params/0 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function registration_options/3 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function rp_id/0 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function rp_name/0 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function safe_wax_authenticate/5 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function safe_wax_register/3 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function sign_handle/2 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Function update_sign_count/2 will never be called.|1
+lib/famichat/auth/passkeys/passkeys.ex|Invalid type specification for function issue_discoverable_assertion_challenge.|1
+lib/famichat/auth/passkeys/passkeys.ex|The created anonymous function has no local return.|1
+lib/famichat/auth/passkeys/passkeys.ex|The function call changeset will not succeed.|1
+lib/famichat/auth/passkeys/passkeys.ex|The function call discoverable_changeset will not succeed.|1
+lib/famichat/auth/passkeys/passkeys.ex|The pattern can never match the type %Famichat.Accounts.Passkey{}, <<_::288>>.|1
+lib/famichat/auth/passkeys/passkeys.ex|The pattern can never match the type :consumed / :invalid.|1
+lib/famichat/auth/passkeys/passkeys.ex|The pattern can never match the type {:error, :already_used / :expired / :invalid_challenge / :invalid_credentials / :invalid_field / :invalid_public_key / :missing_field / :not_found} .|1
+lib/famichat/auth/recovery.ex|Function audit_issue/5 will never be called.|1
+lib/famichat/auth/recovery.ex|Function issue_recovery_token/4 has no local return.|1
+lib/famichat/auth/recovery.ex|Function telemetry_issue/4 will never be called.|1
+lib/famichat/auth/recovery.ex|The function call issue will not succeed.|1
+lib/famichat/auth/tokens.ex|The pattern can never match the type :admin / :device / :registrant / :user.|1
+lib/famichat/auth/tokens.ex|The pattern pattern <__policy@1, __payload@1, _opts@1, __context@1> can never match the type, because it is covered by previous clauses.|1
+lib/famichat/auth/tokens.ex|The pattern variable _aud@1 can never match the type, because it is covered by previous clauses.|1
+lib/famichat/chat.ex|Unknown type: Famichat.Chat.ConversationSummary.t/0.|1
+lib/famichat/chat.ex|Unknown type: Famichat.Chat.UserReadCursor.t/0.|1
+lib/famichat/chat/conversation_security_revocation_lifecycle.ex|Function ensure_pending_commit/3 will never be called.|1
+lib/famichat/chat/conversation_security_revocation_lifecycle.ex|Function merge_summary/2 will never be called.|1
+lib/famichat/chat/conversation_security_revocation_lifecycle.ex|The pattern can never match the type {:error, :invalid_input, %{:reason => :invalid_start_or_load_input / :invalid_subject_id / :invalid_subject_type}} .|1
+lib/famichat/chat/conversation_security_revocation_lifecycle.ex|The pattern can never match the type {:error, :invalid_input, %{:reason => :invalid_start_or_load_input / :invalid_subject_id / :invalid_subject_type}}, <<_::288>> .|1
+lib/famichat/chat/conversation_security_revocation_store.ex|Function ensure_subject_consistency/3 will never be called.|1
+lib/famichat/chat/conversation_security_revocation_store.ex|Function load_after_conflict/4 will never be called.|1
+lib/famichat/chat/conversation_security_revocation_store.ex|Function unique_revocation_ref_conflict?/1 will never be called.|1
+lib/famichat/chat/conversation_security_revocation_store.ex|The function call create_changeset will not succeed.|1
+lib/famichat/chat/conversation_service.ex|The created anonymous function has no local return.|1
+lib/famichat/chat/conversation_service.ex|The function call changeset will not succeed.|1
+lib/famichat/chat/conversation_service.ex|The function call create_changeset will not succeed.|1
+lib/famichat/chat/conversation_service.ex|Type mismatch in call without opaque term in insert.|1
+lib/famichat/chat/conversation_service.ex|Type mismatch in call without opaque term in run.|1
+lib/famichat/chat/self.ex|Function create_self_conversation/2 has no local return.|1
+lib/famichat/chat/self.ex|The function call create_changeset will not succeed.|1
+lib/famichat_web/controllers/auth_controller.ex|The guard clause can never succeed.|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type :invite_accept / :invite_register / :magic_link / :otp_verify / :pairing / :recovery, :ip / :token / :user .|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :already_used / :expired / :invalid_challenge / :invalid_credentials / :invalid_field / :invalid_public_key / :missing_field / :not_found / {:rate_limited, pos_integer()}} .|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :already_used / :expired / :invalid_challenge / :invalid_field / :missing_field / :user_not_found} .|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :already_used / :expired / :invalid_field / :invalid_public_key / :missing_field / :not_found} .|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :already_used / :expired / :invalid_field / :missing_field}.|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :ambiguous_household / :forbidden / :invalid_scope / :unsupported_scope / :user_not_found} .|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :expired / :invalid / :used / :user_not_found / %Ecto.Changeset{ :action => atom(), :changes => %{atom() => _}, :constraints => [map()], :data => nil / map(), :empty_values => _, :errors => [{_, _}], :filters => %{atom() => _}, :params => nil / %{binary() => _}, :prepare => [(_ -> any())], :repo => atom(), :repo_opts => [{_, _}], :required => [atom()], :types => %{atom() => atom() / {_, _}}, :valid? => boolean(), :validations => [{_, _}] }} .|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :user_not_found / {:rate_limited, pos_integer()}}.|1
+lib/famichat_web/controllers/auth_controller.ex|The pattern pattern {'error', _reason@1} can never match the type, because it is covered by previous clauses.|1
+lib/famichat_web/gettext.ex|Type mismatch in call without opaque term in plural.|1
+lib/famichat_web/live/admin/setup_live.ex|The pattern can never match the type {:error, :already_registered / :invalid_user_state / :user_not_found}.|1
+lib/famichat_web/live/auth/family_setup_live.ex|The pattern can never match the type {:error, :already_completed / :expired / :invalid / :used} / {:ok, %{:payload => _}}.|1
+lib/famichat_web/live/auth/family_setup_live.ex|The pattern can never match the type {:error, :already_registered / :invalid_user_state / :user_not_found}.|1
+lib/famichat_web/live/auth/invite_live.ex|The pattern can never match the type {:error, :expired / :invalid}.|1
+lib/famichat_web/plugs/ensure_trusted.ex|The pattern can never match the type true / {:error, :device_not_found / :expired / :invalid / :missing / :no_token / :trust_expired / :trust_required} .|1
+lib/famichat_web/plugs/put_remote_ip.ex|The pattern can never match the type {:error, :einval}.|1
+lib/mix/tasks/famichat.runbook_seed_matrix.ex|The function call changeset will not succeed.|1
+lib/mix/tasks/famichat.runbook_seed_matrix.ex|The function call create_changeset will not succeed.|1
+lib/mix/tasks/famichat.runbook_seed_matrix.ex|The pattern can never match the type :ok.|1

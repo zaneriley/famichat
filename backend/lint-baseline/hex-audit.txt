@@ -1,0 +1,3 @@
+cloak_ecto|EEF-CVE-2026-94206
+cloak|EEF-CVE-2026-95105
+earmark|EEF-CVE-2026-48591
