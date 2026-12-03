@@ -1,0 +1,7 @@
+backend/lib/famichat_web/live/admin/setup_live.html.heex|account
+backend/lib/famichat_web/live/auth/family_new_live.html.heex|account
+backend/lib/famichat_web/live/auth/family_setup_live.html.heex|account
+backend/lib/famichat_web/live/auth/invite_live.ex|account
+backend/lib/famichat_web/live/auth/invite_live.html.heex|account
+backend/priv/gettext/en/LC_MESSAGES/default.po|account
+backend/priv/gettext/ja/LC_MESSAGES/default.po|account

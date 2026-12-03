@@ -76,7 +76,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
   | sh -s -- -y --profile minimal --default-toolchain 1.100.1 \
   && rustup component add rustfmt clippy rust-analyzer \
   && rustup target add wasm32-unknown-unknown \
-  && cargo install --locked --version 0.22.2 cargo-deny
+  && cargo install --locked --version 0.22.2 cargo-deny \
+  && cargo install --locked --version 0.10.1 cargo-machete
 
 # Install Hex and Rebar
 RUN mix local.hex --force && mix local.rebar --force

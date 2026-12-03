@@ -1,6 +1,6 @@
 # Famichat IA Lexicon
 
-**Last Updated**: 2026-11-29
+**Last Updated**: 2026-12-03
 **Scope**: Canonical product and engineering terms used across roadmap, architecture, and sprint docs.
 
 ---
@@ -102,14 +102,62 @@ Use the words from RFC 9420 without translation. Do not invent a Famichat word f
 
 ---
 
+## Messaging Terms (decided 2026-12-03)
+
+Authority: the messaging requirements register (`docs/requirements.yml`, ids such as `MSG-07`), [ADR 014](decisions/014-server-holds-as-little-as-possible.md), and Z's approval of the domain model on 2026-12-03. One name per concept. Names that new code and documents must not use are in "Retired Terms" below.
+
+### People, families, devices
+
+| Name | Means |
+|---|---|
+| `person` | A human who uses Famichat. Docs and interface word. The schema stays `User`. |
+| `family` | A group of people who live their daily life in Famichat. |
+| `family member` | A person in a family, with a role (`family admin`, `member`). One schema name: `FamilyMember`. |
+| `device` | One browser profile (or native install) of one person, with a stable id. |
+
+### Conversations
+
+| Name | Means |
+|---|---|
+| `conversation` | A place where messages are sent. Types: `direct`, `group`, `family`, `self`. The type never changes (ADR 001). |
+| `conversation member` | A person in a conversation, with a role (`admin`, `member`) and the seq at which they joined. One table, `conversation_members`, for every type, the family conversation too. A family member joining or leaving changes these rows in the same transaction. |
+| `add`, `remove`, `leave`, `promote`, `demote` | The verbs for conversation members. |
+| `archive` | Per person: move a conversation out of the main list. |
+| `mute`, `pin` | Per person settings on a conversation. |
+| `close` | An admin ends a group. No new entries. The log is erased. |
+
+### Log and messages
+
+| Name | Means |
+|---|---|
+| `conversation log` | The ordered entries of one conversation. Kept only until every member device has them, and at most 30 days (ADR 014). "Mailbox" describes this rule; it is not a second name for the log. |
+| `log entry` | One row in the log. Kinds: `message`, `commit`, `system event`, `tombstone`. MLS entries are sent to `POST /conversations/:id/log`. |
+| `message` | What a person sends and sees. |
+| `message event` | The one item inside an encrypted message: `text`, `edit`, `reaction`, `unsend`, `attachment`, with optional `reply_to` and `mentions`. The client core folds message events into what each message shows. The server never reads them. |
+| `system event` | A log entry the server writes for a member change, rename or close. |
+| `seq` | The position of an entry in its log (column `message_seq`). |
+| `unsend` | A person removes their own message for everyone. |
+| `hide` | A person removes a message from their own view only. |
+| `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. |
+| `tombstone` | What remains of an erased entry: its seq only. |
+
+### Receipts and signals
+
+| Name | Means |
+|---|---|
+| `read position` | Per person and conversation: the highest seq they have seen (`read_seq`). |
+| `delivered position` | Per device and conversation: the highest seq it has stored (`delivered_seq`). The mailbox erases by it. |
+| `unread count` | Entries after my read position that are not mine and not erased. |
+| `typing`, `online` | Signals kept in memory only. Never stored. |
+
+### Agents
+
+1. An agent that reads or sends messages is a `device`. It runs the client core (native build) like any other device, and members see it like any new device.
+2. REST serves only what the server owns: conversations, members, positions, settings, devices, attachments as opaque blobs.
+
 ## Policy Terms
 
-1. `conversation security policy`
-   - Chat-domain policy that decides whether a conversation requires encrypted message handling and fail-closed behavior.
-2. `conversation security requirement`
-   - The policy decision outcome for a conversation context (`required` or `not_required`).
-3. Requirement-decision policy module: `Famichat.Chat.ConversationSecurityPolicy`.
-4. Compatibility note: legacy API wording like `requires_encryption?/1` can remain for compatibility, but docs should describe this as conversation security policy behavior.
+Retired on 2026-12-03. `ConversationSecurityPolicy`, "conversation security policy" and "conversation security requirement" belonged to the deleted server-side MLS path. Under ADR 013 every conversation is encrypted by the client core, so the server makes no encryption decision. See "Retired Terms".
 
 ---
 
@@ -123,23 +171,43 @@ Use the words from RFC 9420 without translation. Do not invent a Famichat word f
 
 ## Retired Terms
 
-These terms come from two dropped plans: the server-side MLS NIF and the Svelte single-page application (ADR 011, ADR 012). Do not use them in new documents or code. Old code and old documents may still contain them until phase 0 of ADR 013 is done.
+Do not use these names in new code, documents or interface text, as the "Applies to" column says. Old code may still hold some of them until it is touched; the lint baseline counts them down. This table is machine-read by the naming check: keep its three columns, backtick every name, and list "Applies to" as any of `code`, `docs`, `ui`. "client" in the sense of "the whole browser application" is also retired; `client` means the MLS member on one device.
 
-From the server-side MLS path:
-
-1. `conversation security client inventory`, `client inventory entry`, `conversation security client inventory policy` — say `KeyPackage` and `key_packages`.
-2. `ConversationSecurityKeyPackagePolicy` and the planned name `ConversationSecurityClientInventoryPolicy`.
-3. `conversation security state record`, `MLS protocol state`, `ConversationSecurityState`, `ConversationSecurityStateStore`, and the table `conversation_security_states` — the server no longer keeps conversation security state.
-4. `Famichat.Crypto.MLS` and `backend/infra/mls_nif` — deleted.
-5. `session snapshot` — was already a compatibility-only term.
-
-From the Svelte plan (none of these were built):
-
-1. `boot context`, `FamichatWeb.BootContext`, `SPA shell page`, `SpaController`, `SpaCSPHeader`, `ApiAuth`.
-2. `FamichatWeb.SystemChannel` and the `session_terminated` event.
-3. `ConversationCrypto`, `CryptoWorkerManager`, `MlsWorkerApi`.
-4. `famichat_mls_keystore` and `famichat_messages` as browser store names. The client core decides its store layout in phase 1.
-5. "Client" as the name of a bounded context that means the whole browser application. `client` now has the MLS meaning above.
+| Retired | Use instead | Applies to |
+|---|---|---|
+| `account` | `person` (docs, ui); schema stays `User` | docs, ui |
+| `household` | `family` | code, docs, ui |
+| `HouseholdMembership`, `FamilyMembership` | `FamilyMember` | code |
+| `letter` (as a conversation type) | `conversation` with a type | code, docs |
+| `participant`, `explicit_users`, `explicit_participants`, `ConversationParticipant`, `conversation_participants` | `conversation member`, `conversation_members` | code, docs |
+| `privilege`, `GroupConversationPrivileges`, `group_conversation_privileges`, `remove_privilege` | role column on `conversation_members`; verbs `promote`, `demote`, `remove` | code, docs |
+| `assign_member`, `assign_admin` | `add`, `promote` | code |
+| `hide_conversation`, `unhide_conversation`, `hidden_by_users`, `ConversationVisibilityService`, `soft delete` | `archive`, `unarchive` | code, docs, ui |
+| `content event` | `message event` | code, docs |
+| `message_type` | `message event` kind (client core) | code |
+| `delete for everyone` | `unsend` | code, docs, ui |
+| `redact` (as a message action; log and telemetry scrubbing keeps the word) | `unsend` | docs, ui |
+| `delete for me` | `hide` | code, docs, ui |
+| `purge` | `erase` | code, docs |
+| `read cursor`, `last_acked_seq`, `user_read_cursors` | `read position`, `read_seq` | code, docs |
+| `message_ack` | `delivered position` (`delivered_seq`) or `read position`, whichever is meant | code |
+| `last seen` | `online` (memory only) | code, docs, ui |
+| `ConversationSecurityPolicy`, `encryption_flag`, `key_id`, `version_tag`, `security_state` | nothing: deleted server MLS path | code, docs |
+| `MessagingDispatch`, `ChatReadController`, `ChatWriteController` | a name for the concept (one controller per resource) | code |
+| `Service`, `Dispatch`, `Helper`, `Helpers`, `Utils` (module name suffix) | a name for the concept | code |
+| `client inventory`, `conversation security client inventory`, `client inventory entry`, `conversation security client inventory policy` | `KeyPackage`, `key_packages` | code, docs |
+| `ConversationSecurityKeyPackagePolicy`, `ConversationSecurityClientInventoryPolicy` | `KeyPackage`, `key_packages` | code, docs |
+| `conversation security state record`, `MLS protocol state`, `ConversationSecurityState`, `ConversationSecurityStateStore`, `conversation_security_states` | nothing: the server keeps no conversation security state | code, docs |
+| `Famichat.Crypto.MLS`, `mls_nif` | nothing: deleted | code, docs |
+| `session snapshot` | nothing | code, docs |
+| `channel_bootstrap_token` | `channel_token` | code, docs |
+| `ConversationEncryptionPolicy`, `ConversationTypePolicy`, `conversation security policy`, `message security state`, `encryption policy` | nothing: the server makes no encryption decision; the client core encrypts every message | code, docs |
+| `CookieOrBearerAuth`, `CryptoService`, `WorkerSupervisor`, `boot token` | nothing: dropped Svelte plan | code, docs |
+| `boot context`, `FamichatWeb.BootContext`, `SPA shell page`, `SpaController`, `SpaCSPHeader`, `ApiAuth` | nothing: dropped Svelte plan | code, docs |
+| `FamichatWeb.SystemChannel`, `session_terminated` | nothing: dropped Svelte plan | code, docs |
+| `ConversationCrypto`, `CryptoWorkerManager`, `MlsWorkerApi` | the client core (`famichat_mls_core`) | code, docs |
+| `famichat_mls_keystore`, `famichat_messages` | the client core store | code, docs |
+| `KeyPackage`, `epoch`, `MLS` | plain words for people; MLS words never reach the interface (the rule also covers Welcome, commit, credential, roster and gap in their MLS sense; they are common English words, so the check does not scan for them) | ui |
 
 ---
 

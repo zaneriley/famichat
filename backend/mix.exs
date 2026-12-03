@@ -16,8 +16,12 @@ defmodule Famichat.MixProject do
       aliases: aliases(),
       deps: deps(),
       dialyzer: [
-        plt_add_apps: [:ex_unit, :mix],
+        # :credo is here for the custom checks in lib/credo_checks.
+        plt_add_apps: [:ex_unit, :mix, :credo],
         ignore_warnings: ".dialyzer_ignore.exs",
+        # Keep the core PLTs next to the project PLT, so that CI caches one
+        # folder (see .github/workflows/lint.yml).
+        plt_core_path: "priv/plts",
         plt_file: {:no_warn, "priv/plts/dialyzer.plt"}
       ],
 

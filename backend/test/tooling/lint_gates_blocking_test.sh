@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
 
-# Proves that `./run ci:lint` stops with a failure when Credo, the outbox
-# WebAssembly check, Biome or
-# stylelint fails. It runs the real ci:lint body from backend/run with every
+# Proves that `./run ci:lint` stops with a failure when any gate listed in
+# required_gates fails. It runs the real ci:lint body from backend/run with every
 # step replaced by a stub, and makes one step fail at a time.
 
 set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 run_file="${backend_dir}/run"
-required_gates=("elixir:lint" "outbox:wasm:check" "js:fix:check" "css:lint:check")
+required_gates=(
+  "elixir:compile:check"
+  "elixir:lint"
+  "elixir:xref:cycles"
+  "elixir:deps:unused"
+  "elixir:deps:audit"
+  "elixir:dialyzer:check"
+  "outbox:wasm:check"
+  "js:fix:check"
+  "css:lint:check"
+  "lint:lexicon"
+  "rust:lint"
+  "rust:lint:workspace"
+  "rust:clippy:ratchet"
+  "rust:decide:purity"
+  "rust:deny"
+  "rust:deps:unused"
+)
 
 ci_lint_body="$(awk '
   /^function ci:lint \{/ { inside = 1; next }

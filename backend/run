@@ -139,70 +139,35 @@ function docs {
   echo "View EPUB docs at 'doc/Famichat.epub'"
 }
 
-function docs:boundary-check {
-  # Check IA/DDD naming boundary drift in active docs.
-  if ! command -v rg >/dev/null 2>&1; then
-    echo "ripgrep (rg) not found, skipping docs:boundary-check" >&2
-    return 0
-  fi
+function lint:lexicon {
+  # Fail on retired names from the "Retired Terms" table in
+  # docs/ia-lexicon.md, in code, docs and interface text (gettext strings).
+  # Old uses are counted down in lint-baseline/lexicon-<scope>.txt; see
+  # scripts/lint/lexicon_check.py and scripts/lint/ratchet.sh.
+  # RATCHET_UPDATE=1 rewrites the baselines (only to delete fixed lines).
+  local scope keys status=0
 
-  local project_root
-  project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-  local -a docs_files=(
-    "${project_root}/docs/SPEC.md"
-    "${project_root}/docs/NOW.md"
-    "${project_root}/docs/E2EE_INTEGRATION.md"
-    "${project_root}/docs/decisions/012-spa-wasm-client-architecture.md"
-    "${project_root}/docs/brand-positioning.md"
-    "${project_root}/docs/DECISIONS.md"
-  )
-
-  local -a patterns=(
-    "\\bConversationEncryptionPolicy\\b"
-    "\\bConversationTypePolicy\\b"
-    "\\bmessage security state\\b"
-    "\\bencryption policy\\b"
-    "\\bCookieOrBearerAuth\\b"
-    "\\bCryptoService\\b"
-    "\\bWorkerSupervisor\\b"
-    "\\bboot[_ ]token\\b"
-    "\\bchannel_bootstrap_token\\b"
-  )
-
-  local -a suggestions=(
-    "Use Famichat.Chat.ConversationSecurityPolicy."
-    "Use ConversationTypePolicy only for broader conversation-type concerns, not security-only policy."
-    "Use conversation security state for durable conversation-scoped security state."
-    "Use conversation security policy for chat-domain policy wording."
-    "Use ApiAuth — names the capability, not the mechanism."
-    "Use ConversationCrypto (domain interface) or MlsWorkerApi (protocol interface)."
-    "Use CryptoWorkerManager — avoids OTP Supervisor collision."
-    "Use boot context — sessionStorage.__boot_token superseded by cookie-based auth."
-    "Use channel_token — canonical term; endpoint is POST /api/v1/auth/channel_tokens."
-  )
-
-  local violations=0
-  local i
-  for i in "${!patterns[@]}"; do
-    local matches
-    matches="$(rg -n -H -i --pcre2 "${patterns[$i]}" "${docs_files[@]}" || true)"
-
-    if [[ -n "${matches}" ]]; then
-      violations=$((violations + 1))
-      echo "Boundary drift rule hit: ${patterns[$i]}" >&2
-      echo "${matches}" >&2
-      echo "Suggestion: ${suggestions[$i]}" >&2
-      echo "" >&2
+  for scope in code docs ui; do
+    if ! keys="$(python3 -I scripts/lint/lexicon_check.py --scope "${scope}" \
+      --baseline "lint-baseline/lexicon-${scope}.txt")"; then
+      echo "lint:lexicon: the ${scope} scan did not run (see above)" >&2
+      status=1
+      continue
+    fi
+    if ! printf '%s\n' "${keys}" | bash scripts/lint/ratchet.sh "lexicon-${scope}"; then
+      status=1
     fi
   done
 
-  if [[ "${violations}" -gt 0 ]]; then
-    echo "Docs IA/DDD boundary check failed (${violations} rule group(s))." >&2
-    return 1
+  if [[ "${status}" -ne 0 ]]; then
+    echo "lint:lexicon failed: use the name in the \"Use instead\" column of docs/ia-lexicon.md, or add 'lexicon:allow <term> <reason>' on the line for a real exception." >&2
   fi
+  return "${status}"
+}
 
-  echo "Docs IA/DDD boundary check passed ✅"
+function docs:boundary-check {
+  # Alias of lint:lexicon (the naming check used to cover a few docs only).
+  lint:lexicon "${@}"
 }
 
 function lint:session-keys {
@@ -267,7 +232,7 @@ function lint:dockerfile {
 
 function shell:lint {
   # Lint shell scripts, preferring local shellcheck for speed.
-  local files=(run bin/* scripts/*.sh test/tooling/*.sh)
+  local files=(run bin/* scripts/*.sh scripts/lint/*.sh test/tooling/*.sh)
 
   if command -v shellcheck >/dev/null 2>&1; then
     shellcheck "${files[@]}"
@@ -283,8 +248,8 @@ function shell:lint {
 }
 
 function elixir:lint {
-  # Lint Elixir code
-  mix credo
+  # Credo (strict) through the baseline ratchet in lint-baseline/credo.txt
+  _dc web bash scripts/lint/credo.sh
 }
 
 function elixir:format {
@@ -2657,6 +2622,31 @@ function elixir:static-analysis:ci {
   _dc -e "MIX_ENV=test" web mix dialyzer --format short
 }
 
+function elixir:dialyzer:check {
+  # Dialyzer through the baseline ratchet in lint-baseline/dialyzer.txt
+  _dc -e "MIX_ENV=dev" web bash scripts/lint/dialyzer.sh
+}
+
+function elixir:xref:cycles {
+  # Fail when a file joins a compile-time cycle (lint-baseline/xref-cycles.txt)
+  _dc -e "MIX_ENV=dev" web bash scripts/lint/xref_cycles.sh
+}
+
+function elixir:deps:unused {
+  # Fail when mix.lock holds a package that no dependency uses
+  _dc -e "MIX_ENV=dev" web mix deps.unlock --check-unused
+}
+
+function elixir:deps:audit {
+  # Retired Hex packages and security advisories (lint-baseline/hex-audit.txt)
+  _dc -e "MIX_ENV=dev" web bash scripts/lint/hex_audit.sh
+}
+
+function elixir:test:warnings {
+  # Compiler warnings in tests (no database): lint-baseline/test-warnings.txt
+  _dc -e "MIX_ENV=test" web bash scripts/lint/test_warnings.sh
+}
+
 function elixir:static-analysis:explain {
   # Explain a Dialyzer warning
   mix dialyzer.explain "${@}"
@@ -2749,6 +2739,42 @@ function rust:lint {
   ' _ "${manifest_path}"
 }
 
+function rust:clippy:ratchet {
+  # Ratchet panic, print, cast and doc lints on production Rust code (lint-baseline/rust-clippy.txt)
+  local manifest_path
+  local clippy_json
+  manifest_path="$(_ensure_rust_manifest)" || return $?
+  _ensure_rust_toolchain || return $?
+
+  clippy_json="$(mktemp)"
+  cmd bash scripts/lint/rust-clippy-ratchet.sh clippy "${manifest_path}" >"${clippy_json}"
+  local status=0
+  bash scripts/lint/rust-clippy-ratchet.sh check <"${clippy_json}" || status=$?
+  rm -f "${clippy_json}"
+  return "${status}"
+}
+
+# shellcheck disable=SC2120
+function rust:decide:purity {
+  # Build mls_wasm's decide alone with no dependencies: no OpenMLS, execute, clock, IO or randomness
+  _ensure_rust_toolchain || return $?
+
+  cmd bash scripts/lint/rust-decide-purity.sh "${@}"
+}
+
+# shellcheck disable=SC2120
+function rust:deps:unused {
+  # Fail on a dependency that no code of its crate names (cargo-machete)
+  _ensure_rust_toolchain || return $?
+
+  cmd cargo machete --skip-target-dir "${1:-infra}"
+}
+
+function rust:lint:workspace {
+  # Fail when a Rust crate does not take [workspace.lints], rust-version and edition
+  bash scripts/lint/rust-workspace-lints.sh
+}
+
 # shellcheck disable=SC2120
 function rust:test {
   # Run Rust tests
@@ -2829,8 +2855,23 @@ function ci:check-contract {
 function ci:tooling-test {
     # Validate the required Rust check commands against fixture crates.
     bash test/tooling/rust_required_checks_test.sh
-    # Prove that ci:lint fails when Credo, Biome or stylelint fails.
+    # Prove that ci:lint fails when any required gate fails.
     bash test/tooling/lint_gates_blocking_test.sh
+    # Prove that the naming check catches retired names and fails loudly on a
+    # broken lexicon table.
+    bash test/tooling/lexicon_check_test.sh
+    # Prove that each Rust lint gate fails on a planted violation.
+    bash test/tooling/rust_workspace_lints_test.sh
+    bash test/tooling/rust_clippy_ratchet_test.sh
+    bash test/tooling/rust_decide_purity_test.sh
+    bash test/tooling/rust_deny_rules_test.sh
+    bash test/tooling/rust_unused_deps_test.sh
+    # Plant a violation of each Elixir rule, see its gate fail, remove it,
+    # see the gate pass.
+    bash test/tooling/elixir_boundary_control_test.sh
+    bash test/tooling/elixir_credo_control_test.sh
+    bash test/tooling/elixir_deps_control_test.sh
+    bash test/tooling/elixir_dialyzer_control_test.sh
 }
 
 function outbox:wasm:build {
@@ -3238,16 +3279,26 @@ function ci:lint {
     ci:tooling-test
     shell:lint
     lint:dockerfile "${@}"
-    docs:boundary-check
+    lint:lexicon
     lint:session-keys
     lint:phx-hooks
     elixir:compile:check
     elixir:format:check
     elixir:security-check
     elixir:lint
+    elixir:xref:cycles
+    elixir:deps:unused
+    elixir:deps:audit
+    elixir:dialyzer:check
     rust:lint
+    rust:lint:workspace
+    rust:clippy:ratchet
+    # shellcheck disable=SC2119
+    rust:decide:purity
     # shellcheck disable=SC2119
     rust:deny
+    # shellcheck disable=SC2119
+    rust:deps:unused
     outbox:wasm:check
     js:fix:check
     css:lint:check
@@ -3284,11 +3335,15 @@ function ci:test {
     # Force a fresh test-env build even when GitHub restores a stale _build
     # cache.
     _dc -e "MIX_ENV=test" web mix clean
+    # Needs the test environment, which the lint job does not build, so it
+    # and its control run here and not in ci:lint / ci:tooling-test.
+    bash test/tooling/elixir_test_warnings_control_test.sh
+    elixir:test:warnings
     elixir:test "${@}"
 }
 
 function ci:static-analysis {
-    elixir:static-analysis:ci || true
+    elixir:dialyzer:check
 }
 
 function ci:run-all {
@@ -3306,7 +3361,7 @@ function ci:run-all {
 # -----------------------------------------------------------------------------
 
 function lint:all {
-    docs:boundary-check
+    lint:lexicon
     elixir:lint
     rust:lint
     js:lint

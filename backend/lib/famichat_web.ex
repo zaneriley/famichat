@@ -17,8 +17,19 @@ defmodule FamichatWeb do
   and import those modules here.
   """
 
+  # The web layer never builds an Ecto query and never talks to the database
+  # on its own: `check: [apps: ...]` makes every call into :ecto and :ecto_sql
+  # a compile error unless the module is listed in `deps`. Ecto.Query and
+  # Ecto.Adapters.SQL are not listed on purpose. Ask a context instead.
   use Boundary,
+    check: [apps: [:ecto, :ecto_sql]],
     deps: [
+      # Changesets come back from contexts and are rendered as form errors.
+      Ecto.Changeset,
+      Ecto.UUID,
+      # Exceptions the web layer rescues to show a friendly error.
+      Ecto.ConstraintError,
+      Ecto.QueryError,
       Famichat,
       Famichat.Accounts,
       Famichat.Auth.Households,

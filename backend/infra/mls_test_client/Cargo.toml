@@ -1,8 +1,8 @@
 [package]
 name = "famichat_mls_test_client"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.94"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "Test-only MLS client for the Elixir tests and the measurement harness (Famichat.MlsTestClient)"
 
@@ -18,3 +18,6 @@ rustler = "0.39.0"
 openmls = "=0.10.0-rc.1"
 openmls_rust_crypto = "=0.7.0-rc.1"
 openmls_basic_credential = "=0.7.0-rc.1"
+
+[lints]
+workspace = true

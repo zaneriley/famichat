@@ -44,6 +44,8 @@ defmodule Famichat.Auth.Passkeys.InvalidChallengeTest do
     RedactionHelpers.pii_free!(metadata)
   end
 
+  # Swap the first character for a different one, so the handle always changes.
+  defp tamper(<<"x", rest::binary>>), do: "y" <> rest
   defp tamper(<<_::binary-size(1), rest::binary>>), do: "x" <> rest
   defp tamper(handle), do: handle
 end

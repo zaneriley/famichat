@@ -15,7 +15,8 @@ jobs:
   lint:
     name: Lint and boundary checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A cold Dialyzer PLT build adds about 3.5 minutes.
+    timeout-minutes: 25
 
     env:
       FAMICHAT_NATIVE: 1
@@ -43,6 +44,12 @@ jobs:
       - name: Install cargo-deny
         run: cargo install --locked --version 0.22.2 cargo-deny
 
+      # A prebuilt binary: `cargo install cargo-machete` takes about 50 s.
+      - name: Install cargo-machete
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete@0.10.1
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -57,6 +64,17 @@ jobs:
           key: ${{ runner.os }}-mix-${{ hashFiles('backend/mix.lock') }}
           restore-keys: |
             ${{ runner.os }}-mix-
+
+      # Dialyzer PLTs (mix.exs puts them all in backend/priv/plts). A cold
+      # build takes about 3.5 minutes; with this cache the check takes about
+      # 15 seconds. Dialyxir updates a restored PLT when deps changed.
+      - name: Cache Dialyzer PLTs
+        uses: actions/cache@v6
+        with:
+          path: backend/priv/plts
+          key: ${{ runner.os }}-plt-otp29-elixir1.20.5-${{ hashFiles('backend/mix.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-plt-otp29-elixir1.20.5-
 
       - name: Cache Node modules
         uses: actions/cache@v6

@@ -1,15 +1,53 @@
 [advisories]
 version = 2
-ignore = [
-  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via elliptic-curve 0.13 (p256/p384 in openmls_rust_crypto 0.6); fix is in crypto-bigint 0.7 and no OpenMLS release uses it yet. Only the P-256 ciphersuite reaches it; the default suite is X25519/Ed25519." },
-]
+# RUSTSEC-2026-0387 (crypto-bigint 0.5) was ignored here until OpenMLS 0.10
+# moved to crypto-bigint 0.7. An ignore that matches nothing fails, so the
+# list only holds advisories that are still in the graph.
+ignore = []
+unused-ignored-advisory = "deny"
 yanked = "deny"
 
 [bans]
-multiple-versions = "warn"
+# Two versions of one crate fail, unless `skip` lists the old one with a
+# reason. A new duplicate (more WebAssembly to download, two copies of a
+# crypto crate) is then a choice someone writes down.
+multiple-versions = "deny"
 wildcards = "deny"
 highlight = "all"
-deny = []
+skip = [
+  { crate = "syn@2.0.119", reason = "proc-macro only; OpenMLS 0.10 crates still use syn 2, newer ones syn 3" },
+  { crate = "hax-lib@0.3.7", reason = "verification annotations of libcrux (hpke-rs); two libcrux releases pin different hax-lib" },
+  { crate = "hax-lib-macros@0.3.7", reason = "comes with hax-lib 0.3.7" },
+  { crate = "hax-lib-macros-types@0.3.7", reason = "comes with hax-lib 0.3.7" },
+  { crate = "libloading@0.8.9", reason = "build time only (clang-sys under bindgen, libcrux-secrets)" },
+]
+
+# Which crate may depend on which. A ban with `wrappers` fails when a crate
+# that is not in the list depends on the banned crate directly.
+# - OpenMLS and its key types live in the client core (mls_wasm, to be
+#   famichat_mls_core, ADR 013). The server validator reads public group
+#   state only (its clippy.toml bans the private types). The test client is
+#   a client. famichat_outbox and the NIF wrapper never depend on OpenMLS.
+# - Only the NIF wrapper uses the validator, and only NIF crates use
+#   Rustler: the client core never runs inside the BEAM.
+# - Nothing depends on the client core: no NIF or server crate wraps it.
+#   (`wrappers = ["mls_wasm"]` names only itself, so any dependent fails;
+#   cargo-deny warns `unused-wrapper` for that line, which is expected.)
+# - OpenSSL and native TLS are never used: one crypto stack (RustCrypto, in
+#   openmls_rust_crypto), and the client core must build to WebAssembly.
+deny = [
+  { crate = "openmls", wrappers = ["mls_wasm", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS lives in the client core; the server validator reads public state only (ADR 013)" },
+  { crate = "openmls_rust_crypto", wrappers = ["mls_wasm", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS crypto lives in the client core and the validator (ADR 013)" },
+  { crate = "openmls_basic_credential", wrappers = ["mls_wasm", "famichat_mls_test_client", "famichat_mls_validator"], reason = "signature keys live on devices; the validator has it as a dev-dependency for its tests only" },
+  { crate = "openmls_memory_storage", wrappers = ["mls_wasm", "famichat_mls_validator", "openmls_rust_crypto"], reason = "MLS state storage, client core and validator only (ADR 013)" },
+  { crate = "openmls_traits", wrappers = ["mls_wasm", "openmls", "openmls_rust_crypto", "openmls_basic_credential", "openmls_memory_storage"], reason = "OpenMLS internals; only the client core (its test simulator) uses them directly" },
+  { crate = "famichat_mls_validator", wrappers = ["famichat_mls_validator_nif"], reason = "the validator reaches the server only through its NIF wrapper" },
+  { crate = "mls_wasm", wrappers = ["mls_wasm"], reason = "nothing wraps the client core; it runs on devices only (ADR 013)" },
+  { crate = "rustler", wrappers = ["famichat_mls_validator_nif", "famichat_mls_test_client"], reason = "only NIF crates run in the BEAM; the client core never does (ADR 013)" },
+  { crate = "openssl", reason = "one crypto stack: RustCrypto through openmls_rust_crypto" },
+  { crate = "openssl-sys", reason = "one crypto stack: RustCrypto through openmls_rust_crypto" },
+  { crate = "native-tls", reason = "these crates do no networking" },
+]
 
 [licenses]
 version = 2

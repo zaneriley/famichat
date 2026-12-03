@@ -315,7 +315,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - Persistent local storage in the browser is structurally required: the client core must keep its keys and MLS state between visits
 - Version 1 does **not** encrypt the browser store. Encryption returns later with a key derived from a passkey (deferred in ADR 013)
 - Version 1 has no recovery phrase and gives a new device no earlier history. Both are deferred in ADR 013
-- Log retention on the server is deferred in ADR 013
+- Server retention is decided in [ADR 014](decisions/014-server-holds-as-little-as-possible.md): the server is a mailbox. It deletes each log entry when every member device has it, and at a cap
 - The store layout belongs to the client core (`famichat_mls_core`) and is decided in phase 1. The Dexie.js and Svelte details from the old plan no longer apply
 
 ### Current Architecture vs Security Goal
@@ -327,7 +327,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - Acceptable only while the operator and the users trust each other fully. Not acceptable before other families trust the server with their private messages
 
 **Target state (decided — [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)):**
-- MLS (RFC 9420, OpenMLS 0.9.2, cipher suite `0x0001`), one MLS member per device
+- MLS (RFC 9420, OpenMLS), hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (decided 2026-12-03, replaces `0x0001`), one MLS member per device
 - All keys live on devices in one Rust crate, the client core `famichat_mls_core` (today `backend/infra/mls_wasm`), built as WASM for the browser and as native code for tests
 - The server is an MLS delivery service: it stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text
 - A small TypeScript message pane in the browser loads the client core. LiveView keeps sign-in, lists, settings, and admin

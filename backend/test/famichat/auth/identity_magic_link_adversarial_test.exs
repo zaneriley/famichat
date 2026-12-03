@@ -55,6 +55,9 @@ defmodule Famichat.Auth.Identity.MagicLinkAdversarialTest do
     end
   end
 
+  # Swap the first character for a different one. Always writing "X" left
+  # the token unchanged whenever it already started with "X" (1 run in 64).
+  defp tamper(<<"X", rest::binary>>), do: "Y" <> rest
   defp tamper(<<_::binary-size(1), rest::binary>>), do: "X" <> rest
   defp tamper(token), do: token
 end

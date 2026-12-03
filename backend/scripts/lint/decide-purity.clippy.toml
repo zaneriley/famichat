@@ -1,0 +1,54 @@
+# clippy.toml for the decide purity check (scripts/lint/rust-decide-purity.sh).
+# It applies only to the copy of mls_wasm/src/decide that the check builds
+# as a crate with no dependencies.
+#
+# decide is a pure step function: no clock, no random source, no input or
+# output. Crates other than std cannot be reached at all (the copy has no
+# dependencies); these lists close the parts of std that read the world.
+
+disallowed-types = [
+  { path = "std::time::Instant", reason = "decide has no clock; the host passes the time in" },
+  { path = "std::time::SystemTime", reason = "decide has no clock; the host passes the time in" },
+  { path = "std::collections::HashMap", reason = "random iteration order; use BTreeMap" },
+  { path = "std::collections::HashSet", reason = "random iteration order; use BTreeSet" },
+  { path = "std::hash::RandomState", reason = "decide has no random source" },
+  { path = "std::fs::File", reason = "decide does no input or output" },
+  { path = "std::fs::OpenOptions", reason = "decide does no input or output" },
+  { path = "std::fs::ReadDir", reason = "decide does no input or output" },
+  { path = "std::io::Stdin", reason = "decide does no input or output" },
+  { path = "std::io::Stdout", reason = "decide does no input or output" },
+  { path = "std::io::Stderr", reason = "decide does no input or output" },
+  { path = "std::net::TcpStream", reason = "decide does no input or output" },
+  { path = "std::net::TcpListener", reason = "decide does no input or output" },
+  { path = "std::net::UdpSocket", reason = "decide does no input or output" },
+  { path = "std::process::Command", reason = "decide does no input or output" },
+  { path = "std::process::Child", reason = "decide does no input or output" },
+  { path = "std::thread::JoinHandle", reason = "decide runs on the caller's thread" },
+  { path = "std::sync::Mutex", reason = "decide holds no shared state" },
+  { path = "std::sync::RwLock", reason = "decide holds no shared state" },
+  { path = "std::cell::RefCell", reason = "decide is a function of its arguments" },
+]
+
+disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "decide has no clock; the host passes the time in" },
+  { path = "std::time::SystemTime::now", reason = "decide has no clock; the host passes the time in" },
+  { path = "std::fs::read", reason = "decide does no input or output" },
+  { path = "std::fs::read_to_string", reason = "decide does no input or output" },
+  { path = "std::fs::read_dir", reason = "decide does no input or output" },
+  { path = "std::fs::write", reason = "decide does no input or output" },
+  { path = "std::fs::remove_file", reason = "decide does no input or output" },
+  { path = "std::fs::create_dir_all", reason = "decide does no input or output" },
+  { path = "std::fs::metadata", reason = "decide does no input or output" },
+  { path = "std::io::stdin", reason = "decide does no input or output" },
+  { path = "std::io::stdout", reason = "decide does no input or output" },
+  { path = "std::io::stderr", reason = "decide does no input or output" },
+  { path = "std::env::var", reason = "decide reads no environment" },
+  { path = "std::env::var_os", reason = "decide reads no environment" },
+  { path = "std::env::vars", reason = "decide reads no environment" },
+  { path = "std::env::args", reason = "decide reads no environment" },
+  { path = "std::env::current_dir", reason = "decide reads no environment" },
+  { path = "std::thread::spawn", reason = "decide runs on the caller's thread" },
+  { path = "std::thread::sleep", reason = "decide has no clock" },
+  { path = "std::process::exit", reason = "decide returns; it never stops the process" },
+  { path = "std::process::abort", reason = "decide returns; it never stops the process" },
+]
