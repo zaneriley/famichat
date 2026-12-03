@@ -2764,6 +2764,7 @@ function rust:clippy:ratchet {
   return "${status}"
 }
 
+# shellcheck disable=SC2120
 function rust:decide:purity {
   # Build mls_wasm's decide alone with no dependencies: no OpenMLS, execute, clock, IO or randomness
   _ensure_rust_toolchain || return $?
@@ -2771,6 +2772,7 @@ function rust:decide:purity {
   cmd bash scripts/lint/rust-decide-purity.sh "${@}"
 }
 
+# shellcheck disable=SC2120
 function rust:deps:unused {
   # Fail on a dependency that no code of its crate names (cargo-machete)
   _ensure_rust_toolchain || return $?
@@ -3288,9 +3290,11 @@ function ci:lint {
     rust:lint
     rust:lint:workspace
     rust:clippy:ratchet
+    # shellcheck disable=SC2119
     rust:decide:purity
     # shellcheck disable=SC2119
     rust:deny
+    # shellcheck disable=SC2119
     rust:deps:unused
     outbox:wasm:check
     js:fix:check
