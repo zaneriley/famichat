@@ -1,8 +1,8 @@
 [package]
 name = "famichat_mls_validator_nif"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.94"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "NIF wrapper of famichat_mls_validator for Famichat.Chat.MlsValidator"
 
@@ -17,3 +17,6 @@ doctest = false
 [dependencies]
 famichat_mls_validator = { path = "../mls_validator", version = "0.1.0" }
 rustler = "0.39.0"
+
+[lints]
+workspace = true

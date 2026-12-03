@@ -9,7 +9,19 @@ set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 run_file="${backend_dir}/run"
-required_gates=("lint:lexicon" "elixir:lint" "outbox:wasm:check" "js:fix:check" "css:lint:check")
+required_gates=(
+  "lint:lexicon"
+  "elixir:lint"
+  "outbox:wasm:check"
+  "js:fix:check"
+  "css:lint:check"
+  "rust:lint"
+  "rust:lint:workspace"
+  "rust:clippy:ratchet"
+  "rust:decide:purity"
+  "rust:deny"
+  "rust:deps:unused"
+)
 
 ci_lint_body="$(awk '
   /^function ci:lint \{/ { inside = 1; next }

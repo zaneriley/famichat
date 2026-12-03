@@ -1,5 +1,10 @@
 //! The server checks against real OpenMLS clients.
 
+#![allow(
+    clippy::disallowed_types,
+    reason = "the tests play the clients, which hold keys and private group state"
+)]
+
 use famichat_mls_validator::check::{self, Error, CIPHERSUITE};
 use openmls::prelude::{tls_codec::Serialize as _, *};
 use openmls_basic_credential::SignatureKeyPair;

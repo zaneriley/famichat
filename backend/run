@@ -2714,6 +2714,42 @@ function rust:lint {
   ' _ "${manifest_path}"
 }
 
+function rust:clippy:ratchet {
+  # Ratchet panic, print, cast and doc lints on production Rust code (lint-baseline/rust-clippy.txt)
+  local manifest_path
+  local clippy_json
+  manifest_path="$(_ensure_rust_manifest)" || return $?
+  _ensure_rust_toolchain || return $?
+
+  clippy_json="$(mktemp)"
+  cmd bash scripts/lint/rust-clippy-ratchet.sh clippy "${manifest_path}" >"${clippy_json}"
+  local status=0
+  bash scripts/lint/rust-clippy-ratchet.sh check <"${clippy_json}" || status=$?
+  rm -f "${clippy_json}"
+  return "${status}"
+}
+
+# shellcheck disable=SC2120
+function rust:decide:purity {
+  # Build mls_wasm's decide alone with no dependencies: no OpenMLS, execute, clock, IO or randomness
+  _ensure_rust_toolchain || return $?
+
+  cmd bash scripts/lint/rust-decide-purity.sh "${@}"
+}
+
+# shellcheck disable=SC2120
+function rust:deps:unused {
+  # Fail on a dependency that no code of its crate names (cargo-machete)
+  _ensure_rust_toolchain || return $?
+
+  cmd cargo machete --skip-target-dir "${1:-infra}"
+}
+
+function rust:lint:workspace {
+  # Fail when a Rust crate does not take [workspace.lints], rust-version and edition
+  bash scripts/lint/rust-workspace-lints.sh
+}
+
 # shellcheck disable=SC2120
 function rust:test {
   # Run Rust tests
@@ -2799,6 +2835,12 @@ function ci:tooling-test {
     # Prove that the naming check catches retired names and fails loudly on a
     # broken lexicon table.
     bash test/tooling/lexicon_check_test.sh
+    # Prove that each Rust lint gate fails on a planted violation.
+    bash test/tooling/rust_workspace_lints_test.sh
+    bash test/tooling/rust_clippy_ratchet_test.sh
+    bash test/tooling/rust_decide_purity_test.sh
+    bash test/tooling/rust_deny_rules_test.sh
+    bash test/tooling/rust_unused_deps_test.sh
 }
 
 function outbox:wasm:build {
@@ -3214,8 +3256,14 @@ function ci:lint {
     elixir:security-check
     elixir:lint
     rust:lint
+    rust:lint:workspace
+    rust:clippy:ratchet
+    # shellcheck disable=SC2119
+    rust:decide:purity
     # shellcheck disable=SC2119
     rust:deny
+    # shellcheck disable=SC2119
+    rust:deps:unused
     outbox:wasm:check
     js:fix:check
     css:lint:check

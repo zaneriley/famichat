@@ -12,7 +12,11 @@
 //! `#[path = "support/sim/mod.rs"] mod sim;`.
 
 // Each test binary compiles its own copy and uses only a part of it.
-#![allow(dead_code, unused_imports)]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "each test binary compiles its own copy and uses only a part of it"
+)]
 
 pub mod clock;
 pub mod device;

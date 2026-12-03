@@ -193,6 +193,7 @@ fn json_step_reports_bad_input_and_does_not_panic() {
 }
 
 #[test]
+#[allow(unsafe_code, reason = "this test calls the raw pointer ABI")]
 fn the_pointer_interface_gives_the_same_bytes_as_step_json() {
     let input = json!({
         "state": {"entries": [], "online": true},
