@@ -51,13 +51,13 @@ status=0
 if [[ -n "${new}" ]]; then
   printf 'ratchet %s: NEW violations (not in %s):\n' "${rule}" \
     "${baseline#"${backend_dir}"/}" >&2
-  sed 's/^/  /' <<<"${new}" >&2
+  printf '  %s\n' "${new//$'\n'/$'\n  '}" >&2
   status=1
 fi
 if [[ -n "${fixed}" ]]; then
   printf 'ratchet %s: fixed, delete these lines from %s:\n' "${rule}" \
     "${baseline#"${backend_dir}"/}" >&2
-  sed 's/^/  /' <<<"${fixed}" >&2
+  printf '  %s\n' "${fixed//$'\n'/$'\n  '}" >&2
   status=1
 fi
 

@@ -232,7 +232,7 @@ function lint:dockerfile {
 
 function shell:lint {
   # Lint shell scripts, preferring local shellcheck for speed.
-  local files=(run bin/* scripts/*.sh test/tooling/*.sh)
+  local files=(run bin/* scripts/*.sh scripts/lint/*.sh test/tooling/*.sh)
 
   if command -v shellcheck >/dev/null 2>&1; then
     shellcheck "${files[@]}"
