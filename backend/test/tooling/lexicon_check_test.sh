@@ -87,9 +87,9 @@ printf '<p>{gettext("Your %s changed")}</p>\n' "${mls_word}" \
 expect "MLS word in a gettext() string fails" 1 "planted.html.heex|"
 
 fresh_copy
-printf '\nmsgid "Roster updated"\nmsgstr ""\n' \
+printf '\nmsgid "Key package updated"\nmsgstr ""\n' \
   >>"${work_dir}/repo/backend/priv/gettext/en/LC_MESSAGES/default.po"
-expect "MLS word in a .po msgid fails" 1 "default.po|roster"
+expect "MLS word in a .po msgid fails" 1 "default.po|KeyPackage"
 
 fresh_copy
 printf 'defmodule Famichat.Chat.%s do\n  @moduledoc "A service that sends things."\nend\n' \
