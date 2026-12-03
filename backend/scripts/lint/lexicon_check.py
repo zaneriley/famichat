@@ -67,7 +67,8 @@ Module name suffixes (the row whose note says "suffix")
   anywhere else does not hit. The key term is the suffix, e.g. `Service`.
 
 Exceptions
-  Put `lexicon:allow <term> <reason>` on the same line (in any comment). In a
+  Put `lexicon:allow <term> <reason>` on the same line (in any comment), or
+  in a comment-only line just above it (formatters move comments there). In a
   .po file, put it in a `#` comment above the entry. <term> is the retired
   name; spaces may be written as `_` or `-`. The reason is required.
 """
@@ -96,6 +97,7 @@ SUFFIX_MODULE_RE = re.compile(r"\bdefmodule\s+([A-Z][A-Za-z0-9_.]*)")
 RUST_ITEM_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait|type|mod)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
+COMMENT_LINE_RE = re.compile(r"\s*(#|//|<!--|--)")
 ALLOW_RE = re.compile(r"lexicon:allow\s+(\S+)\s+\S")
 GETTEXT_RE = re.compile(r"(?<![\w.:])(d?)(p?)(n?)gettext(?:_noop)?\s*\(?\s*")
 STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
@@ -376,8 +378,12 @@ def scan_lines(root, files, matchers, suffixes, not_in_code_spans=frozenset()):
         text = read_text(root, rel)
         if text is None:
             continue
-        for lineno, line in enumerate(text.splitlines(), 1):
+        lines = text.splitlines()
+        for lineno, line in enumerate(lines, 1):
             allow = allowed_terms(line)
+            # A formatter may move a trailing comment onto its own line above.
+            if lineno > 1 and COMMENT_LINE_RE.match(lines[lineno - 2]):
+                allow |= allowed_terms(lines[lineno - 2])
             scanned = blank(line, LIBRARY_USES)
             spans = [m.span() for m in re.finditer(r"`[^`]+`", scanned)] if not_in_code_spans else []
             terms = [

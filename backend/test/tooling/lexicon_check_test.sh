@@ -114,6 +114,16 @@ printf '# Planted\n\nOne %s per line, lexicon:allow %s planted test of the allow
 expect "allow comment with a reason passes" 0 "ratchet lexicon-docs: ok"
 
 fresh_copy
+printf 'defmodule Planted do\n  # lexicon:allow %s planted test of a comment above\n  def a, do: :%s\nend\n' \
+  "${old_family}" "${old_family}" >"${work_dir}/repo/backend/lib/famichat/chat/planted.ex"
+expect "allow comment on the line above passes" 0 "ratchet lexicon-code: ok"
+
+fresh_copy
+printf 'defmodule Planted do\n  # lexicon:allow %s planted test\n  def a, do: :ok\n  def b, do: :%s\nend\n' \
+  "${old_family}" "${old_family}" >"${work_dir}/repo/backend/lib/famichat/chat/planted.ex"
+expect "allow comment two lines above does not count" 1 "planted.ex|"
+
+fresh_copy
 printf 'defmodule Famichat.Chat.Planted do\n  def run(widget_ledger), do: widget_ledger\nend\n' \
   >"${work_dir}/repo/backend/lib/famichat/chat/planted.ex"
 expect "a name not yet retired passes" 0 "ratchet lexicon-code: ok"
