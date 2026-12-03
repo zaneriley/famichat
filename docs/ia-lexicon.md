@@ -179,7 +179,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `household` | `family` | code, docs, ui |
 | `HouseholdMembership`, `FamilyMembership` | `FamilyMember` | code |
 | `letter` (as a conversation type) | `conversation` with a type | code, docs |
-| `participant`, `explicit_users`, `explicit_participants`, `ConversationParticipant`, `conversation_participants` | `conversation member`, `conversation_members` | code, docs |
+| `participant`, `explicit_users`, `explicit_participants`, `ConversationParticipant`, `conversation_participants`, `conversation_users` (the table today) | `conversation member`, `conversation_members` | code, docs |
 | `privilege`, `GroupConversationPrivileges`, `group_conversation_privileges`, `remove_privilege` | role column on `conversation_members`; verbs `promote`, `demote`, `remove` | code, docs |
 | `assign_member`, `assign_admin` | `add`, `promote` | code |
 | `hide_conversation`, `unhide_conversation`, `hidden_by_users`, `ConversationVisibilityService`, `soft delete` | `archive`, `unarchive` | code, docs, ui |

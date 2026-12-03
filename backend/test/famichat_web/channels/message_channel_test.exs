@@ -185,6 +185,7 @@ defmodule FamichatWeb.MessageChannelTest do
       assert socket.assigns.device_id == user_session.device.device_id
     end
 
+    @tag req: "DEV-02"
     test "rejects connections for revoked devices", %{user: user} do
       session = issue_access_token(user)
 
@@ -195,6 +196,7 @@ defmodule FamichatWeb.MessageChannelTest do
                connect_with_access_token(session.access_token)
     end
 
+    @tag req: "DEV-02"
     test "revoking a connected device blocks future joins", %{
       user: user,
       user_session: user_session
@@ -876,6 +878,7 @@ defmodule FamichatWeb.MessageChannelTest do
       }
     end
 
+    @tag req: ["SIG-01", "MSG-01"]
     test "a stored message gets an ok reply also when the broadcast fails", %{
       socket: socket
     } do
@@ -915,6 +918,7 @@ defmodule FamichatWeb.MessageChannelTest do
       assert Repo.get!(Message, message_id).content == "old client"
     end
 
+    @tag req: ["MSG-02", "API-04"]
     test "a retry with the same client message id stores one message", %{
       socket: socket
     } do
@@ -936,6 +940,7 @@ defmodule FamichatWeb.MessageChannelTest do
                )
     end
 
+    @tag req: ["MSG-02", "MSG-03"]
     test "a retry does not use up the conversation's sequence numbers", %{
       socket: socket
     } do
@@ -964,6 +969,7 @@ defmodule FamichatWeb.MessageChannelTest do
       refute Repo.exists?(from m in Message, where: m.content == "bad id")
     end
 
+    @tag req: "MSG-05"
     test "rejects oversized messages", %{socket: socket} do
       oversized_body = String.duplicate("a", Message.max_content_bytes() + 1)
       ref = push(socket, "new_msg", %{"body" => oversized_body})
@@ -972,6 +978,7 @@ defmodule FamichatWeb.MessageChannelTest do
       refute_broadcast "new_msg", _
     end
 
+    @tag req: "MSG-05"
     test "rate limits burst message sends", %{socket: socket} do
       burst_limit = MessageRateLimiter.window_limit(:msg_device_burst) || 20
 
@@ -1090,6 +1097,7 @@ defmodule FamichatWeb.MessageChannelTest do
     3. The client receives broadcast messages sent to that channel
     4. The client can send messages that are broadcast to all subscribers
     """
+    @tag req: ["MSG-01", "API-05"]
     test "client can subscribe to channel and receive messages", %{
       user_session: user_session,
       second_user: second_user

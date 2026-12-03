@@ -131,6 +131,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       {:ok, family: family, user1: user1, user2: user2, ref: ref}
     end
 
+    @tag req: "CNV-01"
     test "creates a direct conversation for users in the same family", %{
       family: family,
       user1: user1,
@@ -160,6 +161,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       assert conv1.id == conv2.id
     end
 
+    @tag req: "CNV-01"
     test "fails when users are not in the same family", %{ref: ref} do
       family1 = family_fixture()
       family2 = family_fixture()
@@ -210,6 +212,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       assert metadata.result == "error"
     end
 
+    @tag req: "CNV-01"
     test "create_direct_conversation/2 does not allow duplicate records", %{
       user1: user1,
       user2: user2
@@ -556,6 +559,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
        }}
     end
 
+    @tag req: ["CNV-02", "MEM-04"]
     test "auto-assigns creator as admin when creating a group conversation", %{
       # Use the actual creator from the fixture
       group_creator: group_creator,
@@ -569,6 +573,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
              "The creator of the group conversation should be an admin. Creator ID: #{group_creator.id}"
     end
 
+    @tag req: "MEM-04"
     test "prevents removing the last admin from a group", %{
       # The actual admin of this specific conversation
       group_creator: group_creator,
@@ -841,6 +846,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       refute target_is_admin?
     end
 
+    @tag req: "MEM-01"
     test "assign_member re-checks grantor authority after lock contention", %{
       family: family,
       admin_user: admin_user

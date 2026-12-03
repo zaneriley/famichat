@@ -68,6 +68,7 @@ defmodule Famichat.Chat.ConversationAccessTest do
                )
     end
 
+    @tag req: ["MEM-07", "MSG-01"]
     test "returns not_participant for non-member on direct conversation", %{
       outsider: outsider,
       direct_conversation: direct_conversation
@@ -80,6 +81,7 @@ defmodule Famichat.Chat.ConversationAccessTest do
                )
     end
 
+    @tag req: "MEM-07"
     test "returns wrong_family for outsider on family conversation", %{
       outsider: outsider,
       family_conversation: family_conversation

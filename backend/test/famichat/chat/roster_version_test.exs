@@ -70,6 +70,7 @@ defmodule Famichat.Chat.RosterVersionTest do
       assert version(direct) > before
     end
 
+    @tag req: ["MEM-01", "MEM-09"]
     test "a member who joins or leaves a conversation",
          %{family: family, direct: direct} do
       carol = ChatFixtures.user_fixture(%{family_id: family.id})

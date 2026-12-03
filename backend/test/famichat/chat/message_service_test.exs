@@ -143,6 +143,7 @@ defmodule Famichat.Chat.MessageServiceTest do
                Keyword.fetch!(changeset.errors, :offset)
     end
 
+    @tag req: "MSG-03"
     test "uses message_seq ordering for stable cursor paging", %{
       conversation: conv,
       user: user
