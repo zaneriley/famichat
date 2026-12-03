@@ -1,13 +1,16 @@
 docs/BACKLOG.md|ApiAuth
 docs/BACKLOG.md|ConversationCrypto
+docs/BACKLOG.md|CryptoService
 docs/BACKLOG.md|CryptoWorkerManager
 docs/BACKLOG.md|Famichat.Crypto.MLS
 docs/BACKLOG.md|FamichatWeb.BootContext
 docs/BACKLOG.md|MlsWorkerApi
 docs/BACKLOG.md|SpaCSPHeader
 docs/BACKLOG.md|SpaController
+docs/BACKLOG.md|WorkerSupervisor
 docs/BACKLOG.md|account
 docs/BACKLOG.md|boot context
+docs/BACKLOG.md|boot token
 docs/BACKLOG.md|famichat_messages
 docs/BACKLOG.md|famichat_mls_keystore
 docs/BACKLOG.md|mls_nif
@@ -18,6 +21,7 @@ docs/DECISIONS.md|letter
 docs/NOW.md|letter
 docs/NOW.md|mls_nif
 docs/SPEC.md|account
+docs/SPEC.md|conversation security policy
 docs/SPEC.md|conversation_security_states
 docs/SPEC.md|household
 docs/SPEC.md|last seen
