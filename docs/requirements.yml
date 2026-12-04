@@ -170,8 +170,8 @@ requirements:
   - id: MEM-06
     area: "Membership"
     title: "A new member sees only messages from when they joined"
-    status: missing
-    now: "joined_seq is stored for each member (set by the database); reads do not use it yet, so the plain path returns all history"
+    status: done
+    now: "Every read of messages for a person composes Membership.messages/2 (seq >= joined_seq); a source-scan test keeps other queries out; the read cursor starts at the join"
     api: "Enforced on GET messages and catch-up"
     must_hold: "No read returns a row with seq before the join seq."
     who: server

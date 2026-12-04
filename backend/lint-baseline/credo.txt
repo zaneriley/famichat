@@ -125,7 +125,6 @@ lib/famichat_web/components/core_components.ex|Design.AliasUsage|FamichatWeb.Cor
 lib/famichat_web/components/core_components.ex|Readability.StrictModuleLayout|FamichatWeb.CoreComponents|FamichatWeb.CoreComponents|1
 lib/famichat_web/components/layouts.ex|Readability.StrictModuleLayout|FamichatWeb.Layouts|FamichatWeb.Layouts|1
 lib/famichat_web/components/navigation.ex|Readability.StrictModuleLayout|FamichatWeb.Navigation|FamichatWeb.Navigation|1
-lib/famichat_web/controllers/api/chat_read_controller.ex|Refactor.ABCSize|FamichatWeb.API.ChatReadController.index_messages|index_messages|1
 lib/famichat_web/controllers/api/chat_write_controller.ex|Refactor.ABCSize|FamichatWeb.API.ChatWriteController.create_message|create_message|1
 lib/famichat_web/controllers/api/chat_write_controller.ex|Refactor.ABCSize|FamichatWeb.API.ChatWriteController.create_message|create_message|2
 lib/famichat_web/controllers/api/conversation_log_controller.ex|Refactor.ABCSize|FamichatWeb.API.ConversationLogController.welcomes|welcomes|1

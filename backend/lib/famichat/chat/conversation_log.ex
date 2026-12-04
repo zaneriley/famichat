@@ -172,10 +172,9 @@ defmodule Famichat.Chat.ConversationLog do
          {:ok, conversation} <- member_conversation(conversation_id, user_id) do
       rows =
         Repo.all(
-          from m in Message,
+          from m in Membership.messages(conversation.id, user_id),
             where:
-              m.conversation_id == ^conversation.id and m.kind == :commit and
-                ^device_id in m.welcome_device_ids and
+              m.kind == :commit and ^device_id in m.welcome_device_ids and
                 m.message_seq > ^after_seq,
             order_by: [asc: m.message_seq],
             limit: ^limit

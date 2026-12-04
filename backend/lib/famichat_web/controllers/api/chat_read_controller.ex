@@ -6,7 +6,6 @@ defmodule FamichatWeb.API.ChatReadController do
   alias Famichat.Chat.{
     Conversation,
     ConversationService,
-    Membership,
     MessageService
   }
 
@@ -51,51 +50,31 @@ defmodule FamichatWeb.API.ChatReadController do
   end
 
   def index_messages(%{assigns: %{current_user_id: user_id}} = conn, params) do
-    conversation_id = params["id"]
+    case MessageService.get_conversation_messages_page(
+           params["id"],
+           user_id,
+           limit: params["limit"],
+           offset: params["offset"],
+           after: params["after"],
+           preload: []
+         ) do
+      {:ok, %{messages: messages, has_more: has_more, next_cursor: next_cursor}} ->
+        json(conn, %{
+          data: Enum.map(messages, &present_message/1),
+          meta: %{has_more: has_more, next_cursor: next_cursor}
+        })
 
-    with {:ok, _uuid} <- Ecto.UUID.cast(conversation_id),
-         :ok <- authorize_message_read(conversation_id, user_id) do
-      case MessageService.get_conversation_messages_page(conversation_id,
-             limit: params["limit"],
-             offset: params["offset"],
-             after: params["after"],
-             preload: []
-           ) do
-        {:ok,
-         %{messages: messages, has_more: has_more, next_cursor: next_cursor}} ->
-          data = Enum.map(messages, &present_message/1)
-
-          json(conn, %{
-            data: data,
-            meta: %{has_more: has_more, next_cursor: next_cursor}
-          })
-
-        {:error, {:invalid_pagination, changeset}} ->
-          conn
-          |> put_status(:unprocessable_entity)
-          |> json(%{
-            error: %{code: "invalid_pagination"},
-            details: format_changeset_errors(changeset)
-          })
-
-        {:error, :conversation_not_found} ->
-          not_found(conn)
-
-        {:error, _reason} ->
-          not_found(conn)
-      end
-    else
-      :error ->
-        not_found(conn)
+      {:error, {:invalid_pagination, changeset}} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: %{code: "invalid_pagination"},
+          details: format_changeset_errors(changeset)
+        })
 
       {:error, :not_found} ->
         not_found(conn)
     end
-  end
-
-  defp authorize_message_read(conversation_id, user_id) do
-    with {:ok, _conversation} <- Membership.fetch(conversation_id, user_id),
-         do: :ok
   end
 
   defp present_conversation(
