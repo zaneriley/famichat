@@ -11,7 +11,6 @@ defmodule Famichat do
       Mailer,
       Repo,
       Schema.Validations,
-      TelemetryHandler,
       Vault
     ]
 end

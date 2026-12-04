@@ -3,7 +3,6 @@ backend/assets/js/hooks/message_channel_hook.js|message_ack
 backend/assets/js/hooks/message_channel_hook.js|security_state
 backend/lib/famichat/accounts.ex|HouseholdMembership
 backend/lib/famichat/accounts/family_context.ex|HouseholdMembership
-backend/lib/famichat/accounts/household_membership.ex|FamilyMembership
 backend/lib/famichat/accounts/household_membership.ex|HouseholdMembership
 backend/lib/famichat/accounts/household_membership.ex|household
 backend/lib/famichat/accounts/user.ex|HouseholdMembership

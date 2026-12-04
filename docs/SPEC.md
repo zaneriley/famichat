@@ -442,7 +442,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 - `Famichat.Chat` owns conversations, messages, and conversation security policy
 - `Famichat.Chat` owns the MLS delivery service: KeyPackages, the conversation log, and the roster (ADR 013). No new context
 - The server holds no MLS private state. All keys live in the client core on devices
-- `Famichat.Auth` is the single public surface for all auth flows
+- Auth flows are called through the Auth sub-contexts (`Auth.Tokens`, `Auth.Sessions`, `Auth.Passkeys`, `Auth.Onboarding`). There is no `Famichat.Auth` facade (DECISIONS.md, boundary enforcement)
 - `Famichat.Accounts` is schema-only (no business logic); one file per schema, no `schemas/` subfolder
 
 ### Key Tables

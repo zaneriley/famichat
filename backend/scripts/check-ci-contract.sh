@@ -110,6 +110,12 @@ require_function_body_match "${run_file}" 'rust:verify' 'rust:deny' 'backend/run
 require_function_body_match "${run_file}" 'ci:lint' 'ci:tooling-test' 'backend/run ci:lint does not include the tooling test suite'
 require_function_body_match "${run_file}" 'ci:lint' 'rust:lint' 'backend/run ci:lint does not include rust:lint'
 require_function_body_absent "${run_file}" 'ci:lint' 'rust:lint || echo "rust:lint: pre-existing clippy issues (advisory)"' 'backend/run still treats Rust lint as advisory'
+
+# A renamed module is renamed at its callers, not kept as a forwarding shim.
+# Ten "deprecated" shims with no callers were deleted in one review.
+if git -C "${repo_root}" grep -nE '@deprecated|Deprecated (shim|alias|type alias)' -- backend/lib; then
+  fail 'backend/lib holds a deprecated shim; rename the callers and delete it'
+fi
 require_function_body_match "${run_file}" 'ci:tooling-test' 'lint_gates_blocking_test.sh' 'backend/run ci:tooling-test does not run the lint gate test'
 require_function_body_match "${run_file}" 'ci:tooling-test' 'rust_workspace_lints_test.sh' 'backend/run ci:tooling-test does not run rust_workspace_lints_test.sh'
 require_function_body_match "${run_file}" 'ci:tooling-test' 'rust_clippy_ratchet_test.sh' 'backend/run ci:tooling-test does not run rust_clippy_ratchet_test.sh'

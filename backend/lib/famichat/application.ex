@@ -14,11 +14,6 @@ defmodule Famichat.Application do
 
   @impl true
   def start(_type, _args) do
-    # Always attach telemetry handler
-    unless Application.get_env(:famichat, :environment) == :test do
-      Famichat.TelemetryHandler.attach()
-    end
-
     # Can't be a child process for some reason.
     Application.start(:yamerl)
 
