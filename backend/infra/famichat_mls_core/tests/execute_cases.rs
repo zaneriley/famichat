@@ -16,7 +16,9 @@ mod net;
 #[path = "support/sim/mod.rs"]
 mod sim;
 
-use famichat_mls_core::decide::{ClientMessageId, DeviceId, DeviceSet, LogPosition, Report, Roster};
+use famichat_mls_core::decide::{
+    ClientMessageId, DeviceId, DeviceSet, LogPosition, Report, Roster,
+};
 use famichat_mls_core::execute::{
     Device, Event, Output, RosterVersion, ServerRow, LIFETIME_MARGIN_SECS, LIFETIME_SECS,
 };
