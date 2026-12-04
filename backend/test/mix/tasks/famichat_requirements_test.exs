@@ -8,21 +8,91 @@ defmodule Mix.Tasks.Famichat.RequirementsTest do
   describe "claimed_ids/1" do
     test "reads tag, moduletag and describetag, one id or a list" do
       source = """
-      @moduletag req: "CNV-01"
-      @describetag req: ["MSG-01", "MSG-02"]
-      @tag req: [
-             "MSG-03",
-             "MSG-04"
-           ]
-      @tag :slow
+      defmodule T do
+        @moduletag req: "CNV-01"
+
+        describe "d" do
+          @describetag req: ["MSG-01", "MSG-02"]
+
+          @tag req: [
+                 "MSG-03",
+                 "MSG-04"
+               ]
+          @tag :slow
+          test "t" do
+            assert 1 == 1
+          end
+        end
+      end
       """
 
       assert Requirements.claimed_ids(source) ==
                ~w(CNV-01 MSG-01 MSG-02 MSG-03 MSG-04)
     end
 
-    test "ignores ids that are not in a req tag" do
-      assert Requirements.claimed_ids(~s(# see "MSG-07"\n@tag :req)) == []
+    test "a tagged test that asserts nothing is not coverage" do
+      source = """
+      @tag req: "MSG-01"
+      test "empty" do
+        :ok
+      end
+
+      @tag req: "MSG-02"
+      test "no body"
+      """
+
+      assert Requirements.claimed_ids(source) == []
+    end
+
+    test "a test CI excludes is not coverage" do
+      source = """
+      @tag req: "MSG-01"
+      @tag :known_failure
+      test "a" do
+        assert false
+      end
+
+      @tag req: "MSG-02"
+      @tag pending: "later"
+      test "b" do
+        refute true
+      end
+      """
+
+      assert Requirements.claimed_ids(source) == []
+    end
+
+    test "a tag applies to the next test only" do
+      source = """
+      @tag req: "MSG-01"
+      test "a" do
+        assert true
+      end
+
+      test "b" do
+        assert true
+      end
+      """
+
+      assert Requirements.claimed_ids(source) == ["MSG-01"]
+    end
+
+    test "an assertion inside a function of the same file counts" do
+      source = """
+      @tag req: "MSG-01"
+      test "a" do
+        check_it()
+      end
+
+      defp check_it, do: assert_receive(:x)
+      """
+
+      assert Requirements.claimed_ids(source) == ["MSG-01"]
+    end
+
+    test "ignores ids in comments and strings" do
+      source = ~s|# @tag req: "MSG-07"\nx = "@tag req: \\"MSG-08\\""\n|
+      assert Requirements.claimed_ids(source) == []
     end
   end
 
