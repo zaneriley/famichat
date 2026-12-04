@@ -90,10 +90,6 @@ defmodule FamichatWeb.Router do
     post "/auth/passkeys/assert", AuthController, :passkey_assert
     post "/auth/sessions/refresh", AuthController, :refresh_session
     delete "/auth/devices/:device_id", AuthController, :revoke_device
-    post "/auth/magic_link", AuthController, :issue_magic_link
-    post "/auth/magic_link/redeem", AuthController, :redeem_magic_link
-    post "/auth/otp/request", AuthController, :issue_otp
-    post "/auth/otp/verify", AuthController, :verify_otp
     post "/auth/recovery", AuthController, :issue_recovery
     post "/auth/recovery/redeem", AuthController, :redeem_recovery
   end

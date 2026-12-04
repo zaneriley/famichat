@@ -30,8 +30,6 @@ defmodule Famichat.Auth.Tokens do
           | :invite_registration
           | :passkey_registration
           | :passkey_assertion
-          | :magic_link
-          | :otp
           | :recovery
           | :access
           | :session_refresh
@@ -285,22 +283,9 @@ defmodule Famichat.Auth.Tokens do
     opts[:subject_id] || Map.get(payload, "device_id") || opts[:device_id]
   end
 
-  defp subject_id_from_policy(
-         %Definition{subject_strategy: :email_sha256},
-         payload,
-         opts,
-         context
-       ) do
-    opts[:subject_id] || Map.get(payload, "email_fingerprint") ||
-      extract_email_hash(context)
-  end
-
   defp subject_id_from_policy(_policy, _payload, opts, _context) do
     Keyword.get(opts, :subject_id)
   end
-
-  defp extract_email_hash("otp:" <> hash) when byte_size(hash) > 0, do: hash
-  defp extract_email_hash(_), do: nil
 
   defp maybe_put(opts, _key, nil), do: opts
 

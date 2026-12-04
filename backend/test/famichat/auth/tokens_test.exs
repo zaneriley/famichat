@@ -48,53 +48,18 @@ defmodule Famichat.Auth.TokensTest do
     end
   end
 
-  describe "issue/3 for OTP" do
-    test "requires a context override" do
-      user = insert_user(%{})
-      email = "otp-test@example.com"
-      normalized = String.downcase(email)
-
-      fingerprint =
-        :crypto.hash(:sha256, normalized)
-        |> Base.encode16(case: :lower)
-
-      payload = %{
-        "user_id" => user.id,
-        "code" => "123456",
-        "email_fingerprint" => fingerprint
-      }
-
-      assert_raise ArgumentError, fn ->
-        Tokens.issue(:otp, payload)
-      end
-
-      assert {:ok, %IssuedToken{} = issued} =
-               Tokens.issue(:otp, payload,
-                 context: "otp:" <> fingerprint,
-                 ttl: 30
-               )
-
-      assert issued.record.context == "otp:" <> fingerprint
-      assert issued.record.kind == "otp"
-      assert issued.record.subject_id == fingerprint
-      assert issued.record.audience == "user"
-      diff = DateTime.diff(issued.expires_at, issued.issued_at)
-      assert_in_delta diff, 30, 2
-    end
-  end
-
   describe "fetch/3" do
     test "delegates to the underlying token helpers" do
       user = insert_user(%{username: "alice"})
       payload = %{"user_id" => user.id}
 
       {:ok, %IssuedToken{raw: raw, record: record}} =
-        Tokens.issue(:magic_link, payload, context: "magic_link")
+        Tokens.issue(:recovery, payload, context: "recovery")
 
-      assert {:ok, fetched} = Tokens.fetch(:magic_link, raw)
+      assert {:ok, fetched} = Tokens.fetch(:recovery, raw)
       assert fetched.id == record.id
-      assert fetched.kind == "magic_link"
-      assert fetched.audience == "user"
+      assert fetched.kind == "recovery"
+      assert fetched.audience == "admin"
       assert fetched.subject_id == user.id
     end
   end

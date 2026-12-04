@@ -21,7 +21,7 @@ defmodule Famichat.Auth.Tokens.Policy.Definition do
           audience: atom(),
           legacy_context: String.t() | nil,
           signing_salt: String.t() | nil,
-          subject_strategy: :none | :user_id | :device_id | :email_sha256
+          subject_strategy: :none | :user_id | :device_id
         }
 end
 
@@ -119,24 +119,6 @@ defmodule Famichat.Auth.Tokens.Policy do
                 legacy_context: "passkey_assert_challenge",
                 subject_strategy: :user_id
               },
-              magic_link: %Definition{
-                kind: :magic_link,
-                storage: :ledgered,
-                ttl: @fifteen_minutes,
-                max_ttl: @one_hour,
-                audience: :user,
-                legacy_context: "magic_link",
-                subject_strategy: :user_id
-              },
-              otp: %Definition{
-                kind: :otp,
-                storage: :ledgered,
-                ttl: @ten_minutes,
-                max_ttl: @thirty_minutes,
-                audience: :user,
-                legacy_context: nil,
-                subject_strategy: :email_sha256
-              },
               recovery: %Definition{
                 kind: :recovery,
                 storage: :ledgered,
@@ -190,8 +172,6 @@ defmodule Famichat.Auth.Tokens.Policy do
     invite_registration: "invite_registration",
     passkey_registration: "passkey_registration",
     passkey_assertion: "passkey_assertion",
-    magic_link: "magic_link",
-    otp: "otp",
     recovery: "recovery",
     access: nil,
     session_refresh: "session_refresh",

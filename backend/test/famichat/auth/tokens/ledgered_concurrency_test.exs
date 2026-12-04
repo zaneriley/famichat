@@ -11,14 +11,14 @@ defmodule Famichat.Auth.Tokens.LedgeredConcurrencyTest do
     user = ChatFixtures.user_fixture()
 
     {:ok, issued_token} =
-      Tokens.issue(:magic_link, %{"user_id" => user.id}, user_id: user.id)
+      Tokens.issue(:recovery, %{"user_id" => user.id}, user_id: user.id)
 
     raw = issued_token.raw
     token_id = issued_token.record.id
 
     consume_fun = fn ->
       Repo.transaction(fn ->
-        case Tokens.fetch(:magic_link, raw) do
+        case Tokens.fetch(:recovery, raw) do
           {:ok, token} -> Tokens.consume(token)
           error -> error
         end

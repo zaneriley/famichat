@@ -38,7 +38,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
   - Household admin (parent/guardian) — manages family members and devices; approves pending device additions for non-admin members
   - Adult member — standard access; self-approving on device addition via passkey
   - Non-admin member (teen, child) — device enters pending state after passkey login until household admin approves; OR immediate approval via QR scan from existing trusted device
-  - Low-tech user (grandparent) — seamless if passkey synced; fallback to magic link + OTP; household admin receives passive notification
+  - Low-tech user (grandparent) — seamless if passkey synced; otherwise an admin issues a recovery link (no email fallback, see below); household admin receives passive notification
 
 ## Jobs to Be Done
 
@@ -352,7 +352,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 | **Plaintext fallback on decryption failure** | Silent fallback leaks content when crypto fails; error should be loud and fatal | Fail-closed always; surface error explicitly |
 | **`String.to_atom` on untrusted input** | Atom table is not GC'd in BEAM; unbounded atom creation = VM crash vector | `String.to_existing_atom` or explicit whitelist |
 | **Storing COSE keys as `term_to_binary`** | Not portable; breaks on BEAM version changes; not inspectable | Portable JSON encoding |
-| **`:rand.uniform` for OTP/security tokens** | Not cryptographically random; predictable under some conditions | `:crypto.strong_rand_bytes/1` |
+| **`:rand.uniform` for security tokens or codes** | Not cryptographically random; predictable under some conditions | `:crypto.strong_rand_bytes/1` |
 | **Decrypting messages before broadcast auth check** | Wasteful + exposes plaintext to revoked socket path | `ensure_socket_device_active` before any broadcast |
 | **`last_message_preview` in the server API** | Server cannot produce plaintext previews under E2EE; any server-side preview field is an active spec violation and a migration trap | Permanently prohibited from the server API; the client keeps its own local decrypted previews keyed on `(conversation_id, message_seq)` |
 | **Building UI before dogfooding tells you what's needed** | Wasted investment; throwaway code that becomes load-bearing | Keep Phoenix views coupled and deletable; no design system investment until L2+ |
@@ -406,15 +406,15 @@ These are either things we tried and rejected, known security anti-patterns in M
 - COSE key stored as portable JSON (not `term_to_binary`)
 - Legacy format detector for existing keys
 
-### OTP / Magic Link
-- OTP uses `:crypto.strong_rand_bytes/1` (not `:rand.uniform`)
-- Brute-force rate limit enabled; returns identical 401 to wrong-code (no email enumeration)
-- Magic link + OTP as fallback for low-tech/passkey-sync users
+### Email sign-in (magic link / OTP) — deferred
+- Not built. Removed on 2026-12-04 by Z's decision "Drop stored email": the server stores no email address, sends no mail, and no screen asks for one.
+- If it is built later, the server keeps the address only for the request that sends the mail, plus a keyed HMAC of the normalized address for lookup. Never stored ciphertext of the address, never an unkeyed hash.
+- Any one-time code uses `:crypto.strong_rand_bytes/1` (not `:rand.uniform`); a rate-limited attempt gets the same response as a wrong code (no address enumeration).
 
 ### Token Kinds (canonical)
 - `:invite`, `:invite_registration`, `:pair_qr`, `:pair_admin_code`
-- `:passkey_registration`, `:passkey_assertion`, `:magic_link`
-- `:otp`, `:recovery`, `:access`, `:session_refresh`
+- `:passkey_registration`, `:passkey_assertion`
+- `:recovery`, `:access`, `:session_refresh`, `:channel_bootstrap`
 - `:family_setup` — issued by community admin or self-service; 72-hour TTL; consumed on first family setup completion
 - Canonical kind mapping lives in `Auth.Tokens.Policy` only; no scattered string literals
 

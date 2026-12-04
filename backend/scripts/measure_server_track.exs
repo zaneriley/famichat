@@ -591,7 +591,7 @@ defmodule Measure.Seed do
   # People, devices and conversations, made the way
   # scripts/mls_delivery_demo.exs makes them.
 
-  alias Famichat.Accounts.{HouseholdMembership, User}
+  alias Famichat.Accounts.{HouseholdMembership, Passkey, User}
   alias Famichat.Auth.Sessions
   alias Famichat.Chat
   alias Famichat.Chat.{Conversation, ConversationParticipant}
@@ -600,6 +600,42 @@ defmodule Measure.Seed do
   def family(label) do
     {:ok, family} = Chat.create_family(%{name: "#{label} #{unique()}"})
     family
+  end
+
+  @doc """
+  The passkey this process signs in with for `user`: a P-256 key whose
+  public half is stored as the user's passkey on first use.
+  """
+  def passkey(user) do
+    key = {__MODULE__, :passkey, user.id}
+
+    case :persistent_term.get(key, nil) do
+      nil ->
+        {pub_point, private_key} = :crypto.generate_key(:ecdh, :secp256r1)
+        <<4, x::binary-size(32), y::binary-size(32)>> = pub_point
+        credential_id = :crypto.strong_rand_bytes(32)
+
+        Repo.insert!(%Passkey{
+          user_id: user.id,
+          credential_id: credential_id,
+          public_key:
+            Jason.encode!(%{
+              "1" => 2,
+              "3" => -7,
+              "-1" => 1,
+              "-2" => Base.encode64(x),
+              "-3" => Base.encode64(y)
+            }),
+          sign_count: 0
+        })
+
+        passkey = %{private_key: private_key, credential_id: credential_id}
+        :persistent_term.put(key, passkey)
+        passkey
+
+      passkey ->
+        passkey
+    end
   end
 
   def user(family, label) do
@@ -2210,39 +2246,70 @@ defmodule Measure.Claims do
 
   # -- 8 and 9. Stable device id; sign-out ends the session -------------------
 
-  # Sign-in over HTTP with a one-time code. In MIX_ENV=test the server puts
-  # the code in the `x-test-token` header of POST /auth/otp/request. In dev it
-  # does not, so the code is taken from `Identity.issue_otp/1` in this process
-  # (it stands for the email). The sign-in itself is POST /auth/otp/verify.
+  # Sign-in over HTTP with a passkey: POST /auth/passkeys/assert/challenge,
+  # then POST /auth/passkeys/assert with an assertion signed by a key this
+  # process holds. The first sign-in of a person stores that key as their
+  # passkey (directly in the database, no session). The challenge bytes are
+  # read in this process, as a browser would read them from the
+  # authenticator API; the server checks the signature, origin and rp id.
   def sign_in(user, jar, extra \\ %{}) do
-    request =
-      HTTP.call(:post, "#{@api}/auth/otp/request",
+    passkey = Measure.Seed.passkey(user)
+
+    challenge =
+      HTTP.call(:post, "#{@api}/auth/passkeys/assert/challenge",
         jar: jar,
-        json: %{"email" => user.email}
+        json: %{"username" => user.username}
       )
 
-    {code, source} =
-      case HTTP.header(request, "x-test-token") do
-        nil ->
-          {:ok, code, _record} = Famichat.Auth.Identity.issue_otp(user.email)
-          {code, :in_process}
+    handle = challenge.json["challenge_handle"]
+    {:ok, record} = Famichat.Auth.Passkeys.fetch_assertion_challenge(handle)
+    webauthn = Application.fetch_env!(:famichat, :webauthn)
 
-        code ->
-          {code, :http_header}
-      end
+    # rp id hash, flags UP=1 UV=1, sign count 0 (no counter).
+    auth_data =
+      :crypto.hash(:sha256, Keyword.fetch!(webauthn, :rp_id)) <>
+        <<0x05, 0::unsigned-big-integer-32>>
+
+    client_data =
+      Jason.encode!(%{
+        "type" => "webauthn.get",
+        "challenge" => Base.url_encode64(record.challenge, padding: false),
+        "origin" => Keyword.fetch!(webauthn, :origin),
+        "crossOrigin" => false
+      })
+
+    signature =
+      :crypto.sign(
+        :ecdsa,
+        :sha256,
+        auth_data <> :crypto.hash(:sha256, client_data),
+        [passkey.private_key, :secp256r1]
+      )
 
     response =
-      HTTP.call(:post, "#{@api}/auth/otp/verify",
+      HTTP.call(:post, "#{@api}/auth/passkeys/assert",
         jar: jar,
-        json: Map.merge(%{"email" => user.email, "code" => code}, extra)
+        json:
+          Map.merge(
+            %{
+              "challenge_handle" => handle,
+              "challenge" =>
+                Base.url_encode64(record.challenge, padding: false),
+              "credential_id" =>
+                Base.encode64(passkey.credential_id, padding: false),
+              "authenticator_data" => Base.encode64(auth_data, padding: false),
+              "client_data_json" => Base.encode64(client_data, padding: false),
+              "signature" => Base.encode64(signature, padding: false)
+            },
+            extra
+          )
       )
 
     %{
       status: response.status,
       device_id: response.json["device_id"],
       access: response.json["access_token"],
-      refresh: response.json["refresh_token"],
-      code_source: source
+      refresh: response.json["refresh_token"]
     }
   end
 
@@ -2316,8 +2383,8 @@ defmodule Measure.Claims do
       id: 8,
       claim: "Stable device id: one per browser and person",
       measured:
-        "HTTP with a cookie jar: sign-in by POST /auth/otp/verify (code from " <>
-          "#{code_source(all)}), sign-out by GET /en/logout, revocation by " <>
+        "HTTP with a cookie jar: sign-in by POST /auth/passkeys/assert, " <>
+          "sign-out by GET /en/logout, revocation by " <>
           "DELETE /auth/devices/:id.",
       numbers:
         "Sign in, sign out, sign in: same id #{a2.device_id == a1.device_id}. " <>
@@ -2343,8 +2410,7 @@ defmodule Measure.Claims do
           not String.contains?(cookie_value, a1.device_id || "?"),
       control_detects: signed_in and c2.device_id != c1.device_id,
       data: %{
-        sign_in_route: "POST /api/v1/auth/otp/verify",
-        code_source: code_source(all),
+        sign_in_route: "POST /api/v1/auth/passkeys/assert",
         same_id_after_sign_out: a2.device_id == a1.device_id,
         second_person_different_id: b1.device_id != a1.device_id,
         first_person_keeps_id: a3.device_id == a1.device_id,
@@ -2385,13 +2451,6 @@ defmodule Measure.Claims do
     }
 
     [stable, ended]
-  end
-
-  defp code_source(sessions) do
-    case sessions |> Enum.map(& &1.code_source) |> Enum.uniq() do
-      [:http_header] -> "the x-test-token header of POST /auth/otp/request"
-      _ -> "Identity.issue_otp/1 in this process"
-    end
   end
 
   # -- 14. A reused refresh token ends the session, the device stays ----------

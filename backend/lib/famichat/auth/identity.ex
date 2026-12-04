@@ -1,7 +1,7 @@
 defmodule Famichat.Auth.Identity do
   @moduledoc """
-  Identity context responsible for user lookup, credential issuance flows
-  (magic links / OTP), and enrollment state bookkeeping.
+  Identity context responsible for user lookup and enrollment state
+  bookkeeping.
   """
 
   use Boundary,
@@ -9,18 +9,13 @@ defmodule Famichat.Auth.Identity do
     exports: [],
     deps: [
       Famichat,
-      Famichat.Accounts,
-      Famichat.Auth.RateLimit,
-      Famichat.Auth.Tokens
+      Famichat.Accounts
     ]
 
   alias Ecto.Changeset
   import Ecto.Query
-  alias Famichat.Accounts.{HouseholdMembership, Passkey, User, UserToken}
+  alias Famichat.Accounts.{HouseholdMembership, Passkey, User}
   alias Famichat.Accounts.Username
-  alias Famichat.Auth.RateLimit
-  alias Famichat.Auth.Tokens
-  alias Famichat.Auth.Tokens.IssuedToken
   alias Famichat.Repo
 
   @allowed_user_keys [
@@ -36,10 +31,6 @@ defmodule Famichat.Auth.Identity do
   @allowed_user_key_map Map.new(@allowed_user_keys, fn key ->
                           {Atom.to_string(key), key}
                         end)
-
-  @magic_link_bucket :"magic_link.issue"
-  @otp_issue_bucket :"otp.issue"
-  @otp_verify_bucket :"otp.verify"
 
   @doc "Normalizes email input (trim + lowercase)."
   @spec normalize_email(String.t()) :: String.t()
@@ -256,122 +247,6 @@ defmodule Famichat.Auth.Identity do
   def normalize_username(_), do: nil
 
   @doc """
-  Issues a magic link token for the provided email address.
-  """
-  @spec issue_magic_link(String.t()) ::
-          {:ok, String.t(), UserToken.t()} | {:error, term()}
-  def issue_magic_link(email) when is_binary(email) do
-    normalized = normalize_email(email)
-
-    case rate_limit(@magic_link_bucket, normalized, 5, 60) do
-      :ok -> do_issue_magic_link(normalized)
-      error -> error
-    end
-  end
-
-  defp do_issue_magic_link(normalized_email) do
-    with {:ok, user} <- fetch_user_by_email(normalized_email),
-         payload <- %{"user_id" => user.id},
-         {:ok, %IssuedToken{raw: token, record: record}} <-
-           Tokens.issue(:magic_link, payload, user_id: user.id) do
-      emit_identity_event(:magic_link_issued, %{user_id: user.id})
-      {:ok, token, record}
-    end
-  end
-
-  @doc """
-  Redeems a magic link token, consuming it and returning the associated user.
-  """
-  @spec redeem_magic_link(String.t()) ::
-          {:ok, User.t()} | {:error, term()}
-  def redeem_magic_link(raw_token) when is_binary(raw_token) do
-    Repo.transaction(fn ->
-      with {:ok, token} <- Tokens.fetch(:magic_link, raw_token),
-           {:ok, user} <- fetch_user(token.payload["user_id"]),
-           {:ok, user} <- sync_enrollment_requirement(user),
-           {:ok, _} <- Tokens.consume(token) do
-        emit_identity_event(:magic_link_redeemed, %{user_id: user.id})
-        user
-      else
-        {:error, reason} -> Repo.rollback(reason)
-      end
-    end)
-    |> case do
-      {:ok, %User{} = user} -> {:ok, user}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  @doc """
-  Issues an OTP for the provided email, returning the raw code and stored record.
-  """
-  @spec issue_otp(String.t()) ::
-          {:ok, String.t(), UserToken.t()} | {:error, term()}
-  def issue_otp(email) when is_binary(email) do
-    normalized = normalize_email(email)
-
-    case rate_limit(@otp_issue_bucket, normalized, 3, 60) do
-      :ok -> do_issue_otp(normalized)
-      error -> error
-    end
-  end
-
-  defp secure_6digit_code do
-    <<n::unsigned-32>> = :crypto.strong_rand_bytes(4)
-    Integer.to_string(rem(n, 900_000) + 100_000)
-  end
-
-  defp do_issue_otp(normalized_email) do
-    with {:ok, user} <- fetch_user_by_email(normalized_email) do
-      code = secure_6digit_code()
-      payload = %{"user_id" => user.id, "code" => code}
-      hashed_email = email_hash(normalized_email)
-      context = "otp:" <> Base.encode16(hashed_email, case: :lower)
-
-      case Tokens.issue(:otp, payload,
-             context: context,
-             user_id: user.id,
-             raw: code
-           ) do
-        {:ok, %IssuedToken{raw: raw_code, record: record}} ->
-          emit_identity_event(:otp_issued, %{user_id: user.id})
-          {:ok, raw_code, record}
-
-        other ->
-          other
-      end
-    end
-  end
-
-  @doc """
-  Verifies an OTP code for the provided email address.
-  """
-  @spec verify_otp(String.t(), String.t()) ::
-          {:ok, User.t()} | {:error, term()}
-  def verify_otp(email, code) when is_binary(email) and is_binary(code) do
-    normalized = normalize_email(email)
-
-    case rate_limit(@otp_verify_bucket, normalized, 5, 60) do
-      :ok -> do_verify_otp(normalized, code)
-      error -> error
-    end
-  end
-
-  defp do_verify_otp(normalized_email, code) do
-    hashed_email = email_hash(normalized_email)
-    context = "otp:" <> Base.encode16(hashed_email, case: :lower)
-
-    with {:ok, token} <- Tokens.fetch(:otp, code, context: context),
-         :ok <-
-           if(token.payload["code"] == code, do: :ok, else: {:error, :invalid}),
-         {:ok, user} <- fetch_user(token.payload["user_id"]),
-         {:ok, _} <- Tokens.consume(token) do
-      emit_identity_event(:otp_verified, %{user_id: user.id})
-      {:ok, user}
-    end
-  end
-
-  @doc """
   Re-synchronises the user's enrollment-required flag based on active passkeys.
   """
   @spec sync_enrollment_requirement(User.t()) ::
@@ -456,19 +331,5 @@ defmodule Famichat.Auth.Identity do
       nil -> {:error, :not_a_member}
       _m -> :ok
     end
-  end
-
-  ## Helpers -----------------------------------------------------------------
-
-  defp rate_limit(bucket, key, limit, interval) do
-    RateLimit.check(bucket, key, limit: limit, interval: interval)
-  end
-
-  defp emit_identity_event(action, metadata) do
-    :telemetry.execute(
-      [:famichat, :auth, :identity, action],
-      %{count: 1},
-      metadata
-    )
   end
 end
