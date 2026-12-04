@@ -38,7 +38,7 @@ defmodule FamichatWeb.OpenApiParityTest do
     |> Enum.map_join("\n", fn {m, p} -> "  #{m} #{p}" end)
   end
 
-  @tag req: "API-01"
+  @tag req: "API-02"
   test "every /api/v1 route is in the OpenAPI file, and every operation is a route" do
     in_spec = spec_operations(spec())
     in_router = router_operations(FamichatWeb.Router.__routes__())

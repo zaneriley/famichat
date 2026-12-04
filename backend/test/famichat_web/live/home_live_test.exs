@@ -83,14 +83,15 @@ defmodule FamichatWeb.HomeLiveTest do
                live(conn, "/en?token=#{session.access_token}")
     end
 
-    @tag known_failure:
-           "B7: spike UI render_hook does not reflect stream inserts in test (2026-03-21)"
     test "uses message_id for deterministic stream identity", %{conn: conn} do
       {auth_conn, _user, _session} = authenticated_conn(conn)
       {:ok, view, _html} = live(auth_conn, "/en")
 
+      # The next seq in order is shown at once; without a seq the view
+      # reads the log instead, which holds no such message.
       payload = %{
         "message_id" => "msg-123",
+        "message_seq" => 1,
         "body" => "hello from other device",
         "timestamp" => "2026-02-27T00:00:00Z",
         "user_id" => "other-user"
@@ -102,8 +103,6 @@ defmodule FamichatWeb.HomeLiveTest do
       assert render(view) =~ "hello from other device"
     end
 
-    @tag known_failure:
-           "B7: spike UI render_hook does not reflect stream inserts in test (2026-03-21)"
     test "drops channel payloads without message_id", %{conn: conn} do
       {auth_conn, _user, _session} = authenticated_conn(conn)
       {:ok, view, _html} = live(auth_conn, "/en")
