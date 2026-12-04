@@ -193,6 +193,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `message_ack` | `delivered position` (`delivered_seq`) or `read position`, whichever is meant | code |
 | `last seen` | `online` (memory only) | code, docs, ui |
 | `ConversationSecurityPolicy`, `encryption_flag`, `encryption_status`, `key_id`, `version_tag`, `security_state` | nothing: deleted server MLS path and the fake server-side encryption flags | code, docs |
+| `ConversationSecurityRevocation`, `stage_client_revocation` | nothing: deleted server revocation journal; revocation is the client core's roster, gap and commit path (ADR 013) | code, docs |
 | `MessagingDispatch`, `ChatReadController`, `ChatWriteController` | a name for the concept (one controller per resource) | code |
 | `Service`, `Dispatch`, `Helper`, `Helpers`, `Utils` (module name suffix) | a name for the concept | code |
 | `client inventory`, `conversation security client inventory`, `client inventory entry`, `conversation security client inventory policy` | `KeyPackage`, `key_packages` | code, docs |
