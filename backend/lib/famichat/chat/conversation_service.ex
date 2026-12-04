@@ -160,7 +160,7 @@ defmodule Famichat.Chat.ConversationService do
          {:ok, user2} <- get_user(user2_id),
          {:ok, family_id} <- shared_family_id(user1.id, user2.id) do
       direct_key =
-        Conversation.compute_direct_key(user1_id, user2_id, family_id)
+        Conversation.compute_direct_key(user1.id, user2.id, family_id)
 
       # Create a new Multi for the transaction
       multi =
@@ -177,7 +177,7 @@ defmodule Famichat.Chat.ConversationService do
           ensure_direct_conversation(repo, existing, family_id, direct_key)
         end)
         |> Ecto.Multi.run(:participants, fn repo, %{create: conversation} ->
-          ensure_direct_participants(repo, conversation, [user1_id, user2_id])
+          ensure_direct_participants(repo, conversation, [user1.id, user2.id])
         end)
         |> Ecto.Multi.run(:summary, fn repo, changes ->
           ensure_direct_summary(repo, changes, [user1_id, user2_id])
