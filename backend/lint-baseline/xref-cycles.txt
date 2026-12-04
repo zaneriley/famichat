@@ -6,6 +6,7 @@ lib/famichat_web/controllers/api/chat_write_controller.ex
 lib/famichat_web/controllers/api/conversation_controller.ex
 lib/famichat_web/controllers/api/conversation_log_controller.ex
 lib/famichat_web/controllers/api/key_package_controller.ex
+lib/famichat_web/controllers/api/message_controller.ex
 lib/famichat_web/controllers/auth_controller.ex
 lib/famichat_web/controllers/error_html.ex
 lib/famichat_web/controllers/fallback_controller.ex
