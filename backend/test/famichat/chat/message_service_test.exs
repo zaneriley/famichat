@@ -2,7 +2,6 @@ defmodule Famichat.Chat.MessageServiceTest do
   use Famichat.DataCase, async: false
 
   alias Famichat.Chat.{
-    ConversationAccess,
     ConversationService,
     MessageService,
     Message
@@ -218,8 +217,6 @@ defmodule Famichat.Chat.MessageServiceTest do
     test "telemetry emits telemetry event" do
       conv = conversation_fixture(%{conversation_type: :direct})
       [user | _] = ConversationService.list_members(conv)
-
-      assert ConversationAccess.member?(conv.id, user.id)
 
       user_id = user.id
       conv_id = conv.id

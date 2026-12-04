@@ -26,7 +26,7 @@ defmodule FamichatWeb.ReferenceModelTest do
 
   defp operation do
     one_of([
-      tuple({constant(:start), integer(@people), integer(@people)}),
+      tuple({constant(:start), integer(@people), integer(@people), boolean()}),
       tuple(
         {constant(:send), integer(@people), integer(@people), integer(@cids)}
       ),
@@ -96,11 +96,15 @@ defmodule FamichatWeb.ReferenceModelTest do
   defp new_model, do: %{conversations: %{}, entries: %{}}
 
   # Returns the next model, or raises with what the API did wrong.
-  defp step(world, model, {:start, a, b}) do
+  # `upcase?` sends the other person's id in upper case: the same id.
+  defp step(world, model, {:start, a, b, upcase?}) do
+    other = person(world, b).id
+    other = if upcase?, do: String.upcase(other), else: other
+
     {status, body} =
       api(world, a, :post, ~p"/api/v1/conversations", %{
         # lexicon:allow participant the request field name today; renamed in PR 1
-        "participant_id" => person(world, b).id
+        "participant_id" => other
       })
 
     if a == b do

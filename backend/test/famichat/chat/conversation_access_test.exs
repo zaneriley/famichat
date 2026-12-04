@@ -106,19 +106,4 @@ defmodule Famichat.Chat.ConversationAccessTest do
                )
     end
   end
-
-  describe "member?/2" do
-    test "returns true for participant and false for outsider", %{
-      member: member,
-      outsider: outsider,
-      direct_conversation: direct_conversation
-    } do
-      assert ConversationAccess.member?(direct_conversation.id, member.id)
-      refute ConversationAccess.member?(direct_conversation.id, outsider.id)
-    end
-
-    test "returns false for missing conversation", %{member: member} do
-      refute ConversationAccess.member?(Ecto.UUID.generate(), member.id)
-    end
-  end
 end

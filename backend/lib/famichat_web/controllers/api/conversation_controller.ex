@@ -6,11 +6,19 @@ defmodule FamichatWeb.API.ConversationController do
 
   require Logger
 
-  def create(conn, %{"participant_id" => participant_id}) do
+  def create(conn, %{"participant_id" => raw_id}) do
     current_user_id = conn.assigns[:current_user_id]
 
+    # Cast first: the cast id is the canonical (lower case) form, so an id
+    # sent in upper case is still the same person.
+    participant_id =
+      case Ecto.UUID.cast(raw_id) do
+        {:ok, id} -> id
+        :error -> :error
+      end
+
     cond do
-      Ecto.UUID.cast(participant_id) == :error ->
+      participant_id == :error ->
         conn
         |> put_status(:bad_request)
         |> json(%{error: %{code: "invalid_participant_id"}})

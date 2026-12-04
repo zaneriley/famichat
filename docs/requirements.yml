@@ -80,8 +80,8 @@ requirements:
   - id: CNV-08
     area: "Conversations"
     title: "Archive and unarchive for me"
-    status: partial
-    now: "hide/unhide service; no API"
+    status: missing
+    now: "No code. The unused hide/unhide service and hidden_by_users were removed in PR 1 (nothing wrote them)"
     api: "PUT/DELETE /conversations/:id/archive"
     must_hold: "Per person. A new message unarchives unless muted."
     who: metadata
@@ -125,8 +125,8 @@ requirements:
   - id: MEM-01
     area: "Membership"
     title: "Add a person to a group"
-    status: partial
-    now: "Service assign_member; no API"
+    status: missing
+    now: "No code. The unused assign_member service was removed in PR 1; add comes back on the role column"
     api: "POST /conversations/:id/members {user_id}"
     must_hold: "Admins only. Same family. Roster version goes up."
     who: server
@@ -152,8 +152,8 @@ requirements:
   - id: MEM-04
     area: "Membership"
     title: "Promote and demote admins"
-    status: partial
-    now: "assign_admin, admin? in service; no API"
+    status: missing
+    now: "No code. The unused assign_admin/admin? services and their lock were removed in PR 1; roles come back as a column with database rules"
     api: "PUT /conversations/:id/members/:user_id {role}"
     must_hold: "A group with members always has at least one admin."
     who: server

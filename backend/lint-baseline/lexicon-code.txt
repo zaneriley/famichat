@@ -21,24 +21,18 @@ backend/lib/famichat/auth/sessions.ex|channel_bootstrap_token
 backend/lib/famichat/auth/sessions.ex|household
 backend/lib/famichat/chat.ex|ConversationParticipant
 backend/lib/famichat/chat.ex|ConversationSecurityPolicy
-backend/lib/famichat/chat.ex|ConversationVisibilityService
 backend/lib/famichat/chat.ex|HouseholdMembership
 backend/lib/famichat/chat.ex|conversation security policy
-backend/lib/famichat/chat.ex|hidden_by_users
-backend/lib/famichat/chat.ex|hide_conversation
 backend/lib/famichat/chat.ex|household
 backend/lib/famichat/chat.ex|last_acked_seq
 backend/lib/famichat/chat.ex|participant
 backend/lib/famichat/chat.ex|read cursor
-backend/lib/famichat/chat.ex|unhide_conversation
 backend/lib/famichat/chat.ex|user_read_cursors
 backend/lib/famichat/chat/conversation.ex|ConversationParticipant
 backend/lib/famichat/chat/conversation.ex|explicit_participants
 backend/lib/famichat/chat/conversation.ex|explicit_users
-backend/lib/famichat/chat/conversation.ex|hidden_by_users
 backend/lib/famichat/chat/conversation.ex|letter
 backend/lib/famichat/chat/conversation.ex|participant
-backend/lib/famichat/chat/conversation.ex|soft delete
 backend/lib/famichat/chat/conversation_access.ex|participant
 backend/lib/famichat/chat/conversation_participant.ex|ConversationParticipant
 backend/lib/famichat/chat/conversation_participant.ex|conversation_users
@@ -53,22 +47,11 @@ backend/lib/famichat/chat/conversation_service.ex|ConversationParticipant
 backend/lib/famichat/chat/conversation_service.ex|GroupConversationPrivileges
 backend/lib/famichat/chat/conversation_service.ex|HouseholdMembership
 backend/lib/famichat/chat/conversation_service.ex|Service
-backend/lib/famichat/chat/conversation_service.ex|assign_admin
-backend/lib/famichat/chat/conversation_service.ex|assign_member
 backend/lib/famichat/chat/conversation_service.ex|explicit_users
 backend/lib/famichat/chat/conversation_service.ex|group_conversation_privileges
 backend/lib/famichat/chat/conversation_service.ex|household
 backend/lib/famichat/chat/conversation_service.ex|participant
 backend/lib/famichat/chat/conversation_service.ex|privilege
-backend/lib/famichat/chat/conversation_service.ex|remove_privilege
-backend/lib/famichat/chat/conversation_visibility_service.ex|ConversationVisibilityService
-backend/lib/famichat/chat/conversation_visibility_service.ex|explicit_participants
-backend/lib/famichat/chat/conversation_visibility_service.ex|explicit_users
-backend/lib/famichat/chat/conversation_visibility_service.ex|hidden_by_users
-backend/lib/famichat/chat/conversation_visibility_service.ex|hide_conversation
-backend/lib/famichat/chat/conversation_visibility_service.ex|participant
-backend/lib/famichat/chat/conversation_visibility_service.ex|soft delete
-backend/lib/famichat/chat/conversation_visibility_service.ex|unhide_conversation
 backend/lib/famichat/chat/family.ex|HouseholdMembership
 backend/lib/famichat/chat/group_conversation_privileges.ex|GroupConversationPrivileges
 backend/lib/famichat/chat/group_conversation_privileges.ex|group_conversation_privileges
@@ -108,7 +91,6 @@ backend/lib/famichat_web/channels/user_socket.ex|channel_bootstrap_token
 backend/lib/famichat_web/components/typography_helpers.ex|Helpers
 backend/lib/famichat_web/conn_helpers.ex|Helpers
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|ChatReadController
-backend/lib/famichat_web/controllers/api/chat_read_controller.ex|ConversationVisibilityService
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|explicit_users
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|last_acked_seq
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant
@@ -171,30 +153,18 @@ backend/test/famichat/auth/recovery_issue_test.exs|household
 backend/test/famichat/auth/recovery_redeem_test.exs|household
 backend/test/famichat/auth/tokens_test.exs|household
 backend/test/famichat/chat/conversation_access_test.exs|participant
-backend/test/famichat/chat/conversation_changeset_test.exs|explicit_users
-backend/test/famichat/chat/conversation_changeset_test.exs|hidden_by_users
 backend/test/famichat/chat/conversation_log_concurrency_test.exs|message_type
 backend/test/famichat/chat/conversation_security_policy_test.exs|ConversationSecurityPolicy
 backend/test/famichat/chat/conversation_security_policy_test.exs|conversation security policy
 backend/test/famichat/chat/conversation_service_test.exs|ConversationParticipant
 backend/test/famichat/chat/conversation_service_test.exs|GroupConversationPrivileges
 backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership
-backend/test/famichat/chat/conversation_service_test.exs|assign_admin
-backend/test/famichat/chat/conversation_service_test.exs|assign_member
 backend/test/famichat/chat/conversation_service_test.exs|explicit_participants
 backend/test/famichat/chat/conversation_service_test.exs|explicit_users
 backend/test/famichat/chat/conversation_service_test.exs|group_conversation_privileges
 backend/test/famichat/chat/conversation_service_test.exs|household
 backend/test/famichat/chat/conversation_service_test.exs|participant
-backend/test/famichat/chat/conversation_service_test.exs|privilege
-backend/test/famichat/chat/conversation_service_test.exs|remove_privilege
 backend/test/famichat/chat/conversation_test.exs|explicit_users
-backend/test/famichat/chat/conversation_visibility_service_test.exs|ConversationVisibilityService
-backend/test/famichat/chat/conversation_visibility_service_test.exs|explicit_users
-backend/test/famichat/chat/conversation_visibility_service_test.exs|hidden_by_users
-backend/test/famichat/chat/conversation_visibility_service_test.exs|hide_conversation
-backend/test/famichat/chat/conversation_visibility_service_test.exs|participant
-backend/test/famichat/chat/conversation_visibility_service_test.exs|unhide_conversation
 backend/test/famichat/chat/group_conversation_privileges_test.exs|GroupConversationPrivileges
 backend/test/famichat/chat/group_conversation_privileges_test.exs|group_conversation_privileges
 backend/test/famichat/chat/group_conversation_privileges_test.exs|privilege
@@ -210,10 +180,6 @@ backend/test/famichat/chat/self_test.exs|explicit_users
 backend/test/famichat/chat/self_test.exs|household
 backend/test/famichat/chat/self_test.exs|participant
 backend/test/famichat/chat_test.exs|HouseholdMembership
-backend/test/famichat/chat_test.exs|explicit_participants
-backend/test/famichat/chat_test.exs|hidden_by_users
-backend/test/famichat/chat_test.exs|hide_conversation
-backend/test/famichat/chat_test.exs|unhide_conversation
 backend/test/famichat/messages/decryption_test.exs|encryption policy
 backend/test/famichat/messages/decryption_test.exs|encryption_flag
 backend/test/famichat/messages/decryption_test.exs|key_id
@@ -229,8 +195,6 @@ backend/test/famichat_web/channels/message_channel_test.exs|security_state
 backend/test/famichat_web/channels/message_channel_test.exs|version_tag
 backend/test/famichat_web/controllers/auth_controller_test.exs|household
 backend/test/famichat_web/controllers/chat_read_controller_test.exs|ChatReadController
-backend/test/famichat_web/controllers/chat_read_controller_test.exs|ConversationVisibilityService
-backend/test/famichat_web/controllers/chat_read_controller_test.exs|hide_conversation
 backend/test/famichat_web/controllers/chat_read_controller_test.exs|participant
 backend/test/famichat_web/controllers/conversation_log_api_test.exs|ConversationParticipant
 backend/test/famichat_web/controllers/message_test_controller_test.exs|encryption_flag

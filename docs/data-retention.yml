@@ -54,15 +54,13 @@ tables:
     all: [id, conversation_id, revocation_ref, status, subject_type, subject_id, revocation_reason, actor_id, error_code, error_reason, committed_epoch, proposal_ref, inserted_at, updated_at]
   conversation_summaries:
     class: position
-    all: [conversation_id, conversation_type, member_count, latest_message_seq, last_message_at, inserted_at, updated_at]
+    all: [conversation_id, latest_message_seq, last_message_at, inserted_at, updated_at]
   conversation_users:
     class: account
     all: [conversation_id, user_id, inserted_at, updated_at]
   conversations:
-    all: [id, family_id, conversation_type, metadata, inserted_at, updated_at, direct_key, hidden_by_users, community_id, security_epoch, mls_public_group, roster_version]
+    all: [id, family_id, conversation_type, metadata, inserted_at, updated_at, direct_key, community_id, security_epoch, mls_public_group, roster_version]
     class: account
-    columns:
-      hidden_by_users: retired
   families:
     class: account
     all: [id, name, settings, inserted_at, updated_at, community_id]
