@@ -154,4 +154,25 @@ require_absent "${messaging_workflow}" "expected PASS)." 'messaging QA workflow 
 require_match "${repo_root}/.github/workflows/release-please.yml" 'RELEASE_PLEASE_TOKEN' 'release-please workflow is not gated on a dedicated release token'
 require_match "${repo_root}/.github/workflows/release-please.yml" 'Skipping release-please: configure RELEASE_PLEASE_TOKEN' 'release-please workflow no longer skips cleanly when the release token is unavailable'
 
+# The Docker build context is backend/. The Rust build output must stay out
+# of it: one joined line ("*.docinfra/target/") once let it in.
+grep -qx 'infra/target/' "${backend_dir}/.dockerignore" ||
+  fail 'backend/.dockerignore does not exclude infra/target/ on its own line'
+
+# One copy of each tool config. A second copy at another path is never read
+# and drifts (a backend lefthook file once ran `|| true`).
+require_single_path() {
+  local expected="$1"
+  local name="${expected##*/}"
+  local found
+  found="$(git -C "${repo_root}" ls-files | awk -F/ -v n="${name}" '$NF == n' | grep -v '^backend/priv/' || true)"
+  [[ "${found}" == "${expected}" ]] ||
+    fail "${name} must exist once, at ${expected}; found: ${found:-nothing}"
+}
+require_single_path '.lefthook.yml'
+require_single_path 'release-please-config.json'
+require_single_path '.release-please-manifest.json'
+require_single_path 'backend/.formatter.exs'
+require_single_path 'backend/.dockerignore'
+
 printf 'ci contract check passed\n'
