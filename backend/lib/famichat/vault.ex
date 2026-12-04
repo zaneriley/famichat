@@ -27,7 +27,6 @@ defmodule Famichat.Vault do
   @aad "AES256GCM"
   @iv_bytes 16
   @auth_tag_bytes 16
-  @key_bytes 32
 
   defmodule DecryptError do
     @moduledoc "Raised by `Famichat.Vault.decrypt!/1` for a value it cannot authenticate."
@@ -97,16 +96,10 @@ defmodule Famichat.Vault do
     end
   end
 
+  # config/runtime.exs checks the key size once, at boot, and tells the
+  # operator how to make a key. A wrong-size key that gets past it makes
+  # :crypto raise, so encryption still fails closed.
   defp key do
-    config = Application.fetch_env!(:famichat, __MODULE__)
-
-    case Keyword.fetch!(config, :key) do
-      key when is_binary(key) and byte_size(key) == @key_bytes ->
-        key
-
-      _other ->
-        raise ArgumentError,
-              "Famichat.Vault key must be exactly #{@key_bytes} bytes"
-    end
+    :famichat |> Application.fetch_env!(__MODULE__) |> Keyword.fetch!(:key)
   end
 end

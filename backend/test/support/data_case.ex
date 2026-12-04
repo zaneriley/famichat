@@ -51,7 +51,7 @@ defmodule Famichat.DataCase do
   end
 
   def clear_cache do
-    Famichat.Cache.clear()
+    Cachex.clear(:content_cache)
     FamichatWeb.TokenVerifyCache.clear()
   end
 
