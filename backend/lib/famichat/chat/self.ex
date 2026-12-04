@@ -7,8 +7,8 @@ defmodule Famichat.Chat.Self do
 
   import Ecto.Query
 
-  alias Famichat.Accounts.{HouseholdMembership, User}
-  alias Famichat.Chat.{Conversation, ConversationMember}
+  alias Famichat.Accounts.User
+  alias Famichat.Chat.{Conversation, ConversationMember, ConversationService}
   alias Famichat.Repo
 
   @spec get_or_create(Ecto.UUID.t()) ::
@@ -16,11 +16,11 @@ defmodule Famichat.Chat.Self do
           | {:error,
              :user_not_found
              | :not_in_family
-             | :ambiguous_household
+             | :ambiguous_family
              | :lock_failed}
   def get_or_create(user_id) when is_binary(user_id) do
     with {:ok, _user} <- fetch_user(user_id),
-         {:ok, family_id} <- family_id_for_user(user_id) do
+         {:ok, family_id} <- ConversationService.only_family(user_id) do
       Repo.transact(fn -> locked_get_or_create(user_id, family_id) end)
     end
   end
@@ -38,23 +38,6 @@ defmodule Famichat.Chat.Self do
     case Repo.get(User, user_id) do
       %User{} = user -> {:ok, user}
       nil -> {:error, :user_not_found}
-    end
-  end
-
-  defp family_id_for_user(user_id) do
-    family_ids =
-      from(m in HouseholdMembership,
-        where: m.user_id == ^user_id,
-        order_by: [asc: m.inserted_at, asc: m.family_id],
-        limit: 2,
-        select: m.family_id
-      )
-      |> Repo.all()
-
-    case family_ids do
-      [] -> {:error, :not_in_family}
-      [family_id] -> {:ok, family_id}
-      [_family_id_one, _family_id_two] -> {:error, :ambiguous_household}
     end
   end
 

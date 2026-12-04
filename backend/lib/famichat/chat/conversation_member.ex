@@ -39,7 +39,8 @@ defmodule Famichat.Chat.ConversationMember do
   @doc """
   Changeset for a new member. The database fills everything else.
   """
-  @spec changeset(t() | Ecto.Changeset.t(), map()) :: Ecto.Changeset.t()
+  @spec changeset(%__MODULE__{} | Ecto.Changeset.t(), map()) ::
+          Ecto.Changeset.t()
   def changeset(member, attrs) do
     member
     |> cast(attrs, [:conversation_id, :user_id, :role])

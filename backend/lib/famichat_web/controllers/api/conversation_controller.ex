@@ -3,8 +3,32 @@ defmodule FamichatWeb.API.ConversationController do
 
   alias Famichat.Auth.Identity
   alias Famichat.Chat
+  alias Famichat.Chat.{Conversation, ConversationService, Membership}
 
   require Logger
+
+  def create(
+        %{assigns: %{current_user_id: user_id}} = conn,
+        %{"type" => "group", "name" => name} = params
+      )
+      when is_binary(name) and name != "" do
+    member_ids = List.wrap(params["member_ids"])
+
+    with {:ok, family_id} <- group_family(user_id, params["family_id"]),
+         {:ok, conversation} <-
+           ConversationService.create_group(
+             user_id,
+             family_id,
+             name,
+             member_ids
+           ) do
+      conn
+      |> put_status(:created)
+      |> json(present(conversation, user_id))
+    else
+      {:error, reason} -> refuse(conn, reason)
+    end
+  end
 
   def create(conn, %{"participant_id" => raw_id}) do
     current_user_id = conn.assigns[:current_user_id]
@@ -45,6 +69,101 @@ defmodule FamichatWeb.API.ConversationController do
     conn
     |> put_status(:bad_request)
     |> json(%{error: %{code: "invalid_parameters"}})
+  end
+
+  @doc "GET /conversations/:id (CNV-06): name, members with roles, my role."
+  def show(%{assigns: %{current_user_id: user_id}} = conn, %{"id" => id}) do
+    case Membership.fetch(id, user_id) do
+      {:ok, conversation} -> json(conn, present(conversation, user_id))
+      {:error, reason} -> refuse(conn, reason)
+    end
+  end
+
+  @doc "POST /conversations/:id/members (MEM-01)."
+  def add_member(%{assigns: %{current_user_id: actor}} = conn, params) do
+    actor
+    |> Membership.add(params["id"], params["user_id"])
+    |> reply(conn, actor, params["id"], :created)
+  end
+
+  @doc "DELETE /conversations/:id/members/:user_id (MEM-02)."
+  def remove_member(%{assigns: %{current_user_id: actor}} = conn, params) do
+    actor
+    |> Membership.remove(params["id"], params["user_id"])
+    |> reply(conn, actor, params["id"], :ok)
+  end
+
+  @doc "PUT /conversations/:id/members/:user_id {role} (MEM-04)."
+  def update_member(%{assigns: %{current_user_id: actor}} = conn, params) do
+    actor
+    |> Membership.set_role(params["id"], params["user_id"], params["role"])
+    |> reply(conn, actor, params["id"], :ok)
+  end
+
+  @doc "POST /conversations/:id/leave (MEM-03)."
+  def leave(%{assigns: %{current_user_id: user_id}} = conn, %{"id" => id}) do
+    case Membership.leave(user_id, id) do
+      :ok -> send_resp(conn, :no_content, "")
+      {:error, reason} -> refuse(conn, reason)
+    end
+  end
+
+  # After a change, answer with the conversation as the actor now sees it.
+  defp reply({:error, reason}, conn, _actor, _id, _status),
+    do: refuse(conn, reason)
+
+  defp reply(_ok, conn, actor, id, status) do
+    {:ok, conversation} = Membership.fetch(id, actor)
+
+    conn
+    |> put_status(status)
+    |> json(present(conversation, actor))
+  end
+
+  defp group_family(user_id, nil), do: ConversationService.only_family(user_id)
+
+  defp group_family(_user_id, family_id) do
+    case Ecto.UUID.cast(family_id) do
+      {:ok, family_id} -> {:ok, family_id}
+      :error -> {:error, :invalid}
+    end
+  end
+
+  defp present(%Conversation{} = conversation, user_id) do
+    members = Membership.list(conversation)
+
+    %{
+      id: conversation.id,
+      conversation_type: Atom.to_string(conversation.conversation_type),
+      name: conversation.metadata["name"],
+      my_role:
+        Enum.find_value(members, fn m -> m.user_id == user_id && m.role end),
+      members:
+        Enum.map(members, fn m ->
+          %{id: m.user_id, username: m.user.username, role: m.role}
+        end)
+    }
+  end
+
+  @refusals %{
+    not_found: {:not_found, "not_found"},
+    not_member: {:not_found, "member_not_found"},
+    not_admin: {:forbidden, "not_admin"},
+    not_a_group: {:unprocessable_entity, "not_a_group"},
+    not_in_family: {:unprocessable_entity, "not_in_family"},
+    family_mismatch: {:unprocessable_entity, "not_in_family"},
+    ambiguous_family: {:unprocessable_entity, "family_id_required"},
+    already_member: {:conflict, "already_member"},
+    last_admin: {:conflict, "last_admin"}
+  }
+
+  defp refuse(conn, reason) do
+    {status, code} =
+      Map.get(@refusals, reason, {:unprocessable_entity, "invalid_parameters"})
+
+    conn
+    |> put_status(status)
+    |> json(%{error: %{code: code}})
   end
 
   defp create_direct(conn, current_user_id, participant_id) do

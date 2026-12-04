@@ -67,7 +67,7 @@ defmodule Famichat.Chat.ConversationService do
 
     - `:user_not_found` - Missing user records
     - `:different_families` - Cross-family conversation attempt
-    - `:ambiguous_household` - Multiple shared households exist, so family scope must be chosen explicitly
+    - `:ambiguous_family` - Multiple shared households exist, so family scope must be chosen explicitly
     - `:changeset_invalid` - Validation failures
 
   ## Examples
@@ -86,7 +86,7 @@ defmodule Famichat.Chat.ConversationService do
           | {:error,
              :user_not_found
              | :different_families
-             | :ambiguous_household
+             | :ambiguous_family
              | :participant_creation_failed
              | term()}
   def create_direct_conversation(user1_id, user2_id)
@@ -190,7 +190,7 @@ defmodule Famichat.Chat.ConversationService do
     case shared_family_ids do
       [] -> {:error, :different_families}
       [family_id] -> {:ok, family_id}
-      [_family_id_one, _family_id_two] -> {:error, :ambiguous_household}
+      [_family_id_one, _family_id_two] -> {:error, :ambiguous_family}
     end
   end
 
@@ -199,6 +199,65 @@ defmodule Famichat.Chat.ConversationService do
       from m in HouseholdMembership,
         where: m.user_id == ^user_id and m.family_id == ^family_id
     )
+  end
+
+  @doc """
+  Returns the person's family when they are in exactly one.
+  """
+  @spec only_family(Ecto.UUID.t()) ::
+          {:ok, Ecto.UUID.t()} | {:error, :not_in_family | :ambiguous_family}
+  def only_family(user_id) do
+    # lexicon:allow HouseholdMembership the schema's name today
+    from(m in HouseholdMembership,
+      where: m.user_id == ^user_id,
+      order_by: [asc: m.inserted_at, asc: m.family_id],
+      limit: 2,
+      select: m.family_id
+    )
+    |> Repo.all()
+    |> case do
+      [] -> {:error, :not_in_family}
+      [family_id] -> {:ok, family_id}
+      [_one, _two] -> {:error, :ambiguous_family}
+    end
+  end
+
+  @doc """
+  Starts a group with a name and members (CNV-02). The creator is its admin;
+  everyone else is a member. Every member must be in the family: the
+  database refuses anyone else (`:not_in_family`).
+  """
+  @spec create_group(Ecto.UUID.t(), Ecto.UUID.t(), String.t(), [term()]) ::
+          {:ok, Conversation.t()} | {:error, atom()}
+  def create_group(creator_id, family_id, name, member_ids) do
+    Repo.transact(fn ->
+      with {:ok, conversation} <-
+             create_group_conversation(creator_id, family_id, name),
+           :ok <- add_members(conversation, member_ids, creator_id) do
+        {:ok, Repo.preload(conversation, :members, force: true)}
+      end
+    end)
+  end
+
+  defp add_members(conversation, member_ids, creator_id) do
+    member_ids
+    |> Enum.uniq()
+    |> Enum.reject(&(&1 == creator_id))
+    |> Enum.reduce_while(:ok, fn member_id, :ok ->
+      with {:ok, member_id} <- Ecto.UUID.cast(member_id),
+           {:ok, _member} <-
+             %ConversationMember{}
+             |> ConversationMember.changeset(%{
+               conversation_id: conversation.id,
+               user_id: member_id
+             })
+             |> Repo.insert() do
+        {:cont, :ok}
+      else
+        :error -> {:halt, {:error, :invalid}}
+        {:error, %Ecto.Changeset{}} -> {:halt, {:error, :not_in_family}}
+      end
+    end)
   end
 
   @doc """

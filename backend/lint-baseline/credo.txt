@@ -91,6 +91,7 @@ lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.Conversatio
 lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.ConversationLog.do_append|do_append|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.get_user|Famichat.Accounts.User|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.member_of_family?|Famichat.Accounts.HouseholdMembership|1
+lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.only_family|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.shared_family_id|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.shared_family_id|Famichat.Accounts.HouseholdMembership|2
 lib/famichat/chat/conversation_service.ex|Readability.AliasOrder|Famichat.Chat.ConversationService|Repo|1
@@ -110,7 +111,6 @@ lib/famichat/chat/orphan_family_reaper.ex|Readability.Specs|Famichat.Chat.Orphan
 lib/famichat/chat/orphan_family_reaper.ex|Readability.StrictModuleLayout|Famichat.Chat.OrphanFamilyReaper|Famichat.Chat.OrphanFamilyReaper|1
 lib/famichat/chat/roster.ex|Custom.NoCrossContextRepo|Famichat.Chat.Roster.active_device|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/roster.ex|Custom.NoCrossContextRepo|Famichat.Chat.Roster.roster_query|Famichat.Accounts.UserDevice|1
-lib/famichat/chat/self.ex|Custom.NoCrossContextRepo|Famichat.Chat.Self.family_id_for_user|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/self.ex|Custom.NoCrossContextRepo|Famichat.Chat.Self.fetch_user|Famichat.Accounts.User|1
 lib/famichat/ecto/pagination.ex|Readability.Specs|Famichat.Ecto.Pagination.apply_or_default|apply_or_default|1
 lib/famichat/logger_formatter.ex|Readability.Specs|Famichat.LoggerFormatter.format|format|1

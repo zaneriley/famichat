@@ -1,0 +1,161 @@
+defmodule FamichatWeb.API.GroupApiTest do
+  @moduledoc """
+  The group routes: start, read, add, remove, role, leave. The rules live in
+  `Famichat.Chat.Membership` (tested there); this checks each route answers
+  with the right status and body.
+  """
+  use FamichatWeb.ConnCase, async: true
+
+  alias Famichat.Auth.Sessions
+  alias Famichat.ChatFixtures
+
+  setup %{conn: conn} do
+    family = ChatFixtures.family_fixture()
+
+    [ann, ben, cat] =
+      for name <- ~w(ann_g ben_g cat_g),
+          do: ChatFixtures.user_fixture(%{family_id: family.id, username: name})
+
+    %{conn: conn, ann: ann, ben: ben, cat: cat}
+  end
+
+  defp as(conn, user) do
+    {:ok, session} =
+      Sessions.start_session(
+        user,
+        %{id: Ecto.UUID.generate(), user_agent: "test-agent", ip: "127.0.0.1"},
+        remember_device?: true
+      )
+
+    conn
+    |> recycle()
+    |> put_req_header("accept", "application/json")
+    |> put_req_header("authorization", "Bearer #{session.access_token}")
+  end
+
+  defp start_group(conn, ann, members) do
+    conn
+    |> as(ann)
+    |> post(~p"/api/v1/conversations", %{
+      type: "group",
+      name: "Cousins",
+      member_ids: Enum.map(members, & &1.id)
+    })
+    |> json_response(201)
+  end
+
+  defp roles(body),
+    do: Map.new(body["members"], &{&1["username"], &1["role"]})
+
+  @tag req: ["CNV-02", "CNV-06"]
+  test "start a group, then read it", %{conn: conn, ann: ann, ben: ben} do
+    body = start_group(conn, ann, [ben])
+
+    assert body["conversation_type"] == "group"
+    assert body["name"] == "Cousins"
+    assert body["my_role"] == "admin"
+    assert roles(body) == %{"ann_g" => "admin", "ben_g" => "member"}
+
+    read =
+      conn
+      |> as(ben)
+      |> get(~p"/api/v1/conversations/#{body["id"]}")
+      |> json_response(200)
+
+    assert read["my_role"] == "member"
+    assert roles(read) == roles(body)
+  end
+
+  @tag req: "CNV-06"
+  test "a person who is not a member gets the same 404 as a missing id",
+       %{conn: conn, ann: ann, ben: ben, cat: cat} do
+    id = start_group(conn, ann, [ben])["id"]
+
+    for path <- [
+          ~p"/api/v1/conversations/#{id}",
+          ~p"/api/v1/conversations/#{Ecto.UUID.generate()}"
+        ] do
+      assert %{"error" => %{"code" => "not_found"}} =
+               conn |> as(cat) |> get(path) |> json_response(404)
+    end
+  end
+
+  @tag req: ["MEM-01", "MEM-02", "MEM-04"]
+  test "an admin adds, promotes and removes; a member cannot",
+       %{conn: conn, ann: ann, ben: ben, cat: cat} do
+    id = start_group(conn, ann, [ben])["id"]
+
+    assert %{"error" => %{"code" => "not_admin"}} =
+             conn
+             |> as(ben)
+             |> post(~p"/api/v1/conversations/#{id}/members", %{user_id: cat.id})
+             |> json_response(403)
+
+    added =
+      conn
+      |> as(ann)
+      |> post(~p"/api/v1/conversations/#{id}/members", %{user_id: cat.id})
+      |> json_response(201)
+
+    assert roles(added)["cat_g"] == "member"
+
+    promoted =
+      conn
+      |> as(ann)
+      |> put(~p"/api/v1/conversations/#{id}/members/#{cat.id}", %{role: "admin"})
+      |> json_response(200)
+
+    assert roles(promoted)["cat_g"] == "admin"
+
+    removed =
+      conn
+      |> as(cat)
+      |> delete(~p"/api/v1/conversations/#{id}/members/#{ben.id}")
+      |> json_response(200)
+
+    refute Map.has_key?(roles(removed), "ben_g")
+  end
+
+  @tag req: ["MEM-03", "MEM-04"]
+  test "the last admin cannot step down, but can leave",
+       %{conn: conn, ann: ann, ben: ben} do
+    id = start_group(conn, ann, [ben])["id"]
+
+    assert %{"error" => %{"code" => "last_admin"}} =
+             conn
+             |> as(ann)
+             |> put(~p"/api/v1/conversations/#{id}/members/#{ann.id}", %{
+               role: "member"
+             })
+             |> json_response(409)
+
+    assert conn
+           |> as(ann)
+           |> post(~p"/api/v1/conversations/#{id}/leave")
+           |> response(204)
+
+    read =
+      conn
+      |> as(ben)
+      |> get(~p"/api/v1/conversations/#{id}")
+      |> json_response(200)
+
+    assert roles(read) == %{"ben_g" => "admin"}
+  end
+
+  @tag req: "CNV-02"
+  test "a group with a person outside the family is refused",
+       %{conn: conn, ann: ann} do
+    stranger = ChatFixtures.user_fixture()
+
+    assert %{"error" => %{"code" => "not_in_family"}} =
+             conn
+             |> as(ann)
+             |> post(~p"/api/v1/conversations", %{
+               type: "group",
+               name: "X",
+               member_ids: [stranger.id]
+             })
+             |> json_response(422)
+  end
+end

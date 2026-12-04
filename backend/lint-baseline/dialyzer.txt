@@ -29,7 +29,6 @@ lib/famichat/auth/tokens.ex|The pattern variable _aud@1 can never match the type
 lib/famichat/chat.ex|Unknown type: Famichat.Chat.ConversationSummary.t/0.|1
 lib/famichat/chat.ex|Unknown type: Famichat.Chat.UserReadCursor.t/0.|1
 lib/famichat/chat/conversation_service.ex|The created anonymous function has no local return.|1
-lib/famichat/chat/conversation_service.ex|The function call changeset will not succeed.|1
 lib/famichat/chat/conversation_service.ex|The function call create_changeset will not succeed.|1
 lib/famichat/chat/conversation_service.ex|Type mismatch in call without opaque term in insert.|1
 lib/famichat/chat/conversation_service.ex|Type mismatch in call without opaque term in run.|1
@@ -56,5 +55,3 @@ lib/famichat_web/live/auth/family_setup_live.ex|The pattern can never match the 
 lib/famichat_web/live/auth/invite_live.ex|The pattern can never match the type {:error, :expired / :invalid}.|1
 lib/famichat_web/plugs/ensure_trusted.ex|The pattern can never match the type true / {:error, :device_not_found / :expired / :invalid / :missing / :no_token / :trust_expired / :trust_required} .|1
 lib/famichat_web/plugs/put_remote_ip.ex|The pattern can never match the type {:error, :einval}.|1
-lib/mix/tasks/famichat.runbook_seed_matrix.ex|The function call changeset will not succeed.|1
-lib/mix/tasks/famichat.runbook_seed_matrix.ex|The pattern can never match the type :ok.|1

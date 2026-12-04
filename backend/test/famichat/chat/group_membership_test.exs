@@ -1,0 +1,255 @@
+defmodule Famichat.Chat.GroupMembershipTest do
+  @moduledoc """
+  Changes to a group's members: add, remove, leave and role (MEM-01 to
+  MEM-04). The property runs random changes by random actors against a
+  model of the rules and compares the answer and the members after each.
+  """
+  use Famichat.DataCase, async: true
+  use ExUnitProperties
+
+  import Ecto.Query
+
+  alias Famichat.Chat.{ConversationMember, ConversationService, Membership}
+  alias Famichat.ChatFixtures
+
+  setup do
+    family = ChatFixtures.family_fixture()
+
+    [ann, ben, cat] =
+      for _ <- 1..3, do: ChatFixtures.user_fixture(%{family_id: family.id})
+
+    {:ok, group} =
+      ConversationService.create_group(ann.id, family.id, "G", [ben.id])
+
+    %{family: family, ann: ann, ben: ben, cat: cat, group: group}
+  end
+
+  defp roles(group) do
+    Repo.all(
+      from m in ConversationMember,
+        where: m.conversation_id == ^group.id,
+        select: {m.user_id, m.role}
+    )
+    |> Map.new()
+  end
+
+  @tag req: "CNV-02"
+  test "a new group has its creator as admin and the others as members",
+       %{ann: ann, ben: ben, group: group} do
+    assert roles(group) == %{ann.id => :admin, ben.id => :member}
+    assert group.metadata["name"] == "G"
+  end
+
+  @tag req: "CNV-02"
+  test "a group cannot start with a person outside the family",
+       %{family: family, ann: ann} do
+    stranger = ChatFixtures.user_fixture()
+
+    assert {:error, :not_in_family} =
+             ConversationService.create_group(ann.id, family.id, "G", [
+               stranger.id
+             ])
+  end
+
+  @tag req: "MEM-01"
+  test "an admin adds a family member; a member cannot",
+       %{ann: ann, ben: ben, cat: cat, group: group} do
+    assert {:error, :not_admin} = Membership.add(ben.id, group.id, cat.id)
+    assert {:ok, _} = Membership.add(ann.id, group.id, cat.id)
+    assert {:error, :already_member} = Membership.add(ann.id, group.id, cat.id)
+    assert roles(group)[cat.id] == :member
+  end
+
+  @tag req: "MEM-02"
+  test "an admin removes a member; a member cannot",
+       %{ann: ann, ben: ben, group: group} do
+    assert {:error, :not_admin} = Membership.remove(ben.id, group.id, ann.id)
+    assert :ok = Membership.remove(ann.id, group.id, ben.id)
+    assert {:error, :not_member} = Membership.remove(ann.id, group.id, ben.id)
+  end
+
+  @tag req: "MEM-03"
+  test "when the last admin leaves, the first joiner becomes admin",
+       %{ann: ann, ben: ben, group: group} do
+    assert :ok = Membership.leave(ann.id, group.id)
+    assert roles(group) == %{ben.id => :admin}
+  end
+
+  @tag req: "MEM-04"
+  test "an admin promotes; the last admin cannot step down",
+       %{ann: ann, ben: ben, group: group} do
+    assert {:error, :last_admin} =
+             Membership.set_role(ann.id, group.id, ann.id, "member")
+
+    assert {:ok, %{role: :admin}} =
+             Membership.set_role(ann.id, group.id, ben.id, "admin")
+
+    assert {:ok, %{role: :member}} =
+             Membership.set_role(ben.id, group.id, ann.id, "member")
+  end
+
+  @tag req: "MEM-04"
+  test "the last-admin refusal is an answer, also when the rule waits for commit",
+       %{ann: ann, group: group} do
+    # In production the shape rule is deferred to commit. The test setup
+    # makes every rule immediate; put it back as production has it.
+    Repo.query!("SET CONSTRAINTS ALL DEFERRED")
+
+    assert {:error, :last_admin} =
+             Membership.set_role(ann.id, group.id, ann.id, "member")
+  end
+
+  @tag req: ["MEM-01", "MEM-07"]
+  test "a person who is not a member gets not_found, whatever the change",
+       %{cat: cat, ann: ann, group: group} do
+    assert {:error, :not_found} = Membership.add(cat.id, group.id, cat.id)
+    assert {:error, :not_found} = Membership.remove(cat.id, group.id, ann.id)
+    assert {:error, :not_found} = Membership.leave(cat.id, group.id)
+
+    assert {:error, :not_found} =
+             Membership.set_role(cat.id, group.id, cat.id, "admin")
+  end
+
+  test "only a group's members change this way", %{ann: ann, ben: ben} do
+    {:ok, direct} =
+      ConversationService.create_direct_conversation(ann.id, ben.id)
+
+    assert {:error, :not_a_group} = Membership.leave(ann.id, direct.id)
+  end
+
+  # --- random changes by random actors -----------------------------------
+
+  # People 0..2 are in the family; 3 is not.
+  @people 0..3
+
+  defp operation do
+    p = member_of(@people)
+
+    one_of([
+      tuple({constant(:add), p, p}),
+      tuple({constant(:remove), p, p}),
+      tuple({constant(:leave), p}),
+      tuple({constant(:role), p, p, member_of([:admin, :member])})
+    ])
+  end
+
+  defp run(world, {:add, a, t}),
+    do: Membership.add(id(world, a), world.group.id, id(world, t))
+
+  defp run(world, {:remove, a, t}),
+    do: Membership.remove(id(world, a), world.group.id, id(world, t))
+
+  defp run(world, {:leave, p}),
+    do: Membership.leave(id(world, p), world.group.id)
+
+  defp run(world, {:role, a, t, role}),
+    do: Membership.set_role(id(world, a), world.group.id, id(world, t), role)
+
+  defp id(world, p), do: elem(world.people, p).id
+
+  # The model: members maps a person to {role, join order}.
+  defp expect(model, op) do
+    actor = elem(op, 1)
+
+    cond do
+      not Map.has_key?(model.members, actor) -> {{:error, :not_found}, model}
+      elem(op, 0) == :leave -> {:ok, drop(model, actor)}
+      role(model, actor) != :admin -> {{:error, :not_admin}, model}
+      true -> expect_as_admin(model, op)
+    end
+  end
+
+  defp expect_as_admin(model, {:add, _a, t}) do
+    cond do
+      t == 3 -> {{:error, :not_in_family}, model}
+      Map.has_key?(model.members, t) -> {{:error, :already_member}, model}
+      true -> {:ok, join(model, t)}
+    end
+  end
+
+  defp expect_as_admin(model, {:remove, _a, t}) do
+    if Map.has_key?(model.members, t),
+      do: {:ok, drop(model, t)},
+      else: {{:error, :not_member}, model}
+  end
+
+  defp expect_as_admin(model, {:role, _a, t, role}) do
+    cond do
+      not Map.has_key?(model.members, t) ->
+        {{:error, :not_member}, model}
+
+      role == :member and admins(model) == [t] ->
+        {{:error, :last_admin}, model}
+
+      true ->
+        {:ok, put_in(model.members[t], {role, order(model, t)})}
+    end
+  end
+
+  defp join(model, p),
+    do: %{
+      model
+      | members: Map.put(model.members, p, {:member, model.next}),
+        next: model.next + 1
+    }
+
+  defp drop(model, p) do
+    model = %{model | members: Map.delete(model.members, p)}
+
+    if admins(model) == [] and model.members != %{} do
+      {first, _} = Enum.min_by(model.members, fn {_p, {_role, n}} -> n end)
+      put_in(model.members[first], {:admin, order(model, first)})
+    else
+      model
+    end
+  end
+
+  defp role(model, p), do: model.members |> Map.fetch!(p) |> elem(0)
+  defp order(model, p), do: model.members |> Map.fetch!(p) |> elem(1)
+
+  defp admins(model),
+    do: for({p, {:admin, _}} <- model.members, do: p)
+
+  defp answer(:ok), do: :ok
+  defp answer({:ok, _}), do: :ok
+  defp answer(error), do: error
+
+  @tag req: ["MEM-01", "MEM-02", "MEM-03", "MEM-04"]
+  property "member changes follow the rules, whoever makes them" do
+    check all(ops <- list_of(operation(), max_length: 30), max_runs: 50) do
+      family = ChatFixtures.family_fixture()
+
+      people =
+        (for(_ <- 0..2, do: ChatFixtures.user_fixture(%{family_id: family.id})) ++
+           [ChatFixtures.user_fixture()])
+        |> List.to_tuple()
+
+      {:ok, group} =
+        ConversationService.create_group(
+          elem(people, 0).id,
+          family.id,
+          "G",
+          [elem(people, 1).id]
+        )
+
+      world = %{people: people, group: group}
+
+      model = %{
+        members: %{0 => {:admin, 0}, 1 => {:member, 1}},
+        next: 2
+      }
+
+      Enum.reduce(ops, model, fn op, model ->
+        {expected, model} = expect(model, op)
+        assert answer(run(world, op)) == expected, "#{inspect(op)}"
+
+        assert roles(group) ==
+                 Map.new(model.members, fn {p, {role, _}} ->
+                   {id(world, p), role}
+                 end)
+
+        model
+      end)
+    end
+  end
+end
