@@ -5,7 +5,7 @@ defmodule Famichat.ChatTest do
   alias Famichat.Repo
 
   import Famichat.ChatFixtures
-  alias Famichat.Accounts.{CommunityScope, HouseholdMembership}
+  alias Famichat.Accounts.{CommunityScope, FamilyMember}
 
   describe "users" do
     alias Famichat.Accounts.User
@@ -26,7 +26,7 @@ defmodule Famichat.ChatTest do
       assert user.username == "some username"
 
       membership =
-        Repo.get_by!(HouseholdMembership,
+        Repo.get_by!(FamilyMember,
           user_id: user.id,
           family_id: family.id
         )

@@ -724,16 +724,16 @@ defmodule FamichatWeb.AuthController do
     |> json(%{error: %{code: "forbidden"}})
   end
 
-  defp handle_issue_invite_error(conn, {:error, :missing_household_id}) do
+  defp handle_issue_invite_error(conn, {:error, :missing_family_id}) do
     conn
     |> put_status(:bad_request)
-    |> json(%{error: %{code: "missing_household_id"}})
+    |> json(%{error: %{code: "missing_family_id"}})
   end
 
-  defp handle_issue_invite_error(conn, {:error, :invalid_household_id}) do
+  defp handle_issue_invite_error(conn, {:error, :invalid_family_id}) do
     conn
     |> put_status(:bad_request)
-    |> json(%{error: %{code: "invalid_household_id"}})
+    |> json(%{error: %{code: "invalid_family_id"}})
   end
 
   defp handle_issue_invite_error(conn, {:error, :invalid_role}) do

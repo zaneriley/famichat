@@ -1,6 +1,6 @@
 defmodule Famichat.Chat.OrphanFamilyCleanup do
   @moduledoc """
-  Deletes families that have no household memberships and no conversations.
+  Deletes families that have no family memberships and no conversations.
 
   These accumulate when users abandon the family setup flow after creating
   the family row but before completing registration. A 1-hour buffer avoids
@@ -12,7 +12,7 @@ defmodule Famichat.Chat.OrphanFamilyCleanup do
   # Part of Famichat.Chat boundary (no standalone annotation needed).
   import Ecto.Query
 
-  alias Famichat.Accounts.HouseholdMembership
+  alias Famichat.Accounts.FamilyMember
   alias Famichat.Chat.{Conversation, Family}
   alias Famichat.Repo
 
@@ -23,7 +23,7 @@ defmodule Famichat.Chat.OrphanFamilyCleanup do
   def run do
     cutoff = DateTime.add(DateTime.utc_now(), -@buffer_seconds, :second)
 
-    membership_subquery = from m in HouseholdMembership, select: m.family_id
+    membership_subquery = from m in FamilyMember, select: m.family_id
     conversation_subquery = from c in Conversation, select: c.family_id
 
     {count, _} =

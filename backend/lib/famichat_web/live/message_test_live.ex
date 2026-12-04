@@ -12,7 +12,7 @@ defmodule FamichatWeb.MessageTestLive do
   use FamichatWeb, :live_view
   require Logger
 
-  alias Famichat.Auth.{Households, Identity, Sessions}
+  alias Famichat.Auth.{FamilyMembers, Identity, Sessions}
   alias Famichat.Chat.{Family, Self}
   alias Famichat.Repo
 
@@ -130,7 +130,7 @@ defmodule FamichatWeb.MessageTestLive do
   end
 
   defp ensure_membership!(user_id, family_id) do
-    case Households.upsert_membership(user_id, family_id, :admin) do
+    case FamilyMembers.upsert_membership(user_id, family_id, :admin) do
       {:ok, _membership} -> :ok
       {:error, reason} -> Repo.rollback(reason)
     end

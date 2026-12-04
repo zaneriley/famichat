@@ -6,7 +6,7 @@ defmodule FamichatWeb.HomeLive do
 
   alias Famichat.Accounts.FamilyContext
   alias Famichat.Auth.Onboarding
-  alias Famichat.Auth.Households
+  alias Famichat.Auth.FamilyMembers
   alias Famichat.Chat
 
   import FamichatWeb.ChatComponents
@@ -448,7 +448,7 @@ defmodule FamichatWeb.HomeLive do
        )}
     else
       case Onboarding.issue_invite(user.id, %{
-             household_id: family.id,
+             family_id: family.id,
              role: "member"
            }) do
         {:ok, %{invite: invite_token}} ->
@@ -739,7 +739,7 @@ defmodule FamichatWeb.HomeLive do
   end
 
   defp load_is_admin(user_id, family_id) do
-    Households.member_role(family_id, user_id) == {:ok, :admin}
+    FamilyMembers.member_role(family_id, user_id) == {:ok, :admin}
   end
 
   defp load_messages(socket, nil, _user_id), do: clear_messages(socket)

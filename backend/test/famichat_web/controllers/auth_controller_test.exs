@@ -17,7 +17,7 @@ defmodule FamichatWeb.AuthControllerTest do
 
     admin =
       ChatFixtures.user_fixture(%{
-        household_id: family.id,
+        family_id: family.id,
         role: :admin,
         username: "admin_user"
       })
@@ -57,7 +57,7 @@ defmodule FamichatWeb.AuthControllerTest do
 
     invite_conn =
       post(conn, ~p"/api/v1/auth/invites", %{
-        household_id: family.id,
+        family_id: family.id,
         role: "member"
       })
 
@@ -128,7 +128,7 @@ defmodule FamichatWeb.AuthControllerTest do
     invite_conn =
       conn
       |> post(~p"/api/v1/auth/invites", %{
-        household_id: family.id,
+        family_id: family.id,
         role: "member"
       })
 
@@ -154,7 +154,7 @@ defmodule FamichatWeb.AuthControllerTest do
       |> json_response(200)
 
     assert pair_payload["invite_token"] == invite_token
-    assert pair_payload["payload"]["household_id"] == family.id
+    assert pair_payload["payload"]["family_id"] == family.id
 
     # Redeem pairing via admin code
     conn
@@ -350,7 +350,7 @@ defmodule FamichatWeb.AuthControllerTest do
   end
 
   describe "invite controller contracts" do
-    test "issue_invite returns 202 accepted and rejects missing or invalid household ids and roles",
+    test "issue_invite returns 202 accepted and rejects missing or invalid family ids and roles",
          %{
            conn: conn,
            family: family,
@@ -364,38 +364,38 @@ defmodule FamichatWeb.AuthControllerTest do
       success_response =
         conn
         |> post(~p"/api/v1/auth/invites", %{
-          household_id: family.id,
+          family_id: family.id,
           role: "member"
         })
 
       assert success_response.status == 202
       assert json_response(success_response, 202)["invite_token"]
 
-      missing_household_response =
+      missing_family_response =
         conn
         |> post(~p"/api/v1/auth/invites", %{
           role: "member"
         })
 
-      assert json_response(missing_household_response, 400) == %{
-               "error" => %{"code" => "missing_household_id"}
+      assert json_response(missing_family_response, 400) == %{
+               "error" => %{"code" => "missing_family_id"}
              }
 
-      household_error_response =
+      family_error_response =
         conn
         |> post(~p"/api/v1/auth/invites", %{
-          household_id: "not-a-uuid",
+          family_id: "not-a-uuid",
           role: "member"
         })
 
-      assert json_response(household_error_response, 400) == %{
-               "error" => %{"code" => "invalid_household_id"}
+      assert json_response(family_error_response, 400) == %{
+               "error" => %{"code" => "invalid_family_id"}
              }
 
       error_response =
         conn
         |> post(~p"/api/v1/auth/invites", %{
-          household_id: family.id,
+          family_id: family.id,
           role: "owner"
         })
 
@@ -418,7 +418,7 @@ defmodule FamichatWeb.AuthControllerTest do
       issue_response =
         authed_conn
         |> post(~p"/api/v1/auth/invites", %{
-          household_id: family.id,
+          family_id: family.id,
           role: "member"
         })
 

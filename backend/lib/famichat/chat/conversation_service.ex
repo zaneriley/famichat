@@ -31,7 +31,7 @@ defmodule Famichat.Chat.ConversationService do
   alias Famichat.{
     Repo,
     Accounts.User,
-    Accounts.HouseholdMembership,
+    Accounts.FamilyMember,
     Chat.Conversation,
     Chat.ConversationMember,
     Chat.Membership,
@@ -67,7 +67,7 @@ defmodule Famichat.Chat.ConversationService do
 
     - `:user_not_found` - Missing user records
     - `:different_families` - Cross-family conversation attempt
-    - `:ambiguous_family` - Multiple shared households exist, so family scope must be chosen explicitly
+    - `:ambiguous_family` - Multiple shared families exist, so family scope must be chosen explicitly
     - `:changeset_invalid` - Validation failures
 
   ## Examples
@@ -176,8 +176,8 @@ defmodule Famichat.Chat.ConversationService do
 
   defp shared_family_id(user1_id, user2_id) do
     shared_family_ids =
-      from(m1 in HouseholdMembership,
-        join: m2 in HouseholdMembership,
+      from(m1 in FamilyMember,
+        join: m2 in FamilyMember,
         on: m1.family_id == m2.family_id,
         where: m1.user_id == ^user1_id and m2.user_id == ^user2_id,
         distinct: true,
@@ -196,7 +196,7 @@ defmodule Famichat.Chat.ConversationService do
 
   defp member_of_family?(user_id, family_id) do
     Repo.exists?(
-      from m in HouseholdMembership,
+      from m in FamilyMember,
         where: m.user_id == ^user_id and m.family_id == ^family_id
     )
   end
@@ -207,8 +207,8 @@ defmodule Famichat.Chat.ConversationService do
   @spec only_family(Ecto.UUID.t()) ::
           {:ok, Ecto.UUID.t()} | {:error, :not_in_family | :ambiguous_family}
   def only_family(user_id) do
-    # lexicon:allow HouseholdMembership the schema's name today
-    from(m in HouseholdMembership,
+    # lexicon:allow FamilyMember the schema's name today
+    from(m in FamilyMember,
       where: m.user_id == ^user_id,
       order_by: [asc: m.inserted_at, asc: m.family_id],
       limit: 2,

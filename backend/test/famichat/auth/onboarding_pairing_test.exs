@@ -13,7 +13,7 @@ defmodule Famichat.Auth.Onboarding.PairingTest do
 
     {:ok, %{admin_code: admin_code}} =
       Onboarding.issue_invite(admin.id, %{
-        household_id: family.id,
+        family_id: family.id,
         role: :member
       })
 
@@ -38,7 +38,7 @@ defmodule Famichat.Auth.Onboarding.PairingTest do
       TelemetryHelpers.capture([@tokens_event], fn ->
         result =
           Onboarding.issue_invite(admin.id, %{
-            household_id: family.id,
+            family_id: family.id,
             role: :member
           })
 
@@ -60,7 +60,7 @@ defmodule Famichat.Auth.Onboarding.PairingTest do
     {:ok, %{invite_token: ^invite_token, payload: payload}} =
       Onboarding.redeem_pairing(qr_token)
 
-    assert payload["household_id"] == family.id
+    assert payload["family_id"] == family.id
 
     assert {:error, :used} = Onboarding.redeem_pairing(qr_token)
 

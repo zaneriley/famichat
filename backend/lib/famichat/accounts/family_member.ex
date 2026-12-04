@@ -1,8 +1,8 @@
-defmodule Famichat.Accounts.HouseholdMembership do
+defmodule Famichat.Accounts.FamilyMember do
   @moduledoc """
-  Links a user to a household with a specific role.
+  Links a user to a family with a specific role.
 
-  Write owner: `Famichat.Auth.Households`.
+  Write owner: `Famichat.Auth.FamilyMembers`.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -37,7 +37,7 @@ defmodule Famichat.Accounts.HouseholdMembership do
     |> validate_required([:family_id, :user_id, :role])
     |> unique_constraint(:membership_uniqueness,
       name: :family_memberships_family_id_user_id_index,
-      message: "user already belongs to household"
+      message: "user already belongs to family"
     )
   end
 end

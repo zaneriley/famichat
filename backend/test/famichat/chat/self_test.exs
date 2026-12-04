@@ -3,7 +3,7 @@ defmodule Famichat.Chat.SelfTest do
 
   import Ecto.Query
 
-  alias Famichat.Accounts.HouseholdMembership
+  alias Famichat.Accounts.FamilyMember
   alias Famichat.Chat.{Conversation, ConversationMember, Self}
   alias Famichat.ChatFixtures
   alias Famichat.Repo
@@ -106,13 +106,13 @@ defmodule Famichat.Chat.SelfTest do
       family = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family.id})
 
-      from(m in HouseholdMembership, where: m.user_id == ^user.id)
+      from(m in FamilyMember, where: m.user_id == ^user.id)
       |> Repo.delete_all()
 
       assert {:error, :not_in_family} = Self.get_or_create(user.id)
     end
 
-    test "returns ambiguous_family when user belongs to multiple households" do
+    test "returns ambiguous_family when user belongs to multiple families" do
       family_one = ChatFixtures.family_fixture()
       family_two = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family_one.id})

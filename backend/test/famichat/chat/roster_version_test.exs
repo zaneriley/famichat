@@ -7,7 +7,7 @@ defmodule Famichat.Chat.RosterVersionTest do
 
   import Famichat.MlsFixtures
 
-  alias Famichat.Accounts.{HouseholdMembership, UserDevice}
+  alias Famichat.Accounts.{FamilyMember, UserDevice}
 
   alias Famichat.Chat.{
     Conversation,
@@ -112,7 +112,7 @@ defmodule Famichat.Chat.RosterVersionTest do
       carol = ChatFixtures.user_fixture()
       before = versions([family_chat, direct])
 
-      Repo.insert!(%HouseholdMembership{
+      Repo.insert!(%FamilyMember{
         family_id: family.id,
         user_id: carol.id,
         role: :member
@@ -124,7 +124,7 @@ defmodule Famichat.Chat.RosterVersionTest do
       assert direct_after == List.last(before)
 
       Repo.delete_all(
-        from m in HouseholdMembership,
+        from m in FamilyMember,
           where: m.family_id == ^family.id and m.user_id == ^carol.id
       )
 

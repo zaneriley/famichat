@@ -42,7 +42,7 @@ classes:
 tables:
   auth_audit_logs:
     class: audit_90d
-    all: [id, event, actor_id, subject_id, household_id, scope, metadata, inserted_at, community_id]
+    all: [id, event, actor_id, subject_id, family_id, scope, metadata, inserted_at, community_id]
   communities:
     class: account
     all: [id, name, settings, inserted_at, updated_at]

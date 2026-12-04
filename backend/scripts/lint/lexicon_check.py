@@ -6,7 +6,7 @@ table of docs/ia-lexicon.md each time it runs:
 
     | Retired | Use instead | Applies to |
     |---|---|---|
-    | `household` | `family` | code, docs, ui |
+    | `family` | `family` | code, docs, ui |
 
 Every retired name is in backticks. A row may end its names with a note in
 parentheses. A row whose note says "suffix" lists module name suffixes (see
@@ -49,7 +49,7 @@ Matching
   words: `soft delete`, `soft_delete`, `soft-delete`, `softDelete` and
   `SoftDelete` all hit. Word edges count, so `account` does not hit
   `accountable`. A plural of the last word hits too (`participants`,
-  `households`); other endings do not (`redacted`, `purged`), because those
+  `families`); other endings do not (`redacted`, `purged`), because those
   forms are mostly another sense of the word (logs are "redacted").
   In the ui scope every name is matched as words, so `KeyPackage` also hits
   "key package".

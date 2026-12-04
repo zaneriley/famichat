@@ -7,7 +7,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
     ConversationService
   }
 
-  alias Famichat.Accounts.HouseholdMembership
+  alias Famichat.Accounts.FamilyMember
   alias Famichat.Repo
   import Famichat.ChatFixtures
   import Ecto.Query
@@ -22,7 +22,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
 
       # Implementation uses direct instead of self
       assert conversation.conversation_type == :direct
-      membership = Repo.get_by!(HouseholdMembership, user_id: user.id)
+      membership = Repo.get_by!(FamilyMember, user_id: user.id)
       assert conversation.family_id == membership.family_id
       assert Enum.any?(conversation.members, fn u -> u.id == user.id end)
     end
@@ -265,14 +265,14 @@ defmodule Famichat.Chat.ConversationServiceTest do
 
       primary_membership_user1 =
         Repo.get_by!(
-          HouseholdMembership,
+          FamilyMember,
           user_id: user1.id,
           family_id: primary_family.id
         )
 
       primary_membership_user2 =
         Repo.get_by!(
-          HouseholdMembership,
+          FamilyMember,
           user_id: user2.id,
           family_id: primary_family.id
         )
@@ -288,7 +288,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       refute conversation_two.direct_key == conversation_one.direct_key
     end
 
-    test "fails closed when users share multiple households", %{
+    test "fails closed when users share multiple families", %{
       user1: user1,
       user2: user2
     } do

@@ -11,8 +11,8 @@ defmodule Famichat.Chat.ConversationMemberTest do
 
   import Ecto.Query
 
-  # lexicon:allow HouseholdMembership the schema's name today
-  alias Famichat.Accounts.HouseholdMembership, as: FamilyMember
+  # lexicon:allow FamilyMember the schema's name today
+  alias Famichat.Accounts.FamilyMember, as: FamilyMember
   alias Famichat.Chat.{Conversation, ConversationMember, ConversationService}
   alias Famichat.Chat.MessageService
   alias Famichat.ChatFixtures
