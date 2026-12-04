@@ -1,41 +1,103 @@
-docs/BACKLOG.md|ApiAuth
-docs/BACKLOG.md|ConversationCrypto
-docs/BACKLOG.md|CryptoService
-docs/BACKLOG.md|CryptoWorkerManager
-docs/BACKLOG.md|Famichat.Crypto.MLS
-docs/BACKLOG.md|FamichatWeb.BootContext
-docs/BACKLOG.md|MlsWorkerApi
-docs/BACKLOG.md|SpaCSPHeader
-docs/BACKLOG.md|SpaController
-docs/BACKLOG.md|WorkerSupervisor
-docs/BACKLOG.md|account
-docs/BACKLOG.md|boot context
-docs/BACKLOG.md|boot token
-docs/BACKLOG.md|famichat_messages
-docs/BACKLOG.md|famichat_mls_keystore
-docs/BACKLOG.md|mls_nif
-docs/BACKLOG.md|session_terminated
-docs/DECISIONS.md|account
-docs/DECISIONS.md|household
-docs/DECISIONS.md|letter
-docs/NOW.md|letter
-docs/NOW.md|mls_nif
-docs/SPEC.md|account
-docs/SPEC.md|conversation security policy
-docs/SPEC.md|conversation_security_states
-docs/SPEC.md|household
-docs/SPEC.md|last seen
-docs/SPEC.md|letter
-docs/SPEC.md|participant
-docs/SPEC.md|privilege
-docs/SPEC.md|read cursor
-docs/SPEC.md|security_state
-docs/SPEC.md|session snapshot
-docs/SPEC.md|session_terminated
-docs/brand-positioning.md|household
-docs/brand-positioning.md|letter
-docs/runbooks/auth-flow.md|account
-docs/runbooks/canonical-messaging-flow.md|security_state
-docs/runbooks/messaging-qa-runbook.md|security_state
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif
-docs/spikes/WASM_SPIKE_REPORT.md|mls_nif
+docs/BACKLOG.md|ApiAuth|1
+docs/BACKLOG.md|ConversationCrypto|1
+docs/BACKLOG.md|ConversationCrypto|2
+docs/BACKLOG.md|CryptoService|1
+docs/BACKLOG.md|CryptoWorkerManager|1
+docs/BACKLOG.md|CryptoWorkerManager|2
+docs/BACKLOG.md|Famichat.Crypto.MLS|1
+docs/BACKLOG.md|FamichatWeb.BootContext|1
+docs/BACKLOG.md|MlsWorkerApi|1
+docs/BACKLOG.md|MlsWorkerApi|2
+docs/BACKLOG.md|SpaCSPHeader|1
+docs/BACKLOG.md|SpaController|1
+docs/BACKLOG.md|SpaController|2
+docs/BACKLOG.md|SpaController|3
+docs/BACKLOG.md|SpaController|4
+docs/BACKLOG.md|WorkerSupervisor|1
+docs/BACKLOG.md|account|1
+docs/BACKLOG.md|boot context|1
+docs/BACKLOG.md|boot context|2
+docs/BACKLOG.md|boot token|1
+docs/BACKLOG.md|famichat_messages|1
+docs/BACKLOG.md|famichat_messages|2
+docs/BACKLOG.md|famichat_messages|3
+docs/BACKLOG.md|famichat_mls_keystore|1
+docs/BACKLOG.md|famichat_mls_keystore|2
+docs/BACKLOG.md|mls_nif|1
+docs/BACKLOG.md|session_terminated|1
+docs/BACKLOG.md|session_terminated|2
+docs/BACKLOG.md|session_terminated|3
+docs/BACKLOG.md|session_terminated|4
+docs/DECISIONS.md|account|1
+docs/DECISIONS.md|household|1
+docs/DECISIONS.md|letter|1
+docs/NOW.md|letter|1
+docs/NOW.md|mls_nif|1
+docs/NOW.md|mls_nif|2
+docs/SPEC.md|account|1
+docs/SPEC.md|account|2
+docs/SPEC.md|account|3
+docs/SPEC.md|account|4
+docs/SPEC.md|account|5
+docs/SPEC.md|conversation security policy|1
+docs/SPEC.md|conversation_security_states|1
+docs/SPEC.md|household|1
+docs/SPEC.md|household|10
+docs/SPEC.md|household|11
+docs/SPEC.md|household|12
+docs/SPEC.md|household|13
+docs/SPEC.md|household|14
+docs/SPEC.md|household|15
+docs/SPEC.md|household|16
+docs/SPEC.md|household|17
+docs/SPEC.md|household|18
+docs/SPEC.md|household|19
+docs/SPEC.md|household|2
+docs/SPEC.md|household|20
+docs/SPEC.md|household|21
+docs/SPEC.md|household|22
+docs/SPEC.md|household|23
+docs/SPEC.md|household|24
+docs/SPEC.md|household|25
+docs/SPEC.md|household|26
+docs/SPEC.md|household|27
+docs/SPEC.md|household|28
+docs/SPEC.md|household|3
+docs/SPEC.md|household|4
+docs/SPEC.md|household|5
+docs/SPEC.md|household|6
+docs/SPEC.md|household|7
+docs/SPEC.md|household|8
+docs/SPEC.md|household|9
+docs/SPEC.md|last seen|1
+docs/SPEC.md|last seen|2
+docs/SPEC.md|last seen|3
+docs/SPEC.md|letter|1
+docs/SPEC.md|letter|2
+docs/SPEC.md|letter|3
+docs/SPEC.md|letter|4
+docs/SPEC.md|letter|5
+docs/SPEC.md|letter|6
+docs/SPEC.md|letter|7
+docs/SPEC.md|participant|1
+docs/SPEC.md|privilege|1
+docs/SPEC.md|privilege|2
+docs/SPEC.md|read cursor|1
+docs/SPEC.md|read cursor|2
+docs/SPEC.md|security_state|1
+docs/SPEC.md|session snapshot|1
+docs/SPEC.md|session snapshot|2
+docs/SPEC.md|session_terminated|1
+docs/brand-positioning.md|household|1
+docs/brand-positioning.md|letter|1
+docs/brand-positioning.md|letter|2
+docs/runbooks/auth-flow.md|account|1
+docs/runbooks/canonical-messaging-flow.md|security_state|1
+docs/runbooks/canonical-messaging-flow.md|security_state|2
+docs/runbooks/messaging-qa-runbook.md|security_state|1
+docs/runbooks/messaging-qa-runbook.md|security_state|2
+docs/runbooks/messaging-qa-runbook.md|security_state|3
+docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|1
+docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|2
+docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|3
+docs/spikes/WASM_SPIKE_REPORT.md|mls_nif|1

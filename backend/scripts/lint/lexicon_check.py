@@ -17,8 +17,9 @@ Usage:
     python3 -I lexicon_check.py --scope code|docs|ui [--root DIR]
         [--lexicon FILE] [--baseline FILE] [--report all|new|none]
 
-stdout: one key per finding, "path|term" (path from the repo root, no line
-        number), ready for scripts/lint/ratchet.sh.
+stdout: one key per finding, "path|term|n" (path from the repo root; n counts
+        the lines in that file that use the term, so no line number),
+        ready for scripts/lint/ratchet.sh.
 stderr: a report with path:line for each finding (with --report new, only
         for keys that are not in --baseline).
 Exit:   0 when the scan ran (the ratchet decides pass or fail), 2 when the
@@ -516,9 +517,14 @@ def main(argv: list[str]) -> int:
         for name in rule["names"]:
             use_instead[name] = rule["use_instead"]
 
+    # One key per use: "path|term|n" is the n-th line in path that uses term.
+    # So a further use in a file that already has some is a new key too.
     keys = set()
+    seen: dict[tuple[str, str], int] = {}
     for rel, lineno, term, text in hits:
-        key = f"{rel}|{term}"
+        n = seen.get((rel, term), 0) + 1
+        seen[(rel, term)] = n
+        key = f"{rel}|{term}|{n}"
         keys.add(key)
         if args.report == "all" or (args.report == "new" and key not in known):
             print(f"{rel}:{lineno}: retired `{term}` (use instead: {use_instead.get(term, '?')}): "

@@ -109,6 +109,13 @@ rm "${work_dir}/repo/${first_key%%|*}"
 expect "fixed old violation asks for a baseline line removal" 1 "fixed, delete these lines"
 
 fresh_copy
+# A file that already has old uses gets one more: the count goes up, so it fails.
+old_file="$(grep -m 1 -E "\.ex\|${old_family}\|" "${work_dir}/repo/backend/lint-baseline/lexicon-code.txt")"
+old_file="${old_file%%|*}"
+printf '\n# planted: one more %s use\n' "${old_family}" >>"${work_dir}/repo/${old_file}"
+expect "one more use in a baselined file fails" 1 "${old_file}|${old_family}|"
+
+fresh_copy
 printf '# Planted\n\nOne %s per line, lexicon:allow %s planted test of the allow comment.\n' \
   "${old_family}" "${old_family}" >"${work_dir}/repo/docs/planted.md"
 expect "allow comment with a reason passes" 0 "ratchet lexicon-docs: ok"
