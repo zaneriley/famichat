@@ -12,22 +12,30 @@ defmodule FamichatWeb.AdminMessageRoutesTest do
   end
 
   describe "admin message tester routes" do
-    test "serves canonical /admin/message and compatibility alias", %{
-      conn: conn
-    } do
-      spike = conn |> with_admin_auth() |> get("/admin/spike")
-      assert html_response(spike, 200) =~ "Design Spike Launcher"
-
-      canonical = conn |> with_admin_auth() |> get("/admin/message")
-      assert html_response(canonical, 200) =~ "message-test"
-
-      alias_route =
-        canonical
-        |> recycle()
-        |> with_admin_auth()
-        |> get("/admin/message-test")
-
-      assert html_response(alias_route, 200) =~ "message-test"
+    test "serves /admin/message", %{conn: conn} do
+      page = conn |> with_admin_auth() |> get("/admin/message")
+      assert html_response(page, 200) =~ "message-test"
     end
+  end
+
+  # The dev and test router scopes hold exactly these routes. A new dev page
+  # or alias has to be added here on purpose; a removed one stays removed.
+  describe "dev and test routes" do
+    test "are exactly the known set" do
+      dev_paths =
+        FamichatWeb.Router
+        |> Phoenix.Router.routes()
+        |> Enum.map(& &1.path)
+        |> Enum.filter(&dev_path?/1)
+        |> Enum.sort()
+        |> Enum.uniq()
+
+      assert dev_paths == ["/admin/message", "/api/test/broadcast"]
+    end
+  end
+
+  defp dev_path?(path) do
+    String.starts_with?(path, ["/api/test", "/admin"]) and
+      not String.starts_with?(path, "/admin/dashboard")
   end
 end

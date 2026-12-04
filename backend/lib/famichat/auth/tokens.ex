@@ -36,11 +36,8 @@ defmodule Famichat.Auth.Tokens do
           | :channel_bootstrap
           | :family_setup
 
-  @typedoc "Legacy aliases accepted temporarily for compatibility."
-  @type legacy_kind_alias :: :passkey_reg | :passkey_assert | :device_refresh
-
   @typedoc "Token kinds accepted by the auth boundary."
-  @type kind :: canonical_kind() | legacy_kind_alias()
+  @type kind :: canonical_kind()
 
   @typedoc "Options accepted when issuing tokens."
   @type issue_opts :: [

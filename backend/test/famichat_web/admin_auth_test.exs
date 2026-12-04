@@ -11,9 +11,9 @@ defmodule FamichatWeb.AdminAuthTest do
     )
   end
 
-  describe "GET /admin/spike" do
+  describe "GET /admin/message" do
     test "returns 401 without credentials", %{conn: conn} do
-      conn = get(conn, "/admin/spike")
+      conn = get(conn, "/admin/message")
       assert conn.status == 401
     end
 
@@ -21,7 +21,7 @@ defmodule FamichatWeb.AdminAuthTest do
       conn =
         conn
         |> with_credentials("test-admin", "test-secret")
-        |> get("/admin/spike")
+        |> get("/admin/message")
 
       assert conn.status == 200
     end
@@ -30,7 +30,7 @@ defmodule FamichatWeb.AdminAuthTest do
       conn =
         conn
         |> with_credentials("test-admin", "wrong")
-        |> get("/admin/spike")
+        |> get("/admin/message")
 
       assert conn.status == 401
     end

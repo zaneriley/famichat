@@ -44,35 +44,6 @@ defmodule Famichat.Chat do
   alias Famichat.Auth.Identity
 
   @doc """
-  Returns the list of families.
-
-  ## Examples
-
-      iex> list_families()
-      [%Family{}, ...]
-
-  """
-  def list_families do
-    Repo.all(Family)
-  end
-
-  @doc """
-  Gets a single family.
-
-  Raises `Ecto.NoResultsError` if the Family does not exist.
-
-  ## Examples
-
-      iex> get_family!(123)
-      %Family{}
-
-      iex> get_family!(456)
-      ** (Ecto.NoResultsError)
-
-  """
-  def get_family!(id), do: Repo.get!(Family, id)
-
-  @doc """
   Creates a family.
 
   ## Examples
@@ -94,35 +65,6 @@ defmodule Famichat.Chat do
     |> Family.changeset(attrs)
     |> Repo.insert()
   end
-
-  @doc """
-  Returns the list of users.
-
-  ## Examples
-
-      iex> list_users()
-      [%User{}, ...]
-
-  """
-  def list_users do
-    Repo.all(User)
-  end
-
-  @doc """
-  Gets a single user.
-
-  Raises `Ecto.NoResultsError` if the User does not exist.
-
-  ## Examples
-
-      iex> get_user!(123)
-      %User{}
-
-      iex> get_user!(456)
-      ** (Ecto.NoResultsError)
-
-  """
-  def get_user!(id), do: Repo.get!(User, id)
 
   @doc """
   Creates a user.
@@ -220,53 +162,6 @@ defmodule Famichat.Chat do
 
   defp ensure_membership(user_id, family_id, role) do
     Households.upsert_membership(user_id, family_id, role)
-  end
-
-  @doc """
-  Updates a user.
-
-  ## Examples
-
-      iex> update_user(user, %{field: new_value})
-      {:ok, %User{}}
-
-      iex> update_user(user, %{field: bad_value})
-      {:error, %Ecto.Changeset{}}
-
-  """
-  def update_user(%User{} = user, attrs) do
-    user
-    |> User.changeset(attrs)
-    |> Repo.update()
-  end
-
-  @doc """
-  Deletes a user.
-
-  ## Examples
-
-      iex> delete_user(user)
-      {:ok, %User{}}
-
-      iex> delete_user(user)
-      {:error, %Ecto.Changeset{}}
-
-  """
-  def delete_user(%User{} = user) do
-    Repo.delete(user)
-  end
-
-  @doc """
-  Returns an `%Ecto.Changeset{}` for tracking user changes.
-
-  ## Examples
-
-      iex> change_user(user)
-      %Ecto.Changeset{data: %User{}}
-
-  """
-  def change_user(%User{} = user, attrs \\ %{}) do
-    User.changeset(user, attrs)
   end
 
   defp normalize_role(:admin), do: :admin
