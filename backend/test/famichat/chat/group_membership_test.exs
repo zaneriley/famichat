@@ -339,10 +339,10 @@ defmodule Famichat.Chat.GroupMembershipTest do
     end
   end
 
+  defp record(model, _refused, _op, _name_before), do: model
+
   # A close erases every entry before it (CNV-11): each keeps its seq only.
   defp erased(model), do: Enum.map(model.entries, fn _ -> @tombstone end)
-
-  defp record(model, _refused, _op, _name_before), do: model
 
   defp log(group) do
     Repo.all(
