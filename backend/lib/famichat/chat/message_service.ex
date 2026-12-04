@@ -22,15 +22,16 @@ defmodule Famichat.Chat.MessageService do
   Pipeline-based message retrieval with structured error handling:
 
   {:ok, messages} = MessageService.get_conversation_messages(conversation_id,
+    reader_id,
     limit: 20,
     offset: 0,
     preload: [:sender]
   )
   """
-  @spec get_conversation_messages(Ecto.UUID.t(), Keyword.t()) ::
+  @spec get_conversation_messages(term(), Ecto.UUID.t(), Keyword.t()) ::
           {:ok, [Message.t()]} | {:error, atom()}
-  def get_conversation_messages(conversation_id, opts \\ []) do
-    case get_conversation_messages_page(conversation_id, opts) do
+  def get_conversation_messages(conversation_id, reader_id, opts \\ []) do
+    case get_conversation_messages_page(conversation_id, reader_id, opts) do
       {:ok, %{messages: messages}} -> {:ok, messages}
       {:error, reason} -> {:error, reason}
     end
@@ -38,8 +39,12 @@ defmodule Famichat.Chat.MessageService do
 
   @doc """
   Cursor-aware message retrieval that returns page metadata for reconnect/catch-up.
+
+  The reader sees only the messages from when they joined (MEM-06), through
+  `Membership.messages/2`. A reader who is not a member, a missing
+  conversation and an id that is not a UUID all give `{:error, :not_found}`.
   """
-  @spec get_conversation_messages_page(Ecto.UUID.t(), Keyword.t()) ::
+  @spec get_conversation_messages_page(term(), Ecto.UUID.t(), Keyword.t()) ::
           {:ok,
            %{
              messages: [Message.t()],
@@ -48,9 +53,10 @@ defmodule Famichat.Chat.MessageService do
            }}
           | {:error, atom()}
           | {:error, {:invalid_pagination, Ecto.Changeset.t()}}
-  def get_conversation_messages_page(conversation_id, opts \\ []) do
+  def get_conversation_messages_page(conversation_id, reader_id, opts \\ []) do
     initial_state = %{
       conversation_id: conversation_id,
+      reader_id: reader_id,
       opts: opts,
       query: nil,
       base_query: nil,
@@ -61,10 +67,9 @@ defmodule Famichat.Chat.MessageService do
     }
 
     initial_state
-    |> validate_conversation_id()
+    |> check_reader_is_member()
     |> validate_cursor_option()
     |> validate_cursor_offset_combination()
-    |> check_conversation_exists()
     |> build_base_query()
     |> apply_after_cursor()
     |> apply_pagination()
@@ -75,21 +80,10 @@ defmodule Famichat.Chat.MessageService do
     |> handle_result()
   end
 
-  defp validate_conversation_id(%{conversation_id: nil} = state),
-    do: Map.put(state, :error, :invalid_conversation_id)
-
-  defp validate_conversation_id(state), do: state
-
-  defp check_conversation_exists(%{error: _} = state), do: state
-
-  defp check_conversation_exists(state) do
-    if Repo.exists?(
-         from c in Conversation,
-           where: c.id == ^state.conversation_id
-       ) do
-      state
-    else
-      Map.put(state, :error, :conversation_not_found)
+  defp check_reader_is_member(state) do
+    case Membership.fetch(state.conversation_id, state.reader_id) do
+      {:ok, conversation} -> %{state | conversation_id: conversation.id}
+      {:error, :not_found} -> Map.put(state, :error, :not_found)
     end
   end
 
@@ -97,8 +91,7 @@ defmodule Famichat.Chat.MessageService do
 
   defp build_base_query(state) do
     query =
-      from m in Message,
-        where: m.conversation_id == ^state.conversation_id,
+      from m in Membership.messages(state.conversation_id, state.reader_id),
         order_by: [asc: m.message_seq]
 
     Map.put(state, :query, query)

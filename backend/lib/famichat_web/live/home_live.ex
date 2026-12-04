@@ -810,6 +810,7 @@ defmodule FamichatWeb.HomeLive do
   defp load_messages(socket, conversation_id, user_id) do
     case Famichat.Chat.MessageService.get_conversation_messages_page(
            conversation_id,
+           user_id,
            limit: 50
          ) do
       {:ok, %{messages: messages, next_cursor: next_cursor}} ->
@@ -841,6 +842,7 @@ defmodule FamichatWeb.HomeLive do
 
     case Famichat.Chat.MessageService.get_conversation_messages_page(
            conversation_id,
+           user_id,
            opts
          ) do
       {:ok, %{messages: []}} ->

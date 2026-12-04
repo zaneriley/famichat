@@ -28,7 +28,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       {:ok, m2} = MessageService.send_message(params2)
 
       assert {:ok, [%{id: id1}, %{id: id2}]} =
-               MessageService.get_conversation_messages(conv.id)
+               MessageService.get_conversation_messages(conv.id, user.id)
 
       assert id1 == m1.id
       assert id2 == m2.id
@@ -38,10 +38,12 @@ defmodule Famichat.Chat.MessageServiceTest do
       create_messages(conv, user, 5)
 
       assert {:ok, [_, _]} =
-               MessageService.get_conversation_messages(conv.id, limit: 2)
+               MessageService.get_conversation_messages(conv.id, user.id,
+                 limit: 2
+               )
 
       assert {:ok, messages} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  limit: 2,
                  offset: 1
                )
@@ -74,7 +76,7 @@ defmodule Famichat.Chat.MessageServiceTest do
         )
 
       assert {:ok, [msg2, msg3]} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  limit: 2,
                  after: m1.message_seq
                )
@@ -83,7 +85,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       assert msg3.id == m3.id
 
       assert {:ok, [msg4]} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  limit: 2,
                  after: m3.message_seq
                )
@@ -92,11 +94,9 @@ defmodule Famichat.Chat.MessageServiceTest do
     end
 
     test "returns invalid pagination when after cursor is not a positive integer",
-         %{
-           conversation: conv
-         } do
+         %{conversation: conv, user: user} do
       assert {:error, {:invalid_pagination, changeset}} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  after: "not-a-uuid"
                )
 
@@ -118,7 +118,7 @@ defmodule Famichat.Chat.MessageServiceTest do
 
       # Use a message_seq far beyond what exists in this conversation
       assert {:ok, []} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  after: 999_999
                )
     end
@@ -133,7 +133,7 @@ defmodule Famichat.Chat.MessageServiceTest do
         )
 
       assert {:error, {:invalid_pagination, changeset}} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  after: m1.message_seq,
                  offset: 1
                )
@@ -162,14 +162,16 @@ defmodule Famichat.Chat.MessageServiceTest do
       # message_seq is assigned by the DB trigger in insertion order,
       # so m1 gets seq 1, m2 gets seq 2, m3 gets seq 3 regardless of timestamps.
       assert {:ok, first_page} =
-               MessageService.get_conversation_messages(conv.id, limit: 2)
+               MessageService.get_conversation_messages(conv.id, user.id,
+                 limit: 2
+               )
 
       assert length(first_page) == 2
       first_page_ids = Enum.map(first_page, & &1.id)
       last_msg = List.last(first_page)
 
       assert {:ok, [next_message]} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  limit: 2,
                  after: last_msg.message_seq
                )
@@ -177,12 +179,15 @@ defmodule Famichat.Chat.MessageServiceTest do
       assert next_message.id == m3.id
     end
 
-    test "returns error for invalid conversation ID" do
-      assert {:error, :invalid_conversation_id} =
-               MessageService.get_conversation_messages(nil)
+    test "a bad or missing conversation id is not_found", %{user: user} do
+      assert {:error, :not_found} =
+               MessageService.get_conversation_messages(nil, user.id)
 
-      assert {:error, :conversation_not_found} =
-               MessageService.get_conversation_messages(Ecto.UUID.generate())
+      assert {:error, :not_found} =
+               MessageService.get_conversation_messages(
+                 Ecto.UUID.generate(),
+                 user.id
+               )
     end
 
     test "preloads associations when requested", %{
@@ -192,18 +197,21 @@ defmodule Famichat.Chat.MessageServiceTest do
       create_message(user, conv, "Test")
 
       assert {:ok, [msg]} =
-               MessageService.get_conversation_messages(conv.id,
+               MessageService.get_conversation_messages(conv.id, user.id,
                  preload: [:sender]
                )
 
       assert %{sender: %Famichat.Accounts.User{}} = msg
     end
 
-    test "returns error for invalid pagination options" do
-      conversation = conversation_fixture(%{conversation_type: :direct})
-
+    test "returns error for invalid pagination options", %{
+      conversation: conversation,
+      user: user
+    } do
       assert {:error, {:invalid_pagination, changeset}} =
-               MessageService.get_conversation_messages(conversation.id,
+               MessageService.get_conversation_messages(
+                 conversation.id,
+                 user.id,
                  limit: "ten",
                  offset: -1
                )
@@ -271,7 +279,9 @@ defmodule Famichat.Chat.MessageServiceTest do
       {:ok, m5} = MessageService.send_message(params5)
 
       assert {:ok, retrieved} =
-               MessageService.get_conversation_messages(conv.id, limit: 5)
+               MessageService.get_conversation_messages(conv.id, user.id,
+                 limit: 5
+               )
 
       # Verify all messages are returned and in correct order
       assert length(retrieved) == 5
@@ -293,13 +303,13 @@ defmodule Famichat.Chat.MessageServiceTest do
       {:ok, message} = MessageService.send_message(params)
 
       assert {:ok, [retrieved1]} =
-               MessageService.get_conversation_messages(conv.id)
+               MessageService.get_conversation_messages(conv.id, user.id)
 
       assert retrieved1.id == message.id
       assert retrieved1.content == "Test message"
 
       assert {:ok, [retrieved2]} =
-               MessageService.get_conversation_messages(conv.id)
+               MessageService.get_conversation_messages(conv.id, user.id)
 
       assert retrieved2.id == message.id
       assert retrieved2.content == "Test message"
