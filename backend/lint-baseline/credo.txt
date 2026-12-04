@@ -12,9 +12,6 @@ lib/famichat/accounts/passkey.ex|Readability.Specs|Famichat.Accounts.Passkey.cha
 lib/famichat/accounts/user.ex|Readability.StrictModuleLayout|Famichat.Accounts.User|Famichat.Accounts.User|1
 lib/famichat/accounts/user_device.ex|Readability.Specs|Famichat.Accounts.UserDevice.changeset|changeset|1
 lib/famichat/accounts/user_token.ex|Readability.Specs|Famichat.Accounts.UserToken.changeset|changeset|1
-lib/famichat/auth/auth.ex|Readability.Specs|Famichat.Auth.issue_assertion_challenge|issue_assertion_challenge|1
-lib/famichat/auth/auth.ex|Readability.Specs|Famichat.Auth.issue_assertion_challenge|issue_assertion_challenge|2
-lib/famichat/auth/auth.ex|Readability.Specs|Famichat.Auth.issue_assertion_challenge|issue_assertion_challenge|3
 lib/famichat/auth/identity.ex|Custom.NoCrossContextRepo|Famichat.Auth.Identity.verify_family_membership|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/auth/identity.ex|Readability.StrictModuleLayout|Famichat.Auth.Identity|Famichat.Auth.Identity|1
 lib/famichat/auth/identity.ex|Refactor.ABCSize|Famichat.Auth.Identity.redeem_magic_link|redeem_magic_link|1
@@ -125,8 +122,6 @@ lib/famichat/ecto/pagination.ex|Readability.Specs|Famichat.Ecto.Pagination.apply
 lib/famichat/logger_formatter.ex|Readability.Specs|Famichat.LoggerFormatter.format|format|1
 lib/famichat/release.ex|Readability.Specs|Famichat.Release.migrate|migrate|1
 lib/famichat/release.ex|Readability.Specs|Famichat.Release.rollback|rollback|1
-lib/famichat/telemetry_handler.ex|Readability.Specs|Famichat.TelemetryHandler.attach|attach|1
-lib/famichat/telemetry_handler.ex|Readability.Specs|Famichat.TelemetryHandler.handle_event|handle_event|1
 lib/famichat_web/channels/message_channel.ex|Readability.StrictModuleLayout|FamichatWeb.MessageChannel|FamichatWeb.MessageChannel|1
 lib/famichat_web/channels/message_channel.ex|Refactor.ABCSize|FamichatWeb.MessageChannel.handle_in|handle_in|1
 lib/famichat_web/channels/message_channel.ex|Refactor.NegatedIsNil|FamichatWeb.MessageChannel.extract_acked_seq|not|1
