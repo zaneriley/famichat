@@ -174,23 +174,27 @@ Each `new_msg` push is rebroadcast with the payload:
 
 ```json
 {
+  "message_id": "<uuid>",
   "body": "...",
   "user_id": "<sender-id>",
-  "version_tag": "...",        // present only for encrypted messages
-  "encryption_flag": true,     // present only for encrypted messages
-  "key_id": "..."              // present only for encrypted messages
+  "device_id": "<sender-device-id>",
+  "sender_name": "...",
+  "message_seq": 42,
+  "inserted_at": "<iso8601>",
+  "client_message_id": "<uuid or null>"
 }
 ```
+
+This is the plain-text path: the server stores and relays `body` as it is and does not
+encrypt it. End-to-end encryption belongs to the client core on each device; the server is
+only the MLS delivery service (ADR 013).
 
 Telemetry accompanies every broadcast and acknowledgment:
 
 | Event                                         | Metadata highlights                                                  |
 |-----------------------------------------------|----------------------------------------------------------------------|
-| `[:famichat, :message_channel, :broadcast]`   | `:user_id`, `:conversation_type`, `:conversation_id`, `:message_size`, `:encryption_status` |
+| `[:famichat, :message_channel, :broadcast]`   | `:user_id`, `:conversation_type`, `:conversation_id`, `:message_size` |
 | `[:famichat, :message_channel, :ack]`         | `:user_id`, `:conversation_type`, `:conversation_id`, `:message_id`  |
-
-Sensitive encryption metadata (`key_id`, `version_tag`, `encryption_flag`) is filtered before
-telemetry emission, while the raw payload delivered to subscribers retains the fields intact.
 
 ### Manual Smoke Tests
 

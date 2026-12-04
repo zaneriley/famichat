@@ -6,9 +6,8 @@ defmodule FamichatWeb.MessageTestLive do
   the MessageChannel functionality, including:
 
   - Connecting to different conversation types (self, direct, group, family)
-  - Sending messages with optional encryption
+  - Sending plain-text messages (the server does not encrypt them; see ADR 013)
   - Viewing received messages in real-time
-  - Testing encryption metadata fields
   """
   use FamichatWeb, :live_view
   require Logger
@@ -40,9 +39,6 @@ defmodule FamichatWeb.MessageTestLive do
            conversation_id: conversation_id,
            messages: [],
            current_message: "",
-           encryption_enabled: false,
-           key_id: "KEY_TEST_v1",
-           version_tag: "v1.0.0",
            user_id: user.id,
            device_id: device_id,
            test_username: test_username,
@@ -62,9 +58,6 @@ defmodule FamichatWeb.MessageTestLive do
            conversation_id: nil,
            messages: [],
            current_message: "",
-           encryption_enabled: false,
-           key_id: "KEY_TEST_v1",
-           version_tag: "v1.0.0",
            user_id: nil,
            device_id: nil,
            test_username: test_username,
@@ -170,22 +163,6 @@ defmodule FamichatWeb.MessageTestLive do
   end
 
   @impl true
-  def handle_event("toggle-encryption", _params, socket) do
-    {:noreply,
-     assign(socket, encryption_enabled: !socket.assigns.encryption_enabled)}
-  end
-
-  @impl true
-  def handle_event("update-key-id", %{"value" => key_id}, socket) do
-    {:noreply, assign(socket, key_id: key_id)}
-  end
-
-  @impl true
-  def handle_event("update-version-tag", %{"value" => version_tag}, socket) do
-    {:noreply, assign(socket, version_tag: version_tag)}
-  end
-
-  @impl true
   def handle_event("update-message", %{"value" => message}, socket) do
     {:noreply, assign(socket, current_message: message)}
   end
@@ -196,23 +173,10 @@ defmodule FamichatWeb.MessageTestLive do
       socket.assigns.current_message |> to_string() |> String.trim()
 
     if socket.assigns.channel_joined && message_body != "" do
-      # Prepare the message payload
       payload = %{
         "body" => message_body,
         "user_id" => socket.assigns.user_id
       }
-
-      # Add encryption metadata if enabled
-      payload =
-        if socket.assigns.encryption_enabled do
-          Map.merge(payload, %{
-            "encryption_flag" => true,
-            "key_id" => socket.assigns.key_id,
-            "version_tag" => socket.assigns.version_tag
-          })
-        else
-          payload
-        end
 
       # Send the message to the hook
       socket = push_event(socket, "send_message", payload)
@@ -221,8 +185,7 @@ defmodule FamichatWeb.MessageTestLive do
       sent_message = %{
         body: message_body,
         timestamp: DateTime.utc_now(),
-        outgoing: true,
-        encrypted: socket.assigns.encryption_enabled
+        outgoing: true
       }
 
       messages = socket.assigns.messages ++ [sent_message]
@@ -327,8 +290,7 @@ defmodule FamichatWeb.MessageTestLive do
             {:ok, datetime, _offset} -> datetime
             _error -> DateTime.utc_now()
           end,
-        outgoing: false,
-        encrypted: Map.get(payload, "encrypted", false)
+        outgoing: false
       }
 
       messages = socket.assigns.messages ++ [received_message]

@@ -12,7 +12,6 @@ defmodule FamichatWeb.Telemetry do
   require Logger
 
   # Common constants
-  @sensitive_metadata_fields ~w(version_tag encryption_flag key_id)a
   @default_performance_budget_ms 200
 
   def start_link(arg) do
@@ -39,7 +38,6 @@ defmodule FamichatWeb.Telemetry do
     * `metadata` - Map of contextual information about the operation
     * `opts` - Options to customize telemetry behavior:
       * `:performance_budget_ms` - Performance threshold in milliseconds (default: #{@default_performance_budget_ms})
-      * `:filter_sensitive_metadata` - Whether to filter sensitive metadata (default: false)
       * `:log_event` - Whether to log the event details (default: true)
 
   ## Returns
@@ -51,7 +49,6 @@ defmodule FamichatWeb.Telemetry do
     performance_budget_ms =
       Keyword.get(opts, :performance_budget_ms, @default_performance_budget_ms)
 
-    filter_sensitive = Keyword.get(opts, :filter_sensitive_metadata, false)
     log_event = Keyword.get(opts, :log_event, true)
 
     try do
@@ -74,21 +71,13 @@ defmodule FamichatWeb.Telemetry do
         |> Map.put_new(:timestamp, DateTime.utc_now())
         |> ensure_message_size()
 
-      # Filter sensitive metadata if requested
-      filtered_metadata =
-        if filter_sensitive do
-          filter_sensitive_metadata(enriched_metadata)
-        else
-          enriched_metadata
-        end
-
-      # Log the event if requested. Logs get the filtered metadata too.
+      # Log the event if requested.
       if log_event do
-        log_operation(event_name, filtered_metadata, duration_ms)
+        log_operation(event_name, enriched_metadata, duration_ms)
       end
 
       # Emit the telemetry event
-      :telemetry.execute(event_name, measurements, filtered_metadata)
+      :telemetry.execute(event_name, measurements, enriched_metadata)
 
       # Check performance budget (in a separate function to keep concerns separated)
       check_performance_budget(event_name, duration_ms, performance_budget_ms)
@@ -121,24 +110,14 @@ defmodule FamichatWeb.Telemetry do
   """
   @spec with_telemetry(list(atom()), map(), keyword(), function()) :: any()
   def with_telemetry(event_name, metadata, opts \\ [], function) do
-    filter_sensitive = Keyword.get(opts, :filter_sensitive_metadata, false)
-
     performance_budget_ms =
       Keyword.get(opts, :performance_budget_ms, @default_performance_budget_ms)
 
     # Enrich metadata
-    enriched_metadata =
+    span_metadata =
       metadata
       |> Map.put_new(:timestamp, DateTime.utc_now())
       |> ensure_message_size()
-
-    # Filter sensitive metadata if requested
-    span_metadata =
-      if filter_sensitive do
-        filter_sensitive_metadata(enriched_metadata)
-      else
-        enriched_metadata
-      end
 
     try do
       start_time = System.monotonic_time()
@@ -184,22 +163,6 @@ defmodule FamichatWeb.Telemetry do
     end
   end
 
-  # Metadata keys can be atoms or strings, so the filter must drop both forms.
-  defp filter_sensitive_metadata(metadata) do
-    status = Map.get(metadata, :status)
-
-    fields =
-      if status == :success or is_nil(status) do
-        # For successful operations, only keep encryption_status
-        @sensitive_metadata_fields
-      else
-        # For failed operations, remove all encryption-related fields
-        @sensitive_metadata_fields ++ [:encryption_status]
-      end
-
-    Map.drop(metadata, fields ++ Enum.map(fields, &Atom.to_string/1))
-  end
-
   defp log_operation(
          [:famichat, :message_channel, :join],
          metadata,
@@ -230,7 +193,6 @@ defmodule FamichatWeb.Telemetry do
     conversation_type = Map.get(metadata, :conversation_type, "unknown")
     conversation_id = Map.get(metadata, :conversation_id, "unknown")
     user_id = Map.get(metadata, :user_id, "unknown")
-    encryption_status = Map.get(metadata, :encryption_status, "unknown")
     message_size = Map.get(metadata, :message_size, 0)
 
     Logger.info(
@@ -238,7 +200,6 @@ defmodule FamichatWeb.Telemetry do
         "conversation_type=#{conversation_type} " <>
         "conversation_id=#{conversation_id} " <>
         "user_id=#{user_id} " <>
-        "encryption_status=#{encryption_status} " <>
         "message_size=#{message_size} " <>
         "duration_ms=#{duration_ms}"
     )
@@ -424,53 +385,11 @@ defmodule FamichatWeb.Telemetry do
       ),
 
       # =========================================================================
-      # SECTION 4: ENCRYPTION POLICY ADHERENCE
-      # =========================================================================
-      # Metadata infrastructure live, actual crypto pending Sprint 9
-
-      # 4.1 Encryption Status Coverage
-      counter("famichat.message.serialized.total",
-        event_name: [:famichat, :message, :serialized],
-        measurement: :count,
-        tags: [:encryption_status],
-        tag_values:
-          &%{
-            encryption_status:
-              (Map.get(&1, :encryption_status) || :unknown) |> to_string()
-          },
-        description: "Messages serialized grouped by encryption status"
-      ),
-
-      # 4.2 Decryption Error Rate
-      counter("famichat.message.decryption_error.total",
-        event_name: [:famichat, :message, :decryption_error],
-        measurement: :count,
-        tags: [:error_type],
-        tag_values:
-          &%{error_type: (Map.get(&1, :error_type) || :unknown) |> to_string()},
-        description: "Decryption errors (should remain near zero)"
-      ),
-
-      # 4.3 Serialization/Deserialization Latency
-      summary("famichat.message.serialized.duration",
-        event_name: [:famichat, :message, :serialized],
-        measurement: :duration_ms,
-        unit: :millisecond,
-        description: "Serialization latency (metadata pipeline)"
-      ),
-      summary("famichat.message.deserialized.duration",
-        event_name: [:famichat, :message, :deserialized],
-        measurement: :duration_ms,
-        unit: :millisecond,
-        description: "Deserialization latency"
-      ),
-
-      # =========================================================================
-      # SECTION 5: DATABASE (ECTO) PERFORMANCE INSIGHTS
+      # SECTION 4: DATABASE (ECTO) PERFORMANCE INSIGHTS
       # =========================================================================
       # Identify bottlenecks: query execution, decoding, connection pool
 
-      # 5.1 Database Latency Breakdown
+      # 4.1 Database Latency Breakdown
       summary("famichat.repo.query.total_time",
         unit: {:native, :millisecond},
         description: "Total DB operation time (query + decode + queue)"
@@ -492,11 +411,11 @@ defmodule FamichatWeb.Telemetry do
         description: "Connection checkout wait time"
       ),
 
-      # 5.2 Ecto Pool Saturation
+      # 4.2 Ecto Pool Saturation
       # ⚠️ Approximated from high queue_time - no direct metric available
 
       # =========================================================================
-      # SECTION 6: OTHER INSTRUMENTATION
+      # SECTION 5: OTHER INSTRUMENTATION
       # =========================================================================
 
       summary("famichat.plug.session_refresh.call.duration",

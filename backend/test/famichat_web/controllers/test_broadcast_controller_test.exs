@@ -104,8 +104,7 @@ defmodule FamichatWeb.TestBroadcastControllerTest do
         post(authed_conn, ~p"/api/test/test_events", %{
           "type" => "new_message",
           "topic" => topic,
-          "content" => "legacy alias payload",
-          "encryption" => true
+          "content" => "legacy alias payload"
         })
 
       response = json_response(conn, 200)
@@ -116,9 +115,6 @@ defmodule FamichatWeb.TestBroadcastControllerTest do
       payload = response["payload"]
       assert payload["body"] == "legacy alias payload"
       assert payload["user_id"] == user.id
-      assert payload["encryption_flag"] == true
-      assert payload["key_id"] == "KEY_TEST_v1"
-      assert payload["version_tag"] == "v1.0.0"
 
       assert_single_broadcast(topic, "new_msg", payload)
       assert get_resp_header(conn, "deprecation") == ["true"]
@@ -136,16 +132,13 @@ defmodule FamichatWeb.TestBroadcastControllerTest do
         post(authed_conn, ~p"/api/test/test_events", %{
           "type" => "new_message",
           "topic" => topic,
-          "content" => "",
-          "encryption" => true,
-          "key_id" => "bad"
+          "content" => ""
         })
 
       response = json_response(conn, 422)
       assert response["status"] == "error"
       assert response["error"] == "invalid_request"
       assert Map.has_key?(response["details"], "body")
-      assert Map.has_key?(response["details"], "key_id")
 
       assert_no_broadcast_on_topic(topic)
       assert get_resp_header(conn, "deprecation") == ["true"]
