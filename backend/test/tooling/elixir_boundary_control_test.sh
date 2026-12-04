@@ -14,7 +14,7 @@ printf 'control: boundary rules fail the compile\n'
 plant lib/famichat_web/zz_lint_control_internal.ex <<'EOF'
 defmodule FamichatWeb.ZzLintControlInternal do
   @moduledoc false
-  def load, do: Famichat.Chat.ConversationSecurityRevocationStore.load_by_ref(1, 2)
+  def run, do: Famichat.Chat.OrphanFamilyCleanup.run()
 end
 EOF
 
@@ -44,7 +44,7 @@ end
 EOF
 
 expect_fail elixir:compile:check \
-  "module Famichat.Chat.ConversationSecurityRevocationStore is not exported by its owner boundary Famichat.Chat" \
+  "module Famichat.Chat.OrphanFamilyCleanup is not exported by its owner boundary Famichat.Chat" \
   "references from Famichat.Chat to Famichat.Notifications are not allowed" \
   "references from FamichatWeb to Ecto.Query are not allowed" \
   "references from FamichatWeb to Ecto.Adapters.SQL are not allowed"

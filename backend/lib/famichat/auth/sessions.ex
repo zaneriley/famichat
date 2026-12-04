@@ -9,7 +9,6 @@ defmodule Famichat.Auth.Sessions do
     deps: [
       Famichat,
       Famichat.Accounts,
-      Famichat.Chat,
       Famichat.Auth.Households,
       Famichat.Auth.RateLimit,
       Famichat.Auth.Runtime,
@@ -29,15 +28,12 @@ defmodule Famichat.Auth.Sessions do
   alias Famichat.Auth.Sessions.RefreshRotation
   alias Famichat.Auth.Sessions.SessionBinding
   alias Famichat.Auth.RateLimit
-  alias Famichat.Chat
   alias Famichat.Repo
 
   @access_kind :access
   @refresh_kind :session_refresh
   @channel_bootstrap_kind :channel_bootstrap
   @refresh_ttl Policy.default_ttl(@refresh_kind)
-  @client_revocation_reason "auth_device_revoked"
-  @user_revocation_reason "auth_user_revoked"
 
   @doc """
   Starts a session on the device named by `device_info.id`.
@@ -281,7 +277,6 @@ defmodule Famichat.Auth.Sessions do
           |> UserDevice.changeset(%{revoked_at: DateTime.utc_now()})
           |> Repo.update()
 
-        stage_client_revocation(user_id, device_id)
         telemetry(:revoke, %{user_id: user_id, device_id: device_id})
         {:ok, :revoked}
 
@@ -533,69 +528,6 @@ defmodule Famichat.Auth.Sessions do
     )
   end
 
-  defp stage_client_revocation(user_id, device_id) do
-    revocation_ref = revocation_ref(:client, "#{user_id}:#{device_id}")
-
-    case Chat.stage_client_revocation(device_id, revocation_ref, %{
-           actor_id: user_id,
-           revocation_reason: @client_revocation_reason
-         }) do
-      {:ok, _result} ->
-        :ok
-
-      {:error, code, details} ->
-        Logger.warning(
-          "[Sessions] Failed to stage client revocation",
-          user_id: user_id,
-          device_id: device_id,
-          code: code,
-          details: details
-        )
-
-        :ok
-    end
-  end
-
-  defp stage_user_revocation(user_id) do
-    revoked_device_fingerprint =
-      from(d in UserDevice,
-        where: d.user_id == ^user_id and not is_nil(d.revoked_at),
-        select: d.device_id
-      )
-      |> Repo.all()
-      |> Enum.sort()
-      |> Enum.join(",")
-
-    revocation_ref =
-      revocation_ref(:user, "#{user_id}:#{revoked_device_fingerprint}")
-
-    case Chat.stage_user_revocation(user_id, revocation_ref, %{
-           actor_id: user_id,
-           revocation_reason: @user_revocation_reason
-         }) do
-      {:ok, _result} ->
-        :ok
-
-      {:error, code, details} ->
-        Logger.warning(
-          "[Sessions] Failed to stage user revocation",
-          user_id: user_id,
-          code: code,
-          details: details
-        )
-
-        :ok
-    end
-  end
-
-  defp revocation_ref(scope, subject_material) do
-    digest =
-      :crypto.hash(:sha256, subject_material)
-      |> Base.url_encode64(padding: false)
-
-    "auth:#{scope}:#{digest}"
-  end
-
   @spec revoke_all_for_user(Ecto.UUID.t()) :: :ok
   def revoke_all_for_user(user_id) do
     from(d in UserDevice,
@@ -612,7 +544,6 @@ defmodule Famichat.Auth.Sessions do
       end
     end)
 
-    stage_user_revocation(user_id)
     :ok
   end
 

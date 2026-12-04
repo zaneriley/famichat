@@ -1,12 +1,8 @@
 defmodule FamichatWeb.AuthControllerTest do
   use FamichatWeb.ConnCase, async: true
 
-  import Ecto.Query
-
-  alias Famichat.Accounts.{User, UserDevice}
+  alias Famichat.Accounts.UserDevice
   alias Famichat.Auth.{Passkeys, Sessions}
-  alias Famichat.Chat
-  alias Famichat.Chat.ConversationSecurityRevocation
   alias Famichat.ChatFixtures
   alias Famichat.Repo
 
@@ -121,7 +117,6 @@ defmodule FamichatWeb.AuthControllerTest do
        %{
          conn: conn,
          family: family,
-         admin: admin,
          admin_session: admin_session
        } do
     conn =
@@ -204,11 +199,6 @@ defmodule FamichatWeb.AuthControllerTest do
     assert user_id
     register_token = register_payload["passkey_register_token"]
     assert register_token
-
-    created_user = Repo.get!(User, user_id)
-
-    assert {:ok, conversation} =
-             Chat.create_direct_conversation(created_user.id, admin.id)
 
     # Request passkey registration challenge
     challenge_payload =
@@ -326,15 +316,6 @@ defmodule FamichatWeb.AuthControllerTest do
     |> json_response(401)
 
     assert Repo.get_by(UserDevice, device_id: device_id).revoked_at
-
-    revocation_query =
-      from r in ConversationSecurityRevocation,
-        where:
-          r.conversation_id == ^conversation.id and
-            r.subject_type == :client and r.subject_id == ^device_id and
-            r.status == :pending_commit
-
-    assert Repo.aggregate(revocation_query, :count, :id) == 1
   end
 
   test "missing required params return 400 invalid_parameters instead of 500",
