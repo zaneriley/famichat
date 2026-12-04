@@ -179,12 +179,12 @@ requirements:
   - id: MEM-07
     area: "Membership"
     title: "A removed person can no longer read, send or listen"
-    status: partial
-    now: "Access checked per read and send; live sockets not closed"
-    api: "Server pushes leave and closes channel"
+    status: done
+    now: "Reads and sends check access; a live channel asks Membership.reads?/3 before each push and closes on refusal; remove and leave notify the person's channel, which pushes `removed` and closes (model: verification/membership/tla/Removal.tla, with 3 planted bugs). A family cascade has no notice; the per-push check still holds"
+    api: "Server pushes `removed` and closes the channel"
     must_hold: "After removal commits, no row with a later seq reaches them."
     who: server
-    proof: [example, property, tla]
+    proof: [example, tla]
   - id: MEM-08
     area: "Membership"
     title: "Leaving a family removes the person from its conversations"
