@@ -87,8 +87,8 @@ defmodule Famichat.Repo.Seed do
     Enum.each(user_ids, fn user_id ->
       attrs = %{conversation_id: conversation.id, user_id: user_id}
 
-      case %Famichat.Chat.ConversationParticipant{}
-           |> Famichat.Chat.ConversationParticipant.changeset(attrs)
+      case %Famichat.Chat.ConversationMember{}
+           |> Famichat.Chat.ConversationMember.changeset(attrs)
            |> Repo.insert(on_conflict: :nothing) do
         {:ok, _participant} ->
           IO.puts("  Added user #{user_id} to conversation #{conversation.id}")

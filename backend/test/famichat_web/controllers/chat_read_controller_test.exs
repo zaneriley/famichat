@@ -304,15 +304,18 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
   @tag req: "MEM-07"
   test "returns not_found for conversations the user does not belong to", %{
     authed_conn: authed_conn,
+    conversation: conversation,
     partner: partner
   } do
-    outsider = ChatFixtures.user_fixture()
+    # Someone in the same family: membership, not family, decides access.
+    bystander = ChatFixtures.user_fixture(%{family_id: conversation.family_id})
 
     other_conversation =
       ChatFixtures.conversation_fixture(%{
+        family_id: conversation.family_id,
         conversation_type: :direct,
         user1: partner,
-        user2: outsider
+        user2: bystander
       })
 
     response =
@@ -327,15 +330,18 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
   test "returns indistinguishable not_found for inaccessible vs unknown conversation ids",
        %{
          authed_conn: authed_conn,
+         conversation: conversation,
          partner: partner
        } do
-    outsider = ChatFixtures.user_fixture()
+    # Someone in the same family: membership, not family, decides access.
+    bystander = ChatFixtures.user_fixture(%{family_id: conversation.family_id})
 
     foreign_conversation =
       ChatFixtures.conversation_fixture(%{
+        family_id: conversation.family_id,
         conversation_type: :direct,
         user1: partner,
-        user2: outsider
+        user2: bystander
       })
 
     existing_response =

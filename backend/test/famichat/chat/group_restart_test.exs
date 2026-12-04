@@ -10,7 +10,7 @@ defmodule Famichat.Chat.GroupRestartTest do
   alias Famichat.Chat.{
     Conversation,
     ConversationLog,
-    ConversationParticipant,
+    ConversationMember,
     Message,
     MlsValidator
   }
@@ -99,7 +99,7 @@ defmodule Famichat.Chat.GroupRestartTest do
       revoke_device(ctx.bob_phone.device_id)
 
       Repo.delete_all(
-        from p in ConversationParticipant,
+        from p in ConversationMember,
           where: p.conversation_id == ^c.id and p.user_id == ^alice.id
       )
 

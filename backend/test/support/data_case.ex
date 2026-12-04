@@ -34,7 +34,19 @@ defmodule Famichat.DataCase do
       )
 
     clear_cache()
+    check_constraints_now()
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+    :ok
+  end
+
+  @doc """
+  A test never commits: the sandbox rolls its transaction back. Deferred
+  constraint triggers (such as `conversation_members_shape`) run at commit,
+  so a test would never see them fail. This makes them run at each statement
+  for the rest of the test.
+  """
+  def check_constraints_now do
+    Famichat.Repo.query!("SET CONSTRAINTS ALL IMMEDIATE")
     :ok
   end
 

@@ -10,7 +10,7 @@ defmodule FamichatWeb.MessageChannelTest do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationParticipant,
+    ConversationMember,
     Message,
     MessageRateLimiter
   }
@@ -309,33 +309,6 @@ defmodule FamichatWeb.MessageChannelTest do
 
       assert metadata.status == :error
       assert metadata.error_reason == :invalid_topic_format
-    end
-
-    test "rejects join when resolved self conversation is malformed", %{
-      socket: socket,
-      family: family,
-      self_conversation: self_conversation
-    } do
-      Repo.delete!(self_conversation)
-
-      _malformed_self_conversation =
-        insert_conversation(Ecto.UUID.generate(), :self, family.id, [
-          @valid_user_id,
-          @second_user_id
-        ])
-
-      topic = "message:self:#{@valid_user_id}"
-
-      assert {:error, %{reason: "invalid_self_conversation"}} =
-               subscribe_and_join(socket, MessageChannel, topic)
-
-      assert_receive {:telemetry_event, [:famichat, :message_channel, :join],
-                      _measurements, metadata},
-                     @telemetry_timeout
-
-      assert metadata.status == :error
-      assert metadata.error_reason == :invalid_self_conversation
-      assert metadata.conversation_type == "self"
     end
 
     test "successfully joins direct conversation channel", %{socket: socket} do
@@ -1681,18 +1654,27 @@ defmodule FamichatWeb.MessageChannelTest do
 
     now = DateTime.utc_now(:microsecond)
 
+    # A family conversation's members are the family. A group needs an
+    # admin: the first person listed.
     participant_rows =
-      Enum.map(participant_ids, fn participant_id ->
-        %{
-          conversation_id: conversation.id,
-          user_id: participant_id,
-          inserted_at: now,
-          updated_at: now
-        }
-      end)
+      if type == :family do
+        []
+      else
+        participant_ids
+        |> Enum.with_index()
+        |> Enum.map(fn {participant_id, index} ->
+          %{
+            conversation_id: conversation.id,
+            user_id: participant_id,
+            role: if(type == :group and index == 0, do: :admin, else: :member),
+            inserted_at: now,
+            updated_at: now
+          }
+        end)
+      end
 
     if participant_rows != [] do
-      Repo.insert_all(ConversationParticipant, participant_rows)
+      Repo.insert_all(ConversationMember, participant_rows)
     end
 
     conversation

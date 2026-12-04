@@ -111,8 +111,6 @@ lib/famichat/chat/conversation_service.ex|Readability.StrictModuleLayout|Famicha
 lib/famichat/chat/conversation_service.ex|Refactor.ABCSize|Famichat.Chat.ConversationService.create_group_conversation|create_group_conversation|1
 lib/famichat/chat/conversation_service.ex|Refactor.ABCSize|Famichat.Chat.ConversationService.do_create_direct_conversation|do_create_direct_conversation|1
 lib/famichat/chat/family.ex|Readability.Specs|Famichat.Chat.Family.changeset|changeset|1
-lib/famichat/chat/group_conversation_privileges.ex|Readability.AliasOrder|Famichat.Chat.GroupConversationPrivileges|Famichat.Chat.Conversation|1
-lib/famichat/chat/group_conversation_privileges.ex|Readability.Specs|Famichat.Chat.GroupConversationPrivileges.changeset|changeset|1
 lib/famichat/chat/key_packages.ex|Custom.NoCrossContextRepo|Famichat.Chat.KeyPackages.enrol|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/message_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.MessageService.validate_sender|Famichat.Accounts.User|1
 lib/famichat/chat/message_service.ex|Refactor.ABCSize|Famichat.Chat.MessageService.deserialize_message|deserialize_message|1
@@ -222,7 +220,6 @@ test/famichat/chat/conversation_security_revocation_store_test.exs|Readability.S
 test/famichat/chat/conversation_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationServiceTest|Famichat.Chat.ConversationServiceTest|1
 test/famichat/chat/conversation_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationTest|Famichat.Chat.ConversationTest|1
 test/famichat/chat/conversation_test.exs|Readability.UnnecessaryAliasExpansion|Famichat.Chat.ConversationTest|Conversation|1
-test/famichat/chat/group_conversation_privileges_test.exs|Readability.StrictModuleLayout|Famichat.Chat.GroupConversationPrivilegesTest|Famichat.Chat.GroupConversationPrivilegesTest|1
 test/famichat/chat/message_service_test.exs|Readability.AliasOrder|Famichat.Chat.MessageServiceTest|MessageService|1
 test/famichat/chat/message_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.MessageServiceTest|Famichat.Chat.MessageServiceTest|1
 test/famichat/chat_test.exs|Readability.StrictModuleLayout|Famichat.ChatTest|Famichat.ChatTest|1

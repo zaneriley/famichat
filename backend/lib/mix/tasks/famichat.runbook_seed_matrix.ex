@@ -36,7 +36,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationParticipant,
+    ConversationMember,
     ConversationService,
     Family,
     Self
@@ -352,13 +352,13 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
   defp ensure_group_participant(conversation_id, user_id) do
     attrs = %{conversation_id: conversation_id, user_id: user_id}
 
-    case Repo.get_by(ConversationParticipant, attrs) do
-      %ConversationParticipant{} ->
+    case Repo.get_by(ConversationMember, attrs) do
+      %ConversationMember{} ->
         :ok
 
       nil ->
-        %ConversationParticipant{}
-        |> ConversationParticipant.changeset(attrs)
+        %ConversationMember{}
+        |> ConversationMember.changeset(attrs)
         |> Repo.insert()
         |> case do
           {:ok, _participant} -> :ok

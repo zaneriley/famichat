@@ -55,9 +55,9 @@ tables:
   conversation_summaries:
     class: position
     all: [conversation_id, latest_message_seq, last_message_at, inserted_at, updated_at]
-  conversation_users:
+  conversation_members:
     class: account
-    all: [conversation_id, user_id, inserted_at, updated_at]
+    all: [conversation_id, user_id, inserted_at, updated_at, family_id, conversation_type, role, joined_seq]
   conversations:
     all: [id, family_id, conversation_type, metadata, inserted_at, updated_at, direct_key, community_id, security_epoch, mls_public_group, roster_version]
     class: account
@@ -67,9 +67,6 @@ tables:
   family_memberships:
     class: account
     all: [id, family_id, user_id, role, inserted_at, updated_at]
-  group_conversation_privileges:
-    class: account
-    all: [id, conversation_id, user_id, granted_by_id, role, granted_at, inserted_at, updated_at]
   key_packages:
     class: expiring
     all: [id, device_id, bytes, last_resort, expires_at, claimed_at, inserted_at, updated_at]

@@ -3,9 +3,8 @@ defmodule Famichat.Chat.ConversationServiceTest do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationParticipant,
-    ConversationService,
-    GroupConversationPrivileges
+    ConversationMember,
+    ConversationService
   }
 
   alias Famichat.Accounts.HouseholdMembership
@@ -58,7 +57,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
                )
 
       participant_ids =
-        from(p in ConversationParticipant,
+        from(p in ConversationMember,
           where: p.conversation_id == ^conversation.id,
           select: p.user_id
         )
@@ -417,8 +416,8 @@ defmodule Famichat.Chat.ConversationServiceTest do
           "Test Group"
         )
 
-      assert %GroupConversationPrivileges{role: :admin} =
-               Repo.get_by(GroupConversationPrivileges,
+      assert %ConversationMember{role: :admin} =
+               Repo.get_by(ConversationMember,
                  conversation_id: group.id,
                  user_id: creator.id
                )

@@ -8,7 +8,14 @@ defmodule Famichat.Chat.RosterVersionTest do
   import Famichat.MlsFixtures
 
   alias Famichat.Accounts.{HouseholdMembership, UserDevice}
-  alias Famichat.Chat.{Conversation, ConversationLog, ConversationParticipant}
+
+  alias Famichat.Chat.{
+    Conversation,
+    ConversationLog,
+    ConversationMember,
+    ConversationService
+  }
+
   alias Famichat.ChatFixtures
 
   setup do
@@ -72,24 +79,32 @@ defmodule Famichat.Chat.RosterVersionTest do
 
     @tag req: ["MEM-01", "MEM-09"]
     test "a member who joins or leaves a conversation",
-         %{family: family, direct: direct} do
+         %{alice: alice, family: family} do
       carol = ChatFixtures.user_fixture(%{family_id: family.id})
-      before = version(direct)
 
-      Repo.insert!(%ConversationParticipant{
-        conversation_id: direct.id,
+      {:ok, group} =
+        ConversationService.create_group_conversation(
+          alice.id,
+          family.id,
+          "Group"
+        )
+
+      before = version(group)
+
+      Repo.insert!(%ConversationMember{
+        conversation_id: group.id,
         user_id: carol.id
       })
 
-      after_join = version(direct)
+      after_join = version(group)
       assert after_join > before
 
       Repo.delete_all(
-        from p in ConversationParticipant,
-          where: p.conversation_id == ^direct.id and p.user_id == ^carol.id
+        from p in ConversationMember,
+          where: p.conversation_id == ^group.id and p.user_id == ^carol.id
       )
 
-      assert version(direct) > after_join
+      assert version(group) > after_join
     end
 
     test "a member who joins or leaves the family, for the family conversation",

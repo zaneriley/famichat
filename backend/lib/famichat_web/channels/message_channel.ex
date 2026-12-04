@@ -753,9 +753,6 @@ defmodule FamichatWeb.MessageChannel do
   defp reason_to_string(:user_not_found), do: "unauthorized"
   defp reason_to_string(:not_in_family), do: "unauthorized"
 
-  defp reason_to_string(:invalid_self_conversation),
-    do: "invalid_self_conversation"
-
   defp reason_to_string(:lock_failed), do: "temporary_failure"
   defp reason_to_string(:unauthorized), do: "unauthorized"
   defp reason_to_string(:invalid_topic_format), do: "invalid_topic_format"
