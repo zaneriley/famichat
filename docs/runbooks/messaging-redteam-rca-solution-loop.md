@@ -36,7 +36,6 @@ Use this for messaging areas including:
    - `docs/VISION.md`
    - `docs/JTBD.md`
    - `docs/ARCHITECTURE.md`
-   - `_agents/AGENTS.md` section 10 (messaging invariants)
 3. Fresh probe context exists (users, tokens, conversation IDs/topics for `self/direct/group/family`).
 
 ## Workflow

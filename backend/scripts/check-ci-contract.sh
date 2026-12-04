@@ -175,4 +175,12 @@ require_single_path '.release-please-manifest.json'
 require_single_path 'backend/.formatter.exs'
 require_single_path 'backend/.dockerignore'
 
+# The repository root holds only these entries. Code lives in backend/,
+# design docs in docs/, model checks in verification/. A new top-level
+# folder (a spike, a second agents folder) goes in one of them or is deleted.
+root_entries="$(git -C "${repo_root}" ls-files | cut -d/ -f1 | sort -u | tr '\n' ' ')"
+allowed_root='.agents .claude .devcontainer .github .gitignore .gitleaks.toml .lefthook.yml .mcp.json .release-please-manifest.json AGENTS.md README.md backend docs release-please-config.json verification '
+[[ "${root_entries}" == "${allowed_root}" ]] ||
+  fail "repository root entries changed. Allowed: ${allowed_root}; found: ${root_entries}"
+
 printf 'ci contract check passed\n'
