@@ -19,7 +19,7 @@ Keep naming and ownership boundaries stable so implementation work does not drif
 ## Ownership Boundary
 
 1. `Famichat.Chat` owns conversations, messages, and the MLS delivery service: KeyPackages, the conversation log, and the roster. There is no new context for MLS work.
-2. The server holds no MLS private state. The client core on each device (`famichat_mls_core`, today `backend/infra/mls_wasm`) owns all private keys and all MLS group state. The server cannot read or overwrite it.
+2. The server holds no MLS private state. The client core on each device (`famichat_mls_core`) owns all private keys and all MLS group state. The server cannot read or overwrite it.
 3. MLS nouns are allowed in Chat-owned module, table, and field names (for example `key_packages`, `security_epoch`).
 
 4. `Famichat.Accounts.FamilyContext` owns active-family resolution. It depends on Accounts schemas and Repo only; it does NOT depend on `Famichat.Auth` (to avoid circular dependencies). It is not part of `Famichat.Chat` or `Famichat.Auth`.
@@ -36,7 +36,7 @@ Keep naming and ownership boundaries stable so implementation work does not drif
 | Family | families, family members, family roles | `Famichat.Auth.Households` and `Famichat.Chat.Family` today. All family member writes go through one module. |
 | Conversations | conversations, conversation members, the conversation log, read and delivered positions, per-person settings, roster, KeyPackages, attachments | `Famichat.Chat` |
 | Notifications | push subscriptions, push delivery | `Famichat.Notifications` (new). Depends on Chat; Chat does not depend on it. |
-| Client core | message events and their fold, local history, search, history transfer | `backend/infra/mls_wasm` (to be `famichat_mls_core`). The server never reads message events. |
+| Client core | message events and their fold, local history, search, history transfer | `backend/infra/famichat_mls_core`. The server never reads message events. |
 
 Crossings: a family member change changes conversation members in the same transaction. A removed device leaves every roster. A new log entry triggers push. The client core sends and reads opaque bytes only.
 

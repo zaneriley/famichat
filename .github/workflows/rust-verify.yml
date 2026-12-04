@@ -1,7 +1,7 @@
 name: Rust verify
 
 # The checks on the decision part of the client core
-# (backend/infra/mls_wasm/src/decide.rs): the step rules, the model server,
+# (backend/infra/famichat_mls_core/src/decide.rs): the step rules, the model server,
 # the exhaustive search, and the Kani proofs.
 
 on:
@@ -58,16 +58,16 @@ jobs:
       # here, so a person must look at the new assumption.
       - name: Proof gate
         run: |
-          count=$(grep -r "kani::assume" backend/infra/mls_wasm/src | wc -l)
+          count=$(grep -r "kani::assume" backend/infra/famichat_mls_core/src | wc -l)
           echo "kani::assume calls: $count"
           test "$count" -eq 3
-          ! grep -rn "kani::stub\|kani::any_where\|#\[kani::should_panic\]" backend/infra/mls_wasm/src
+          ! grep -rn "kani::stub\|kani::any_where\|#\[kani::should_panic\]" backend/infra/famichat_mls_core/src
 
       # The step rules, the model server rules, and the exhaustive search in
       # two parts.
       - name: Tests
         working-directory: backend/infra
-        run: cargo test -p mls_wasm --locked -- --nocapture
+        run: cargo test -p famichat_mls_core --locked -- --nocapture
 
       # The exhaustive search at the full bound of the verification strategy,
       # without and with a close of the group (CNV-11). It needs an
@@ -75,7 +75,7 @@ jobs:
       - name: Exhaustive search at the strategy bound
         working-directory: backend/infra
         run: >
-          cargo test -p mls_wasm --locked --release --test exhaustive
+          cargo test -p famichat_mls_core --locked --release --test exhaustive
           -- --ignored --nocapture every_order_of_events_at_the_strategy_bound
           every_order_of_events_with_a_close_at_the_strategy_bound
 
@@ -100,4 +100,4 @@ jobs:
         with:
           kani-version: "0.68.0"
           working-directory: backend/infra
-          args: -p mls_wasm --output-format terse -Z unstable-options --harness-timeout 20m
+          args: -p famichat_mls_core --output-format terse -Z unstable-options --harness-timeout 20m

@@ -1,27 +1,17 @@
 [package]
-name = "mls_wasm"
+name = "famichat_mls_core"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Famichat OpenMLS → WASM spike (not production code)"
-
-[lib]
-crate-type = ["cdylib", "rlib"]
+description = "Famichat client core: the MLS member on one device (ADR 013)"
 
 [dependencies]
 openmls = { version = "=0.10.0-rc.1", features = ["js"] }
-openmls_rust_crypto = "=0.7.0-rc.1"
 openmls_basic_credential = "=0.7.0-rc.1"
-openmls_memory_storage = "=0.7.0-rc.1"
-wasm-bindgen = "0.2.130"
-js-sys = "0.3.107"
 # Browser RNG backend for wasm32-unknown-unknown. Since OpenMLS 0.10 the whole
 # stack uses getrandom 0.4, so only that version needs its backend enabled.
 getrandom = { version = "0.4", features = ["wasm_js"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-base64 = "0.23"
 
 # getrandom is only there to turn on its `wasm_js` feature (see above), so no
 # code names it. cargo-machete (`./run rust:deps:unused`) cannot see that.
@@ -33,9 +23,13 @@ ignored = ["getrandom"]
 # (about 17 GB). It changes nothing in a usual build.
 large-proofs = []
 
-# Test-only crates for the simulator in tests/support/sim. They are not part of
-# a production or wasm build. Each version is the one already in Cargo.lock.
+# Test-only crates for the simulator in tests/support/sim and the golden
+# message example. They are not part of a production or wasm build. Each version is the one already in Cargo.lock.
 [dev-dependencies]
+openmls_rust_crypto = "=0.7.0-rc.1"
+openmls_memory_storage = "=0.7.0-rc.1"
+serde_json = "1.0"
+base64 = "0.23"
 openmls_traits = "=0.7.0-rc.1"
 hpke-rs = { version = "0.8.1", default-features = false, features = ["hazmat"] }
 hpke-rs-crypto = "0.8.0"

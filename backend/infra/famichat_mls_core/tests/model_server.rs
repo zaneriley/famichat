@@ -2,7 +2,7 @@
 
 mod support;
 
-use mls_wasm::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, RowKind};
+use famichat_mls_core::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, RowKind};
 use support::model_server::{Answer, KeyPackageId, ModelServer, Post, UserId};
 
 const A: DeviceId = DeviceId(1);

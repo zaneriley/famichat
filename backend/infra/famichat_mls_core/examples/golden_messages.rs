@@ -12,7 +12,7 @@
 //! Run from `backend/infra`:
 //!
 //! ```text
-//! cargo run -p mls_wasm --example golden_messages
+//! cargo run -p famichat_mls_core --example golden_messages
 //! ```
 //!
 //! The keys are random, so every run writes different bytes. The fixture in
@@ -237,7 +237,7 @@ fn run() -> Result<Value, String> {
     ));
 
     Ok(json!({
-        "generator": "backend/infra/mls_wasm/examples/golden_messages.rs",
+        "generator": "backend/infra/famichat_mls_core/examples/golden_messages.rs",
         "openmls": "0.10.0-rc.1",
         "cipher_suite": 1,
         "conversation_id": CONVERSATION_ID,

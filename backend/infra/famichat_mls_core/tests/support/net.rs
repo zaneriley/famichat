@@ -22,8 +22,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use mls_wasm::decide::{ClientMessageId, DeviceId, LogPosition, LogRow, Report, RowKind};
-use mls_wasm::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
+use famichat_mls_core::decide::{ClientMessageId, DeviceId, LogPosition, LogRow, Report, RowKind};
+use famichat_mls_core::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use openmls::prelude::{GroupId, MlsGroup, OpenMlsProvider as _};
 
 use crate::model_server::{Answer, KeyPackageId, ModelServer, Post, UserId};

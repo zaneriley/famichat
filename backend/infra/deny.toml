@@ -24,25 +24,25 @@ skip = [
 
 # Which crate may depend on which. A ban with `wrappers` fails when a crate
 # that is not in the list depends on the banned crate directly.
-# - OpenMLS and its key types live in the client core (mls_wasm, to be
-#   famichat_mls_core, ADR 013). The server validator reads public group
+# - OpenMLS and its key types live in the client core (famichat_mls_core,
+#   ADR 013). The server validator reads public group
 #   state only (its clippy.toml bans the private types). The test client is
 #   a client. famichat_outbox and the NIF wrapper never depend on OpenMLS.
 # - Only the NIF wrapper uses the validator, and only NIF crates use
 #   Rustler: the client core never runs inside the BEAM.
 # - Nothing depends on the client core: no NIF or server crate wraps it.
-#   (`wrappers = ["mls_wasm"]` names only itself, so any dependent fails;
+#   (`wrappers = ["famichat_mls_core"]` names only itself, so any dependent fails;
 #   cargo-deny warns `unused-wrapper` for that line, which is expected.)
 # - OpenSSL and native TLS are never used: one crypto stack (RustCrypto, in
 #   openmls_rust_crypto), and the client core must build to WebAssembly.
 deny = [
-  { crate = "openmls", wrappers = ["mls_wasm", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS lives in the client core; the server validator reads public state only (ADR 013)" },
-  { crate = "openmls_rust_crypto", wrappers = ["mls_wasm", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS crypto lives in the client core and the validator (ADR 013)" },
-  { crate = "openmls_basic_credential", wrappers = ["mls_wasm", "famichat_mls_test_client", "famichat_mls_validator"], reason = "signature keys live on devices; the validator has it as a dev-dependency for its tests only" },
-  { crate = "openmls_memory_storage", wrappers = ["mls_wasm", "famichat_mls_validator", "openmls_rust_crypto"], reason = "MLS state storage, client core and validator only (ADR 013)" },
-  { crate = "openmls_traits", wrappers = ["mls_wasm", "openmls", "openmls_rust_crypto", "openmls_basic_credential", "openmls_memory_storage"], reason = "OpenMLS internals; only the client core (its test simulator) uses them directly" },
+  { crate = "openmls", wrappers = ["famichat_mls_core", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS lives in the client core; the server validator reads public state only (ADR 013)" },
+  { crate = "openmls_rust_crypto", wrappers = ["famichat_mls_core", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS crypto lives in the client core and the validator (ADR 013)" },
+  { crate = "openmls_basic_credential", wrappers = ["famichat_mls_core", "famichat_mls_test_client", "famichat_mls_validator"], reason = "signature keys live on devices; the validator has it as a dev-dependency for its tests only" },
+  { crate = "openmls_memory_storage", wrappers = ["famichat_mls_core", "famichat_mls_validator", "openmls_rust_crypto"], reason = "MLS state storage, client core and validator only (ADR 013)" },
+  { crate = "openmls_traits", wrappers = ["famichat_mls_core", "openmls", "openmls_rust_crypto", "openmls_basic_credential", "openmls_memory_storage"], reason = "OpenMLS internals; only the client core (its test simulator) uses them directly" },
   { crate = "famichat_mls_validator", wrappers = ["famichat_mls_validator_nif"], reason = "the validator reaches the server only through its NIF wrapper" },
-  { crate = "mls_wasm", wrappers = ["mls_wasm"], reason = "nothing wraps the client core; it runs on devices only (ADR 013)" },
+  { crate = "famichat_mls_core", wrappers = ["famichat_mls_core"], reason = "nothing wraps the client core; it runs on devices only (ADR 013)" },
   { crate = "rustler", wrappers = ["famichat_mls_validator_nif", "famichat_mls_test_client"], reason = "only NIF crates run in the BEAM; the client core never does (ADR 013)" },
   { crate = "openssl", reason = "one crypto stack: RustCrypto through openmls_rust_crypto" },
   { crate = "openssl-sys", reason = "one crypto stack: RustCrypto through openmls_rust_crypto" },

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 
-# Checks that `decide` (backend/infra/mls_wasm/src/decide.rs and decide/)
+# Checks that `decide` (backend/infra/famichat_mls_core/src/decide.rs and decide/)
 # stays pure: no OpenMLS, no other crate, no `execute`, no clock, no random
 # source, no input or output.
 #
 # How: it copies decide into a crate of its own with NO dependencies and a
 # lib.rs that holds only `pub mod decide;`, and builds it with clippy. So
 #   - `openmls::`, `rand::`, `getrandom::`, `serde::`, ... do not resolve;
-#   - `crate::execute` and anything else of mls_wasm do not resolve;
+#   - `crate::execute` and anything else of famichat_mls_core do not resolve;
 #   - decide-purity.clippy.toml bans the parts of std that read the world
 #     (clocks, files, stdio, environment, threads, HashMap's random seed);
 #   - the panic and overflow lints are forbidden on the command line, so a
@@ -19,13 +19,13 @@
 # (famichat_mls_core's decide part), this script can go.
 #
 # Usage: scripts/lint/rust-decide-purity.sh [<dir with decide.rs and decide/>]
-# The default dir is infra/mls_wasm/src. DECIDE_SRC_DIR sets it too.
+# The default dir is infra/famichat_mls_core/src. DECIDE_SRC_DIR sets it too.
 # Runs cargo: from backend/run it runs through `cmd`.
 
 set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-src_dir="${1:-${DECIDE_SRC_DIR:-${backend_dir}/infra/mls_wasm/src}}"
+src_dir="${1:-${DECIDE_SRC_DIR:-${backend_dir}/infra/famichat_mls_core/src}}"
 crate_dir="${backend_dir}/infra/target/decide-purity/crate"
 
 if [[ ! -f "${src_dir}/decide.rs" ]]; then
