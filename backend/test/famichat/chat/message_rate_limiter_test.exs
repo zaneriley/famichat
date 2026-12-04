@@ -77,4 +77,34 @@ defmodule Famichat.Chat.MessageRateLimiterTest do
 
     assert retry_in > 0
   end
+
+  @tag req: "MSG-05"
+  test "a burst that crosses a window edge gets the limit, not twice the limit" do
+    Application.put_env(:famichat, MessageRateLimiter,
+      windows: [
+        %{bucket: :msg_device_burst, key: [:device_id], limit: 20, interval: 10}
+      ]
+    )
+
+    params = %{"sender_id" => "user-1", "conversation_id" => "conversation-1"}
+    edge = 1_800_000_000_000
+
+    for n <- 1..20 do
+      assert :ok =
+               MessageRateLimiter.check_at(params, "device-a", edge - 50 + n)
+    end
+
+    # A fixed window starts again from zero at the edge and lets these
+    # through; the share of the previous window still counts.
+    for offset <- [1, 100, 1_000] do
+      assert {:error, {:rate_limited, retry_in}} =
+               MessageRateLimiter.check_at(params, "device-a", edge + offset)
+
+      assert retry_in > 0
+    end
+
+    # The previous window's share falls as the interval slides past it.
+    assert :ok =
+             MessageRateLimiter.check_at(params, "device-a", edge + 9_000)
+  end
 end

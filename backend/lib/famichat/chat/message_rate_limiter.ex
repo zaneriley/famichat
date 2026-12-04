@@ -36,7 +36,15 @@ defmodule Famichat.Chat.MessageRateLimiter do
 
   @spec check(map(), Ecto.UUID.t()) ::
           :ok | {:error, {:rate_limited, pos_integer()}}
-  def check(message_params, device_id)
+  def check(message_params, device_id),
+    do: check_at(message_params, device_id, System.system_time(:millisecond))
+
+  @doc false
+  # `check/2` at a given time in milliseconds, so tests can place sends on
+  # both sides of a window edge.
+  @spec check_at(term(), term(), integer()) ::
+          :ok | {:error, {:rate_limited, pos_integer()}}
+  def check_at(message_params, device_id, now_ms)
       when is_map(message_params) and is_binary(device_id) do
     sender_id =
       Map.get(message_params, :sender_id) ||
@@ -54,13 +62,14 @@ defmodule Famichat.Chat.MessageRateLimiter do
 
     if valid_subject?(subject) do
       ensure_table!()
-      do_check(subject)
+      do_check(subject, now_ms)
     else
       deny_invalid_subject(subject)
     end
   end
 
-  def check(_message_params, _device_id), do: deny_invalid_subject(%{})
+  def check_at(_message_params, _device_id, _now_ms),
+    do: deny_invalid_subject(%{})
 
   @doc false
   @spec window_limit(atom()) :: pos_integer() | nil
@@ -98,9 +107,9 @@ defmodule Famichat.Chat.MessageRateLimiter do
     {:noreply, state}
   end
 
-  defp do_check(subject) do
+  defp do_check(subject, now_ms) do
     Enum.reduce_while(configured_windows(), :ok, fn window, :ok ->
-      case check_window(window, subject) do
+      case check_window(window, subject, now_ms) do
         :ok ->
           {:cont, :ok}
 
@@ -110,42 +119,51 @@ defmodule Famichat.Chat.MessageRateLimiter do
     end)
   end
 
-  @spec check_window(window(), map()) ::
+  @spec check_window(window(), map(), integer()) ::
           :ok | {:error, {:rate_limited, pos_integer()}}
-  defp check_window(window, subject) do
+  defp check_window(window, subject, now_ms) do
     case :ets.whereis(@table) do
       :undefined ->
         ensure_table!()
 
         case :ets.whereis(@table) do
           :undefined -> :ok
-          _ -> do_check_window(window, subject)
+          _ -> do_check_window(window, subject, now_ms)
         end
 
       _ ->
-        do_check_window(window, subject)
+        do_check_window(window, subject, now_ms)
     end
   end
 
-  defp do_check_window(window, subject) do
-    now = System.system_time(:second)
-    window_start = now - rem(now, window.interval)
-    expires_at = window_start + window.interval
+  # A sliding window: the count of the current fixed window plus the share of
+  # the previous window that still lies inside the last `interval`. A plain
+  # fixed window starts again from zero at each edge, so a burst that crosses
+  # an edge could send up to twice the limit.
+  defp do_check_window(window, subject, now_ms) do
+    interval_ms = window.interval * 1000
+    window_start = now_ms - rem(now_ms, interval_ms)
     subject_key = build_subject_key(window.key, subject)
     counter_key = {window.bucket, subject_key, window_start}
+    previous_key = {window.bucket, subject_key, window_start - interval_ms}
 
     count =
       :ets.update_counter(
         @table,
         counter_key,
         {2, 1},
-        {counter_key, 0, expires_at}
+        # Kept one more interval: the next window reads it as its previous.
+        {counter_key, 0, window_start + 2 * interval_ms}
       )
 
-    if count <= window.limit do
+    previous_share =
+      previous_count(previous_key) * (interval_ms - (now_ms - window_start)) /
+        interval_ms
+
+    if count + previous_share <= window.limit do
       :ok
     else
-      retry_in = max(1, expires_at - now)
+      retry_in = max(1, div(window_start + interval_ms - now_ms + 999, 1000))
 
       :telemetry.execute(
         [:famichat, :rate_limiter, :throttled],
@@ -154,6 +172,13 @@ defmodule Famichat.Chat.MessageRateLimiter do
       )
 
       {:error, {:rate_limited, retry_in}}
+    end
+  end
+
+  defp previous_count(key) do
+    case :ets.lookup(@table, key) do
+      [{^key, count, _expires_at}] -> count
+      [] -> 0
     end
   end
 
@@ -277,7 +302,7 @@ defmodule Famichat.Chat.MessageRateLimiter do
   end
 
   defp cleanup_expired_windows do
-    now = System.system_time(:second)
+    now = System.system_time(:millisecond)
 
     :ets.select_delete(@table, [
       {{:_, :_, :"$1"}, [{:"=<", :"$1", now}], [true]}
