@@ -253,9 +253,8 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
                  ann.id,
                  """
                  INSERT INTO messages (id, conversation_id, sender_id, kind, event,
-                   -- lexicon:allow message_type a retired column that is still NOT NULL
-                   message_type, inserted_at, updated_at)
-                 VALUES (gen_random_uuid(), $1, $2, 'system', 'closed', 'text', now(), now())
+                   inserted_at, updated_at)
+                 VALUES (gen_random_uuid(), $1, $2, 'system', 'closed', now(), now())
                  """,
                  [id, Ecto.UUID.dump!(ann.id)]
                )

@@ -83,23 +83,22 @@ defmodule Famichat.Repo.Migrations.RenameAndCloseGroup do
         RAISE EXCEPTION 'a rename or close needs famichat.actor';
       END IF;
 
-      -- message_type is a retired column that is still NOT NULL.
       IF OLD.metadata->>'name' IS DISTINCT FROM NEW.metadata->>'name' THEN
         INSERT INTO messages
-            (id, conversation_id, sender_id, kind, event, message_type,
-             inserted_at, updated_at)
+            (id, conversation_id, sender_id, kind, event, inserted_at,
+             updated_at)
           VALUES
-            (gen_random_uuid(), NEW.id, actor, 'system', 'renamed', 'text',
-             now(), now());
+            (gen_random_uuid(), NEW.id, actor, 'system', 'renamed', now(),
+             now());
       END IF;
 
       IF OLD.closed_at IS NULL AND NEW.closed_at IS NOT NULL THEN
         INSERT INTO messages
-            (id, conversation_id, sender_id, kind, event, message_type,
-             inserted_at, updated_at)
+            (id, conversation_id, sender_id, kind, event, inserted_at,
+             updated_at)
           VALUES
-            (gen_random_uuid(), NEW.id, actor, 'system', 'closed', 'text',
-             now(), now());
+            (gen_random_uuid(), NEW.id, actor, 'system', 'closed', now(),
+             now());
       END IF;
 
       RETURN NULL;

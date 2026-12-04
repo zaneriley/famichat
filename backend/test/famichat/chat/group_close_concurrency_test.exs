@@ -107,10 +107,9 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
   end
 
   @send_plain """
-  -- lexicon:allow message_type a retired column that is still NOT NULL
-  INSERT INTO messages (id, conversation_id, sender_id, message_type, kind,
+  INSERT INTO messages (id, conversation_id, sender_id, kind,
     content, inserted_at, updated_at)
-  VALUES ($1, $2, $3, 'text', 'plain', 'hi', now(), now())
+  VALUES ($1, $2, $3, 'plain', 'hi', now(), now())
   RETURNING message_seq
   """
 
