@@ -164,6 +164,7 @@ defmodule Famichat.Chat.Membership do
           | :already_member
           | :not_in_family
           | :last_admin
+          | :closed
           | :invalid
 
   @doc "Adds a person to a group as a member (MEM-01). Only an admin can."
@@ -218,11 +219,23 @@ defmodule Famichat.Chat.Membership do
     end)
   end
 
-  defp as_admin(actor_id, conversation_id, change) do
+  @doc """
+  Runs `change` with the group as `actor_id`, when the actor is an admin of
+  an open group. A closed group takes no admin change (CNV-11): `:closed`.
+  Members may still leave it.
+  """
+  @spec as_admin(
+          Ecto.UUID.t(),
+          term(),
+          (Conversation.t() -> {:ok, result} | {:error, change_error()})
+        ) :: {:ok, result} | {:error, change_error()}
+        when result: term()
+  def as_admin(actor_id, conversation_id, change) do
     guarded(actor_id, fn ->
       with {:ok, conversation} <- fetch(conversation_id, actor_id),
            :ok <- group(conversation),
            :ok <- admin(conversation.id, actor_id),
+           :ok <- open(conversation),
            do: change.(conversation)
     end)
   end
@@ -264,12 +277,18 @@ defmodule Famichat.Chat.Membership do
     error in Postgrex.Error ->
       case error.postgres do
         %{constraint: "conversation_members_shape"} -> {:error, :last_admin}
+        # The group closed while this change waited (rule 5 of
+        # `messages_accept_log_entry`).
+        %{pg_code: "CLS01"} -> {:error, :closed}
         _ -> reraise error, __STACKTRACE__
       end
   end
 
   defp group(%Conversation{conversation_type: :group}), do: :ok
   defp group(_conversation), do: {:error, :not_a_group}
+
+  defp open(%Conversation{closed_at: nil}), do: :ok
+  defp open(_conversation), do: {:error, :closed}
 
   defp admin(conversation_id, user_id) do
     role =

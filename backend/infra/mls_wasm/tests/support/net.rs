@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use mls_wasm::decide::{ClientMessageId, DeviceId, LogPosition, Report, RowKind};
+use mls_wasm::decide::{ClientMessageId, DeviceId, LogPosition, LogRow, Report, RowKind};
 use mls_wasm::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use openmls::prelude::{GroupId, MlsGroup, OpenMlsProvider as _};
 
@@ -452,22 +452,29 @@ impl Net {
     /// The server writes a system row, such as "a person joined", and
     /// pushes its position to each active node.
     pub fn write_system_row(&mut self) {
-        let position = self.server.write_system_row().position;
+        let row = self.server.write_system_row();
+        self.push_system_row(row);
+    }
+
+    /// An admin closes the group (CNV-11): the server writes the close row
+    /// and pushes it to each active node.
+    #[allow(dead_code, reason = "only execute_cases closes a group")]
+    pub fn close(&mut self) {
+        let row = self.server.close();
+        self.push_system_row(row);
+    }
+
+    fn push_system_row(&mut self, row: LogRow) {
+        let event = system_event(&row).expect("a system row");
         for node in self.active() {
-            self.push(node, Event::SystemRow { position });
+            self.push(node, event.clone());
         }
     }
 
     /// The row at this position, as the host gives it to the core.
     pub fn log_entry(&self, position: u64) -> Event {
         let stored = &self.server.log()[position as usize];
-        if stored.row.kind == RowKind::System {
-            Event::SystemRow {
-                position: stored.row.position,
-            }
-        } else {
-            Event::Row(self.row(position))
-        }
+        system_event(&stored.row).unwrap_or_else(|| Event::Row(self.row(position)))
     }
 
     pub fn row(&self, position: u64) -> ServerRow {
@@ -513,7 +520,8 @@ impl Net {
                     },
                 );
             }
-            Answer::NotAllowed => {}
+            // The host reads the log and finds the close row.
+            Answer::NotAllowed | Answer::Closed => {}
         }
     }
 
@@ -545,5 +553,16 @@ impl Net {
             }
         }
         panic!("the run did not settle in {max_rounds} rounds");
+    }
+}
+
+/// The event for a system row of the server, as the host gives it.
+fn system_event(row: &LogRow) -> Option<Event> {
+    match row.kind {
+        RowKind::System { closes } => Some(Event::SystemRow {
+            position: row.position,
+            closes,
+        }),
+        _ => None,
     }
 }

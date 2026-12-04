@@ -239,6 +239,47 @@ defmodule Famichat.Chat.ConversationService do
     end)
   end
 
+  @doc """
+  Renames a group (CNV-07). Only an admin of an open group can. The
+  database writes one `renamed` row to the log (MEM-05). The same name again
+  changes nothing and writes no row.
+  """
+  @spec rename_group(Ecto.UUID.t(), term(), term()) ::
+          {:ok, Conversation.t()} | {:error, Membership.change_error()}
+  def rename_group(actor_id, conversation_id, name) do
+    with {:ok, name} <- valid_name(name) do
+      Membership.as_admin(actor_id, conversation_id, fn conversation ->
+        conversation
+        |> Ecto.Changeset.change(
+          metadata: Map.put(conversation.metadata, "name", name)
+        )
+        |> Repo.update()
+      end)
+    end
+  end
+
+  @doc """
+  Closes a group (CNV-11). Only an admin can, one time. The database writes
+  one `closed` row to the log, and after it takes no new entry but a person
+  leaving: no message, commit, member or rename.
+  """
+  @spec close_group(Ecto.UUID.t(), term()) ::
+          {:ok, Conversation.t()} | {:error, Membership.change_error()}
+  def close_group(actor_id, conversation_id) do
+    Membership.as_admin(actor_id, conversation_id, fn conversation ->
+      conversation
+      |> Ecto.Changeset.change(closed_at: DateTime.utc_now())
+      |> Repo.update()
+    end)
+  end
+
+  defp valid_name(name) do
+    case Conversation.group_name(name) do
+      {:ok, name} -> {:ok, name}
+      {:error, :invalid_name} -> {:error, :invalid}
+    end
+  end
+
   defp add_members(conversation, member_ids, creator_id) do
     member_ids
     |> Enum.uniq()

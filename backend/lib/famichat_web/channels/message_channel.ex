@@ -521,6 +521,7 @@ defmodule FamichatWeb.MessageChannel do
   defp message_send_error({:missing_fields, _missing}), do: "invalid_message"
   defp message_send_error(:invalid_client_message_id), do: "invalid_message"
   defp message_send_error(:not_member), do: "unauthorized"
+  defp message_send_error(:closed), do: "conversation_closed"
 
   defp message_send_error(reason) when is_atom(reason),
     do: reason_to_string(reason)

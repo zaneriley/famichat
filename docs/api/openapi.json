@@ -507,6 +507,82 @@
         "x-requirements": [
           "CNV-06"
         ]
+      },
+      "patch": {
+        "summary": "Rename a group (admins only; writes a renamed system event)",
+        "operationId": "patch_conversations_id",
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-requirements": [
+          "CNV-07",
+          "MEM-05"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Close a group (admins only; no new entries after, 409 conversation_closed)",
+        "operationId": "delete_conversations_id",
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-requirements": [
+          "CNV-11",
+          "MEM-05"
+        ]
       }
     },
     "/api/v1/conversations/{id}/members": {

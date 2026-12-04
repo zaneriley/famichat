@@ -481,3 +481,36 @@ fn key_packages_after_an_old_roster_make_no_commit() {
     assert_eq!(effects, vec![]);
     assert_eq!(state.view.work, Work::Idle);
 }
+
+#[test]
+fn a_system_row_moves_the_client_and_the_close_row_stops_it() {
+    // An unsent message that is posted, and one that waits for the row.
+    let (member, _) = run(&pair(), vec![Input::Send(ClientMessageId(7))]);
+    let (after, effects) = decide(&member, Input::Row(LogRow::system(LogPosition(1))));
+    assert_eq!(effects, vec![]);
+    assert_eq!(after.view.next, LogPosition(2));
+    // CNV-11: the close row stops the client with the report alone, also
+    // with a message unsent and a commit pending. It ends the retries.
+    stopped_with(
+        &after,
+        Input::Row(LogRow::close(LogPosition(2))),
+        Report::Closed,
+    );
+    stopped_with(
+        &pending(),
+        Input::Row(LogRow::close(LogPosition(0))),
+        Report::Closed,
+    );
+    let (closed, _) = decide(&after, Input::Row(LogRow::close(LogPosition(2))));
+    nothing_happens(&closed, Input::Retry);
+    nothing_happens(&closed, Input::Send(ClientMessageId(8)));
+    // A close row that is not the next one only asks for the missing rows.
+    let (same, effects) = decide(&after, Input::Row(LogRow::close(LogPosition(3))));
+    assert_eq!(same, after);
+    assert_eq!(
+        effects,
+        vec![Effect::FetchLog {
+            from: LogPosition(2)
+        }]
+    );
+}

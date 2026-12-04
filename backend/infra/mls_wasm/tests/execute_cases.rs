@@ -164,6 +164,28 @@ fn a_client_moves_past_an_event_row_of_the_server() {
 }
 
 #[test]
+fn both_clients_stop_at_the_close_row_and_nothing_follows_it() {
+    let mut net = pair();
+    // A's message is in the log before the close. B's send comes after the
+    // close row reached B, so it never leaves (CNV-11, rule E2).
+    net.send(A, ClientMessageId(2), b"m2");
+    net.settle(20);
+    net.close();
+    net.send(B, ClientMessageId(3), b"m3");
+    net.settle(20);
+    for device in [A, B] {
+        assert_eq!(net.nodes[&device].stops, vec![Report::Closed]);
+    }
+    let log = net.server.log();
+    assert_eq!(
+        log.last().map(|s| s.row.position),
+        Some(LogPosition::new(log.len() as u64 - 1))
+    );
+    assert!(net.server.is_closed());
+    assert!(net.nodes[&A].shown.iter().all(|s| s.text != b"m3"));
+}
+
+#[test]
 fn an_old_row_of_an_own_message_ends_a_repeated_send() {
     let mut net = pair();
     let row = net.row(1);

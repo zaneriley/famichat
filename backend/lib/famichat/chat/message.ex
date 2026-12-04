@@ -12,10 +12,11 @@ defmodule Famichat.Chat.Message do
       cannot read it.
     * `:commit` - an MLS PublicMessage that holds a commit, in `ciphertext`,
       with the Welcome for the devices it adds.
-    * `:system` - a change to a group's members (MEM-05): `event` is
-      `:added`, `:removed` or `:left`, `subject_id` the person it is about,
-      `sender_id` the person who made it. Only the database writes these rows
-      (migration 20261208100000).
+    * `:system` - a change to a group (MEM-05): `event` is `:added`,
+      `:removed` or `:left` with `subject_id` the person it is about, or
+      `:renamed` or `:closed` with no subject. `sender_id` is the person who
+      made it. Only the database writes these rows (migrations
+      20261208100000 and 20261209200000).
 
   `changeset/2` builds plain rows only. `log_entry_changeset/1` builds
   application and commit rows; `Famichat.Chat.ConversationLog` is its one
@@ -26,7 +27,7 @@ defmodule Famichat.Chat.Message do
   import Famichat.Schema.Validations
 
   @type kind :: :plain | :application | :commit | :system
-  @type event :: :added | :removed | :left
+  @type event :: :added | :removed | :left | :renamed | :closed
   # Hard cap for inline text body payloads to prevent oversized echo/broadcast amplification.
   @max_content_bytes 8_192
 
@@ -81,8 +82,10 @@ defmodule Famichat.Chat.Message do
     field :welcome, :binary
     field :welcome_device_ids, {:array, :string}, default: []
     field :removed_device_ids, {:array, :string}, default: []
-    # System rows only: what changed, and the person it is about.
-    field :event, Ecto.Enum, values: [:added, :removed, :left]
+    # System rows only: what changed, and the person it is about (none for
+    # a rename or close).
+    field :event, Ecto.Enum,
+      values: [:added, :removed, :left, :renamed, :closed]
 
     belongs_to :subject, Famichat.Accounts.User,
       foreign_key: :subject_id,

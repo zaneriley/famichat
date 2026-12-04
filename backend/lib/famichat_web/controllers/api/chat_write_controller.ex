@@ -93,6 +93,9 @@ defmodule FamichatWeb.API.ChatWriteController do
         |> put_status(:not_found)
         |> json(error_payload("not_found"))
 
+      {:error, :closed} ->
+        closed(conn)
+
       {:error, reason}
       when reason in [:device_not_active, :device_not_enrolled] ->
         conn
@@ -172,6 +175,9 @@ defmodule FamichatWeb.API.ChatWriteController do
         |> put_status(:too_many_requests)
         |> json(error_payload("rate_limited", details: %{retry_in: retry_in}))
 
+      {:error, :closed} ->
+        closed(conn)
+
       # The conversation has an MLS group and takes no plain text.
       {:error, :stale} ->
         case ConversationLog.state(conversation_id, user_id) do
@@ -184,6 +190,14 @@ defmodule FamichatWeb.API.ChatWriteController do
             |> json(error_payload("not_found"))
         end
     end
+  end
+
+  # A closed group takes no new entry (CNV-11). The answer is final: a
+  # client does not send again.
+  defp closed(conn) do
+    conn
+    |> put_status(:conflict)
+    |> json(error_payload("conversation_closed"))
   end
 
   # The one answer for anything sent for an old epoch. It carries what the
@@ -309,7 +323,8 @@ defmodule FamichatWeb.API.ChatWriteController do
   defp map_send_error({:error, :conversation_not_found}),
     do: {:error, :not_found}
 
-  defp map_send_error({:error, :stale}), do: {:error, :stale}
+  defp map_send_error({:error, reason}) when reason in [:stale, :closed],
+    do: {:error, reason}
 
   defp map_send_error({:error, %Ecto.Changeset{} = changeset}) do
     if message_too_large_changeset?(changeset) do

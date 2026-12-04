@@ -940,6 +940,12 @@ defmodule FamichatWeb.HomeLive do
   defp member_event_text(%{event: :left} = msg, user_id),
     do: "#{person_name(msg.subject, user_id)} left"
 
+  defp member_event_text(%{event: :renamed} = msg, user_id),
+    do: "#{person_name(msg.sender, user_id)} renamed the group"
+
+  defp member_event_text(%{event: :closed} = msg, user_id),
+    do: "#{person_name(msg.sender, user_id)} closed the group"
+
   defp member_event_text(%{event: event} = msg, user_id) do
     object =
       if msg.subject_id == user_id,
