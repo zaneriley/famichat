@@ -13,7 +13,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
   alias Famichat.Chat.{
     ConversationLog,
-    ConversationParticipant,
+    ConversationMember,
     Message,
     MessageRateLimiter
   }
@@ -511,7 +511,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
   defp conversation_member_id(conversation) do
     Repo.one!(
-      from p in ConversationParticipant,
+      from p in ConversationMember,
         where: p.conversation_id == ^conversation.id,
         select: p.user_id,
         limit: 1

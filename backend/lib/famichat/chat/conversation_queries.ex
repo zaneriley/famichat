@@ -4,7 +4,7 @@ defmodule Famichat.Chat.ConversationQueries do
   import Ecto.Query
 
   alias Famichat.Accounts.{HouseholdMembership, User}
-  alias Famichat.Chat.{Conversation, ConversationParticipant}
+  alias Famichat.Chat.{Conversation, ConversationMember}
 
   @type membership_query :: Ecto.Query.t()
   @type conversations_query :: Ecto.Query.t()
@@ -13,7 +13,7 @@ defmodule Famichat.Chat.ConversationQueries do
   Returns a composable query for the members of `conversation`.
 
   * For `:family` conversations, membership is derived from `HouseholdMembership`.
-  * For all other types, membership comes from `ConversationParticipant`.
+  * For all other types, membership comes from `ConversationMember`.
   """
   @spec members(Conversation.t()) :: membership_query()
   def members(%Conversation{conversation_type: :family, family_id: family_id}) do
@@ -25,7 +25,7 @@ defmodule Famichat.Chat.ConversationQueries do
 
   def members(%Conversation{id: conversation_id}) do
     from u in User,
-      join: p in ConversationParticipant,
+      join: p in ConversationMember,
       on: p.user_id == u.id,
       where: p.conversation_id == ^conversation_id
   end
@@ -37,7 +37,7 @@ defmodule Famichat.Chat.ConversationQueries do
   @spec for_user(Ecto.UUID.t()) :: conversations_query()
   def for_user(user_id) do
     explicit_ids =
-      from p in ConversationParticipant,
+      from p in ConversationMember,
         where: p.user_id == ^user_id,
         select: p.conversation_id
 

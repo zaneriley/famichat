@@ -9,7 +9,7 @@ defmodule Famichat.Chat do
       # Schema structs used by web layer and other domains
       Conversation,
       ConversationAccess,
-      ConversationParticipant,
+      ConversationMember,
       ConversationSummary,
       Family,
       KeyPackage,
@@ -389,7 +389,7 @@ defmodule Famichat.Chat do
   # queries it needs.
 
   alias Famichat.Chat.{
-    ConversationParticipant,
+    ConversationMember,
     ConversationQueries,
     ConversationSummary,
     Message,
@@ -499,7 +499,7 @@ defmodule Famichat.Chat do
         ]
   def list_family_conversations(user_id, family_id) do
     explicit_ids =
-      from p in ConversationParticipant,
+      from p in ConversationMember,
         join: c in Conversation,
         on: c.id == p.conversation_id,
         where: p.user_id == ^user_id and c.family_id == ^family_id,

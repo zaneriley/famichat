@@ -4,7 +4,7 @@ defmodule Famichat.Chat.SelfTest do
   import Ecto.Query
 
   alias Famichat.Accounts.HouseholdMembership
-  alias Famichat.Chat.{Conversation, ConversationParticipant, Self}
+  alias Famichat.Chat.{Conversation, ConversationMember, Self}
   alias Famichat.ChatFixtures
   alias Famichat.Repo
 
@@ -20,7 +20,7 @@ defmodule Famichat.Chat.SelfTest do
       assert Enum.map(conversation.explicit_users, & &1.id) == [user.id]
 
       participant_ids =
-        from(cp in ConversationParticipant,
+        from(cp in ConversationMember,
           where: cp.conversation_id == ^conversation.id,
           select: cp.user_id
         )
@@ -40,7 +40,7 @@ defmodule Famichat.Chat.SelfTest do
 
       self_conversation_ids =
         from(c in Conversation,
-          join: cp in ConversationParticipant,
+          join: cp in ConversationMember,
           on: cp.conversation_id == c.id,
           where:
             c.conversation_type == :self and c.family_id == ^family.id and
@@ -53,7 +53,8 @@ defmodule Famichat.Chat.SelfTest do
       assert self_conversation_ids == [first.id]
     end
 
-    test "returns invalid_self_conversation when one self conversation has multiple participants" do
+    @tag req: "CNV-04"
+    test "the database refuses a second member in a self conversation" do
       family = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family.id})
       intruder = ChatFixtures.user_fixture(%{family_id: family.id})
@@ -65,17 +66,24 @@ defmodule Famichat.Chat.SelfTest do
           user1: user
         })
 
-      %ConversationParticipant{}
-      |> ConversationParticipant.changeset(%{
-        conversation_id: conversation.id,
-        user_id: intruder.id
-      })
-      |> Repo.insert!()
+      assert {:error, changeset} =
+               %ConversationMember{}
+               |> ConversationMember.changeset(%{
+                 conversation_id: conversation.id,
+                 user_id: intruder.id
+               })
+               |> Repo.insert()
 
-      assert {:error, :invalid_self_conversation} = Self.get_or_create(user.id)
+      assert {_,
+              [
+                constraint: :check,
+                constraint_name: "conversation_members_shape"
+              ]} =
+               changeset.errors[:conversation_id]
     end
 
-    test "returns invalid_self_conversation when duplicate self conversations exist" do
+    @tag req: "CNV-04"
+    test "the database refuses a second self conversation for the same person" do
       family = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family.id})
 
@@ -85,13 +93,13 @@ defmodule Famichat.Chat.SelfTest do
         user1: user
       })
 
-      ChatFixtures.conversation_fixture(%{
-        family_id: family.id,
-        conversation_type: :self,
-        user1: user
-      })
-
-      assert {:error, :invalid_self_conversation} = Self.get_or_create(user.id)
+      assert_raise Ecto.InvalidChangesetError, ~r/one_self_per_person/, fn ->
+        ChatFixtures.conversation_fixture(%{
+          family_id: family.id,
+          conversation_type: :self,
+          user1: user
+        })
+      end
     end
 
     test "returns not_in_family when user has no family membership" do

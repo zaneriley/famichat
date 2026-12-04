@@ -33,10 +33,9 @@ defmodule Famichat.Chat.ConversationService do
     Accounts.User,
     Accounts.HouseholdMembership,
     Chat.Conversation,
-    Chat.ConversationParticipant,
+    Chat.ConversationMember,
     Chat.ConversationQueries,
-    Chat.ConversationSummary,
-    Chat.GroupConversationPrivileges
+    Chat.ConversationSummary
   }
 
   import Ecto.Query
@@ -231,29 +230,13 @@ defmodule Famichat.Chat.ConversationService do
             metadata: Map.put(metadata, "name", name)
           })
         end)
-        |> Ecto.Multi.insert(
-          :participant,
-          fn %{conversation: conversation} ->
-            ConversationParticipant.changeset(%ConversationParticipant{}, %{
-              conversation_id: conversation.id,
-              user_id: user_id
-            })
-          end
-        )
-        |> Ecto.Multi.insert(
-          :admin_privilege,
-          fn %{conversation: conversation} ->
-            GroupConversationPrivileges.changeset(
-              %GroupConversationPrivileges{},
-              %{
-                conversation_id: conversation.id,
-                user_id: user_id,
-                role: :admin,
-                granted_by_id: user_id
-              }
-            )
-          end
-        )
+        |> Ecto.Multi.insert(:creator, fn %{conversation: conversation} ->
+          ConversationMember.changeset(%ConversationMember{}, %{
+            conversation_id: conversation.id,
+            user_id: user_id,
+            role: :admin
+          })
+        end)
         |> Ecto.Multi.run(:summary, fn repo, %{conversation: conversation} ->
           repo.insert(%ConversationSummary{
             conversation_id: conversation.id,
@@ -308,7 +291,7 @@ defmodule Famichat.Chat.ConversationService do
   # Creates a participant row for each user who is not in the conversation yet.
   defp ensure_direct_participants(repo, conversation, user_ids) do
     query =
-      from p in ConversationParticipant,
+      from p in ConversationMember,
         where: p.conversation_id == ^conversation.id,
         select: p.user_id
 
@@ -319,8 +302,8 @@ defmodule Famichat.Chat.ConversationService do
       |> Enum.uniq()
       |> Enum.reject(&(&1 in existing_participant_ids))
       |> Enum.map(fn user_id ->
-        %ConversationParticipant{}
-        |> ConversationParticipant.changeset(%{
+        %ConversationMember{}
+        |> ConversationMember.changeset(%{
           conversation_id: conversation.id,
           user_id: user_id
         })

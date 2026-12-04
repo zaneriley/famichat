@@ -152,8 +152,8 @@ requirements:
   - id: MEM-04
     area: "Membership"
     title: "Promote and demote admins"
-    status: missing
-    now: "No code. The unused assign_admin/admin? services and their lock were removed in PR 1; roles come back as a column with database rules"
+    status: partial
+    now: "conversation_members.role with database rules (admin only in a group, a group keeps an admin, first joiner takes over); no API"
     api: "PUT /conversations/:id/members/:user_id {role}"
     must_hold: "A group with members always has at least one admin."
     who: server
@@ -171,7 +171,7 @@ requirements:
     area: "Membership"
     title: "A new member sees only messages from when they joined"
     status: missing
-    now: "Plain path returns all history"
+    now: "joined_seq is stored for each member (set by the database); reads do not use it yet, so the plain path returns all history"
     api: "Enforced on GET messages and catch-up"
     must_hold: "No read returns a row with seq before the join seq."
     who: server
@@ -188,8 +188,8 @@ requirements:
   - id: MEM-08
     area: "Membership"
     title: "Leaving a family removes the person from its conversations"
-    status: missing
-    now: "No cascade"
+    status: partial
+    now: "Database cascade from family_memberships removes the person's direct, group and self memberships; no leave-family route yet"
     api: "Inside family member removal"
     must_hold: "No conversation of a family has a member outside that family."
     who: server

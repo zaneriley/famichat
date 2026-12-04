@@ -46,6 +46,7 @@ defmodule FamichatWeb.ChannelCase do
         shared: not tags[:async]
       )
 
+    Famichat.DataCase.check_constraints_now()
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
 
     :ok

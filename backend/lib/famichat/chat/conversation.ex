@@ -73,10 +73,7 @@ defmodule Famichat.Chat.Conversation do
     has_many :messages, Famichat.Chat.Message, foreign_key: :conversation_id
 
     many_to_many :explicit_users, Famichat.Accounts.User,
-      join_through: Famichat.Chat.ConversationParticipant
-
-    has_many :explicit_participants, Famichat.Chat.ConversationParticipant,
-      foreign_key: :conversation_id
+      join_through: Famichat.Chat.ConversationMember
 
     timestamps(type: :utc_datetime_usec)
   end

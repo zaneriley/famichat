@@ -21,7 +21,7 @@ defmodule Famichat.ChatFixtures do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationParticipant,
+    ConversationMember,
     ConversationService
   }
 
@@ -297,8 +297,8 @@ defmodule Famichat.ChatFixtures do
   end
 
   defp add_participant(conversation_id, user_id) do
-    %ConversationParticipant{}
-    |> ConversationParticipant.changeset(%{
+    %ConversationMember{}
+    |> ConversationMember.changeset(%{
       conversation_id: conversation_id,
       user_id: user_id
     })

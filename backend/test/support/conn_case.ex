@@ -42,6 +42,7 @@ defmodule FamichatWeb.ConnCase do
       )
 
     Famichat.DataCase.clear_cache()
+    Famichat.DataCase.check_constraints_now()
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end

@@ -3,7 +3,7 @@ defmodule Famichat.Chat.RosterTest do
 
   import Famichat.MlsFixtures
 
-  alias Famichat.Chat.{ConversationParticipant, Roster}
+  alias Famichat.Chat.{ConversationMember, Roster}
   alias Famichat.ChatFixtures
 
   setup do
@@ -73,7 +73,7 @@ defmodule Famichat.Chat.RosterTest do
       _bob_phone = device_fixture(bob)
 
       Repo.delete_all(
-        from p in ConversationParticipant,
+        from p in ConversationMember,
           where: p.conversation_id == ^conversation.id and p.user_id == ^bob.id
       )
 
