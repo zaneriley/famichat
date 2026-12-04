@@ -591,7 +591,7 @@ defmodule Measure.Seed do
   # People, devices and conversations, made the way
   # scripts/mls_delivery_demo.exs makes them.
 
-  alias Famichat.Accounts.{HouseholdMembership, Passkey, User}
+  alias Famichat.Accounts.{FamilyMember, Passkey, User}
   alias Famichat.Auth.Sessions
   alias Famichat.Chat
   alias Famichat.Chat.{Conversation, ConversationParticipant}
@@ -651,8 +651,8 @@ defmodule Measure.Seed do
       })
       |> Repo.insert!()
 
-    %HouseholdMembership{}
-    |> HouseholdMembership.changeset(%{
+    %FamilyMember{}
+    |> FamilyMember.changeset(%{
       user_id: user.id,
       family_id: family.id,
       role: :member

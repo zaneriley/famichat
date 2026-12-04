@@ -13,7 +13,7 @@ defmodule Famichat.Auth.Onboarding.PairingReissueTest do
 
     {:ok, %{invite: invite_token, qr: qr_token, admin_code: admin_code}} =
       Onboarding.issue_invite(admin.id, %{
-        household_id: family.id,
+        family_id: family.id,
         role: :member
       })
 

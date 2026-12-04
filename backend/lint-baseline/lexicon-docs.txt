@@ -41,34 +41,6 @@ docs/SPEC.md|account|4
 docs/SPEC.md|account|5
 docs/SPEC.md|conversation security policy|1
 docs/SPEC.md|conversation_security_states|1
-docs/SPEC.md|household|1
-docs/SPEC.md|household|10
-docs/SPEC.md|household|11
-docs/SPEC.md|household|12
-docs/SPEC.md|household|13
-docs/SPEC.md|household|14
-docs/SPEC.md|household|15
-docs/SPEC.md|household|16
-docs/SPEC.md|household|17
-docs/SPEC.md|household|18
-docs/SPEC.md|household|19
-docs/SPEC.md|household|2
-docs/SPEC.md|household|20
-docs/SPEC.md|household|21
-docs/SPEC.md|household|22
-docs/SPEC.md|household|23
-docs/SPEC.md|household|24
-docs/SPEC.md|household|25
-docs/SPEC.md|household|26
-docs/SPEC.md|household|27
-docs/SPEC.md|household|28
-docs/SPEC.md|household|3
-docs/SPEC.md|household|4
-docs/SPEC.md|household|5
-docs/SPEC.md|household|6
-docs/SPEC.md|household|7
-docs/SPEC.md|household|8
-docs/SPEC.md|household|9
 docs/SPEC.md|last seen|1
 docs/SPEC.md|last seen|2
 docs/SPEC.md|last seen|3
@@ -88,7 +60,6 @@ docs/SPEC.md|security_state|1
 docs/SPEC.md|session snapshot|1
 docs/SPEC.md|session snapshot|2
 docs/SPEC.md|session_terminated|1
-docs/brand-positioning.md|household|1
 docs/brand-positioning.md|letter|1
 docs/brand-positioning.md|letter|2
 docs/runbooks/auth-flow.md|account|1
@@ -97,7 +68,3 @@ docs/runbooks/canonical-messaging-flow.md|security_state|2
 docs/runbooks/messaging-qa-runbook.md|security_state|1
 docs/runbooks/messaging-qa-runbook.md|security_state|2
 docs/runbooks/messaging-qa-runbook.md|security_state|3
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|1
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|2
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|3
-docs/spikes/WASM_SPIKE_REPORT.md|mls_nif|1

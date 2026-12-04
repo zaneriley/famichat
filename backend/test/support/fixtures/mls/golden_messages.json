@@ -1,7 +1,7 @@
 {
   "cipher_suite": 1,
   "conversation_id": "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-  "generator": "backend/infra/mls_wasm/examples/golden_messages.rs",
+  "generator": "backend/infra/famichat_mls_core/examples/golden_messages.rs",
   "group_id_hex": "0f1e2d3c4b5a49788695a4b3c2d1e0f9",
   "group_info": {
     "bytes": "AAEABAABAAEQDx4tPEtaSXiGlaSzwtHg+QAAAAAAAAAAIEykbPabyfnemmYpfRQCiMk3im4FQ5SbrQUh2Ignoa8CAABA3AACQLRAsgEBIE0xr8AZR3kPWHqloCm3ohcdkF3CfLRKlNp54FviaQZ8IB6XLaD4FjtfydHTJ9SK93Etwv69OC2chTdcwtZK2MQ2AAEMYWxpY2UtZGV2aWNlAgABAgABAAACAAEBAAAAAGsNegoAAAAAa3xGGgBAQPRSXXLIycUPLobzu9usr3pPQEa32BsRXit5NnbdzoCFNzkMvECQBTDIFti7ys4+NZ97GC0DFwRjGwFUEpOrRAIABCEgyYtAb8RiFLHe6mxrGAShHxoM+Zwp5XR8XsKbJ60zMSogunKISJv08muM45muvLmaMKC+1eosoRtnN9Rx0nN2H4IAAAAAQEAEFhR10q2g3SYAJ0eOn4gu7m/hR4wXMj5Hu9gIY5EVtx8ciuccO0ZoZar7J8IDk3ai+6aLac4jqJJw4GNJU1gE",

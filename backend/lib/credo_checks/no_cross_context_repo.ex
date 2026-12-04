@@ -69,12 +69,8 @@ if Code.ensure_loaded?(Credo.Check) do
     def context_of(nil), do: nil
 
     def context_of(["Famichat", "Chat", "Family" | _]), do: :family
-    # lexicon:allow household old name
-    def context_of(["Famichat", "Auth", "Households" | _]), do: :family
-
-    # lexicon:allow HouseholdMembership old name
-    def context_of(["Famichat", "Accounts", "HouseholdMembership" | _]),
-      do: :family
+    def context_of(["Famichat", "Auth", "FamilyMembers" | _]), do: :family
+    def context_of(["Famichat", "Accounts", "FamilyMember" | _]), do: :family
 
     def context_of(["Famichat", "Chat" | _]), do: :conversations
     def context_of(["Famichat", "Auth" | _]), do: :identity

@@ -16,14 +16,14 @@ defmodule Famichat.Auth.Onboarding.InvitePolicyTest do
 
     assert {:error, :forbidden} =
              Onboarding.issue_invite(member.id, %{
-               household_id: family.id,
+               family_id: family.id,
                role: :member
              })
 
     events =
       TelemetryHelpers.capture([@invite_event], fn ->
         Onboarding.issue_invite(admin.id, %{
-          household_id: family.id,
+          family_id: family.id,
           role: :member
         })
       end)
@@ -33,13 +33,13 @@ defmodule Famichat.Auth.Onboarding.InvitePolicyTest do
         metadata[:inviter_id] == admin.id
       end)
 
-    assert metadata[:household_id] == family.id
+    assert metadata[:family_id] == family.id
     assert metadata[:inviter_id] == admin.id
     RedactionHelpers.pii_free!(metadata)
 
     {:ok, %{invite: invite_token}} =
       Onboarding.issue_invite(admin.id, %{
-        household_id: family.id,
+        family_id: family.id,
         role: :member
       })
 
@@ -53,16 +53,16 @@ defmodule Famichat.Auth.Onboarding.InvitePolicyTest do
     assert seconds_remaining >= ttl - 5
   end
 
-  test "issue_invite_validated/2 rejects missing and invalid household ids" do
+  test "issue_invite_validated/2 rejects missing and invalid family ids" do
     family = ChatFixtures.family_fixture()
     admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
 
-    assert {:error, :missing_household_id} =
+    assert {:error, :missing_family_id} =
              Onboarding.issue_invite_validated(admin.id, %{role: "member"})
 
-    assert {:error, :invalid_household_id} =
+    assert {:error, :invalid_family_id} =
              Onboarding.issue_invite_validated(admin.id, %{
-               household_id: "not-a-uuid",
+               family_id: "not-a-uuid",
                role: "member"
              })
   end
@@ -73,7 +73,7 @@ defmodule Famichat.Auth.Onboarding.InvitePolicyTest do
 
     assert {:error, :invalid_role} =
              Onboarding.issue_invite_validated(admin.id, %{
-               household_id: family.id,
+               family_id: family.id,
                role: "owner"
              })
   end

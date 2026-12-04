@@ -1,5 +1,5 @@
 # clippy.toml for the decide purity check (scripts/lint/rust-decide-purity.sh).
-# It applies only to the copy of mls_wasm/src/decide that the check builds
+# It applies only to the copy of famichat_mls_core/src/decide that the check builds
 # as a crate with no dependencies.
 #
 # decide is a pure step function: no clock, no random source, no input or

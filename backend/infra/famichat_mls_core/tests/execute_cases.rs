@@ -16,8 +16,10 @@ mod net;
 #[path = "support/sim/mod.rs"]
 mod sim;
 
-use mls_wasm::decide::{ClientMessageId, DeviceId, DeviceSet, LogPosition, Report, Roster};
-use mls_wasm::execute::{
+use famichat_mls_core::decide::{
+    ClientMessageId, DeviceId, DeviceSet, LogPosition, Report, Roster,
+};
+use famichat_mls_core::execute::{
     Device, Event, Output, RosterVersion, ServerRow, LIFETIME_MARGIN_SECS, LIFETIME_SECS,
 };
 use model_server::UserId;
@@ -79,7 +81,7 @@ fn a_key_package_is_valid_from_one_hour_before_to_84_days_after() {
 fn only_what_the_person_sees_is_saved_with_the_state() {
     let id = ClientMessageId(1);
     let position = LogPosition::new(0);
-    let epoch = mls_wasm::decide::Epoch::new(0);
+    let epoch = famichat_mls_core::decide::Epoch::new(0);
     let local = [
         Output::Show {
             position,

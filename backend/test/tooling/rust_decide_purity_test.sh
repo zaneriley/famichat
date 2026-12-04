@@ -19,8 +19,8 @@ planted_paths+=("${backend_dir}/${copy_rel}")
 
 fresh_copy() {
   rm -rf "${copy_rel:?}"/*
-  cp infra/mls_wasm/src/decide.rs "${copy_rel}/decide.rs"
-  cp -R infra/mls_wasm/src/decide "${copy_rel}/decide"
+  cp infra/famichat_mls_core/src/decide.rs "${copy_rel}/decide.rs"
+  cp -R infra/famichat_mls_core/src/decide "${copy_rel}/decide"
 }
 
 fresh_copy

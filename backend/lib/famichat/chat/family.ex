@@ -23,7 +23,7 @@ defmodule Famichat.Chat.Family do
     field :name, :string
     field :settings, :map, default: %{}
 
-    has_many :memberships, Famichat.Accounts.HouseholdMembership
+    has_many :memberships, Famichat.Accounts.FamilyMember
     has_many :users, through: [:memberships, :user]
     has_many :conversations, Famichat.Chat.Conversation
 

@@ -32,7 +32,7 @@ defmodule FamichatWeb do
       Ecto.QueryError,
       Famichat,
       Famichat.Accounts,
-      Famichat.Auth.Households,
+      Famichat.Auth.FamilyMembers,
       Famichat.Auth.Identity,
       Famichat.Auth.Onboarding,
       Famichat.Auth.Passkeys,

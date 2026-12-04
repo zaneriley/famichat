@@ -22,7 +22,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
     deps: [
       Famichat,
       Famichat.Chat,
-      Famichat.Auth.Households,
+      Famichat.Auth.FamilyMembers,
       Famichat.Auth.Identity,
       Famichat.Auth.Sessions
     ],
@@ -32,7 +32,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
 
   import Ecto.Query
 
-  alias Famichat.Auth.{Households, Identity, Sessions}
+  alias Famichat.Auth.{FamilyMembers, Identity, Sessions}
 
   alias Famichat.Chat.{
     Conversation,
@@ -297,7 +297,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
   defp ensure_member(username, family_id, role) do
     with {:ok, user} <- Identity.ensure_user(%{username: username}),
          {:ok, _membership} <-
-           Households.upsert_membership(user.id, family_id, role) do
+           FamilyMembers.upsert_membership(user.id, family_id, role) do
       {:ok, user}
     end
   end

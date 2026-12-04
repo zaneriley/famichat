@@ -110,10 +110,13 @@ expect "fixed old violation asks for a baseline line removal" 1 "fixed, delete t
 
 fresh_copy
 # A file that already has old uses gets one more: the count goes up, so it fails.
-old_file="$(grep -m 1 -E "\.ex\|${old_family}\|" "${work_dir}/repo/backend/lint-baseline/lexicon-code.txt")"
-old_file="${old_file%%|*}"
-printf '\n# planted: one more %s use\n' "${old_family}" >>"${work_dir}/repo/${old_file}"
-expect "one more use in a baselined file fails" 1 "${old_file}|${old_family}|"
+# The term is any lower-case retired name still in the code baseline.
+old_key="$(grep -m 1 -E '\.ex\|[a-z_]+\|' "${work_dir}/repo/backend/lint-baseline/lexicon-code.txt")"
+old_file="${old_key%%|*}"
+old_term="${old_key#*|}"
+old_term="${old_term%%|*}"
+printf '\n# planted: one more %s use\n' "${old_term}" >>"${work_dir}/repo/${old_file}"
+expect "one more use in a baselined file fails" 1 "${old_file}|${old_term}|"
 
 fresh_copy
 printf '# Planted\n\nOne %s per line, lexicon:allow %s planted test of the allow comment.\n' \

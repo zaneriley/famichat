@@ -1,6 +1,6 @@
 defmodule Famichat.Auth.Onboarding do
   @moduledoc """
-  Invite, pairing, and registration orchestration for households.
+  Invite, pairing, and registration orchestration for families.
   """
 
   use Boundary,
@@ -10,7 +10,7 @@ defmodule Famichat.Auth.Onboarding do
       Famichat,
       Famichat.Accounts,
       Famichat.Chat,
-      Famichat.Auth.Households,
+      Famichat.Auth.FamilyMembers,
       Famichat.Auth.Identity,
       Famichat.Auth.Passkeys,
       Famichat.Auth.RateLimit,
@@ -21,7 +21,7 @@ defmodule Famichat.Auth.Onboarding do
   import Ecto.Query, only: [from: 2]
 
   alias Famichat.Accounts.User
-  alias Famichat.Auth.Households
+  alias Famichat.Auth.FamilyMembers
   alias Famichat.Auth.Identity
   alias Famichat.Auth.Passkeys
   alias Famichat.Auth.RateLimit
@@ -45,16 +45,16 @@ defmodule Famichat.Auth.Onboarding do
           | {:error, term()}
   def issue_invite(inviter_id, %{role: role} = payload)
       when role in ["admin", "member", :admin, :member] do
-    household_id = household_id_from_payload(payload)
+    family_id = family_id_from_payload(payload)
 
-    if is_nil(household_id) do
-      {:error, :missing_household_id}
+    if is_nil(family_id) do
+      {:error, :missing_family_id}
     else
       case RateLimit.check(@invite_issue_bucket, inviter_id,
              limit: 20,
              interval: 60
            ) do
-        :ok -> do_issue_invite(inviter_id, payload, household_id)
+        :ok -> do_issue_invite(inviter_id, payload, family_id)
         error -> error
       end
     end
@@ -67,12 +67,12 @@ defmodule Famichat.Auth.Onboarding do
           | {:error, term()}
   def issue_invite_validated(inviter_id, params)
       when is_binary(inviter_id) and is_map(params) do
-    household_id = household_id_from_payload(params)
+    family_id = family_id_from_payload(params)
     role = Map.get(params, "role") || Map.get(params, :role) || "member"
 
-    with {:ok, normalized_household_id} <- validate_household_id(household_id) do
+    with {:ok, normalized_family_id} <- validate_family_id(family_id) do
       issue_invite(inviter_id, %{
-        household_id: normalized_household_id,
+        family_id: normalized_family_id,
         role: role
       })
     end
@@ -136,7 +136,7 @@ defmodule Famichat.Auth.Onboarding do
         end)
         |> Ecto.Multi.run(:membership, fn _repo,
                                           %{user: user, family: family} ->
-          Households.add_member(family.id, user.id, :admin)
+          FamilyMembers.add_member(family.id, user.id, :admin)
         end)
         |> Ecto.Multi.run(:passkey_token, fn _repo, %{user: user} ->
           Tokens.issue(:passkey_registration, %{"user_id" => user.id},
@@ -273,28 +273,28 @@ defmodule Famichat.Auth.Onboarding do
   defp validate_bootstrap_username(nil), do: {:error, :username_required}
   defp validate_bootstrap_username(_), do: {:error, :invalid_input}
 
-  defp validate_household_id(nil), do: {:error, :missing_household_id}
+  defp validate_family_id(nil), do: {:error, :missing_family_id}
 
-  defp validate_household_id(household_id) do
-    case Ecto.UUID.cast(household_id) do
-      {:ok, normalized_household_id} -> {:ok, normalized_household_id}
-      :error -> {:error, :invalid_household_id}
+  defp validate_family_id(family_id) do
+    case Ecto.UUID.cast(family_id) do
+      {:ok, normalized_family_id} -> {:ok, normalized_family_id}
+      :error -> {:error, :invalid_family_id}
     end
   end
 
-  defp do_issue_invite(inviter_id, payload, household_id) do
+  defp do_issue_invite(inviter_id, payload, family_id) do
     Repo.transaction(fn ->
       with {:ok, inviter} <- Identity.fetch_user(inviter_id),
            {:ok, _membership} <-
-             Households.ensure_admin_membership(inviter.id, household_id),
-           {:ok, _family} <- fetch_family(household_id),
+             FamilyMembers.ensure_admin_membership(inviter.id, family_id),
+           {:ok, _family} <- fetch_family(family_id),
            payload_map <- invite_payload(payload, inviter_id),
            {:ok, %IssuedToken{raw: invite_raw, record: invite_record}} <-
              Tokens.issue(:invite, payload_map),
            {:ok, pairing_bundle} <-
              issue_pairing_tokens(invite_record, invite_raw) do
         emit_onboarding_event(:invite_issued, %{
-          household_id: household_id,
+          family_id: family_id,
           inviter_id: inviter_id
         })
 
@@ -343,13 +343,13 @@ defmodule Famichat.Auth.Onboarding do
       registration_token =
         sign_invite_registration_token(%{
           "invite_token_id" => invite.id,
-          "family_id" => payload["household_id"] || payload["family_id"],
+          "family_id" => payload["family_id"],
           "role" => payload["role"],
           "inviter_id" => Map.get(invite.payload, "inviter_id")
         })
 
       emit_onboarding_event(:invite_accepted, %{
-        household_id: payload["household_id"] || payload["family_id"],
+        family_id: payload["family_id"],
         invite_id: invite.id
       })
 
@@ -414,8 +414,7 @@ defmodule Famichat.Auth.Onboarding do
     reg_token_result =
       sign_invite_registration_token(%{
         "invite_token_id" => token.id,
-        "family_id" =>
-          token.payload["household_id"] || token.payload["family_id"],
+        "family_id" => token.payload["family_id"],
         "role" => token.payload["role"],
         "inviter_id" => Map.get(token.payload, "inviter_id")
       })
@@ -461,9 +460,9 @@ defmodule Famichat.Auth.Onboarding do
            ),
          {:ok, invite} <- Tokens.fetch(:invite, invite_raw),
          {:ok, _membership} <-
-           Households.ensure_admin_membership(
+           FamilyMembers.ensure_admin_membership(
              requester_id,
-             invite.payload["household_id"] || invite.payload["family_id"]
+             invite.payload["family_id"]
            ) do
       issue_pairing_tokens(invite, invite_raw)
     else
@@ -529,17 +528,17 @@ defmodule Famichat.Auth.Onboarding do
   defp register_invited_user(reg_token_record, claims, attrs) do
     with {:ok, _} <- Tokens.consume(reg_token_record),
          {:ok, family} <-
-           fetch_family(claims["household_id"] || claims["family_id"]),
+           fetch_family(claims["family_id"]),
          {:ok, user} <-
            find_or_create_pending_user(attrs, reg_token_record.id),
          {:ok, _membership} <-
-           Households.upsert_membership(user.id, family.id, claims["role"]),
+           FamilyMembers.upsert_membership(user.id, family.id, claims["role"]),
          {:ok, %IssuedToken{raw: register_token}} <-
            Tokens.issue(:passkey_registration, %{"user_id" => user.id},
              user_id: user.id
            ) do
       emit_onboarding_event(:invite_completed, %{
-        household_id: family.id,
+        family_id: family.id,
         user_id: user.id,
         invite_id: claims["invite_token_id"]
       })
@@ -591,7 +590,7 @@ defmodule Famichat.Auth.Onboarding do
   @doc """
   Detects the "setup incomplete" state: exactly one user exists in the DB,
   that user has no active (non-revoked) passkey, and that user has at least
-  one household membership (i.e. was created by bootstrap_admin/2).
+  one family membership (i.e. was created by bootstrap_admin/2).
 
   Returns `{:ok, user, family}` when re-entry is appropriate.
   Returns `{:error, :not_found}` in all other cases.
@@ -622,7 +621,7 @@ defmodule Famichat.Auth.Onboarding do
 
   Conditions: exactly one user exists in the DB, that user has `community_admin:
   true`, they have at least one active (non-revoked) passkey, and they have at
-  least one household membership.
+  least one family membership.
 
   This is the state reached after the admin completes the passkey ceremony but
   before they click "Generate invite link". On a WebSocket reconnect at that
@@ -663,7 +662,7 @@ defmodule Famichat.Auth.Onboarding do
 
   @doc """
   Creates a new family and issues a one-time setup link that the designated
-  first household admin can use to register their account.
+  first family admin can use to register their account.
 
   This is the post-bootstrap path for community admins creating additional
   families on the deployment. It is intentionally separate from
@@ -869,7 +868,7 @@ defmodule Famichat.Auth.Onboarding do
 
   @doc """
   Completes a family setup link redemption: creates the user account,
-  adds them as a household admin of the pre-created family, and issues
+  adds them as a family admin of the pre-created family, and issues
   a passkey_registration token so they can complete the WebAuthn ceremony.
 
   This is analogous to `complete_registration/2` for the invite flow but
@@ -1013,21 +1012,17 @@ defmodule Famichat.Auth.Onboarding do
   end
 
   defp invite_payload(payload, inviter_id) do
-    household_id = household_id_from_payload(payload)
+    family_id = family_id_from_payload(payload)
 
     %{
-      "household_id" => household_id,
-      "family_id" => household_id,
+      "family_id" => family_id,
       "role" => format_role(payload[:role] || payload["role"]),
       "inviter_id" => inviter_id
     }
   end
 
-  defp household_id_from_payload(payload) do
-    Map.get(payload, :household_id) ||
-      Map.get(payload, "household_id") ||
-      Map.get(payload, :family_id) ||
-      Map.get(payload, "family_id")
+  defp family_id_from_payload(payload) do
+    Map.get(payload, :family_id) || Map.get(payload, "family_id")
   end
 
   defp invite_already_completed?(invite_token_id) do
@@ -1045,9 +1040,7 @@ defmodule Famichat.Auth.Onboarding do
   end
 
   defp sanitize_invite_payload(payload) do
-    payload
-    |> Map.put_new("household_id", Map.get(payload, "family_id"))
-    |> Map.take(["household_id", "role"])
+    Map.take(payload, ["family_id", "role"])
   end
 
   defp maybe_put_inviter_username(payload, nil), do: payload
@@ -1191,8 +1184,8 @@ defmodule Famichat.Auth.Onboarding do
     token
   end
 
-  defp fetch_family(household_id) do
-    case Repo.get(Family, household_id) do
+  defp fetch_family(family_id) do
+    case Repo.get(Family, family_id) do
       %Family{} = family -> {:ok, family}
       nil -> {:error, :family_not_found}
     end
@@ -1223,11 +1216,11 @@ defmodule Famichat.Auth.Onboarding do
   # -- Family setup helpers --------------------------------------------------
 
   defp family_setup_already_completed?(%{"family_id" => family_id}) do
-    alias Famichat.Accounts.HouseholdMembership
+    alias Famichat.Accounts.FamilyMember
     alias Famichat.Accounts.Passkey
 
     Repo.exists?(
-      from m in HouseholdMembership,
+      from m in FamilyMember,
         join: u in User,
         on: u.id == m.user_id,
         join: p in Passkey,
@@ -1275,7 +1268,7 @@ defmodule Famichat.Auth.Onboarding do
          {:ok, user} <-
            create_pending_family_admin(claims, attrs, token_record.id),
          {:ok, _membership} <-
-           Households.add_member(family.id, user.id, :admin),
+           FamilyMembers.add_member(family.id, user.id, :admin),
          {:ok, %IssuedToken{raw: register_token}} <-
            Tokens.issue(:passkey_registration, %{"user_id" => user.id},
              user_id: user.id

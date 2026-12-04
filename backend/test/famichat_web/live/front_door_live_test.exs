@@ -140,7 +140,7 @@ defmodule FamichatWeb.FrontDoorLiveTest do
 
       {:ok, %{invite: invite_token}} =
         Onboarding.issue_invite(admin.id, %{
-          household_id: family.id,
+          family_id: family.id,
           role: :member
         })
 
@@ -174,7 +174,7 @@ defmodule FamichatWeb.FrontDoorLiveTest do
 
       {:ok, %{invite: invite_token}} =
         Onboarding.issue_invite(admin.id, %{
-          household_id: family.id,
+          family_id: family.id,
           role: :member
         })
 
@@ -202,7 +202,7 @@ defmodule FamichatWeb.FrontDoorLiveTest do
 
       {:ok, %{invite: invite_token}} =
         Onboarding.issue_invite(admin.id, %{
-          household_id: family.id,
+          family_id: family.id,
           role: :member
         })
 

@@ -14,7 +14,7 @@ defmodule Famichat.Auth.Identity do
 
   alias Ecto.Changeset
   import Ecto.Query
-  alias Famichat.Accounts.{HouseholdMembership, Passkey, User}
+  alias Famichat.Accounts.{FamilyMember, Passkey, User}
   alias Famichat.Accounts.Username
   alias Famichat.Repo
 
@@ -287,7 +287,7 @@ defmodule Famichat.Auth.Identity do
   end
 
   defp verify_family_membership(user_id, family_id) do
-    case Repo.get_by(HouseholdMembership,
+    case Repo.get_by(FamilyMember,
            user_id: user_id,
            family_id: family_id
          ) do

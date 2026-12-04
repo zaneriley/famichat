@@ -31,7 +31,7 @@ defmodule Famichat.Chat do
     deps: [
       Famichat,
       Famichat.Accounts,
-      Famichat.Auth.Households,
+      Famichat.Auth.FamilyMembers,
       Famichat.Auth.Identity
     ]
 
@@ -40,7 +40,7 @@ defmodule Famichat.Chat do
   alias Famichat.Accounts
   alias Famichat.Chat.Family
   alias Famichat.Accounts.User
-  alias Famichat.Auth.Households
+  alias Famichat.Auth.FamilyMembers
   alias Famichat.Auth.Identity
 
   @doc """
@@ -161,7 +161,7 @@ defmodule Famichat.Chat do
   defp ensure_membership(_user_id, nil, _role), do: {:ok, :skipped}
 
   defp ensure_membership(user_id, family_id, role) do
-    Households.upsert_membership(user_id, family_id, role)
+    FamilyMembers.upsert_membership(user_id, family_id, role)
   end
 
   defp normalize_role(:admin), do: :admin
@@ -210,7 +210,7 @@ defmodule Famichat.Chat do
     UserReadCursor
   }
 
-  alias Famichat.Accounts.HouseholdMembership
+  alias Famichat.Accounts.FamilyMember
 
   @doc "Returns the conversation with the given id, or `nil`."
   @spec get_conversation(Ecto.UUID.t()) :: Conversation.t() | nil
@@ -318,7 +318,7 @@ defmodule Famichat.Chat do
         ]
   def list_other_family_members(family_id, user_id) do
     from(u in User,
-      join: m in HouseholdMembership,
+      join: m in FamilyMember,
       on: m.user_id == u.id,
       where: m.family_id == ^family_id and u.id != ^user_id,
       select: %{id: u.id, username: u.username}

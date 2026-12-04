@@ -457,20 +457,25 @@ defmodule Famichat.Auth.Passkeys do
     origin = Keyword.get(cfg, :origin, "http://localhost")
     rp = Keyword.get(cfg, :rp_id, "localhost")
 
-    Wax.new_registration_challenge(
-      bytes: challenge_bytes,
-      origin: origin,
-      rp_id: rp,
-      trusted_attestation_types: [
-        :none,
-        :self,
-        :basic,
-        :uncertain,
-        :attca,
-        :anonca
-      ],
-      verify_trust_root: false
-    )
+    # Wax's option type has no :bytes, so the stored bytes are set on the
+    # struct. Passing them as an option breaks the contract, and Dialyzer then
+    # treats every passkey sign-in path as dead code.
+    challenge =
+      Wax.new_registration_challenge(
+        origin: origin,
+        rp_id: rp,
+        trusted_attestation_types: [
+          :none,
+          :self,
+          :basic,
+          :uncertain,
+          :attca,
+          :anonca
+        ],
+        verify_trust_root: false
+      )
+
+    %{challenge | bytes: challenge_bytes}
   end
 
   # Builds a Wax.Challenge struct for assertion using the raw challenge bytes,
@@ -484,12 +489,14 @@ defmodule Famichat.Auth.Passkeys do
     origin = Keyword.get(cfg, :origin, "http://localhost")
     rp = Keyword.get(cfg, :rp_id, "localhost")
 
-    Wax.new_authentication_challenge(
-      bytes: challenge_bytes,
-      origin: origin,
-      rp_id: rp,
-      allow_credentials: [{credential_id, cose_key}]
-    )
+    challenge =
+      Wax.new_authentication_challenge(
+        origin: origin,
+        rp_id: rp,
+        allow_credentials: [{credential_id, cose_key}]
+      )
+
+    %{challenge | bytes: challenge_bytes}
   end
 
   # Checks that the user_verified flag is set in the authenticator data.

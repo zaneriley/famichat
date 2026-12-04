@@ -23,8 +23,8 @@ mod sim;
 
 use std::collections::BTreeMap;
 
-use mls_wasm::decide::{ClientMessageId, DeviceId, Membership, RowKind};
-use mls_wasm::execute::{device_of, Event};
+use famichat_mls_core::decide::{ClientMessageId, DeviceId, Membership, RowKind};
+use famichat_mls_core::execute::{device_of, Event};
 use model_server::UserId;
 use net::{Faults, Net};
 use openmls::prelude::{
@@ -71,7 +71,7 @@ fn check_settled(net: &Net) -> usize {
         assert!(view.unsent().is_empty(), "{device:?} sent all");
         let group = node.group().expect("group");
         assert_eq!(group.epoch().as_u64(), epoch.get(), "{device:?} MLS epoch");
-        let members: mls_wasm::decide::DeviceSet = group
+        let members: famichat_mls_core::decide::DeviceSet = group
             .members()
             .map(|m| device_of(&m.credential).expect("device id"))
             .collect();
@@ -220,7 +220,7 @@ fn three_devices_add_send_and_remove() {
     let provider =
         sim::SimProvider::with_storage("device-12", 999, 7, net.recorder().clone(), &c_store);
     let key = net.nodes[&C].device.signature_key().to_vec();
-    let c = mls_wasm::execute::Device::load(provider, C, &key).expect("load C");
+    let c = famichat_mls_core::execute::Device::load(provider, C, &key).expect("load C");
     let mut conversation = c_conversation;
     let now = net.clock.now_secs();
     let mut shown = Vec::new();
@@ -229,7 +229,7 @@ fn three_devices_add_send_and_remove() {
         shown.extend(
             outputs
                 .into_iter()
-                .filter(|o| matches!(o, mls_wasm::execute::Output::Show { .. })),
+                .filter(|o| matches!(o, famichat_mls_core::execute::Output::Show { .. })),
         );
     }
     assert!(shown.is_empty(), "C shows no message after its removal");

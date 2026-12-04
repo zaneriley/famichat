@@ -30,20 +30,20 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 
 - Scale: ~100–500 people per self-hosted deployment (community, not city)
 - One operator-owned deployment serves one trusted community
-- A trusted community may contain one or more families / households
+- A trusted community may contain one or more families
 - All families on a deployment trust the operator's server
 - Prefer separate deployments before true shared-instance multitenancy or federation
 - User roles (trust hierarchy):
   - Community admin — can revoke any device for any user in the deployment's trusted community
-  - Household admin (parent/guardian) — manages family members and devices; approves pending device additions for non-admin members
+  - Family admin (parent/guardian) — manages family members and devices; approves pending device additions for non-admin members
   - Adult member — standard access; self-approving on device addition via passkey
-  - Non-admin member (teen, child) — device enters pending state after passkey login until household admin approves; OR immediate approval via QR scan from existing trusted device
-  - Low-tech user (grandparent) — seamless if passkey synced; otherwise an admin issues a recovery link (no email fallback, see below); household admin receives passive notification
+  - Non-admin member (teen, child) — device enters pending state after passkey login until family admin approves; OR immediate approval via QR scan from existing trusted device
+  - Low-tech user (grandparent) — seamless if passkey synced; otherwise an admin issues a recovery link (no email fallback, see below); family admin receives passive notification
 
 ## Jobs to Be Done
 
 ### P0 — Table stakes (must solve to get adoption)
-- Help us synchronize our lives and manage household logistics (parents + family unit; groceries, transportation, appointments)
+- Help us synchronize our lives and manage home logistics (parents + family unit; groceries, transportation, appointments)
 - Help us nurture emotional bonds and share everyday moments, even when apart (all stakeholders; easy sharing of updates, photos, support)
 - Give me peace of mind about my family's safety and well-being (parents; physical safety, location sharing, digital safety)
 
@@ -87,13 +87,12 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 
 - Internal hierarchy: `deployment -> community -> family -> user -> device -> conversation`
 - `community` is the umbrella trust scope for one operator-owned deployment
-- A `community` may contain one or more families / households
+- A `community` may contain one or more families
 - `family` remains the primary intimate-group noun and core entity
-- `household` remains the governance/auth term for invites, roles, and recovery scope
 - `instance` / `deployment` are operational terms, not social terms
 - Avoid `tenant` in product and architecture language; it implies a SaaS model Famichat is explicitly not pursuing
 - If a cluster no longer wants the same operator trust anchor, prefer spinning it out to a separate deployment before introducing shared-instance multitenancy
-- Community admin role check for L1: any user with at least one `:admin` household membership can create families. A formal `community_admin` column on `users` is a hardening step for L3.
+- Community admin role check for L1: any user with at least one `:admin` family membership can create families. A formal `community_admin` column on `users` is a hardening step for L3.
 - Cross-deployment migration and federation are deferred runways, not current product commitments
 
 ### Delivery and Operations Model
@@ -188,16 +187,16 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - COSE key stored as portable JSON (not `term_to_binary`)
 
 ### Family Setup Flow (fourth and fifth public entry points)
-- `/:locale/families/start/:token` is the token-gated fourth public entry point for MLP (alongside `/`, `/:locale/login`, and `/:locale/invites/:token`). Community admin creates a family and generates a `:family_setup` token (72-hour TTL). The first person to redeem the setup link becomes the family's household admin. The setup link is shared privately by the community admin.
-- `/:locale/families/new` is the self-service fifth public entry point. Shown as a secondary CTA ("Set up your family space") on the login page when `self_service_enabled` is `true`. Rate-limited (10 per IP per hour). Creates an isolated family and a `:family_setup` token internally (`"initiated_by" => "self"`). The first person through becomes the family's household admin.
+- `/:locale/families/start/:token` is the token-gated fourth public entry point for MLP (alongside `/`, `/:locale/login`, and `/:locale/invites/:token`). Community admin creates a family and generates a `:family_setup` token (72-hour TTL). The first person to redeem the setup link becomes the family's family admin. The setup link is shared privately by the community admin.
+- `/:locale/families/new` is the self-service fifth public entry point. Shown as a secondary CTA ("Set up your family space") on the login page when `self_service_enabled` is `true`. Rate-limited (10 per IP per hour). Creates an isolated family and a `:family_setup` token internally (`"initiated_by" => "self"`). The first person through becomes the family's family admin.
 
 ### Invite Flow
-- Household admin issues invite → invitee accepts (one-time, 72-hour JWT) → passkey registration
+- Family admin issues invite → invitee accepts (one-time, 72-hour JWT) → passkey registration
 - `POST /auth/invites/accept` consumes invite immediately + mints registration JWT
-- Invite issuable by household admin only (role enforced)
+- Invite issuable by family admin only (role enforced)
 
 ### Device Trust Paths
-- **Path A (passkey login)**: Immediate approval for admin/adult members; non-admin members enter pending/read-only state until household admin approves
+- **Path A (passkey login)**: Immediate approval for admin/adult members; non-admin members enter pending/read-only state until family admin approves
 - **Path B (QR/existing device)**: Higher-trust path; immediately approved for any role; no pending state; no admin review required
 - [OPEN] Path A pending-state schema and enforcement not yet built
 
@@ -209,7 +208,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - `:self` — single-user note-taking; exactly 1 participant; no sharing options
 - `:direct` — 1:1 messaging; exactly 2 users; unique via SHA256(sorted_user_ids + family_id + salt); idempotent creation
 - `:group` — 3+ users; role tracking (admin/member); admin privileges enforced; last-admin invariant
-- `:family` — all household members auto-included; admin-optional posting; for announcements, events
+- `:family` — all family members auto-included; admin-optional posting; for announcements, events
 
 ### Message Types
 - Text messages (MVP)
@@ -291,8 +290,8 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 ## Customization & Theming
 
 - Goal: support the full range — premade themes, an API for third-party frontends, community-contributed i18n
-- Feature toggles per household (e.g., enable video, disable certain message types)
-- Per-household theme stored in database
+- Feature toggles per family (e.g., enable video, disable certain message types)
+- Per-family theme stored in database
 - Community contribution model for new languages
 - [OPEN] Theming API design: CSS custom properties vs full component override vs separate frontend entirely?
 - [OPEN] Customization scope: branding + feature flags only vs allowing custom code/frontends?
@@ -328,7 +327,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 
 **Target state (decided — [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)):**
 - MLS (RFC 9420, OpenMLS), hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (decided 2026-12-03, replaces `0x0001`), one MLS member per device
-- All keys live on devices in one Rust crate, the client core `famichat_mls_core` (today `backend/infra/mls_wasm`), built as WASM for the browser and as native code for tests
+- All keys live on devices in one Rust crate, the client core `famichat_mls_core` (`backend/infra/famichat_mls_core`), built as WASM for the browser and as native code for tests
 - The server is an MLS delivery service: it stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text
 - A small TypeScript message pane in the browser loads the client core. LiveView keeps sign-in, lists, settings, and admin
 - There is no Svelte single-page application and no server-side MLS
@@ -357,8 +356,8 @@ These are either things we tried and rejected, known security anti-patterns in M
 | **`last_message_preview` in the server API** | Server cannot produce plaintext previews under E2EE; any server-side preview field is an active spec violation and a migration trap | Permanently prohibited from the server API; the client keeps its own local decrypted previews keyed on `(conversation_id, message_seq)` |
 | **Building UI before dogfooding tells you what's needed** | Wasted investment; throwaway code that becomes load-bearing | Keep Phoenix views coupled and deletable; no design system investment until L2+ |
 | **Federation before L3 validation** | Premature complexity; adds attack surface before product is even validated | Defer entirely; evaluate after L5 |
-| **Promoting household admin → community admin via boolean escalation** | These are structurally different axes: household admin is a family-scoped care role; community admin is a deployment-scoped ceremony/trust authority. Collapsing them into a single privilege ladder creates confused authorization and makes coercion easier (one compromised family admin escalates to community power). Phase 1 peer review flagged this explicitly. | Keep the two role axes independent. Name the community-level check `community_admin?/1` with a clear docstring about the predicate swap planned at L3. |
-| **Routing all community-level rights through one household admin** | The home environment should not be assumed trustworthy for all credentialing. If neighborhood/community participation requires household admin approval, a coercive household admin can deny community agency to other adults. Relevant to L4 teen autonomy but also to adult members. | Separate household administration from adult community agency. Credentialing for community-level rights should have an independent path. |
+| **Promoting family admin → community admin via boolean escalation** | These are structurally different axes: family admin is a family-scoped care role; community admin is a deployment-scoped ceremony/trust authority. Collapsing them into a single privilege ladder creates confused authorization and makes coercion easier (one compromised family admin escalates to community power). Phase 1 peer review flagged this explicitly. | Keep the two role axes independent. Name the community-level check `community_admin?/1` with a clear docstring about the predicate swap planned at L3. |
+| **Routing all community-level rights through one family admin** | The home environment should not be assumed trustworthy for all credentialing. If neighborhood/community participation requires family admin approval, a coercive family admin can deny community agency to other adults. Relevant to L4 teen autonomy but also to adult members. | Separate family administration from adult community agency. Credentialing for community-level rights should have an independent path. |
 
 ### What Is Implemented
 - As of 2026-11-29: transport encryption (TLS) only. There is no end-to-end encryption yet
@@ -383,7 +382,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 
 ### Device States
 - `trust_state`: `:pending` | `:active` | `:revoked`
-- Pending: non-admin member after passkey login; read-only until household admin approves
+- Pending: non-admin member after passkey login; read-only until family admin approves
 - Active: admin self-approving, or any role via QR path
 - Revoked: explicit revocation by admin
 
@@ -467,7 +466,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 ### Frontend & Client Platform (ADR 013)
 - **LiveView** keeps sign-in, lists, settings, and admin
 - **Message pane**: a small TypeScript pane in the browser loads the client core (WASM) and encrypts, decrypts, and shows messages
-- **Client core**: one Rust crate, `famichat_mls_core` (today `backend/infra/mls_wasm`), WASM for the browser and native for tests
+- **Client core**: one Rust crate, `famichat_mls_core` (`backend/infra/famichat_mls_core`), WASM for the browser and native for tests
 - No Svelte, no single-page application, no Capacitor, no Tauri. ADR 011 and ADR 012 are superseded
 - A native client is deferred
 - The interface never shows an MLS word to a person
@@ -503,10 +502,10 @@ These are either things we tried and rejected, known security anti-patterns in M
 
 ## Naming & Terminology
 
-- **Canonical domain terms**: `conversation`, `message`, `family`. `docs/ia-lexicon.md` is the authority: `family` is the product noun and `household` survives only in legacy code names and the `household admin` role label. The two `household` lines below describe the legacy code names
+- **Canonical domain terms**: `conversation`, `message`, `family`. `docs/ia-lexicon.md` is the authority: `family` is the product noun in code, docs and interface
 - **Conversation security state**: canonical term for durable security state (not "session snapshot")
-- **Household**: governance unit for invites, roles, recovery scope (not "family" in code)
-- `family_memberships` table name preserved; exposed as `Accounts.HouseholdMembership @source "family_memberships"`
+- **Family**: governance unit for invites, roles, recovery scope
+- `family_memberships` table name preserved; exposed as `Accounts.FamilyMember @source "family_memberships"`
 - `Auth.Sessions.DeviceStore` (not `Device`) — signals persistence responsibility
 - `Auth.Tokens.Policy` (policy), `Auth.Tokens.Storage` (adapter)
 - Token verbs: **issue → fetch → consume** (ledgered); **sign → verify** (signed)
@@ -574,11 +573,11 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 - [OPEN] Memory lane / media archival: storing media at rest conflicts with data-minimization principle; how do we let people preserve memories without us holding their data?
 - [DEFERRED] Key recovery UX: a recovery phrase and a per-person key are deferred in ADR 013. Version 1 has no recovery. Earlier idea: 12-word BIP-39 phrase; social key recovery (1-2 family members) as wishlist.
 - [OPEN] Key lifecycle revocation: device/user removal semantics incomplete
-- [OPEN] Coercion resistance at the household boundary: household admin currently gates all family-level participation. For L4 (teen autonomy) and beyond, adult community agency should not require household admin approval. The home environment is not always a trustworthy credentialing context. Research references: Merino et al. (TRIP/Votegral) on in-person credentialing under coercion; Ford on separating personhood from identity.
+- [OPEN] Coercion resistance at the family boundary: family admin currently gates all family-level participation. For L4 (teen autonomy) and beyond, adult community agency should not require family admin approval. The home environment is not always a trustworthy credentialing context. Research references: Merino et al. (TRIP/Votegral) on in-person credentialing under coercion; Ford on separating personhood from identity.
 
 ### Product Scope
 - [OPEN] Inter-family/community model inside one trusted deployment: what kinds of cross-family coordination belong here (bounded family-to-family invites, shared channels, shared spaces) without turning it into a public or semi-public local network?
-- [OPEN] Family tools scope: which household logistics (calendar, tasks, etc.) do we build vs integrate with existing tools (Google Calendar, Gmail, etc.)? Needs dogfooding
+- [OPEN] Family tools scope: which home logistics (calendar, tasks, etc.) do we build vs integrate with existing tools (Google Calendar, Gmail, etc.)? Needs dogfooding
 - [OPEN] Ambient/cozy features: which (if any) actually matter to users? Don't build until dogfooding reveals demand
 - [OPEN] Design direction: what aesthetic does dogfooding tell us people actually want? No visual direction committed until then
 - [OPEN] Identity scope across families: is a user's identity global across all families in a deployment, or scoped per family? The research literature on service-scoped pseudonyms (Ford & Strauss) suggests per-space pseudonyms enable abuse resistance without a global real-name layer. This matters once multi-family participation is real. No current design addresses it.
@@ -591,10 +590,10 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 > at those layers do not accidentally foreclose the governance options described in
 > `ia-lexicon.md` § "Research Concepts Under Consideration."
 
-- [OPEN] Governance procedures: how are community-level decisions made? Current model is admin unilateral action only. Research suggests bicameral approaches (one-household-one-vote for participation, one-adult-one-vote or random jury for moderation/appeals, double majority for constitutional changes). No governance procedures exist today beyond "community admin decides."
-- [OPEN] Admission model: should membership require sponsor endorsement from existing members, and if so, how many sponsors? Current model is admin-issued invites with no sponsorship chain. Peer review recommends `joined_via` + `sponsored_by_user_id` on membership records as cheap L5 scaffolding. Related: should there be a per-household cap on invites per cycle to prevent one large family from dominating admission?
+- [OPEN] Governance procedures: how are community-level decisions made? Current model is admin unilateral action only. Research suggests bicameral approaches (one-family-one-vote for participation, one-adult-one-vote or random jury for moderation/appeals, double majority for constitutional changes). No governance procedures exist today beyond "community admin decides."
+- [OPEN] Admission model: should membership require sponsor endorsement from existing members, and if so, how many sponsors? Current model is admin-issued invites with no sponsorship chain. Peer review recommends `joined_via` + `sponsored_by_user_id` on membership records as cheap L5 scaffolding. Related: should there be a per-family cap on invites per cycle to prevent one large family from dominating admission?
 - [OPEN] Personhood vs identity: the system currently conflates "has an account" with "is a unique person." For anti-Sybil protection at the multi-family/neighborhood boundary (L5+), these are distinct claims. Personhood ceremonies (Ford, Borge et al.) prove "one real human, counted once, recently" without requiring legal identity. Residency, trustworthiness, and personhood should not collapse into a single credential.
-- [OPEN] Federation topology: the current trust hierarchy is single-deployment only. If deployments ever interoperate (L5+), what is the federation unit? Research describes a graduated model (household → block → neighborhood → broader community) with an anytrust assumption (at least one ceremony organizer per event is honest). See anti-pattern: "Federation before L3 validation."
+- [OPEN] Federation topology: the current trust hierarchy is single-deployment only. If deployments ever interoperate (L5+), what is the federation unit? Research describes a graduated model (family → block → neighborhood → broader community) with an anytrust assumption (at least one ceremony organizer per event is honest). See anti-pattern: "Federation before L3 validation."
 - [OPEN] Ceremony credentialing: should community membership be renewable on a cycle (ceremony epoch), or permanent once granted? Renewable credentials provide freshness and anti-Sybil protection but add friction. Peer review suggests nullable `communities.ceremony_epoch` + `communities.signing_public_key` columns as zero-cost scaffolding.
 - [OPEN] Domain ownership and trust anchoring: SPEC says "operator owns the account, domain, and secrets" but does not address DNS verification as a trust signal, whether families within a community can have distinct domain identities, or what happens to trust relationships when a domain changes hands.
 
@@ -615,4 +614,3 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 - [RESOLVED] Data preservation vs data minimization: resolved by scoping — data minimization applies to the server (ciphertext only after ADR 013 ships); user devices hold decrypted messages as the canonical readable copy; MLS forward secrecy makes server ciphertext undecryptable after epoch rotation; persistent local storage IS the archive
 - [CONFLICT] `revoke_device` semantics: intent is that revocation removes device from MLS group; actual implementation revokes session only; `device_id`→MLS leaf mapping not yet built
 - [CONFLICT] ADR 008 defines conversation types as "dm" and "room"; ADR 001 uses "direct, self, group, family" — API spec and domain model use different taxonomies
-- [CONFLICT] "household" vs "family" terminology: governance code uses "household"; UI copy, some ADRs, and some modules still say "family"; migration in progress but not complete

@@ -9,7 +9,7 @@ defmodule Famichat.Auth.Sessions do
     deps: [
       Famichat,
       Famichat.Accounts,
-      Famichat.Auth.Households,
+      Famichat.Auth.FamilyMembers,
       Famichat.Auth.RateLimit,
       Famichat.Auth.Runtime,
       Famichat.Auth.Tokens
@@ -17,8 +17,8 @@ defmodule Famichat.Auth.Sessions do
 
   import Ecto.Query
   require Logger
-  alias Famichat.Accounts.{HouseholdMembership, User, UserDevice}
-  alias Famichat.Auth.Households
+  alias Famichat.Accounts.{FamilyMember, User, UserDevice}
+  alias Famichat.Auth.FamilyMembers
   alias Famichat.Auth.RateLimit
   alias Famichat.Auth.Sessions.DeviceStore
   alias Famichat.Auth.Sessions.RefreshRotation
@@ -536,14 +536,14 @@ defmodule Famichat.Auth.Sessions do
     :ok
   end
 
-  @spec revoke_all_for_household(Ecto.UUID.t(), Ecto.UUID.t()) ::
-          :ok | {:error, :forbidden | :not_in_household}
-  def revoke_all_for_household(admin_id, household_id) do
+  @spec revoke_all_for_family(Ecto.UUID.t(), Ecto.UUID.t()) ::
+          :ok | {:error, :forbidden | :not_in_family}
+  def revoke_all_for_family(admin_id, family_id) do
     with {:ok, _membership} <-
-           Households.ensure_admin_membership(admin_id, household_id) do
+           FamilyMembers.ensure_admin_membership(admin_id, family_id) do
       member_ids =
-        from(m in HouseholdMembership,
-          where: m.family_id == ^household_id,
+        from(m in FamilyMember,
+          where: m.family_id == ^family_id,
           select: m.user_id
         )
         |> Repo.all()

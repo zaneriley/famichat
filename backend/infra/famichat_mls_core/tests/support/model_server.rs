@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use mls_wasm::decide::{
+use famichat_mls_core::decide::{
     ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, LogRow, Roster, RowKind,
 };
 
