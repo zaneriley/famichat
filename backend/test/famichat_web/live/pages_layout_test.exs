@@ -79,7 +79,7 @@ defmodule FamichatWeb.PagesLayoutTest do
       {family, admin} = admin_with_family()
 
       {:ok, %{invite: token}} =
-        Onboarding.issue_invite(admin.id, nil, %{
+        Onboarding.issue_invite(admin.id, %{
           household_id: family.id,
           role: :member
         })
@@ -108,7 +108,7 @@ defmodule FamichatWeb.PagesLayoutTest do
     {family, admin} = admin_with_family()
 
     {:ok, %{invite: token}} =
-      Onboarding.issue_invite(admin.id, nil, %{
+      Onboarding.issue_invite(admin.id, %{
         household_id: family.id,
         role: :member
       })

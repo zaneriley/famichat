@@ -20,7 +20,6 @@ defmodule Famichat.Auth.Identity do
 
   @allowed_user_keys [
     :username,
-    :email,
     :status,
     :password_hash,
     :confirmed_at,
@@ -32,39 +31,10 @@ defmodule Famichat.Auth.Identity do
                           {Atom.to_string(key), key}
                         end)
 
-  @doc "Normalizes email input (trim + lowercase)."
-  @spec normalize_email(String.t()) :: String.t()
-  def normalize_email(email) when is_binary(email) do
-    email
-    |> String.trim()
-    |> String.downcase()
-  end
-
-  @doc "Returns the SHA-256 hash of the normalized email."
-  @spec email_hash(String.t()) :: binary()
-  def email_hash(email) when is_binary(email) do
-    :crypto.hash(:sha256, email)
-  end
-
   @doc "Fetches a user by id."
   @spec fetch_user(Ecto.UUID.t()) :: {:ok, User.t()} | {:error, :user_not_found}
   def fetch_user(user_id) do
     case Repo.get(User, user_id) do
-      %User{} = user -> {:ok, user}
-      nil -> {:error, :user_not_found}
-    end
-  end
-
-  @doc "Fetches a user by normalized email fingerprint."
-  @spec fetch_user_by_email(String.t()) ::
-          {:ok, User.t()} | {:error, :user_not_found}
-  def fetch_user_by_email(email) when is_binary(email) do
-    fingerprint =
-      email
-      |> normalize_email()
-      |> email_hash()
-
-    case Repo.get_by(User, email_fingerprint: fingerprint) do
       %User{} = user -> {:ok, user}
       nil -> {:error, :user_not_found}
     end
@@ -113,8 +83,8 @@ defmodule Famichat.Auth.Identity do
   end
 
   @doc """
-  Resolves a user based on a flexible identifier map (user_id, username, email)
-  or raw username/email string.
+  Resolves a user based on a flexible identifier map (user_id, username) or a
+  raw username string.
   """
   @spec resolve_user(map() | String.t()) ::
           {:ok, User.t()} | {:error, :user_not_found}
@@ -124,15 +94,8 @@ defmodule Famichat.Auth.Identity do
   def resolve_user(%{"username" => username}) when is_binary(username),
     do: fetch_user_by_username(username)
 
-  def resolve_user(%{"email" => email}) when is_binary(email),
-    do: fetch_user_by_email(email)
-
-  def resolve_user(identifier) when is_binary(identifier) do
-    case fetch_user_by_username(identifier) do
-      {:ok, user} -> {:ok, user}
-      {:error, :user_not_found} -> fetch_user_by_email(identifier)
-    end
-  end
+  def resolve_user(identifier) when is_binary(identifier),
+    do: fetch_user_by_username(identifier)
 
   def resolve_user(_), do: {:error, :user_not_found}
 

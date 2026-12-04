@@ -11,10 +11,9 @@ defmodule Famichat.Auth.Onboarding.AcceptRaceTest do
   test "only one invite acceptance succeeds under concurrent load" do
     family = ChatFixtures.family_fixture()
     admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
-    invitee_email = ChatFixtures.unique_user_email()
 
     {:ok, %{invite: invite_token}} =
-      Onboarding.issue_invite(admin.id, invitee_email, %{
+      Onboarding.issue_invite(admin.id, %{
         household_id: family.id,
         role: :member
       })

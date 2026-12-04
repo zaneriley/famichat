@@ -159,8 +159,7 @@ defmodule FamichatWeb.AuthController do
       with {:ok, username} <- invite_username_from(params),
            {:ok, %{user: user, passkey_register_token: register_token}} <-
              Onboarding.complete_registration(registration_token, %{
-               username: username,
-               email: Map.get(params, "email")
+               username: username
              }) do
         conn
         |> put_status(:created)
@@ -686,7 +685,6 @@ defmodule FamichatWeb.AuthController do
   defp maybe_rate_limit_assert(conn, params) do
     discoverable? =
       not (Map.has_key?(params, "username") or
-             Map.has_key?(params, "email") or
              Map.has_key?(params, "identifier"))
 
     if discoverable? do
@@ -783,18 +781,6 @@ defmodule FamichatWeb.AuthController do
     conn
     |> put_status(:not_found)
     |> json(%{error: %{code: "invalid_invite"}})
-  end
-
-  defp handle_complete_invite_error(conn, {:error, :email_required}) do
-    conn
-    |> put_status(:bad_request)
-    |> json(%{error: %{code: "email_required"}})
-  end
-
-  defp handle_complete_invite_error(conn, {:error, :email_mismatch}) do
-    conn
-    |> put_status(:unprocessable_entity)
-    |> json(%{error: %{code: "email_mismatch"}})
   end
 
   defp handle_complete_invite_error(conn, {:error, :username_taken}) do

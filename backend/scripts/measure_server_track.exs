@@ -646,7 +646,6 @@ defmodule Measure.Seed do
       |> User.changeset(%{
         community_id: family.community_id,
         username: name,
-        email: "#{name}@example.test",
         status: :active,
         confirmed_at: DateTime.utc_now()
       })

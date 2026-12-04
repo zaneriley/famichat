@@ -100,20 +100,17 @@ defmodule FamichatWeb.MessageChannelTest do
 
     user =
       insert_user_with_id(@valid_user_id, family.id, %{
-        username: "primary_user",
-        email: "primary_user@example.com"
+        username: "primary_user"
       })
 
     second_user =
       insert_user_with_id(@second_user_id, family.id, %{
-        username: "secondary_user",
-        email: "secondary_user@example.com"
+        username: "secondary_user"
       })
 
     third_user =
       insert_user_with_id(@third_user_id, family.id, %{
-        username: "tertiary_user",
-        email: "tertiary_user@example.com"
+        username: "tertiary_user"
       })
 
     self_conversation =
@@ -1598,14 +1595,13 @@ defmodule FamichatWeb.MessageChannelTest do
   defp insert_user_with_id(id, family_id, attrs \\ %{}) do
     defaults = %{
       username: ChatFixtures.unique_user_username(),
-      email: ChatFixtures.unique_user_email(),
       role: :member,
       family_id: family_id
     }
 
     user_attrs =
       defaults
-      |> Map.merge(Map.take(attrs, [:username, :email, :role, :family_id]))
+      |> Map.merge(Map.take(attrs, [:username, :role, :family_id]))
 
     user =
       %User{id: id}

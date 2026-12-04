@@ -10,8 +10,7 @@ defmodule FamichatWeb.UserController do
       {:ok, user} ->
         json(conn, %{
           user_id: user.id,
-          username: user.username,
-          email: user.email
+          username: user.username
         })
 
       {:error, :user_not_found} ->

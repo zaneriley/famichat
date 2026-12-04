@@ -64,7 +64,7 @@ defmodule Famichat.Auth.Passkeys.RefactorGuardTest do
       assert %{"allowCredentials" => []} = result["public_key_options"]
     end
 
-    test "3. user_id only (no username/email) → {:error, :invalid_identifier}",
+    test "3. user_id only (no username) → {:error, :invalid_identifier}",
          %{user: user} do
       assert {:error, :invalid_identifier} =
                Passkeys.issue_assertion_challenge(%{"user_id" => user.id})

@@ -62,8 +62,7 @@ defmodule FamichatWeb.AuthControllerTest do
     invite_conn =
       post(conn, ~p"/api/v1/auth/invites", %{
         household_id: family.id,
-        role: "member",
-        email: "badkey@example.test"
+        role: "member"
       })
 
     response = json_response(invite_conn, 202)
@@ -135,8 +134,7 @@ defmodule FamichatWeb.AuthControllerTest do
       conn
       |> post(~p"/api/v1/auth/invites", %{
         household_id: family.id,
-        role: "member",
-        email: "newuser@example.test"
+        role: "member"
       })
 
     response = json_response(invite_conn, 202)
@@ -211,9 +209,6 @@ defmodule FamichatWeb.AuthControllerTest do
 
     assert {:ok, conversation} =
              Chat.create_direct_conversation(created_user.id, admin.id)
-
-    assert created_user.email |> to_string() |> String.downcase() ==
-             "newuser@example.test"
 
     # Request passkey registration challenge
     challenge_payload =
@@ -443,8 +438,7 @@ defmodule FamichatWeb.AuthControllerTest do
         authed_conn
         |> post(~p"/api/v1/auth/invites", %{
           household_id: family.id,
-          role: "member",
-          email: "controller-contract@example.test"
+          role: "member"
         })
 
       invite_token = json_response(issue_response, 202)["invite_token"]
