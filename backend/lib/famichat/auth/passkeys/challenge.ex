@@ -20,10 +20,10 @@ defmodule Famichat.Auth.Passkeys.Challenge do
 
   @type t :: %__MODULE__{
           id: Ecto.UUID.t() | nil,
-          user_id: Ecto.UUID.t(),
-          type: challenge_type(),
-          challenge: binary(),
-          expires_at: DateTime.t(),
+          user_id: Ecto.UUID.t() | nil,
+          type: challenge_type() | nil,
+          challenge: binary() | nil,
+          expires_at: DateTime.t() | nil,
           consumed_at: DateTime.t() | nil,
           inserted_at: DateTime.t() | nil
         }

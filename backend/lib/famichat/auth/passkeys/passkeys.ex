@@ -853,7 +853,7 @@ defmodule Famichat.Auth.Passkeys do
 
   defp sign_handle(%Challenge{id: id, type: type}, ttl) do
     payload = %{"challenge_id" => id, "type" => Atom.to_string(type)}
-    TokenStorage.sign(payload, @challenge_salt, ttl: ttl)
+    TokenStorage.sign(payload, @challenge_salt, max_age: ttl)
   end
 
   defp fetch_by_handle(type, handle) do
