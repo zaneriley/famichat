@@ -205,12 +205,6 @@ defmodule FamichatWeb.ReferenceModelTest do
     end
   end
 
-  # `after` must be a positive seq; reading from the start leaves it out.
-  defp read_path(id, 0), do: ~p"/api/v1/conversations/#{id}/messages?limit=100"
-
-  defp read_path(id, after_seq),
-    do: ~p"/api/v1/conversations/#{id}/messages?after=#{after_seq}&limit=100"
-
   defp step(world, model, {:outsider_read, n}) do
     for {{a, b}, id} <- model.conversations, n not in [a, b] do
       {status, _} =
@@ -243,6 +237,12 @@ defmodule FamichatWeb.ReferenceModelTest do
 
     model
   end
+
+  # `after` must be a positive seq; reading from the start leaves it out.
+  defp read_path(id, 0), do: ~p"/api/v1/conversations/#{id}/messages?limit=100"
+
+  defp read_path(id, after_seq),
+    do: ~p"/api/v1/conversations/#{id}/messages?after=#{after_seq}&limit=100"
 
   # --- the property -------------------------------------------------------
 
