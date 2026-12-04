@@ -125,6 +125,7 @@ pub enum RowKind {
     /// client stops there (rule E2). Every other system row the client moves
     /// past (rule E1).
     System {
+        /// True for the row that closes the group.
         closes: bool,
     },
 }
