@@ -24,14 +24,12 @@ defmodule Famichat.Auth.Passkeys do
   alias Famichat.Accounts.{Passkey, User, Username}
   alias Famichat.Auth.Identity
   alias Famichat.Auth.Passkeys.Challenge
-  alias Famichat.Auth.Runtime.Instrumentation
   alias Famichat.Auth.RateLimit
   alias Famichat.Auth.Tokens
   alias Famichat.Auth.Tokens.Policy
   alias Famichat.Auth.Tokens.Storage, as: TokenStorage
   alias Famichat.Repo
 
-  require Famichat.Auth.Runtime.Instrumentation
   require Logger
 
   @challenge_size 32
@@ -141,11 +139,7 @@ defmodule Famichat.Auth.Passkeys do
   def issue_discoverable_assertion_challenge do
     ttl = ttl_for(@assertion_type)
 
-    Instrumentation.span(
-      [:famichat, :auth, :passkeys, :issue],
-      %{user_id: nil, type: @assertion_type},
-      do: persist_discoverable_challenge(ttl)
-    )
+    persist_discoverable_challenge(ttl)
   end
 
   defp persist_discoverable_challenge(ttl) do
@@ -687,14 +681,9 @@ defmodule Famichat.Auth.Passkeys do
        when type in [@registration_type, @assertion_type] do
     ttl = ttl_for(type)
 
-    Instrumentation.span(
-      [:famichat, :auth, :passkeys, :issue],
-      %{user_id: user.id, type: type},
-      do:
-        Repo.transaction(fn ->
-          persist_challenge(user, type, ttl, opts)
-        end)
-    )
+    Repo.transaction(fn ->
+      persist_challenge(user, type, ttl, opts)
+    end)
   end
 
   defp ttl_for(@registration_type),
@@ -859,11 +848,7 @@ defmodule Famichat.Auth.Passkeys do
   defp fetch_by_handle(type, handle) do
     ttl = ttl_for(type)
 
-    Instrumentation.span(
-      [:famichat, :auth, :passkeys, :fetch],
-      %{type: type},
-      do: do_fetch_by_handle(type, handle, ttl)
-    )
+    do_fetch_by_handle(type, handle, ttl)
   end
 
   defp do_fetch_by_handle(type, handle, ttl) do

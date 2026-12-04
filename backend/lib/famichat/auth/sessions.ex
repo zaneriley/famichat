@@ -17,17 +17,15 @@ defmodule Famichat.Auth.Sessions do
 
   import Ecto.Query
   require Logger
-  require Famichat.Auth.Runtime.Instrumentation
   alias Famichat.Accounts.{HouseholdMembership, User, UserDevice}
-  alias Famichat.Auth.Runtime.Instrumentation
   alias Famichat.Auth.Households
-  alias Famichat.Auth.Tokens.Policy
-  alias Famichat.Auth.Tokens
-  alias Famichat.Auth.Tokens.IssuedToken
+  alias Famichat.Auth.RateLimit
   alias Famichat.Auth.Sessions.DeviceStore
   alias Famichat.Auth.Sessions.RefreshRotation
   alias Famichat.Auth.Sessions.SessionBinding
-  alias Famichat.Auth.RateLimit
+  alias Famichat.Auth.Tokens
+  alias Famichat.Auth.Tokens.IssuedToken
+  alias Famichat.Auth.Tokens.Policy
   alias Famichat.Repo
 
   @access_kind :access
@@ -51,11 +49,7 @@ defmodule Famichat.Auth.Sessions do
   @spec start_session(User.t(), map(), keyword()) ::
           {:ok, map()} | {:error, term()}
   def start_session(%User{} = user, device_info, opts \\ []) do
-    Instrumentation.span(
-      [:famichat, :auth, :sessions, :start],
-      %{user_id: user.id},
-      do: do_start_session(user, device_info, opts)
-    )
+    do_start_session(user, device_info, opts)
   end
 
   defp do_start_session(%User{} = user, device_info, opts)
@@ -217,32 +211,27 @@ defmodule Famichat.Auth.Sessions do
   @spec refresh_session(String.t(), String.t()) ::
           {:ok, map()} | {:error, term()}
   def refresh_session(device_id, raw_refresh) do
-    Instrumentation.span(
-      [:famichat, :auth, :sessions, :refresh],
-      %{device_id: device_id},
-      do:
-        with :ok <- rate_limit_refresh(device_id),
-             {:ok, device} <- DeviceStore.fetch(device_id),
-             :ok <- ensure_not_revoked(device),
-             :ok <- ensure_session_active(device),
-             :ok <- ensure_trust_active(device, []),
-             result <-
-               RefreshRotation.verify_and_rotate(
-                 device,
-                 raw_refresh,
-                 &issue_session_tokens/2
-               ) do
-          handle_rotation_result(device_id, result)
-        else
-          {:error, reason} = error ->
-            emit_refresh_metric(:invalid, %{
-              device_id: device_id,
-              reason: reason
-            })
+    with :ok <- rate_limit_refresh(device_id),
+         {:ok, device} <- DeviceStore.fetch(device_id),
+         :ok <- ensure_not_revoked(device),
+         :ok <- ensure_session_active(device),
+         :ok <- ensure_trust_active(device, []),
+         result <-
+           RefreshRotation.verify_and_rotate(
+             device,
+             raw_refresh,
+             &issue_session_tokens/2
+           ) do
+      handle_rotation_result(device_id, result)
+    else
+      {:error, reason} = error ->
+        emit_refresh_metric(:invalid, %{
+          device_id: device_id,
+          reason: reason
+        })
 
-            error
-        end
-    )
+        error
+    end
   end
 
   defp handle_rotation_result(device_id, {:ok, tokens, user_id, _new_device}) do

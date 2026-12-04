@@ -92,7 +92,6 @@ backend/lib/famichat/auth/onboarding.ex|household|40
 backend/lib/famichat/auth/onboarding.ex|household|41
 backend/lib/famichat/auth/onboarding.ex|household|42
 backend/lib/famichat/auth/onboarding.ex|household|43
-backend/lib/famichat/auth/onboarding.ex|household|44
 backend/lib/famichat/auth/onboarding.ex|household|5
 backend/lib/famichat/auth/onboarding.ex|household|6
 backend/lib/famichat/auth/onboarding.ex|household|7
