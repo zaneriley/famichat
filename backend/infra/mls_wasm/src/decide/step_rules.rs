@@ -17,7 +17,7 @@ fn commit_of(input: &Input) -> Option<(&LogRow, &DeviceSet, &DeviceSet)> {
     match input {
         Input::Row(row) => match &row.kind {
             RowKind::Commit { adds, removes } => Some((row, adds, removes)),
-            RowKind::Message => None,
+            RowKind::Message | RowKind::System => None,
         },
         _ => None,
     }
@@ -36,6 +36,8 @@ pub(super) enum Rule {
     /// C6, the part about the effects.
     C6Effects,
     C9,
+    /// A system row that the server wrote changes only the position.
+    E1,
 }
 
 /// The rules to check. A Kani proof takes one rule, so that the solver can
@@ -210,6 +212,38 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
         }
     }
 
+    if rules.has(Rule::E1) {
+        // E1: the client moves past the next system row, whatever its epoch,
+        // sender or id. The row does not change the group or the epoch, and
+        // the client does not open it.
+        let system =
+            row.filter(|r| r.kind == RowKind::System && was_member && r.position == o.next);
+        let room = o.next.next().is_some() && old.version.next().is_some();
+        if system.is_some() && room {
+            assert!(!stopped, "E1: a system row does not stop the client");
+            assert!(
+                Some(n.next) == o.next.next(),
+                "E1: the position moves by one"
+            );
+            assert!(
+                n.epoch == o.epoch && n.members == o.members && n.membership == o.membership,
+                "E1: a system row does not change the group"
+            );
+            let opens = |e: &Effect| {
+                matches!(
+                    e,
+                    Effect::Decrypt { .. }
+                        | Effect::ApplyCommit { .. }
+                        | Effect::JoinFromWelcome { .. }
+                )
+            };
+            assert!(
+                count(opens) == 0,
+                "E1: the client does not open a system row"
+            );
+        }
+    }
+
     if rules.has(Rule::C9) {
         // C9: a commit that does not fit the roster makes the client read the
         // roster again before it closes a gap.
@@ -332,7 +366,17 @@ mod proofs {
     }
 
     fn any_row() -> LogRow {
-        any_row_of(kani::any())
+        let mut row = any_row_of(kani::any());
+        if kani::any() {
+            row.kind = RowKind::System;
+        }
+        row
+    }
+
+    fn any_system_row() -> LogRow {
+        let mut row = any_row_of(false);
+        row.kind = RowKind::System;
+        row
     }
 
     fn any_stale() -> Input {
@@ -417,6 +461,8 @@ mod proofs {
         c9_wait_elapsed: C9, 0, Input::WaitElapsed;
         c9_key_packages: C9, 0, Input::KeyPackages(any_set());
         c9_retry: C9, 0, Input::Retry;
+        // E1, for a system row with any epoch, sender and id.
+        e1_system_row: E1, 1, Input::Row(any_system_row());
         // The shape of the state.
         shape_log_row: Shape, 0, Input::Row(any_row());
         shape_welcome: Shape, 0, any_welcome();
@@ -526,7 +572,7 @@ mod tests {
         ];
         // Commits that add and remove different devices, and one that adds
         // and removes the same device.
-        let mut kinds = vec![RowKind::Message];
+        let mut kinds = vec![RowKind::Message, RowKind::System];
         for adds in sets() {
             for removes in sets() {
                 if adds.is_disjoint(&removes) || adds == sets()[2] {

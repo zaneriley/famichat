@@ -8,8 +8,9 @@
 //! Events: a client step, a log row given to a client, the roster or a
 //! Welcome given to a client, the end of the random wait, a stop and restart
 //! of a client, one request that reaches the server two times, one lost
-//! request or response, one device enrolled, one device removed, and a
-//! message that a person asks to send.
+//! request or response, one device enrolled, one device removed, one event
+//! row that the server writes (such as "a person joined"), and a message
+//! that a person asks to send.
 //!
 //! Safety. The search checks the eight invariants of the protocol model in
 //! the verification strategy:
@@ -76,6 +77,8 @@ struct Bound {
     senders: &'static [usize],
     /// Devices that may be removed, by client index. One is removed.
     removable: &'static [usize],
+    /// System rows that the server writes, such as "a person joined".
+    system_rows: u8,
     /// Commits after the start. The search fails if a run needs more.
     commits: u64,
     /// One-time KeyPackages of each device.
@@ -95,14 +98,17 @@ const STRATEGY_BOUND: Bound = Bound {
     sends: 1,
     senders: &[1],
     removable: &[2],
+    system_rows: 0,
     commits: 3,
     key_packages: 2,
 };
 
-/// The default run: the strategy bound in two parts. The first has the
+/// The default run: the strategy bound in three parts. The first has the
 /// repeated request and no loss. The second has the loss and no repeated
-/// request. Only runs with both in one run are left to `STRATEGY_BOUND`.
-const DEFAULT_BOUNDS: [Bound; 2] = [
+/// request. The third has a system row of the server, with neither.
+/// Only runs with two of them in one run are left to `STRATEGY_BOUND` and
+/// `SYSTEM_ROW_BOUND`.
+const DEFAULT_BOUNDS: [Bound; 3] = [
     Bound {
         losses: 0,
         ..STRATEGY_BOUND
@@ -111,7 +117,19 @@ const DEFAULT_BOUNDS: [Bound; 2] = [
         duplicates: 0,
         ..STRATEGY_BOUND
     },
+    Bound {
+        duplicates: 0,
+        losses: 0,
+        system_rows: 1,
+        ..STRATEGY_BOUND
+    },
 ];
+
+/// The strategy bound with one system row of the server at any point.
+const SYSTEM_ROW_BOUND: Bound = Bound {
+    system_rows: 1,
+    ..STRATEGY_BOUND
+};
 
 /// Any client can send the message and any device can be removed.
 const LARGE_BOUND: Bound = Bound {
@@ -245,6 +263,7 @@ struct World {
     sends_left: u8,
     enrol_left: bool,
     removes_left: u8,
+    system_rows_left: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,6 +283,7 @@ enum Label {
     HandleDuplicate,
     EnrolDevice,
     RemoveDevice(usize),
+    SystemRow,
 }
 
 impl Label {
@@ -300,6 +320,7 @@ struct Reach {
     last_resort_given: u64,
     message_accepted: u64,
     row_out_of_order: u64,
+    system_row_read: u64,
 }
 
 struct Run {
@@ -559,6 +580,9 @@ impl World {
                                 );
                                 run.reach.message_accepted += 1;
                             }
+                            (RowKind::System, true) => {
+                                run.fail("a client posted a system row".into())
+                            }
                             (RowKind::Commit { adds, removes }, true) => {
                                 if !removes.is_empty() && removes.is_disjoint(&roster) {
                                     run.reach.removal_gap_closed += 1;
@@ -638,6 +662,9 @@ impl World {
             }
             if view.membership() == Membership::Member {
                 if let Some(row) = self.server.row_at(view.next()) {
+                    if row.kind == RowKind::System {
+                        run.reach.system_row_read += 1;
+                    }
                     let mut next = self.clone();
                     next.input(run, client, Input::Row(row.clone()), &[]);
                     push(run, Label::Row(client), next);
@@ -725,6 +752,16 @@ impl World {
                 .enrol(DEVICES[2].0, DEVICES[2].1, bound.key_packages);
             push(run, Label::EnrolDevice, next);
         }
+        if self.system_rows_left > 0 {
+            let mut next = self.clone();
+            next.system_rows_left -= 1;
+            let row = next.server.write_system_row();
+            next.check_log(run);
+            for index in 0..next.clients.len() {
+                next.give_out_of_order(run, index, &row);
+            }
+            push(run, Label::SystemRow, next);
+        }
         found
     }
 
@@ -734,7 +771,9 @@ impl World {
         let log = self.server.log();
         // Invariant 1 (D1): one commit for each epoch, in order.
         let mut commits = 0;
-        for stored in log {
+        // A system row of the server has no epoch.
+        let mls_rows = || log.iter().filter(|s| s.row.kind != RowKind::System);
+        for stored in mls_rows() {
             let row = &stored.row;
             if matches!(row.kind, RowKind::Commit { .. }) {
                 run.check(
@@ -755,8 +794,8 @@ impl World {
         );
         // Invariant 5 (D8): one row for each client message id.
         // Invariant 7 (D3): a one-time KeyPackage is in at most one commit.
-        for (index, stored) in log.iter().enumerate() {
-            let later = || log.iter().skip(index + 1);
+        for (index, stored) in mls_rows().enumerate() {
+            let later = || mls_rows().skip(index + 1);
             run.check(
                 later().all(|other| other.row.id != stored.row.id),
                 "D8: two rows with one client message id",
@@ -853,6 +892,7 @@ fn start(run: &mut Run) -> World {
         sends_left: 0,
         enrol_left: false,
         removes_left: 0,
+        system_rows_left: 0,
     };
     world.input(run, 0, Input::NewConversation, &[]);
     // With no faults there is one way to the first settled state, but for the
@@ -869,6 +909,7 @@ fn start(run: &mut Run) -> World {
     world.sends_left = run.bound.sends;
     world.enrol_left = true;
     world.removes_left = 1;
+    world.system_rows_left = run.bound.system_rows;
     world
 }
 
@@ -1020,7 +1061,7 @@ fn search(name: &str, bound: Bound) -> Outcome {
     outcome
 }
 
-fn assert_reach(reach: &Reach) {
+fn assert_reach(reach: &Reach, bound: Bound) {
     assert!(reach.pending_dropped > 0, "never dropped a pending commit");
     assert!(reach.pending_merged > 0, "never applied a pending commit");
     assert!(
@@ -1047,9 +1088,12 @@ fn assert_reach(reach: &Reach) {
     assert!(reach.two_waiting > 0, "never had two clients in the wait");
     assert!(reach.message_accepted > 0, "never had a message accepted");
     assert!(reach.row_out_of_order > 0, "never gave a row out of order");
+    if bound.system_rows > 0 {
+        assert!(reach.system_row_read > 0, "never read a system row");
+    }
 }
 
-/// For work on the search: `BOUND=stops,duplicates,losses,sends,commits`.
+/// For work on the search: `BOUND=stops,duplicates,losses,sends,commits,system_rows`.
 #[test]
 #[ignore = "a tool to try other bounds"]
 fn try_a_bound() {
@@ -1058,29 +1102,30 @@ fn try_a_bound() {
         return;
     };
     let n: Vec<u64> = text.split(',').filter_map(|v| v.parse().ok()).collect();
-    let [stops, duplicates, losses, sends, commits] = n[..] else {
-        panic!("set BOUND=stops,duplicates,losses,sends,commits");
+    let [stops, duplicates, losses, sends, commits, system_rows] = n[..] else {
+        panic!("set BOUND=stops,duplicates,losses,sends,commits,system_rows");
     };
     let bound = Bound {
         stops: stops as u8,
         duplicates: duplicates as u8,
         losses: losses as u8,
         sends: sends as u8,
+        system_rows: system_rows as u8,
         commits,
         ..STRATEGY_BOUND
     };
     let outcome = search("chosen bound", bound);
-    assert_reach(&outcome.reach);
+    assert_reach(&outcome.reach, bound);
 }
 
 #[test]
 fn every_order_of_events_keeps_the_rules_and_settles() {
-    for (name, bound) in ["no loss", "no repeated request"]
+    for (name, bound) in ["no loss", "no repeated request", "a system row"]
         .into_iter()
         .zip(DEFAULT_BOUNDS)
     {
         let outcome = search(name, bound);
-        assert_reach(&outcome.reach);
+        assert_reach(&outcome.reach, bound);
     }
 }
 
@@ -1088,7 +1133,7 @@ fn every_order_of_events_keeps_the_rules_and_settles() {
 #[ignore = "about a minute with no optimisation; CI runs it with --release"]
 fn every_order_of_events_at_the_strategy_bound() {
     let outcome = search("strategy bound", STRATEGY_BOUND);
-    assert_reach(&outcome.reach);
+    assert_reach(&outcome.reach, STRATEGY_BOUND);
     assert!(
         outcome.reach.last_resort_given > 0,
         "never gave a last-resort KeyPackage"
@@ -1096,8 +1141,15 @@ fn every_order_of_events_at_the_strategy_bound() {
 }
 
 #[test]
+#[ignore = "10.4 million states, about 140 seconds with --release"]
+fn every_order_of_events_with_a_system_row_at_the_strategy_bound() {
+    let outcome = search("strategy bound with a system row", SYSTEM_ROW_BOUND);
+    assert_reach(&outcome.reach, SYSTEM_ROW_BOUND);
+}
+
+#[test]
 #[ignore = "5.8 million states, about 80 seconds with --release"]
 fn every_order_of_events_at_the_large_bound() {
     let outcome = search("large bound", LARGE_BOUND);
-    assert_reach(&outcome.reach);
+    assert_reach(&outcome.reach, LARGE_BOUND);
 }

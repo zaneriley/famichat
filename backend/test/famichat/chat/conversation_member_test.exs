@@ -80,8 +80,9 @@ defmodule Famichat.Chat.ConversationMemberTest do
         })
     end
 
+    # 1: Ann joined (MEM-05 row). 2, 3: the messages. Ben's join row is 4.
     assert {:ok, _} = add(group, ben)
-    assert member(group, ben).joined_seq == 3
+    assert member(group, ben).joined_seq == 4
     assert member(group, ann).joined_seq == 1
   end
 

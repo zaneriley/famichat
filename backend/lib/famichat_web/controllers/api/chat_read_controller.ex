@@ -191,6 +191,19 @@ defmodule FamichatWeb.API.ChatReadController do
     end
   end
 
+  # A change to a group's members, written by the server (MEM-05).
+  defp present_message(%{kind: :system} = message) do
+    %{
+      "id" => message.id,
+      "kind" => "system",
+      "event" => Atom.to_string(message.event),
+      "subject_id" => message.subject_id,
+      "sender_id" => message.sender_id,
+      "message_seq" => message.message_seq,
+      "inserted_at" => DateTime.to_iso8601(message.inserted_at)
+    }
+  end
+
   defp present_message(message) do
     %{
       "id" => message.id,

@@ -68,7 +68,7 @@ tables:
     class: expiring
     all: [id, device_id, bytes, last_resort, expires_at, claimed_at, inserted_at, updated_at]
   messages:
-    all: [id, sender_id, conversation_id, message_type, content, media_url, metadata, status, timestamp, inserted_at, updated_at, message_seq, client_message_id, kind, ciphertext, epoch, sender_device_id, welcome, welcome_device_ids, removed_device_ids]
+    all: [id, sender_id, conversation_id, message_type, content, media_url, metadata, status, timestamp, inserted_at, updated_at, message_seq, client_message_id, kind, ciphertext, epoch, sender_device_id, welcome, welcome_device_ids, removed_device_ids, event, subject_id]
     class: mailbox_metadata
     columns:
       content: mailbox

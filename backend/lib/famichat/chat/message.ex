@@ -15,6 +15,10 @@ defmodule Famichat.Chat.Message do
       cannot read it.
     * `:commit` - an MLS PublicMessage that holds a commit, in `ciphertext`,
       with the Welcome for the devices it adds.
+    * `:system` - a change to a group's members (MEM-05): `event` is
+      `:added`, `:removed` or `:left`, `subject_id` the person it is about,
+      `sender_id` the person who made it. Only the database writes these rows
+      (migration 20261208100000).
 
   `changeset/2` builds plain rows only. `log_entry_changeset/1` builds
   application and commit rows; `Famichat.Chat.ConversationLog` is its one
@@ -27,7 +31,8 @@ defmodule Famichat.Chat.Message do
   @type message_type ::
           :text | :voice | :video | :image | :file | :poke | :reaction | :gif
   @type status :: :sent | :delivered | :read
-  @type kind :: :plain | :application | :commit
+  @type kind :: :plain | :application | :commit | :system
+  @type event :: :added | :removed | :left
   # Hard cap for inline text body payloads to prevent oversized echo/broadcast amplification.
   # Large media/doc content should be sent via attachment/upload flows, not `content`.
   @max_content_bytes 8_192
@@ -52,6 +57,9 @@ defmodule Famichat.Chat.Message do
           welcome: binary() | nil,
           welcome_device_ids: [String.t()],
           removed_device_ids: [String.t()],
+          event: event() | nil,
+          subject_id: Ecto.UUID.t() | nil,
+          subject: Famichat.Accounts.User.t() | nil,
           inserted_at: DateTime.t() | nil,
           updated_at: DateTime.t() | nil
         }
@@ -82,7 +90,7 @@ defmodule Famichat.Chat.Message do
     # TEMPORARY: `:plain` (and `content` above) is the plain text path. It is
     # removed when the browser client lands (ADR 013, phase 3).
     field :kind, Ecto.Enum,
-      values: [:plain, :application, :commit],
+      values: [:plain, :application, :commit, :system],
       default: :plain
 
     # The MLS message bytes of an application or commit row. Null for plain.
@@ -96,6 +104,12 @@ defmodule Famichat.Chat.Message do
     field :welcome, :binary
     field :welcome_device_ids, {:array, :string}, default: []
     field :removed_device_ids, {:array, :string}, default: []
+    # System rows only: what changed, and the person it is about.
+    field :event, Ecto.Enum, values: [:added, :removed, :left]
+
+    belongs_to :subject, Famichat.Accounts.User,
+      foreign_key: :subject_id,
+      type: :binary_id
 
     # Sender of the message
     belongs_to :sender, Famichat.Accounts.User,

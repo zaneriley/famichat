@@ -887,6 +887,20 @@ defmodule FamichatWeb.HomeLive do
     })
   end
 
+  # A change to a group's members (MEM-05), shown as a system line.
+  defp record_item(%{kind: :system} = msg, user_id) do
+    %{
+      id: "msg-#{msg.id}",
+      body: member_event_text(msg, user_id),
+      timestamp: msg.inserted_at,
+      outgoing: false,
+      system_message: true,
+      sender_id: nil,
+      sender_name: "System",
+      client_message_id: nil
+    }
+  end
+
   defp record_item(msg, user_id) do
     %{
       id: "msg-#{msg.id}",
@@ -985,6 +999,22 @@ defmodule FamichatWeb.HomeLive do
        do: message.sender_name
 
   defp sender_label(_message, _family_members), do: nil
+
+  defp member_event_text(%{event: :left} = msg, user_id),
+    do: "#{person_name(msg.subject, user_id)} left"
+
+  defp member_event_text(%{event: event} = msg, user_id) do
+    object =
+      if msg.subject_id == user_id,
+        do: "you",
+        else: person_name(msg.subject, user_id)
+
+    "#{person_name(msg.sender, user_id)} #{event} #{object}"
+  end
+
+  defp person_name(%{id: user_id}, user_id), do: "You"
+  defp person_name(%{username: name}, _user_id) when is_binary(name), do: name
+  defp person_name(_person, _user_id), do: "Family Member"
 
   defp sender_name_for_record(msg, user_id) do
     cond do

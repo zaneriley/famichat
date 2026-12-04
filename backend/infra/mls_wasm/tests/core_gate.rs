@@ -267,8 +267,8 @@ fn three_devices_add_send_and_remove() {
 }
 
 /// One seeded run: an opening of two to four devices, then a mix of sends,
-/// new devices and removed devices, each followed by a short run with
-/// faults. Returns the counts and the number of messages checked.
+/// new devices, removed devices and system rows of the server, each followed
+/// by a short run with faults. Returns the counts and the number of messages checked.
 fn random_run(seed: u64) -> (net::Counts, usize) {
     let mut rng = SimRng::from_seed(seed);
     let mut net = Net::new(seed);
@@ -313,6 +313,8 @@ fn random_run(seed: u64) -> (net::Counts, usize) {
                     net.remove(device);
                 }
             }
+            // The server writes a system row, such as "a person joined".
+            2 => net.write_system_row(),
             _ => {
                 let device = active[rng.index(active.len())];
                 net.send(

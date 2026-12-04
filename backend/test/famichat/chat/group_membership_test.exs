@@ -3,6 +3,9 @@ defmodule Famichat.Chat.GroupMembershipTest do
   Changes to a group's members: add, remove, leave and role (MEM-01 to
   MEM-04). The property runs random changes by random actors against a
   model of the rules and compares the answer and the members after each.
+  It also compares the group's log with the model's list of events (MEM-05):
+  one row for each change that happened, in order, and none for a refusal
+  or a change of role.
   """
   use Famichat.DataCase, async: true
   use ExUnitProperties
@@ -210,11 +213,36 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp admins(model),
     do: for({p, {:admin, _}} <- model.members, do: p)
 
+  # The event that a change writes to the log, as {event, actor, subject}.
+  defp event({:add, a, t}), do: {:added, a, t}
+  defp event({:remove, a, a}), do: {:left, a, a}
+  defp event({:remove, a, t}), do: {:removed, a, t}
+  defp event({:leave, p}), do: {:left, p, p}
+  defp event({:role, _a, _t, _role}), do: nil
+
+  defp record(model, :ok, op) do
+    case event(op) do
+      nil -> model
+      event -> %{model | events: model.events ++ [event]}
+    end
+  end
+
+  defp record(model, _refused, _op), do: model
+
+  defp log(group) do
+    Repo.all(
+      from m in Famichat.Chat.Message,
+        where: m.conversation_id == ^group.id,
+        order_by: m.message_seq,
+        select: {m.message_seq, m.kind, m.event, m.sender_id, m.subject_id}
+    )
+  end
+
   defp answer(:ok), do: :ok
   defp answer({:ok, _}), do: :ok
   defp answer(error), do: error
 
-  @tag req: ["MEM-01", "MEM-02", "MEM-03", "MEM-04"]
+  @tag req: ["MEM-01", "MEM-02", "MEM-03", "MEM-04", "MEM-05"]
   property "member changes follow the rules, whoever makes them" do
     check all(ops <- list_of(operation(), max_length: 30), max_runs: 50) do
       family = ChatFixtures.family_fixture()
@@ -236,16 +264,26 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
       model = %{
         members: %{0 => {:admin, 0}, 1 => {:member, 1}},
-        next: 2
+        next: 2,
+        events: [{:added, 0, 0}, {:added, 0, 1}]
       }
 
       Enum.reduce(ops, model, fn op, model ->
         {expected, model} = expect(model, op)
         assert answer(run(world, op)) == expected, "#{inspect(op)}"
+        model = record(model, expected, op)
 
         assert roles(group) ==
                  Map.new(model.members, fn {p, {role, _}} ->
                    {id(world, p), role}
+                 end)
+
+        # MEM-05: exactly one row for each change, in seq order.
+        assert log(group) ==
+                 model.events
+                 |> Enum.with_index(1)
+                 |> Enum.map(fn {{event, a, t}, seq} ->
+                   {seq, :system, event, id(world, a), id(world, t)}
                  end)
 
         model
