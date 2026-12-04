@@ -4,8 +4,6 @@ defmodule Famichat.VaultTest do
 
   import Bitwise
 
-  alias Famichat.Accounts.Types.EncryptedBinary
-  alias Famichat.Accounts.User
   alias Famichat.Vault
 
   # Written by cloak 1.1.4 (Cloak.Ciphers.AES.GCM, tag "AES.GCM.V1") under the
@@ -26,12 +24,6 @@ defmodule Famichat.VaultTest do
     test "decrypt to the original plaintext" do
       for {plaintext, b64} <- @cloak_written do
         assert Vault.decrypt(Base.decode64!(b64)) == {:ok, plaintext}
-      end
-    end
-
-    test "load through the Ecto type" do
-      for {plaintext, b64} <- @cloak_written do
-        assert EncryptedBinary.load(Base.decode64!(b64)) == {:ok, plaintext}
       end
     end
   end
@@ -133,35 +125,6 @@ defmodule Famichat.VaultTest do
       after
         Application.put_env(:famichat, Vault, original)
       end
-    end
-  end
-
-  describe "EncryptedBinary in the database" do
-    test "stores ciphertext, not the email" do
-      user =
-        Famichat.ChatFixtures.user_fixture(%{email: "vault-check@example.com"})
-
-      %{rows: [[stored]]} =
-        Repo.query!("SELECT email FROM users WHERE id = $1", [
-          Ecto.UUID.dump!(user.id)
-        ])
-
-      refute stored =~ "vault-check"
-      assert Vault.decrypt!(stored) == "vault-check@example.com"
-      assert Repo.get!(User, user.id).email == "vault-check@example.com"
-    end
-
-    test "a changed database value does not load" do
-      user =
-        Famichat.ChatFixtures.user_fixture(%{email: "vault-check@example.com"})
-
-      Repo.query!(
-        "UPDATE users SET email = set_byte(email, length(email) - 1, " <>
-          "get_byte(email, length(email) - 1) # 1) WHERE id = $1",
-        [Ecto.UUID.dump!(user.id)]
-      )
-
-      assert_raise ArgumentError, fn -> Repo.get!(User, user.id) end
     end
   end
 end

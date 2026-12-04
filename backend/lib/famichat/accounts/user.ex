@@ -16,7 +16,6 @@ defmodule Famichat.Accounts.User do
 
   alias Famichat.Accounts.HouseholdMembership
   alias Famichat.Accounts.Passkey
-  alias Famichat.Accounts.Types.EncryptedBinary
   alias Famichat.Accounts.UserDevice
   alias Famichat.Accounts.Username
 
@@ -25,8 +24,6 @@ defmodule Famichat.Accounts.User do
           community_id: Ecto.UUID.t() | nil,
           username: String.t() | nil,
           username_fingerprint: binary() | nil,
-          email: binary() | nil,
-          email_fingerprint: binary() | nil,
           status: :invited | :pending | :active | :locked | :deleted | nil,
           password_hash: String.t() | nil,
           confirmed_at: DateTime.t() | nil,
@@ -44,8 +41,6 @@ defmodule Famichat.Accounts.User do
     belongs_to :community, Famichat.Accounts.Community, define_field: false
     field :username, :string
     field :username_fingerprint, :binary
-    field :email, EncryptedBinary
-    field :email_fingerprint, :binary
 
     field :status, Ecto.Enum,
       values: [:invited, :pending, :active, :locked, :deleted],
@@ -78,7 +73,6 @@ defmodule Famichat.Accounts.User do
     user
     |> cast(attrs, [
       :username,
-      :email,
       :status,
       :password_hash,
       :confirmed_at,
@@ -90,28 +84,14 @@ defmodule Famichat.Accounts.User do
     |> validate_inclusion(:locale, @supported_locales)
     |> sanitize_username()
     |> validate_string_field(:username, min: 1, max: 50)
-    |> normalize_email()
-    |> put_email_fingerprint()
     |> put_username_fingerprint()
     |> unique_constraint(:username,
       name: :users_username_fingerprint_index
-    )
-    |> unique_constraint(:email_fingerprint,
-      name: :users_email_fingerprint_index
     )
   end
 
   defp sanitize_username(changeset) do
     update_change(changeset, :username, &Username.sanitize/1)
-  end
-
-  defp normalize_email(changeset) do
-    update_change(changeset, :email, fn
-      nil -> nil
-      "" -> nil
-      email when is_binary(email) -> String.trim(email)
-      value -> value
-    end)
   end
 
   defp put_username_fingerprint(changeset) do
@@ -120,33 +100,6 @@ defmodule Famichat.Accounts.User do
     case Username.fingerprint(username) do
       nil -> changeset
       fingerprint -> put_change(changeset, :username_fingerprint, fingerprint)
-    end
-  end
-
-  defp put_email_fingerprint(changeset) do
-    email = get_change(changeset, :email)
-
-    cond do
-      is_binary(email) and byte_size(email) > 0 ->
-        normalized =
-          email
-          |> String.trim()
-          |> String.downcase()
-
-        fingerprint = :crypto.hash(:sha256, normalized)
-
-        changeset
-        |> put_change(:email_fingerprint, fingerprint)
-        |> unique_constraint(:email_fingerprint,
-          name: :users_email_fingerprint_index
-        )
-
-      changeset.data.email && !get_field(changeset, :email_fingerprint) ->
-        # Keep existing fingerprint when email not being updated.
-        changeset
-
-      true ->
-        changeset
     end
   end
 end

@@ -1,6 +1,7 @@
 defmodule Famichat.Vault do
   @moduledoc """
-  Field-level encryption at rest (for example, user email addresses).
+  Field-level encryption at rest (for example, the invite token kept in a
+  pairing token's payload).
 
   AES-256-GCM over Erlang's `:crypto`. Each call uses a fresh random IV, so the
   same plaintext never gives the same ciphertext twice.
