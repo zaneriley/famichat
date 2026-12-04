@@ -346,7 +346,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       outsider = user_fixture(%{family_id: conv.family_id})
       params = valid_message_params(outsider, conv)
 
-      assert {:error, :not_participant} = MessageService.send_message(params)
+      assert {:error, :not_member} = MessageService.send_message(params)
     end
 
     test "rejects cross-family messages in family conversation", %{user: user} do
@@ -363,7 +363,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       outsider = user_fixture()
       params = valid_message_params(outsider, family_conversation)
 
-      assert {:error, :wrong_family} = MessageService.send_message(params)
+      assert {:error, :not_member} = MessageService.send_message(params)
     end
 
     test "emits telemetry on authorization failure", %{conv: conv} do
@@ -379,12 +379,12 @@ defmodule Famichat.Chat.MessageServiceTest do
       )
 
       params = valid_message_params(outsider, conv)
-      assert {:error, :not_participant} = MessageService.send_message(params)
+      assert {:error, :not_member} = MessageService.send_message(params)
 
       assert_receive {
                        [:famichat, :conversation, :authorization_denied],
                        %{count: 1},
-                       %{action: :send_message, reason: :not_participant}
+                       %{reason: :not_member}
                      },
                      5_000
 

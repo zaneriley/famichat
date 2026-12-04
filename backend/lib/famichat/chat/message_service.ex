@@ -9,9 +9,9 @@ defmodule Famichat.Chat.MessageService do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationAccess,
     ConversationLog,
     ConversationSecurityPolicy,
+    Membership,
     Message
   }
 
@@ -422,7 +422,7 @@ defmodule Famichat.Chat.MessageService do
   defp verify_sender_in_conversation(
          %{params: %{sender_id: sender_id}, conversation: conversation} = state
        ) do
-    case ConversationAccess.authorize(conversation, sender_id, :send_message) do
+    case Membership.authorize(conversation, sender_id) do
       :ok ->
         state
 

@@ -8,11 +8,11 @@ defmodule Famichat.Chat do
     exports: [
       # Schema structs used by web layer and other domains
       Conversation,
-      ConversationAccess,
       ConversationMember,
       ConversationSummary,
       Family,
       KeyPackage,
+      Membership,
       Message,
       Self,
       UserReadCursor,
@@ -22,7 +22,6 @@ defmodule Famichat.Chat do
       MlsHeader,
       Roster,
       # Service modules used by web layer and other domains
-      ConversationQueries,
       ConversationSecurityPolicy,
       ConversationService,
       MessageRateLimiter,
@@ -290,8 +289,8 @@ defmodule Famichat.Chat do
     to: ConversationService
 
   alias Famichat.Chat.Conversation
-  alias Famichat.Chat.ConversationQueries
   alias Famichat.Chat.ConversationSecurityRevocationLifecycle
+  alias Famichat.Chat.Membership
 
   @doc """
   Lists the conversations the user is a member of.
@@ -301,7 +300,7 @@ defmodule Famichat.Chat do
   @spec list_conversations(Ecto.UUID.t(), keyword()) :: [Conversation.t()]
   def list_conversations(user_id, opts \\ []) do
     user_id
-    |> ConversationQueries.for_user()
+    |> Membership.for_user()
     |> Repo.all()
     |> Repo.preload(opts[:preload] || [])
   end
@@ -390,7 +389,6 @@ defmodule Famichat.Chat do
 
   alias Famichat.Chat.{
     ConversationMember,
-    ConversationQueries,
     ConversationSummary,
     Message,
     UserReadCursor
@@ -405,15 +403,6 @@ defmodule Famichat.Chat do
   @doc "Returns the family with the given id, or `nil`."
   @spec get_family(Ecto.UUID.t()) :: Family.t() | nil
   def get_family(id), do: Repo.get(Family, id)
-
-  @doc "Returns `true` when the user is a member of the conversation."
-  @spec conversation_member?(Conversation.t(), Ecto.UUID.t()) :: boolean()
-  def conversation_member?(%Conversation{} = conversation, user_id) do
-    conversation
-    |> ConversationQueries.members()
-    |> where([u], u.id == ^user_id)
-    |> Repo.exists?()
-  end
 
   @doc """
   Returns the `message_seq` of a message in a conversation, or `nil` when the

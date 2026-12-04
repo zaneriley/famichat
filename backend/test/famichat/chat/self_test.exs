@@ -17,7 +17,7 @@ defmodule Famichat.Chat.SelfTest do
       assert {:ok, conversation} = Self.get_or_create(user.id)
       assert conversation.conversation_type == :self
       assert conversation.family_id == family.id
-      assert Enum.map(conversation.explicit_users, & &1.id) == [user.id]
+      assert Enum.map(conversation.members, & &1.id) == [user.id]
 
       participant_ids =
         from(cp in ConversationMember,

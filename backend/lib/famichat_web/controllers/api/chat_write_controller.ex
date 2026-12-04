@@ -3,8 +3,8 @@ defmodule FamichatWeb.API.ChatWriteController do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationAccess,
     ConversationLog,
+    Membership,
     Message,
     MessageRateLimiter
   }
@@ -259,16 +259,9 @@ defmodule FamichatWeb.API.ChatWriteController do
   end
 
   defp fetch_conversation(conversation_id, user_id) do
-    with {:ok, _uuid} <- Ecto.UUID.cast(conversation_id),
-         %Conversation{} = conversation <-
-           Chat.get_conversation(conversation_id),
-         :ok <-
-           ConversationAccess.authorize(conversation.id, user_id, :send_message) do
-      {:ok, conversation}
-    else
+    case Ecto.UUID.cast(conversation_id) do
+      {:ok, _uuid} -> Membership.fetch(conversation_id, user_id)
       :error -> {:error, :validation, %{"id" => "must be a valid UUID"}}
-      nil -> {:error, :not_found}
-      {:error, _reason} -> {:error, :not_found}
     end
   end
 
@@ -311,8 +304,7 @@ defmodule FamichatWeb.API.ChatWriteController do
     do: Map.put(params, :client_message_id, client_message_id)
 
   defp map_send_error({:ok, payload, status}), do: {:ok, payload, status}
-  defp map_send_error({:error, :not_participant}), do: {:error, :not_found}
-  defp map_send_error({:error, :wrong_family}), do: {:error, :not_found}
+  defp map_send_error({:error, :not_member}), do: {:error, :not_found}
 
   defp map_send_error({:error, :conversation_not_found}),
     do: {:error, :not_found}

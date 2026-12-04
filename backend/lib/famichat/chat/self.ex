@@ -30,7 +30,7 @@ defmodule Famichat.Chat.Self do
   defp locked_get_or_create(user_id, family_id) do
     with :ok <- lock_user_scope(user_id),
          {:ok, conversation} <- resolve_or_create(user_id, family_id) do
-      {:ok, Repo.preload(conversation, :explicit_users)}
+      {:ok, Repo.preload(conversation, :members)}
     end
   end
 

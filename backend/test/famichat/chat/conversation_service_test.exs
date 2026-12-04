@@ -24,7 +24,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       assert conversation.conversation_type == :direct
       membership = Repo.get_by!(HouseholdMembership, user_id: user.id)
       assert conversation.family_id == membership.family_id
-      assert Enum.any?(conversation.explicit_users, fn u -> u.id == user.id end)
+      assert Enum.any?(conversation.members, fn u -> u.id == user.id end)
     end
 
     test "returns existing self conversation when already created" do
@@ -139,7 +139,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       assert conversation.conversation_type == :direct
       assert conversation.family_id == family.id
 
-      user_ids = Enum.map(conversation.explicit_users, & &1.id)
+      user_ids = Enum.map(conversation.members, & &1.id)
       assert user1.id in user_ids
       assert user2.id in user_ids
     end
@@ -242,8 +242,8 @@ defmodule Famichat.Chat.ConversationServiceTest do
       assert length(conversations) == 1
 
       # Verify user associations
-      assert length(conversation.explicit_users) == 2
-      user_ids = Enum.map(conversation.explicit_users, & &1.id)
+      assert length(conversation.members) == 2
+      user_ids = Enum.map(conversation.members, & &1.id)
       assert user1.id in user_ids
       assert user2.id in user_ids
     end

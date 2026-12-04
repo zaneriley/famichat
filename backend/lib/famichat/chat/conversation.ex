@@ -30,7 +30,7 @@ defmodule Famichat.Chat.Conversation do
           direct_key: String.t() | nil,
           metadata: map(),
           messages: [Famichat.Chat.Message.t()] | nil,
-          explicit_users: [Famichat.Accounts.User.t()] | nil,
+          members: [Famichat.Accounts.User.t()] | nil,
           security_epoch: pos_integer() | nil,
           inserted_at: DateTime.t(),
           updated_at: DateTime.t()
@@ -72,7 +72,7 @@ defmodule Famichat.Chat.Conversation do
 
     has_many :messages, Famichat.Chat.Message, foreign_key: :conversation_id
 
-    many_to_many :explicit_users, Famichat.Accounts.User,
+    many_to_many :members, Famichat.Accounts.User,
       join_through: Famichat.Chat.ConversationMember
 
     timestamps(type: :utc_datetime_usec)

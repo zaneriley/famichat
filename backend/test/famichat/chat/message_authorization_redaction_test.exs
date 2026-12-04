@@ -1,8 +1,7 @@
 defmodule Famichat.Chat.MessageAuthorizationRedactionTest do
   use Famichat.DataCase, async: false
 
-  alias Famichat.Chat.ConversationAccess
-  alias Famichat.Chat.ConversationService
+  alias Famichat.Chat.{ConversationService, Membership}
   alias Famichat.ChatFixtures
   alias Famichat.TestSupport.{RedactionHelpers, TelemetryHelpers}
 
@@ -19,16 +18,12 @@ defmodule Famichat.Chat.MessageAuthorizationRedactionTest do
 
     events =
       TelemetryHelpers.capture([@event], fn ->
-        assert {:error, :not_participant} =
-                 ConversationAccess.authorize(
-                   conversation,
-                   outsider.id,
-                   :send_message
-                 )
+        assert {:error, :not_member} =
+                 Membership.authorize(conversation, outsider.id)
       end)
 
     assert [%{metadata: metadata}] = events
-    assert metadata[:reason] == :not_participant
+    assert metadata[:reason] == :not_member
     assert metadata[:user_id] == outsider.id
     RedactionHelpers.pii_free!(metadata)
   end

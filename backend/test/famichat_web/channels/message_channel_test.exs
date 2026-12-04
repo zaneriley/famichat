@@ -394,7 +394,7 @@ defmodule FamichatWeb.MessageChannelTest do
                      @telemetry_timeout
 
       assert metadata.status == :error
-      assert metadata.error_reason == :unauthorized
+      assert metadata.error_reason == :not_found
     end
 
     test "returns indistinguishable not_found for inaccessible existing, missing, wrong-type, and malformed topics",
@@ -484,7 +484,7 @@ defmodule FamichatWeb.MessageChannelTest do
                      @telemetry_timeout
 
       assert metadata.status == :error
-      assert metadata.error_reason == :invalid_conversation_id
+      assert metadata.error_reason == :not_found
     end
 
     # New tests for encryption-aware telemetry
@@ -1226,7 +1226,7 @@ defmodule FamichatWeb.MessageChannelTest do
                      @telemetry_timeout
 
       assert metadata.status == :error
-      assert metadata.error_reason == :unauthorized
+      assert metadata.error_reason == :not_found
       assert metadata.conversation_type == "direct"
       assert metadata.conversation_id == other_direct_conversation.id
     end

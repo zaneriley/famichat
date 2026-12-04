@@ -10,9 +10,8 @@ defmodule FamichatWeb.MessageTestController do
   """
   use FamichatWeb, :controller
 
-  alias Famichat.Chat.{Conversation, ConversationAccess, Message, Self}
+  alias Famichat.Chat.{Conversation, Membership, Message, Self}
   alias FamichatWeb.MessagingDispatch
-  alias Famichat.Chat
 
   @type_map %{
     "self" => :self,
@@ -336,10 +335,7 @@ defmodule FamichatWeb.MessageTestController do
          },
          user_id
        ) do
-    with %Conversation{} = conversation <-
-           Chat.get_conversation(conversation_id),
-         :ok <-
-           ConversationAccess.authorize(conversation.id, user_id, :send_message),
+    with {:ok, conversation} <- Membership.fetch(conversation_id, user_id),
          :ok <- ensure_type_matches(conversation, conversation_type) do
       {:ok, conversation}
     else
@@ -407,8 +403,7 @@ defmodule FamichatWeb.MessageTestController do
   end
 
   defp map_send_error({:ok, payload}), do: {:ok, payload}
-  defp map_send_error({:error, :not_participant}), do: {:error, :not_found}
-  defp map_send_error({:error, :wrong_family}), do: {:error, :not_found}
+  defp map_send_error({:error, :not_member}), do: {:error, :not_found}
 
   defp map_send_error({:error, :conversation_not_found}),
     do: {:error, :not_found}
