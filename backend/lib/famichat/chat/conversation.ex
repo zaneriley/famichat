@@ -18,11 +18,9 @@ defmodule Famichat.Chat.Conversation do
   Uses different changesets depending on the operation:
     - `create_changeset/2` - For initial creation, enforces type requirements
     - `update_changeset/2` - For updates, prevents type modification
-    - `validate_user_count/1` - Optional validation for participant count
   """
   use Ecto.Schema
   import Ecto.Changeset
-  require Logger
 
   @type t :: %__MODULE__{
           id: Ecto.UUID.t(),
@@ -33,7 +31,6 @@ defmodule Famichat.Chat.Conversation do
           metadata: map(),
           messages: [Famichat.Chat.Message.t()] | nil,
           explicit_users: [Famichat.Accounts.User.t()] | nil,
-          hidden_by_users: [Ecto.UUID.t()],
           security_epoch: pos_integer() | nil,
           inserted_at: DateTime.t(),
           updated_at: DateTime.t()
@@ -55,9 +52,6 @@ defmodule Famichat.Chat.Conversation do
 
     # For future metadata (e.g., group chat name, etc.)
     field :metadata, :map, default: %{}
-
-    # For tracking users who have hidden the conversation (soft delete)
-    field :hidden_by_users, {:array, :binary_id}, default: []
 
     # The epoch the next commit must name. Null: the conversation has no MLS
     # group yet and is a plain text conversation. Read only: the database
@@ -107,8 +101,7 @@ defmodule Famichat.Chat.Conversation do
       :family_id,
       :conversation_type,
       :metadata,
-      :direct_key,
-      :hidden_by_users
+      :direct_key
     ])
     |> validate_required([:family_id, :conversation_type])
     |> validate_direct_key()
@@ -130,29 +123,7 @@ defmodule Famichat.Chat.Conversation do
   @spec update_changeset(t() | Ecto.Changeset.t(), any()) :: Ecto.Changeset.t()
   def update_changeset(conversation, attrs) do
     conversation
-    |> cast(attrs, [:metadata, :hidden_by_users])
-    |> validate_metadata()
-  end
-
-  @doc false
-  @spec changeset(t() | Ecto.Changeset.t(), any()) :: Ecto.Changeset.t()
-  def changeset(conversation, attrs) do
-    # For backwards compatibility
-    Logger.warning(
-      "Using deprecated generic changeset. Use create_changeset/2 or update_changeset/2 instead"
-    )
-
-    conversation
-    |> cast(attrs, [
-      :family_id,
-      :conversation_type,
-      :metadata,
-      :direct_key,
-      :hidden_by_users
-    ])
-    |> validate_required([:family_id])
-    |> validate_conversation_type()
-    |> validate_direct_key()
+    |> cast(attrs, [:metadata])
     |> validate_metadata()
   end
 
@@ -190,10 +161,6 @@ defmodule Famichat.Chat.Conversation do
     end
   end
 
-  defp validate_conversation_type(changeset) do
-    changeset
-  end
-
   defp validate_group_metadata(changeset) do
     metadata = get_field(changeset, :metadata)
 
@@ -203,90 +170,6 @@ defmodule Famichat.Chat.Conversation do
       add_error(changeset, :metadata, "group conversations require a name")
     end
   end
-
-  @doc """
-  Validates that a conversation has the appropriate number of users for its type.
-  This is an optional validation that can be used when needed, rather than during
-  initial creation where users might be added in a separate step.
-
-  It checks:
-  - Direct conversations should have exactly 2 users
-  - Self conversations should have exactly 1 user
-  - Group conversations should have at least 1 user
-  - Letter conversations follow direct conversation rules (2 users)
-
-  Returns a changeset with appropriate error messages if validations fail.
-
-  ## Examples
-
-      iex> validate_user_count(changeset)
-      %Ecto.Changeset{...}
-  """
-  def validate_user_count(changeset) do
-    conversation_type = get_field(changeset, :conversation_type)
-    users = get_field(changeset, :explicit_users) || []
-    user_count = length(users)
-
-    changeset
-    |> validate_conversation_type_presence(conversation_type)
-    |> validate_user_count_by_type(conversation_type, user_count)
-  end
-
-  defp validate_conversation_type_presence(changeset, nil),
-    do:
-      add_error(
-        changeset,
-        :conversation_type,
-        "must be set for user count validation"
-      )
-
-  defp validate_conversation_type_presence(changeset, _), do: changeset
-
-  defp validate_user_count_by_type(changeset, _, 0), do: changeset
-
-  defp validate_user_count_by_type(changeset, :direct, 2), do: changeset
-
-  defp validate_user_count_by_type(changeset, :direct, _),
-    do:
-      add_error(
-        changeset,
-        :explicit_users,
-        "direct conversations require exactly 2 users"
-      )
-
-  defp validate_user_count_by_type(changeset, :self, 1), do: changeset
-
-  defp validate_user_count_by_type(changeset, :self, _),
-    do:
-      add_error(
-        changeset,
-        :explicit_users,
-        "self conversations require exactly 1 user"
-      )
-
-  defp validate_user_count_by_type(changeset, :group, n) when n >= 3,
-    do: changeset
-
-  defp validate_user_count_by_type(changeset, :group, _),
-    do:
-      add_error(
-        changeset,
-        :explicit_users,
-        "group conversations require at least 3 users"
-      )
-
-  defp validate_user_count_by_type(changeset, :family, n) when n >= 1,
-    do: changeset
-
-  defp validate_user_count_by_type(changeset, :family, _),
-    do:
-      add_error(
-        changeset,
-        :explicit_users,
-        "family conversations require at least 1 user"
-      )
-
-  defp validate_user_count_by_type(changeset, _, _), do: changeset
 
   @doc """
   Computes a unique key for direct conversations based on the sorted user IDs,

@@ -1,5 +1,4 @@
 test/famichat/auth/passkeys_webauthn_crypto_test.exs|the variable "original_sig" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator|1
-test/famichat/chat/conversation_service_test.exs|unused require Logger|1
 test/famichat/chat/message_service_test.exs|variable "first_page_ids" is unused (if the variable is not meant to be used, prefix it with an underscore)|1
 test/famichat/chat/message_service_test.exs|variable "m1" is unused (if the variable is not meant to be used, prefix it with an underscore)|1
 test/famichat/chat/message_service_test.exs|variable "m2" is unused (if the variable is not meant to be used, prefix it with an underscore)|1

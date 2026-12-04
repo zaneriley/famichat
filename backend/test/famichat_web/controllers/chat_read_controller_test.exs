@@ -2,7 +2,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
   use FamichatWeb.ConnCase, async: false
 
   alias Famichat.Auth.Sessions
-  alias Famichat.Chat.{ConversationVisibilityService, MessageService}
+  alias Famichat.Chat.MessageService
   alias Famichat.ChatFixtures
 
   setup %{conn: conn} do
@@ -37,24 +37,12 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
         content: long_body
       })
 
-    hidden_conversation =
-      ChatFixtures.conversation_fixture(%{
-        family_id: family.id,
-        conversation_type: :self,
-        user1: user
-      })
-
     partner_self_conversation =
       ChatFixtures.conversation_fixture(%{
         family_id: family.id,
         conversation_type: :self,
         user1: partner
       })
-
-    ConversationVisibilityService.hide_conversation(
-      hidden_conversation.id,
-      user.id
-    )
 
     {:ok, session} =
       Sessions.start_session(
@@ -80,7 +68,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
   end
 
   @tag req: "CNV-05"
-  test "lists visible conversations without PII", %{
+  test "lists my conversations without PII", %{
     authed_conn: authed_conn,
     conversation: conversation,
     partner: partner,

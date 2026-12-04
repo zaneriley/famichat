@@ -26,7 +26,6 @@ defmodule Famichat.Chat.ConversationService do
   ## Example Usage
 
       {:ok, conv} = ConversationService.create_direct_conversation(user1_id, user2_id)
-      {:ok, conversations} = ConversationService.list_user_conversations(user_id)
   """
 
   alias Famichat.{
@@ -42,45 +41,6 @@ defmodule Famichat.Chat.ConversationService do
 
   import Ecto.Query
   require Logger
-
-  defmodule ConversationState do
-    # Internal implementation detail
-    @moduledoc false
-    @enforce_keys [:user1_id, :user2_id]
-
-    @typedoc """
-    Internal state container for conversation creation pipeline.
-
-    ## Fields
-
-    - user1_id: Initiating user ID
-    - user2_id: Receiving user ID
-    - users: Loaded User structs
-    - family_valid?: Family consistency check
-    - existing_conversation: Pre-existing conversation if found
-    - error: Failure reason
-    - meta: Process metadata for instrumentation
-    """
-    @type t :: %__MODULE__{
-            user1_id: String.t(),
-            user2_id: String.t(),
-            users: [Famichat.Accounts.User.t()] | nil,
-            family_valid?: boolean() | nil,
-            existing_conversation: Famichat.Chat.Conversation.t() | nil,
-            error: atom() | nil,
-            meta: map() | nil
-          }
-
-    defstruct [
-      :user1_id,
-      :user2_id,
-      :users,
-      :family_valid?,
-      :existing_conversation,
-      :error,
-      :meta
-    ]
-  end
 
   @doc """
   Creates a validated conversation between two users with conflict prevention.
@@ -180,7 +140,7 @@ defmodule Famichat.Chat.ConversationService do
           ensure_direct_participants(repo, conversation, [user1.id, user2.id])
         end)
         |> Ecto.Multi.run(:summary, fn repo, changes ->
-          ensure_direct_summary(repo, changes, [user1_id, user2_id])
+          ensure_direct_summary(repo, changes)
         end)
         |> Ecto.Multi.run(:preload, fn repo, %{participants: conversation} ->
           {:ok, repo.preload(conversation, :explicit_users)}
@@ -199,49 +159,6 @@ defmodule Famichat.Chat.ConversationService do
   end
 
   @doc """
-  Retrieves paginated direct conversations for a user with preloaded participants.
-
-  ## Parameters
-
-    - user_id: Binary ID of the user
-
-  ## Returns
-
-    - `{:ok, [Conversation.t()]}` - List of conversations
-    - `{:error, :invalid_user_id}` - For non-UUID input
-
-  ## Features
-
-    - Centralized membership handling (implicit + explicit)
-    - Distinct results to prevent duplicates
-    - Ordered by recent activity
-
-  ## Example
-
-      {:ok, conversations} = list_user_conversations("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")
-  """
-  @spec list_user_conversations(String.t()) ::
-          {:ok, [Conversation.t()]} | {:error, atom()}
-  def list_user_conversations(user_id) when is_binary(user_id) do
-    :telemetry.span(
-      [
-        :famichat,
-        :conversation_service,
-        :list_user_conversations
-      ],
-      %{},
-      fn ->
-        conversations = get_conversations(user_id)
-        measurements = %{count: length(conversations)}
-        # Wrap the list in a status tuple.
-        {{:ok, conversations}, measurements}
-      end
-    )
-  end
-
-  def list_user_conversations(_), do: {:error, :invalid_user_id}
-
-  @doc """
   Returns the users who are members of the given conversation, whether their
   membership is implicit (family) or explicit (participant record).
   """
@@ -249,17 +166,6 @@ defmodule Famichat.Chat.ConversationService do
   def list_members(%Conversation{} = conversation) do
     conversation
     |> ConversationQueries.members()
-    |> Repo.all()
-  end
-
-  @doc """
-  Returns the user IDs that should receive updates for a conversation.
-  """
-  @spec get_recipient_ids(Conversation.t()) :: [Ecto.UUID.t()]
-  def get_recipient_ids(%Conversation{} = conversation) do
-    conversation
-    |> ConversationQueries.members()
-    |> select([u], u.id)
     |> Repo.all()
   end
 
@@ -296,16 +202,6 @@ defmodule Famichat.Chat.ConversationService do
         where: m.user_id == ^user_id and m.family_id == ^family_id
     )
   end
-
-  defp get_conversations(user_id) do
-    ConversationQueries.for_user(user_id)
-    |> order_by([c], desc: c.updated_at)
-    |> Repo.all()
-    |> Repo.preload(:explicit_users)
-  end
-
-  defp result_status({:ok, _}), do: "success"
-  defp result_status({:error, _}), do: "error"
 
   @doc """
   Creates a new group conversation within a family.
@@ -361,8 +257,6 @@ defmodule Famichat.Chat.ConversationService do
         |> Ecto.Multi.run(:summary, fn repo, %{conversation: conversation} ->
           repo.insert(%ConversationSummary{
             conversation_id: conversation.id,
-            conversation_type: Atom.to_string(conversation.conversation_type),
-            member_count: 1,
             latest_message_seq: 0,
             last_message_at: nil
           })
@@ -394,118 +288,6 @@ defmodule Famichat.Chat.ConversationService do
         # This will handle {:error, :user_not_found} or {:error, :family_mismatch}
         error_reason
     end
-  end
-
-  @doc """
-  Assigns the admin role to a user in a group conversation.
-
-  Only existing admins can assign admin roles to others.
-
-  ## Parameters
-    - conversation_id: The ID of the group conversation
-    - target_user_id: The user to be assigned as admin
-    - granted_by_id: The user who is granting the admin role (must be an admin)
-
-  ## Returns
-    - {:ok, GroupConversationPrivileges.t()} - The newly created privilege
-    - {:error, :not_admin} - If the granting user is not an admin
-    - {:error, :not_group_conversation} - If the conversation is not a group
-    - {:error, changeset} - If the operation failed due to validation errors
-  """
-  @spec assign_admin(binary(), binary(), binary()) ::
-          {:ok, any()} | {:error, any()}
-  def assign_admin(conversation_id, target_user_id, granted_by_id) do
-    metadata = %{
-      conversation_id: conversation_id,
-      target_user_id: target_user_id,
-      granted_by_id: granted_by_id
-    }
-
-    :telemetry.span(
-      [:famichat, :conversation_service, :assign_admin],
-      metadata,
-      fn ->
-        result =
-          with_group_privileges_lock(conversation_id, fn ->
-            locked_assign_admin(conversation_id, target_user_id, granted_by_id)
-          end)
-
-        {result, Map.put(metadata, :result, result_status(result))}
-      end
-    )
-  end
-
-  # Helper function to insert admin privilege
-  defp insert_admin_privilege(conversation_id, target_user_id, granted_by_id) do
-    case Repo.get_by(Famichat.Chat.GroupConversationPrivileges,
-           conversation_id: conversation_id,
-           user_id: target_user_id
-         ) do
-      nil ->
-        attrs = %{
-          conversation_id: conversation_id,
-          user_id: target_user_id,
-          role: :admin,
-          granted_by_id: granted_by_id
-        }
-
-        changeset =
-          Famichat.Chat.GroupConversationPrivileges.changeset(
-            %Famichat.Chat.GroupConversationPrivileges{},
-            attrs
-          )
-
-        Repo.insert(changeset)
-
-      %Famichat.Chat.GroupConversationPrivileges{} = privilege ->
-        privilege
-        |> Ecto.Changeset.change(
-          role: :admin,
-          granted_by_id: granted_by_id,
-          granted_at: DateTime.utc_now(:second)
-        )
-        |> Repo.update()
-    end
-  end
-
-  @doc """
-  Assigns the member role to a user in a group conversation.
-
-  Only admins can change roles, and the operation prevents removing the last admin.
-
-  ## Parameters
-    - conversation_id: The ID of the group conversation
-    - target_user_id: The user to be assigned as member
-    - granted_by_id: The user who is granting the member role (must be an admin)
-
-  ## Returns
-    - {:ok, GroupConversationPrivileges.t()} - The updated privilege
-    - {:error, :not_admin} - If the granting user is not an admin
-    - {:error, :last_admin} - If trying to demote the last admin
-    - {:error, :not_group_conversation} - If the conversation is not a group
-    - {:error, changeset} - If the operation failed due to validation errors
-  """
-  @spec assign_member(binary(), binary(), binary()) ::
-          {:ok, any()} | {:error, any()}
-  def assign_member(conversation_id, target_user_id, granted_by_id) do
-    metadata = %{
-      conversation_id: conversation_id,
-      target_user_id: target_user_id,
-      granted_by_id: granted_by_id
-    }
-
-    :telemetry.span(
-      [:famichat, :conversation_service, :assign_member],
-      metadata,
-      fn ->
-        result =
-          with_group_privileges_lock(conversation_id, fn ->
-            locked_assign_member(conversation_id, target_user_id, granted_by_id)
-          end)
-
-        {result, Map.put(metadata, :result, result_status(result))}
-      end
-    )
   end
 
   # Private helper functions
@@ -553,311 +335,17 @@ defmodule Famichat.Chat.ConversationService do
     end
   end
 
-  defp ensure_direct_summary(repo, %{existing: nil, create: conversation}, ids) do
+  defp ensure_direct_summary(repo, %{existing: nil, create: conversation}) do
     repo.insert(%ConversationSummary{
       conversation_id: conversation.id,
-      conversation_type: Atom.to_string(conversation.conversation_type),
-      member_count: ids |> Enum.uniq() |> length(),
       latest_message_seq: 0,
       last_message_at: nil
     })
   end
 
   # Conversation already existed, summary should already exist too.
-  defp ensure_direct_summary(_repo, _changes, _ids), do: {:ok, :skipped}
+  defp ensure_direct_summary(_repo, _changes), do: {:ok, :skipped}
 
   defp transaction_error_atom(reason) when is_atom(reason), do: reason
   defp transaction_error_atom(_reason), do: :transaction_failed
-
-  defp locked_assign_admin(conversation_id, target_user_id, granted_by_id) do
-    with {:ok, conversation} <- fetch_group_conversation(conversation_id),
-         :ok <- ensure_target_user_assignable(conversation, target_user_id),
-         {:ok, true} <- admin_in_conversation?(conversation_id, granted_by_id) do
-      insert_admin_privilege(conversation_id, target_user_id, granted_by_id)
-    else
-      {:ok, false} -> {:error, :not_admin}
-      error -> error
-    end
-  end
-
-  defp locked_assign_member(conversation_id, target_user_id, granted_by_id) do
-    with {:ok, conversation} <- fetch_group_conversation(conversation_id),
-         :ok <- ensure_target_user_assignable(conversation, target_user_id),
-         {:ok, true} <- admin_in_conversation?(conversation_id, granted_by_id) do
-      update_or_insert_member(conversation, target_user_id, granted_by_id)
-    else
-      {:ok, false} -> {:error, :not_admin}
-      error -> error
-    end
-  end
-
-  defp fetch_group_conversation(conversation_id) do
-    case Repo.get(Conversation, conversation_id) do
-      nil ->
-        {:error, :conversation_not_found}
-
-      %Conversation{conversation_type: :group} = conversation ->
-        {:ok, conversation}
-
-      _ ->
-        {:error, :not_group_conversation}
-    end
-  end
-
-  defp with_group_privileges_lock(conversation_id, fun) do
-    lock_query =
-      from g in GroupConversationPrivileges,
-        where: g.conversation_id == ^conversation_id,
-        select: g.id,
-        lock: "FOR UPDATE"
-
-    case Repo.transaction(fn ->
-           Repo.all(lock_query)
-           fun.()
-         end) do
-      {:ok, result} -> result
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  defp ensure_target_user_assignable(
-         %Conversation{} = conversation,
-         target_user_id
-       ) do
-    with {:ok, _user} <- get_user(target_user_id),
-         true <-
-           member_of_family?(target_user_id, conversation.family_id) ||
-             {:error, :family_mismatch},
-         true <-
-           explicit_participant?(conversation.id, target_user_id) ||
-             {:error, :not_participant} do
-      :ok
-    end
-  end
-
-  defp explicit_participant?(conversation_id, user_id) do
-    Repo.exists?(
-      from p in ConversationParticipant,
-        where: p.conversation_id == ^conversation_id and p.user_id == ^user_id
-    )
-  end
-
-  defp update_or_insert_member(conversation, target_user_id, granted_by_id) do
-    privilege =
-      Repo.get_by(Famichat.Chat.GroupConversationPrivileges,
-        conversation_id: conversation.id,
-        user_id: target_user_id
-      )
-
-    cond do
-      privilege && privilege.role == :admin ->
-        demote_admin_if_possible(privilege, conversation.id)
-
-      privilege ->
-        {:ok, privilege}
-
-      true ->
-        insert_member_privilege(conversation.id, target_user_id, granted_by_id)
-    end
-  end
-
-  defp demote_admin_if_possible(privilege, conversation_id) do
-    admin_count =
-      Repo.aggregate(
-        from(g in Famichat.Chat.GroupConversationPrivileges,
-          where: g.conversation_id == ^conversation_id and g.role == :admin
-        ),
-        :count,
-        :id
-      )
-
-    if admin_count <= 1 do
-      {:error, :last_admin}
-    else
-      privilege
-      |> Ecto.Changeset.change(role: :member)
-      |> Repo.update()
-    end
-  end
-
-  defp insert_member_privilege(conversation_id, target_user_id, granted_by_id) do
-    attrs = %{
-      conversation_id: conversation_id,
-      user_id: target_user_id,
-      role: :member,
-      granted_by_id: granted_by_id
-    }
-
-    %Famichat.Chat.GroupConversationPrivileges{}
-    |> Famichat.Chat.GroupConversationPrivileges.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  @doc """
-  Checks if a user is an admin in a group conversation.
-
-  ## Parameters
-    - conversation_id: The ID of the group conversation
-    - user_id: The user to check for admin privileges
-
-  ## Returns
-    - {:ok, true} - If the user is an admin
-    - {:ok, false} - If the user is not an admin
-    - {:error, :conversation_not_found} - If the conversation doesn't exist
-  """
-  @spec admin?(binary(), binary()) :: {:ok, boolean()} | {:error, any()}
-  def admin?(conversation_id, user_id) do
-    metadata = %{conversation_id: conversation_id, user_id: user_id}
-
-    :telemetry.span(
-      [:famichat, :conversation_service, :admin?],
-      metadata,
-      fn ->
-        result = admin_in_conversation?(conversation_id, user_id)
-        {result, Map.put(metadata, :result, result_status(result))}
-      end
-    )
-  end
-
-  # Checks if a user has admin privileges in a conversation
-  defp admin_in_conversation?(conversation_id, user_id) do
-    with {:ok, _conversation} <- conversation_exists?(conversation_id) do
-      privilege = user_conversation_privilege(conversation_id, user_id)
-      admin_from_privilege?(privilege)
-    end
-  end
-
-  # Validates that a conversation exists
-  defp conversation_exists?(conversation_id) do
-    case Repo.get(Conversation, conversation_id) do
-      nil -> {:error, :conversation_not_found}
-      conversation -> {:ok, conversation}
-    end
-  end
-
-  # Retrieves a user's privilege record for a conversation
-  defp user_conversation_privilege(conversation_id, user_id) do
-    Repo.get_by(Famichat.Chat.GroupConversationPrivileges,
-      conversation_id: conversation_id,
-      user_id: user_id
-    )
-  end
-
-  # Determines admin status from a privilege record
-  defp admin_from_privilege?(%Famichat.Chat.GroupConversationPrivileges{
-         role: :admin
-       }),
-       do: {:ok, true}
-
-  defp admin_from_privilege?(_), do: {:ok, false}
-
-  @doc """
-  Removes a privilege from a group conversation. Prevents removal if it is the last admin.
-
-  ## Parameters
-    - conversation_id: The ID of the group conversation
-    - user_id: The user whose privilege will be removed
-    - removed_by_id: The user who is removing the privilege (must be an admin)
-
-  ## Returns
-    - {:ok, GroupConversationPrivileges.t()} - The removed privilege
-    - {:error, :not_admin} - If the removing user is not an admin
-    - {:error, :last_admin} - If trying to remove the last admin
-    - {:error, :not_found} - If the privilege doesn't exist
-  """
-  @spec remove_privilege(binary(), binary(), binary() | nil) ::
-          {:ok, any()} | {:error, any()}
-  def remove_privilege(conversation_id, user_id, removed_by_id \\ nil) do
-    metadata = %{
-      conversation_id: conversation_id,
-      user_id: user_id,
-      removed_by_id: removed_by_id
-    }
-
-    :telemetry.span(
-      [:famichat, :conversation_service, :remove_privilege],
-      metadata,
-      fn ->
-        result =
-          with_group_privileges_lock(conversation_id, fn ->
-            privilege =
-              Repo.get_by(Famichat.Chat.GroupConversationPrivileges,
-                conversation_id: conversation_id,
-                user_id: user_id
-              )
-
-            process_privilege_removal(
-              privilege,
-              conversation_id,
-              user_id,
-              removed_by_id
-            )
-          end)
-
-        {result, Map.put(metadata, :result, result_status(result))}
-      end
-    )
-  end
-
-  # Helper functions for privilege removal logic
-
-  # Handle case when privilege doesn't exist
-  defp process_privilege_removal(
-         nil,
-         _conversation_id,
-         _user_id,
-         _removed_by_id
-       ),
-       do: {:error, :not_found}
-
-  # Handle case when user is being removed by someone else (not themselves)
-  defp process_privilege_removal(
-         privilege,
-         conversation_id,
-         user_id,
-         removed_by_id
-       )
-       when not is_nil(removed_by_id) and removed_by_id != user_id do
-    check_admin_privileges(privilege, conversation_id, removed_by_id)
-  end
-
-  # Handle self-removal or system action
-  defp process_privilege_removal(
-         privilege,
-         conversation_id,
-         _user_id,
-         _removed_by_id
-       ) do
-    do_remove_privilege(privilege, conversation_id)
-  end
-
-  # Check if the user removing privileges has admin rights
-  defp check_admin_privileges(privilege, conversation_id, removed_by_id) do
-    case admin_in_conversation?(conversation_id, removed_by_id) do
-      {:ok, true} -> do_remove_privilege(privilege, conversation_id)
-      {:ok, false} -> {:error, :not_admin}
-      error -> error
-    end
-  end
-
-  defp do_remove_privilege(privilege, conversation_id) do
-    if privilege.role == :admin do
-      admin_count =
-        Repo.aggregate(
-          from(g in Famichat.Chat.GroupConversationPrivileges,
-            where: g.conversation_id == ^conversation_id and g.role == :admin
-          ),
-          :count,
-          :id
-        )
-
-      if admin_count <= 1 do
-        {:error, :last_admin}
-      else
-        Repo.delete(privilege)
-      end
-    else
-      Repo.delete(privilege)
-    end
-  end
 end

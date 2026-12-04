@@ -7,7 +7,6 @@ defmodule FamichatWeb.API.ChatReadController do
     Conversation,
     ConversationAccess,
     ConversationService,
-    ConversationVisibilityService,
     MessageService
   }
 
@@ -16,9 +15,7 @@ defmodule FamichatWeb.API.ChatReadController do
         _params
       ) do
     conversations =
-      ConversationVisibilityService.list_visible_conversations(user_id,
-        preload: [:explicit_users]
-      )
+      Chat.list_conversations(user_id, preload: [:explicit_users])
 
     conversation_ids = Enum.map(conversations, & &1.id)
 

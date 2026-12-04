@@ -92,7 +92,6 @@ lib/famichat/chat.ex|Readability.StrictModuleLayout|Famichat.Chat|Famichat.Chat|
 lib/famichat/chat.ex|Readability.StrictModuleLayout|Famichat.Chat|Famichat.Chat|2
 lib/famichat/chat.ex|Refactor.ABCSize|Famichat.Chat.create_user|create_user|1
 lib/famichat/chat/conversation.ex|Readability.Specs|Famichat.Chat.Conversation.compute_direct_key|compute_direct_key|1
-lib/famichat/chat/conversation.ex|Readability.Specs|Famichat.Chat.Conversation.validate_user_count|validate_user_count|1
 lib/famichat/chat/conversation_access.ex|Readability.AliasOrder|Famichat.Chat.ConversationAccess|Famichat.Repo|1
 lib/famichat/chat/conversation_log.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationLog.device_ids_of|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.ConversationLog.checked_insert|checked_insert|1
@@ -107,17 +106,10 @@ lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Cha
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.member_of_family?|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.shared_family_id|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.shared_family_id|Famichat.Accounts.HouseholdMembership|2
-lib/famichat/chat/conversation_service.ex|Design.AliasUsage|Famichat.Chat.ConversationService.insert_admin_privilege|Famichat.Chat.GroupConversationPrivileges|1
-lib/famichat/chat/conversation_service.ex|Design.AliasUsage|Famichat.Chat.ConversationService.insert_member_privilege|Famichat.Chat.GroupConversationPrivileges|1
 lib/famichat/chat/conversation_service.ex|Readability.AliasOrder|Famichat.Chat.ConversationService|Repo|1
 lib/famichat/chat/conversation_service.ex|Readability.StrictModuleLayout|Famichat.Chat.ConversationService|Famichat.Chat.ConversationService|1
 lib/famichat/chat/conversation_service.ex|Refactor.ABCSize|Famichat.Chat.ConversationService.create_group_conversation|create_group_conversation|1
 lib/famichat/chat/conversation_service.ex|Refactor.ABCSize|Famichat.Chat.ConversationService.do_create_direct_conversation|do_create_direct_conversation|1
-lib/famichat/chat/conversation_service.ex|Refactor.NegatedIsNil|Famichat.Chat.ConversationService.process_privilege_removal|not|1
-lib/famichat/chat/conversation_visibility_service.ex|Readability.AliasOrder|Famichat.Chat.ConversationVisibilityService|Famichat.Repo|1
-lib/famichat/chat/conversation_visibility_service.ex|Readability.Specs|Famichat.Chat.ConversationVisibilityService.hide_conversation|hide_conversation|1
-lib/famichat/chat/conversation_visibility_service.ex|Readability.Specs|Famichat.Chat.ConversationVisibilityService.list_visible_conversations|list_visible_conversations|1
-lib/famichat/chat/conversation_visibility_service.ex|Readability.Specs|Famichat.Chat.ConversationVisibilityService.unhide_conversation|unhide_conversation|1
 lib/famichat/chat/family.ex|Readability.Specs|Famichat.Chat.Family.changeset|changeset|1
 lib/famichat/chat/group_conversation_privileges.ex|Readability.AliasOrder|Famichat.Chat.GroupConversationPrivileges|Famichat.Chat.Conversation|1
 lib/famichat/chat/group_conversation_privileges.ex|Readability.Specs|Famichat.Chat.GroupConversationPrivileges.changeset|changeset|1
@@ -230,7 +222,6 @@ test/famichat/chat/conversation_security_revocation_store_test.exs|Readability.S
 test/famichat/chat/conversation_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationServiceTest|Famichat.Chat.ConversationServiceTest|1
 test/famichat/chat/conversation_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationTest|Famichat.Chat.ConversationTest|1
 test/famichat/chat/conversation_test.exs|Readability.UnnecessaryAliasExpansion|Famichat.Chat.ConversationTest|Conversation|1
-test/famichat/chat/conversation_visibility_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationVisibilityServiceTest|Famichat.Chat.ConversationVisibilityServiceTest|1
 test/famichat/chat/group_conversation_privileges_test.exs|Readability.StrictModuleLayout|Famichat.Chat.GroupConversationPrivilegesTest|Famichat.Chat.GroupConversationPrivilegesTest|1
 test/famichat/chat/message_service_test.exs|Readability.AliasOrder|Famichat.Chat.MessageServiceTest|MessageService|1
 test/famichat/chat/message_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.MessageServiceTest|Famichat.Chat.MessageServiceTest|1

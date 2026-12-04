@@ -26,9 +26,7 @@ defmodule FamichatWeb.ReferenceModelTest do
 
   defp operation do
     one_of([
-      tuple(
-        {constant(:start), integer(@people), integer(@people), boolean()}
-      ),
+      tuple({constant(:start), integer(@people), integer(@people), boolean()}),
       tuple(
         {constant(:send), integer(@people), integer(@people), integer(@cids)}
       ),

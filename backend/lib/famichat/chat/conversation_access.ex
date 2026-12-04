@@ -72,20 +72,6 @@ defmodule Famichat.Chat.ConversationAccess do
     end
   end
 
-  @doc """
-  Returns whether the given user participates in the conversation.
-  """
-  @spec member?(Ecto.UUID.t(), Ecto.UUID.t()) :: boolean()
-  def member?(conversation_id, user_id) do
-    case Repo.get(Conversation, conversation_id) do
-      %Conversation{} = conversation ->
-        membership_exists?(conversation, user_id)
-
-      nil ->
-        false
-    end
-  end
-
   defp do_authorize(%Conversation{} = conversation, user_id, :send_message) do
     if membership_exists?(conversation, user_id) do
       :ok

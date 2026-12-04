@@ -88,7 +88,7 @@ defmodule Famichat.ChatTest do
     end
   end
 
-  describe "conversation visibility" do
+  describe "list_conversations" do
     alias Famichat.Chat.Conversation
 
     setup do
@@ -137,69 +137,25 @@ defmodule Famichat.ChatTest do
       }
     end
 
-    test "hide_conversation/2 adds user to hidden_by_users", %{
-      conv1: conv,
-      user1: user
-    } do
-      assert {:ok, updated_conv} = Chat.hide_conversation(conv.id, user.id)
-      assert user.id in updated_conv.hidden_by_users
-    end
-
-    test "hide_conversation/2 returns error for non-existent conversation", %{
-      user1: user
-    } do
-      assert {:error, :not_found} =
-               Chat.hide_conversation(Ecto.UUID.generate(), user.id)
-    end
-
-    test "hide_conversation/2 is idempotent", %{conv1: conv, user1: user} do
-      assert {:ok, conv1} = Chat.hide_conversation(conv.id, user.id)
-      assert {:ok, conv2} = Chat.hide_conversation(conv.id, user.id)
-      assert conv1.hidden_by_users == conv2.hidden_by_users
-    end
-
-    test "unhide_conversation/2 removes user from hidden_by_users", %{
-      conv1: conv,
-      user1: user
-    } do
-      {:ok, hidden_conv} = Chat.hide_conversation(conv.id, user.id)
-      assert user.id in hidden_conv.hidden_by_users
-
-      {:ok, updated_conv} = Chat.unhide_conversation(conv.id, user.id)
-      refute user.id in updated_conv.hidden_by_users
-    end
-
-    @tag known_failure:
-           "B7: conversation visibility query needs community_id audit (2026-03-21)"
-    test "list_visible_conversations/1 excludes hidden conversations", %{
+    # The direct and group fixtures make their own members; user1 belongs
+    # only to the family conversation.
+    test "list_conversations/1 lists only the conversations I am in", %{
       user1: user,
       conv1: conv1,
       conv2: conv2,
       conv3: conv3
     } do
-      # Initially all our test conversations should be visible
-      conversations = Chat.list_visible_conversations(user.id)
-      assert Enum.find(conversations, &(&1.id == conv1.id))
-      assert Enum.find(conversations, &(&1.id == conv2.id))
-      assert Enum.find(conversations, &(&1.id == conv3.id))
-
-      # Hide one conversation
-      {:ok, _} = Chat.hide_conversation(conv1.id, user.id)
-
-      # Now conv1 should not be visible, but conv2 and conv3 should be
-      conversations = Chat.list_visible_conversations(user.id)
-      refute Enum.find(conversations, &(&1.id == conv1.id))
-      assert Enum.find(conversations, &(&1.id == conv2.id))
-      assert Enum.find(conversations, &(&1.id == conv3.id))
+      ids = user.id |> Chat.list_conversations() |> Enum.map(& &1.id)
+      assert conv3.id in ids
+      refute conv1.id in ids
+      refute conv2.id in ids
     end
 
-    test "list_visible_conversations/2 preloads associations", %{user1: user} do
+    test "list_conversations/2 preloads associations", %{user1: user} do
       conversations =
-        Chat.list_visible_conversations(user.id,
-          preload: [:explicit_participants]
-        )
+        Chat.list_conversations(user.id, preload: [:messages])
 
-      assert hd(conversations).explicit_participants != nil
+      assert is_list(hd(conversations).messages)
     end
   end
 end
