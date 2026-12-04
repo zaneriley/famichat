@@ -100,13 +100,16 @@ jobs:
         working-directory: backend
         run: ./run ci:test
 
-      - name: Check known_failure ceiling
+      - name: Check known_failure count
         working-directory: backend
+        # Tests tagged known_failure are excluded from ci:test. The count must
+        # equal the number in .known_failure_ceiling, so a new one fails and
+        # a fixed one makes you lower the number. Both tag forms count.
         run: |
-          count=$(grep -rc '@tag known_failure:' test/ | awk -F: '{s+=$2} END {print s}')
+          count=$(grep -rhoE '@(module)?tag[[:space:]]+(:known_failure\b|known_failure:)' test/ | wc -l)
           ceiling=$(cat .known_failure_ceiling)
-          echo "known_failure count: $count, ceiling: $ceiling"
-          if [ "$count" -gt "$ceiling" ]; then
-            echo "::error::known_failure count ($count) exceeds ceiling ($ceiling)"
+          echo "known_failure count: $count, file says: $ceiling"
+          if [ "$count" -ne "$ceiling" ]; then
+            echo "::error::known_failure count ($count) is not $ceiling; fix the test or set .known_failure_ceiling to $count"
             exit 1
           fi

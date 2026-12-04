@@ -548,8 +548,8 @@ requirements:
   - id: RET-04
     area: "Retention"
     title: "Keep the least metadata for the shortest time"
-    status: missing
-    now: "IP, browser name, audit log and logs kept forever"
+    status: partial
+    now: "Every column has a retention class and CI checks it (data_retention_test). No job deletes anything yet: IP, browser name, audit log and logs are kept forever"
     api: "Retention jobs; no typing or online rows"
     must_hold: "Every database column has a retention class; CI fails on a column without one. Nothing older than its class."
     who: server
@@ -629,8 +629,8 @@ requirements:
   - id: API-01
     area: "Agent API"
     title: "Every action has a REST route"
-    status: partial
-    now: "Many service functions have no route"
+    status: missing
+    now: "Many service functions have no route, and nothing checks that each requirement's api names a route that exists"
     api: "All routes above"
     must_hold: "Each requirement with an API names a route that exists."
     who: server
@@ -638,8 +638,8 @@ requirements:
   - id: API-02
     area: "Agent API"
     title: "One OpenAPI file, checked in CI"
-    status: missing
-    now: "No file"
+    status: partial
+    now: "docs/api/openapi.json exists and CI checks that it matches the router. Responses have no schemas, and no route serves the file"
     api: "/api/v1/openapi.json"
     must_hold: "Router and file match. Responses match schemas."
     who: server
