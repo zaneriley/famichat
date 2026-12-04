@@ -130,4 +130,17 @@ defmodule FamichatWeb.RemovalTest do
     assert_push "new_msg", %{"message_seq" => 1}
     assert Process.alive?(socket.channel_pid)
   end
+
+  @tag req: ["MEM-07", "MSG-09"]
+  test "an erase notice is pushed only to a member who reads that seq",
+       %{ben: ben, group: group, topic: topic} do
+    listen(ben, topic)
+    @endpoint.broadcast!(topic, "entry_erased", %{"message_seq" => 3})
+    assert_push "entry_erased", %{"message_seq" => 3}
+
+    drop_member(group, ben)
+    @endpoint.broadcast!(topic, "entry_erased", %{"message_seq" => 4})
+    refute_push "entry_erased", _
+    assert_push "removed", _
+  end
 end

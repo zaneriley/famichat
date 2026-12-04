@@ -70,14 +70,15 @@ jobs:
         run: cargo test -p mls_wasm --locked -- --nocapture
 
       # The exhaustive search at the full bound of the verification strategy,
-      # without and with a close of the group (CNV-11). It needs an
-      # optimised build.
+      # without and with a close of the group (CNV-11), and with an unsend
+      # (MSG-09). It needs an optimised build.
       - name: Exhaustive search at the strategy bound
         working-directory: backend/infra
         run: >
           cargo test -p mls_wasm --locked --release --test exhaustive
           -- --ignored --nocapture every_order_of_events_at_the_strategy_bound
           every_order_of_events_with_a_close_at_the_strategy_bound
+          every_order_of_events_with_an_unsend_at_the_strategy_bound
 
   kani:
     name: Kani proofs of the step rules

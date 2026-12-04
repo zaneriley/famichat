@@ -31,7 +31,7 @@ The product must still be pleasant to use. If the UX is bad, families will not u
 
 - The server keeps a log entry (message, commit, attachment blob) only until **every current member device has confirmed delivery**. Then it deletes the entry's bytes.
 - It deletes the entry at the **cap** even if some device never confirmed it. The cap is 30 days (Z, 2026-12-03).
-- The entry's sequence number stays as a small tombstone, so order and gap checks still work. The tombstone holds no content, no size and no sender.
+- The entry's sequence number stays as a small tombstone, so order and gap checks still work. The tombstone holds no content, no size and no sender. It keeps the random client message id that the sending device chose, so that a retry of an erased entry is a repeat and not a new entry (migration 20261212100000).
 - Delivered receipts are therefore required, not optional. The mailbox needs them to know when to delete.
 
 ### 2. A device that misses the cap rejoins

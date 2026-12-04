@@ -17,6 +17,9 @@ defmodule Famichat.Chat.Message do
       `:renamed` or `:closed` with no subject. `sender_id` is the person who
       made it. Only the database writes these rows (migrations
       20261208100000 and 20261209200000).
+    * `:tombstone` - an erased entry (ADR 014): its id, seq and time only.
+      The database makes it from any other kind and never changes it again
+      (migration 20261212100000).
 
   `changeset/2` builds plain rows only. `log_entry_changeset/1` builds
   application and commit rows; `Famichat.Chat.ConversationLog` is its one
@@ -26,7 +29,7 @@ defmodule Famichat.Chat.Message do
   import Ecto.Changeset
   import Famichat.Schema.Validations
 
-  @type kind :: :plain | :application | :commit | :system
+  @type kind :: :plain | :application | :commit | :system | :tombstone
   @type event :: :added | :removed | :left | :renamed | :closed
   # Hard cap for inline text body payloads to prevent oversized echo/broadcast amplification.
   @max_content_bytes 8_192
@@ -68,7 +71,7 @@ defmodule Famichat.Chat.Message do
     # TEMPORARY: `:plain` (and `content` above) is the plain text path. It is
     # removed when the browser client lands (ADR 013, phase 3).
     field :kind, Ecto.Enum,
-      values: [:plain, :application, :commit, :system],
+      values: [:plain, :application, :commit, :system, :tombstone],
       default: :plain
 
     # The MLS message bytes of an application or commit row. Null for plain.

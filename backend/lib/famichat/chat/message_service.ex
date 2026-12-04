@@ -312,6 +312,56 @@ defmodule Famichat.Chat.MessageService do
   end
 
   @doc """
+  Unsends a message for everyone (MSG-09): the server erases its bytes and
+  keeps a tombstone at its seq. Only the sender can, and only a message
+  (`plain` or `application`). A message that is already a tombstone is a
+  no-op, for any member. Gives the tombstone's seq.
+
+  The database checks the same rule (`messages_only_erase`), so no other
+  path can erase another person's message.
+  """
+  @spec unsend(Ecto.UUID.t(), term(), term()) ::
+          {:ok, pos_integer()}
+          | {:error, :not_found | :not_sender | :not_a_message}
+  def unsend(actor_id, conversation_id, message_id) do
+    Membership.acting(actor_id, fn ->
+      with {:ok, conversation} <- Membership.fetch(conversation_id, actor_id),
+           {:ok, message} <- lock_entry(conversation.id, actor_id, message_id),
+           :ok <- may_unsend(message, actor_id) do
+        Repo.query!("SELECT messages_erase($1, $2, $2)", [
+          Ecto.UUID.dump!(conversation.id),
+          message.message_seq
+        ])
+
+        {:ok, message.message_seq}
+      end
+    end)
+  end
+
+  defp lock_entry(conversation_id, actor_id, message_id) do
+    with {:ok, message_id} <- Ecto.UUID.cast(message_id),
+         %Message{} = message <-
+           Repo.one(
+             from m in Membership.messages(conversation_id, actor_id),
+               where: m.id == ^message_id,
+               lock: "FOR UPDATE OF m0"
+           ) do
+      {:ok, message}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp may_unsend(%Message{kind: :tombstone}, _actor_id), do: :ok
+
+  defp may_unsend(%Message{kind: kind, sender_id: sender_id}, actor_id)
+       when kind in [:plain, :application] do
+    if sender_id == actor_id, do: :ok, else: {:error, :not_sender}
+  end
+
+  defp may_unsend(_message, _actor_id), do: {:error, :not_a_message}
+
+  @doc """
   Message creation pipeline:
 
   {:ok, message} = MessageService.send_message(%{
@@ -479,8 +529,9 @@ defmodule Famichat.Chat.MessageService do
             where:
               m.conversation_id ==
                 ^Ecto.Changeset.get_field(changeset, :conversation_id) and
-                m.sender_id == ^Ecto.Changeset.get_field(changeset, :sender_id) and
-                m.client_message_id == ^client_message_id
+                m.client_message_id == ^client_message_id and
+                (m.sender_id == ^Ecto.Changeset.get_field(changeset, :sender_id) or
+                   m.kind == :tombstone)
         )
     end
   end

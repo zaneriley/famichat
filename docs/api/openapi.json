@@ -840,6 +840,35 @@
         ]
       }
     },
+    "/api/v1/conversations/{id}/messages/{message_id}": {
+      "delete": {
+        "summary": "Unsend my message for everyone: the server erases its bytes and keeps a tombstone at its seq",
+        "operationId": "delete_conversations_id_messages_message_id",
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-requirements": [
+          "MSG-09"
+        ]
+      }
+    },
     "/api/v1/me/key_packages": {
       "get": {
         "summary": "Read how many KeyPackages my device has",

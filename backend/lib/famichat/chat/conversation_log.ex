@@ -486,14 +486,17 @@ defmodule Famichat.Chat.ConversationLog do
   defp rejected(%Ecto.Changeset{}, _conversation),
     do: {:error, {:invalid, :entry, :rejected}}
 
-  # The same key as the unique index `messages_client_message_id_index`.
+  # The row this sender stored with `client_message_id`, or its tombstone
+  # once it was erased: a retry of an erased message is a repeat (migration
+  # 20261212100000). The unique index `messages_client_message_id_index` is
+  # on conversation and client message id.
   defp stored(conversation_id, sender_id, client_message_id) do
     Repo.one(
       from m in Message,
         where:
           m.conversation_id == ^conversation_id and
-            m.sender_id == ^sender_id and
-            m.client_message_id == ^client_message_id
+            m.client_message_id == ^client_message_id and
+            (m.sender_id == ^sender_id or m.kind == :tombstone)
     )
   end
 

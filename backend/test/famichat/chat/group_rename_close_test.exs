@@ -159,12 +159,13 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
          %{ann: ann, group: group} do
       assert {:ok, closed} = ConversationService.close_group(ann.id, group.id)
       assert %DateTime{} = closed.closed_at
-      assert new_events(group) == [{:closed, ann.id, nil}]
+      # The two `added` rows before it are erased (tombstones).
+      assert events(group) == [{:closed, ann.id, nil}]
 
       assert {:error, :closed} =
                ConversationService.close_group(ann.id, group.id)
 
-      assert new_events(group) == [{:closed, ann.id, nil}]
+      assert events(group) == [{:closed, ann.id, nil}]
     end
 
     @tag req: "CNV-11"
@@ -197,7 +198,7 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
     end
 
     @tag req: ["CNV-11", "MEM-05"]
-    test "after close members read the history and may leave",
+    test "close erases every entry before the closed row; members may leave",
          %{ann: ann, ben: ben, group: group} do
       {:ok, _} = send_plain(group, ben)
       {:ok, _} = ConversationService.close_group(ann.id, group.id)
@@ -205,8 +206,15 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
       {:ok, messages} =
         MessageService.get_conversation_messages(group.id, ann.id)
 
-      assert [:system, :system, :plain, :system] ==
+      assert [:tombstone, :tombstone, :tombstone, :system] ==
                Enum.map(messages, & &1.kind)
+
+      assert Enum.map(messages, & &1.message_seq) == [1, 2, 3, 4]
+
+      for m <- Enum.take(messages, 3) do
+        assert {m.content, m.sender_id, m.event, m.subject_id} ==
+                 {nil, nil, nil, nil}
+      end
 
       assert :ok = Membership.leave(ben.id, group.id)
       assert List.last(events(group)) == {:left, ben.id, ben.id}

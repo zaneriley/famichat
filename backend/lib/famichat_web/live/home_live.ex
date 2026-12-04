@@ -838,6 +838,20 @@ defmodule FamichatWeb.HomeLive do
     }
   end
 
+  # An erased entry (unsent, or its group closed).
+  defp record_item(%{kind: :tombstone} = msg, _user_id) do
+    %{
+      id: "msg-#{msg.id}",
+      body: gettext("Message removed"),
+      timestamp: msg.inserted_at,
+      outgoing: false,
+      system_message: true,
+      sender_id: nil,
+      sender_name: "System",
+      client_message_id: nil
+    }
+  end
+
   defp record_item(msg, user_id) do
     %{
       id: "msg-#{msg.id}",

@@ -556,12 +556,17 @@ impl Net {
     }
 }
 
-/// The event for a system row of the server, as the host gives it.
+/// The event for a row with no MLS bytes (a system row or a tombstone), as
+/// the host gives it.
 fn system_event(row: &LogRow) -> Option<Event> {
     match row.kind {
         RowKind::System { closes } => Some(Event::SystemRow {
             position: row.position,
             closes,
+        }),
+        RowKind::Tombstone => Some(Event::Tombstone {
+            position: row.position,
+            id: row.id,
         }),
         _ => None,
     }

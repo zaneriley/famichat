@@ -141,7 +141,7 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `unsend` | A person removes their own message for everyone. |
 | `hide` | A person removes a message from their own view only. |
 | `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. |
-| `tombstone` | What remains of an erased entry: its seq only. |
+| `tombstone` | What remains of an erased entry: its seq, its time, and the random client message id that the device chose, so that a retry stays a repeat. No content, size, sender or device. |
 
 ### Receipts and signals
 

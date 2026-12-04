@@ -270,6 +270,22 @@ impl ModelServer {
         self.write(LogRow::close(self.end()))
     }
 
+    /// The sender unsends the first message in the log (MSG-09). The server
+    /// erases it: the row keeps its position and client message id only.
+    /// Returns the tombstone, or `None` when the log has no message.
+    pub fn unsend_first_message(&mut self) -> Option<LogRow> {
+        let log = Rc::make_mut(&mut self.log);
+        let stored = log.iter_mut().find(|s| s.row.kind == RowKind::Message)?;
+        stored.row = LogRow::tombstone(stored.row.position, stored.row.id);
+        Some(stored.row.clone())
+    }
+
+    /// A message `id` that was stored and erased before anyone read it: the
+    /// log gets its tombstone at the end.
+    pub fn write_tombstone(&mut self, id: ClientMessageId) -> LogRow {
+        self.write(LogRow::tombstone(self.end(), id))
+    }
+
     pub fn is_closed(&self) -> bool {
         self.log
             .iter()

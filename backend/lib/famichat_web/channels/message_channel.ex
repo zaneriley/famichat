@@ -100,7 +100,15 @@ defmodule FamichatWeb.MessageChannel do
   alias FamichatWeb.MessagingDispatch
 
   @default_perf_budget 200
-  intercept(["new_msg"])
+  intercept(["new_msg", "entry_erased"])
+
+  @doc "The topic of a conversation's channel, as `user_id` joins it."
+  @spec topic(Famichat.Chat.Conversation.t(), Ecto.UUID.t()) :: String.t()
+  def topic(%Famichat.Chat.Conversation{conversation_type: :self}, user_id),
+    do: "message:self:#{user_id}"
+
+  def topic(%Famichat.Chat.Conversation{} = conversation, _user_id),
+    do: "message:#{conversation.conversation_type}:#{conversation.id}"
 
   @doc """
   Handles joining the message channel.
@@ -472,10 +480,11 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   @impl true
-  def handle_out("new_msg", payload, socket) do
+  def handle_out(event, payload, socket)
+      when event in ["new_msg", "entry_erased"] do
     case ensure_socket_device_active(socket) do
       :ok ->
-        push_if_member(socket, payload)
+        push_if_member(socket, event, payload)
 
       {:error, reason} ->
         push(socket, "security_state", %{
@@ -490,11 +499,11 @@ defmodule FamichatWeb.MessageChannel do
   # MEM-07: ask the database before each push. A broadcast can arrive before
   # the removal notice, and a person added again must not get a row from
   # the time they were out (the join check).
-  defp push_if_member(socket, payload) do
+  defp push_if_member(socket, event, payload) do
     %{conversation_id: conversation_id, user_id: user_id} = socket.assigns
 
     if Membership.reads?(conversation_id, user_id, payload["message_seq"]) do
-      push(socket, "new_msg", payload)
+      push(socket, event, payload)
       {:noreply, socket}
     else
       removed(socket)
