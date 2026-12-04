@@ -50,8 +50,14 @@ failed=0
 while IFS='|' read -r module config expected extra; do
   [ -n "$module" ] || continue
   meta="$(mktemp -d)"
+  # A config with temporal PROPERTIES runs on one worker. With several, TLC
+  # may stop at a counterexample that breaks only some of the properties and
+  # name only those, so the expected text does not match. CI saw this once
+  # (bug_no_retry named only OutboxDrains); -workers 8 shows it about 1 run in 8.
+  workers=auto
+  grep -q '^PROPERTIES' "$config.cfg" && workers=1
   # shellcheck disable=SC2086
-  out="$(java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers auto -metadir "$meta" \
+  out="$(java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers "$workers" -metadir "$meta" \
     -config "$config.cfg" $extra "$module.tla" 2>&1 || true)"
   rm -rf "$meta" ./*_TTrace_* 2>/dev/null || true
   states="$(printf '%s\n' "$out" | grep -E 'distinct states found' | tail -1 | sed -E 's/.* ([0-9,]+) distinct states found.*/\1/')"
@@ -59,13 +65,14 @@ while IFS='|' read -r module config expected extra; do
     if printf '%s\n' "$out" | grep -q "Model checking completed. No error has been found."; then
       echo "ok    $config: no error, $states distinct states"
     else
-      echo "FAIL  $config: expected no error"; printf '%s\n' "$out" | grep -E '^Error' | head -3; failed=1
+      echo "FAIL  $config: expected no error"; printf '%s\n' "$out" | grep -E '^Error' | head -3 | sed 's/^/      TLC: /'; failed=1
     fi
   else
     if printf '%s\n' "$out" | grep -q "Error: $expected"; then
       echo "ok    $config: planted bug found ($expected), $states distinct states"
     else
-      echo "FAIL  $config: the planted bug was NOT found (expected: $expected)"; failed=1
+      echo "FAIL  $config: the planted bug was NOT found (expected: $expected)"
+      printf '%s\n' "$out" | grep -E '^Error|distinct states found' | head -3 | sed 's/^/      TLC: /'; failed=1
     fi
   fi
 done <<EOF2
