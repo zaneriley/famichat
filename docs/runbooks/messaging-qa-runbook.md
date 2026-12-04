@@ -338,4 +338,3 @@ cd backend && ./run elixir:security-check
 
 - `docs/runbooks/canonical-messaging-flow.md`
 - `docs/runbooks/messaging-redteam-rca-solution-loop.md`
-- `_agents/AGENTS.md` (Messaging Invariants and Bug-Bash Gates)
