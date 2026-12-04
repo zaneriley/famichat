@@ -73,7 +73,10 @@ pub enum Event {
     Row(ServerRow),
     /// A row that the server wrote, such as "a person joined" (log kind
     /// `system`). It has no MLS bytes. The client moves past it.
-    SystemRow { position: LogPosition },
+    SystemRow {
+        /// The position of the row in the log.
+        position: LogPosition,
+    },
     /// The server answered `stale` to a post, with the roster.
     Stale {
         epoch: Epoch,
