@@ -67,11 +67,14 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
     response = json_response(conn, 201)
     assert response["data"]["event_name"] == "new_msg"
 
-    assert_push "security_state", payload
+    # The channel reads the device state from the database before it pushes.
+    # Under a full parallel suite that can take longer than the 100 ms
+    # default, so wait up to 2 s (at 100 ms it failed in 2 of 2 full runs on 2026-12-04).
+    assert_push "security_state", payload, 2_000
     assert (payload[:reason] || payload["reason"]) == "device_revoked"
     assert (payload[:action] || payload["action"]) == "reauth_required"
 
-    assert_push "new_msg", delivered_payload
+    assert_push "new_msg", delivered_payload, 2_000
     assert delivered_payload["body"] == "revoked-visibility-check"
     assert delivered_payload["user_id"] == receiver.id
   end
