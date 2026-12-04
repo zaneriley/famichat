@@ -89,6 +89,15 @@ defmodule FamichatWeb.MessageChannelTest do
 
     family = ChatFixtures.family_fixture()
 
+    # The database adds the family conversation with the family. Give it the
+    # fixed id the topics below use, before anyone joins.
+    Repo.update_all(
+      from(c in Conversation,
+        where: c.family_id == ^family.id and c.conversation_type == :family
+      ),
+      set: [id: @family_conversation_id]
+    )
+
     user =
       insert_user_with_id(@valid_user_id, family.id, %{
         username: "primary_user",
@@ -360,27 +369,6 @@ defmodule FamichatWeb.MessageChannelTest do
       assert metadata.status == :success
       assert metadata.conversation_type == "family"
       assert metadata.conversation_id == @family_conversation_id
-    end
-
-    test "allows family conversation join via membership when not a participant",
-         %{socket: socket, family: family, second_user: second_user} do
-      membership_only_conversation =
-        insert_conversation(Ecto.UUID.generate(), :family, family.id, [
-          second_user.id
-        ])
-
-      topic = "message:family:#{membership_only_conversation.id}"
-
-      assert {:ok, _reply, _socket} =
-               subscribe_and_join(socket, MessageChannel, topic)
-
-      assert_receive {:telemetry_event, [:famichat, :message_channel, :join],
-                      _measurements, metadata},
-                     @telemetry_timeout
-
-      assert metadata.status == :success
-      assert metadata.conversation_type == "family"
-      assert metadata.conversation_id == membership_only_conversation.id
     end
 
     test "conceals join when user is not participant in direct conversation", %{
@@ -1635,7 +1623,14 @@ defmodule FamichatWeb.MessageChannelTest do
     user
   end
 
-  defp insert_conversation(id, type, family_id, participant_ids, attrs \\ %{}) do
+  defp insert_conversation(id, type, family_id, participant_ids, attrs \\ %{})
+
+  # The database adds the family conversation and its members.
+  defp insert_conversation(_id, :family, family_id, _participant_ids, _attrs) do
+    Repo.get_by!(Conversation, family_id: family_id, conversation_type: :family)
+  end
+
+  defp insert_conversation(id, type, family_id, participant_ids, attrs) do
     metadata = Map.get(attrs, :metadata, default_metadata(type))
 
     conversation_attrs =
@@ -1654,28 +1649,21 @@ defmodule FamichatWeb.MessageChannelTest do
 
     now = DateTime.utc_now(:microsecond)
 
-    # A family conversation's members are the family. A group needs an
-    # admin: the first person listed.
+    # A group needs an admin: the first person listed.
     participant_rows =
-      if type == :family do
-        []
-      else
-        participant_ids
-        |> Enum.with_index()
-        |> Enum.map(fn {participant_id, index} ->
-          %{
-            conversation_id: conversation.id,
-            user_id: participant_id,
-            role: if(type == :group and index == 0, do: :admin, else: :member),
-            inserted_at: now,
-            updated_at: now
-          }
-        end)
-      end
+      participant_ids
+      |> Enum.with_index()
+      |> Enum.map(fn {participant_id, index} ->
+        %{
+          conversation_id: conversation.id,
+          user_id: participant_id,
+          role: if(type == :group and index == 0, do: :admin, else: :member),
+          inserted_at: now,
+          updated_at: now
+        }
+      end)
 
-    if participant_rows != [] do
-      Repo.insert_all(ConversationMember, participant_rows)
-    end
+    Repo.insert_all(ConversationMember, participant_rows)
 
     conversation
   end

@@ -367,26 +367,13 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
     end
   end
 
+  # The database adds the family conversation with the family.
   defp ensure_family_conversation(family_id) do
-    query =
-      from c in Conversation,
-        where: c.family_id == ^family_id and c.conversation_type == :family,
-        order_by: [asc: c.inserted_at],
-        limit: 1
-
-    case Repo.one(query) do
-      %Conversation{} = conversation ->
-        {:ok, conversation}
-
-      nil ->
-        %Conversation{}
-        |> Conversation.create_changeset(%{
-          family_id: family_id,
-          conversation_type: :family,
-          metadata: %{"name" => "Family"}
-        })
-        |> Repo.insert()
-    end
+    {:ok,
+     Repo.get_by!(Conversation,
+       family_id: family_id,
+       conversation_type: :family
+     )}
   end
 
   defp start_session(user, label) do

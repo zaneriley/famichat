@@ -3,26 +3,14 @@ defmodule Famichat.Chat.ConversationQueries do
 
   import Ecto.Query
 
-  alias Famichat.Accounts.{HouseholdMembership, User}
+  alias Famichat.Accounts.User
   alias Famichat.Chat.{Conversation, ConversationMember}
 
   @type membership_query :: Ecto.Query.t()
   @type conversations_query :: Ecto.Query.t()
 
-  @doc """
-  Returns a composable query for the members of `conversation`.
-
-  * For `:family` conversations, membership is derived from `HouseholdMembership`.
-  * For all other types, membership comes from `ConversationMember`.
-  """
+  @doc "Returns a composable query for the members of `conversation`."
   @spec members(Conversation.t()) :: membership_query()
-  def members(%Conversation{conversation_type: :family, family_id: family_id}) do
-    from u in User,
-      join: m in HouseholdMembership,
-      on: m.user_id == u.id,
-      where: m.family_id == ^family_id
-  end
-
   def members(%Conversation{id: conversation_id}) do
     from u in User,
       join: p in ConversationMember,
@@ -30,28 +18,12 @@ defmodule Famichat.Chat.ConversationQueries do
       where: p.conversation_id == ^conversation_id
   end
 
-  @doc """
-  Returns a composable query of conversations the given user participates in,
-  combining explicit and implicit (family) memberships.
-  """
+  @doc "Returns a composable query of the conversations the user is a member of."
   @spec for_user(Ecto.UUID.t()) :: conversations_query()
   def for_user(user_id) do
-    explicit_ids =
-      from p in ConversationMember,
-        where: p.user_id == ^user_id,
-        select: p.conversation_id
-
-    implicit_ids =
-      from c in Conversation,
-        join: m in HouseholdMembership,
-        on: m.family_id == c.family_id,
-        where: c.conversation_type == :family and m.user_id == ^user_id,
-        select: c.id
-
     from c in Conversation,
-      distinct: true,
-      where:
-        c.id in subquery(explicit_ids) or
-          c.id in subquery(implicit_ids)
+      join: p in ConversationMember,
+      on: p.conversation_id == c.id,
+      where: p.user_id == ^user_id
   end
 end

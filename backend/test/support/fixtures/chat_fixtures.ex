@@ -268,8 +268,12 @@ defmodule Famichat.ChatFixtures do
     conversation
   end
 
+  # The database adds the family conversation with the family.
   defp create_conversation_by_type(%{conversation_type: :family} = attrs) do
-    create_base_conversation(attrs)
+    Repo.get_by!(Conversation,
+      family_id: attrs.family_id,
+      conversation_type: :family
+    )
   end
 
   defp create_conversation_by_type(attrs) do

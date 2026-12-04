@@ -24,14 +24,12 @@ backend/lib/famichat/chat.ex|HouseholdMembership
 backend/lib/famichat/chat.ex|conversation security policy
 backend/lib/famichat/chat.ex|household
 backend/lib/famichat/chat.ex|last_acked_seq
-backend/lib/famichat/chat.ex|participant
 backend/lib/famichat/chat.ex|read cursor
 backend/lib/famichat/chat.ex|user_read_cursors
 backend/lib/famichat/chat/conversation.ex|explicit_users
 backend/lib/famichat/chat/conversation.ex|letter
 backend/lib/famichat/chat/conversation.ex|participant
 backend/lib/famichat/chat/conversation_access.ex|participant
-backend/lib/famichat/chat/conversation_queries.ex|HouseholdMembership
 backend/lib/famichat/chat/conversation_security_policy.ex|ConversationSecurityPolicy
 backend/lib/famichat/chat/conversation_security_policy.ex|conversation security policy
 backend/lib/famichat/chat/conversation_security_policy.ex|encryption policy

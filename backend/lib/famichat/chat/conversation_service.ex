@@ -158,8 +158,7 @@ defmodule Famichat.Chat.ConversationService do
   end
 
   @doc """
-  Returns the users who are members of the given conversation, whether their
-  membership is implicit (family) or explicit (participant record).
+  Returns the users who are members of the given conversation.
   """
   @spec list_members(Conversation.t()) :: [User.t()]
   def list_members(%Conversation{} = conversation) do

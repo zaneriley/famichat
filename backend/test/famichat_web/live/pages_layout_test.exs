@@ -13,9 +13,8 @@ defmodule FamichatWeb.PagesLayoutTest do
   import Phoenix.LiveViewTest
 
   alias Famichat.Accounts.FirstRun
-  alias Famichat.Auth.{Onboarding, Sessions}
+  alias Famichat.Auth.Onboarding
   alias Famichat.ChatFixtures
-  alias FamichatWeb.SessionKeys
 
   setup do
     FirstRun.reset_cache()
@@ -57,19 +56,6 @@ defmodule FamichatWeb.PagesLayoutTest do
     {family, admin}
   end
 
-  defp signed_in(conn, user) do
-    {:ok, session} =
-      Sessions.start_session(
-        user,
-        %{id: Ecto.UUID.generate(), user_agent: "test-agent", ip: "127.0.0.1"},
-        remember_device?: true
-      )
-
-    conn
-    |> Plug.Test.init_test_session(%{})
-    |> Plug.Conn.put_session(SessionKeys.access_token(), session.access_token)
-  end
-
   describe "each page is one card with its title in it" do
     test "first setup", %{conn: conn} do
       {:ok, _view, html} = live(conn, "/en/setup")
@@ -100,12 +86,6 @@ defmodule FamichatWeb.PagesLayoutTest do
 
       {:ok, _view, html} = live(conn, "/en/invites/#{token}")
       assert_one_card(html, "#{admin.username} invited you")
-    end
-
-    test "home before the first conversation", %{conn: conn} do
-      {_family, admin} = admin_with_family()
-      {:ok, _view, html} = live(signed_in(conn, admin), "/en")
-      assert_one_card(html, "The Rileys")
     end
 
     test "page not found", %{conn: conn} do

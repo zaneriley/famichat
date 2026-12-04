@@ -1,7 +1,7 @@
 defmodule Famichat.Chat.ConversationMemberTest do
   @moduledoc """
-  The rules the database keeps for `conversation_members` (migration
-  20261204110000). Each test breaks one rule and expects the database to
+  The rules the database keeps for `conversation_members` (migrations
+  20261204110000 and 20261205100000). Each test breaks one rule and expects the database to
   refuse, or shows the rule the database applies by itself. The property at
   the end runs random member changes and checks every rule after each one,
   with its own queries, so it does not trust the triggers it is checking.
@@ -193,6 +193,73 @@ defmodule Famichat.Chat.ConversationMemberTest do
                  end
   end
 
+  defp family_conversation(family) do
+    Repo.get_by!(Conversation, family_id: family.id, conversation_type: :family)
+  end
+
+  @tag req: "CNV-03"
+  test "a new family has one family conversation, with its members",
+       %{family: family, ann: ann, ben: ben, cat: cat} do
+    family_conversation = family_conversation(family)
+
+    assert Enum.sort(Enum.map(rows(family_conversation), &elem(&1, 0))) ==
+             Enum.sort([ann.id, ben.id, cat.id])
+
+    assert Enum.all?(rows(family_conversation), &(elem(&1, 1) == :member))
+  end
+
+  @tag req: "CNV-03"
+  test "leaving the family leaves the family conversation",
+       %{family: family, ann: ann} do
+    leave_family(family, ann)
+    assert member(family_conversation(family), ann) == nil
+  end
+
+  @tag req: "CNV-03"
+  test "a family has at most one family conversation", %{family: family} do
+    assert_raise Ecto.ConstraintError, ~r/one_family_conversation/, fn ->
+      %Conversation{}
+      |> Conversation.create_changeset(%{
+        family_id: family.id,
+        conversation_type: :family
+      })
+      |> Repo.insert()
+    end
+  end
+
+  @tag req: "CNV-03"
+  test "a family member stays in the family conversation",
+       %{family: family, ann: ann} do
+    assert_raise Ecto.ConstraintError,
+                 ~r/family_conversation_matches_family/,
+                 fn ->
+                   Repo.delete!(member(family_conversation(family), ann))
+                 end
+  end
+
+  @tag req: "CNV-03"
+  test "the family conversation stays while the family does",
+       %{family: family} do
+    assert_raise Ecto.ConstraintError,
+                 ~r/family_conversation_matches_family/,
+                 fn -> Repo.delete!(family_conversation(family)) end
+  end
+
+  @tag req: "CNV-03"
+  test "a family with no members keeps its family conversation" do
+    family = ChatFixtures.family_fixture()
+
+    assert_raise Ecto.ConstraintError,
+                 ~r/family_conversation_matches_family/,
+                 fn -> Repo.delete!(family_conversation(family)) end
+  end
+
+  test "deleting the family deletes its conversations",
+       %{family: family, group: group} do
+    Repo.delete!(family)
+    assert Repo.get(Conversation, group.id) == nil
+  end
+
   # --- random member changes ----------------------------------------------
 
   @people 0..3
@@ -280,6 +347,7 @@ defmodule Famichat.Chat.ConversationMemberTest do
     group = rows(world.group)
     direct = rows(world.direct)
     check_family!(world.family, group ++ direct)
+    check_family_conversation!(world.family)
     check_shape!(group, direct)
     check_joined_seq!(before, seqs(group, direct))
   end
@@ -290,6 +358,14 @@ defmodule Famichat.Chat.ConversationMemberTest do
     for {user_id, _role, _seq} <- members do
       assert user_id in family, "MEM-08: a member who is not in the family"
     end
+  end
+
+  defp check_family_conversation!(family) do
+    members = family |> family_conversation() |> rows()
+
+    assert Enum.sort(Enum.map(members, &elem(&1, 0))) ==
+             Enum.sort(family_ids(family)),
+           "CNV-03: family conversation members are not the family"
   end
 
   defp check_shape!(group, direct) do
@@ -315,7 +391,7 @@ defmodule Famichat.Chat.ConversationMemberTest do
       for({u, _, s} <- direct, do: {{:direct, u}, s})
   end
 
-  @tag req: ["MEM-04", "MEM-08"]
+  @tag req: ["MEM-04", "MEM-08", "CNV-03"]
   property "member rules hold after any order of changes" do
     check all(ops <- list_of(operation(), max_length: 30), max_runs: 50) do
       family = ChatFixtures.family_fixture()
