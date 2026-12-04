@@ -199,14 +199,6 @@ backend/lib/famichat/chat/conversation_service.ex|participant|7
 backend/lib/famichat/chat/conversation_service.ex|participant|8
 backend/lib/famichat/chat/conversation_service.ex|participant|9
 backend/lib/famichat/chat/family.ex|HouseholdMembership|1
-backend/lib/famichat/chat/message.ex|message_type|1
-backend/lib/famichat/chat/message.ex|message_type|2
-backend/lib/famichat/chat/message.ex|message_type|3
-backend/lib/famichat/chat/message.ex|message_type|4
-backend/lib/famichat/chat/message.ex|message_type|5
-backend/lib/famichat/chat/message.ex|message_type|6
-backend/lib/famichat/chat/message.ex|message_type|7
-backend/lib/famichat/chat/message.ex|message_type|8
 backend/lib/famichat/chat/message_service.ex|Service|1
 backend/lib/famichat/chat/message_service.ex|participant|1
 backend/lib/famichat/chat/message_service.ex|participant|2
@@ -318,9 +310,6 @@ backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|5
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|6
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|7
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|8
-backend/priv/repo/seeds.exs|message_type|1
-backend/priv/repo/seeds.exs|message_type|2
-backend/priv/repo/seeds.exs|message_type|3
 backend/priv/repo/seeds.exs|participant|1
 backend/test/famichat/auth/households_membership_integrity_test.exs|HouseholdMembership|1
 backend/test/famichat/auth/households_membership_integrity_test.exs|HouseholdMembership|2
@@ -388,7 +377,6 @@ backend/test/famichat/auth/recovery_redeem_test.exs|household|5
 backend/test/famichat/auth/recovery_redeem_test.exs|household|6
 backend/test/famichat/auth/tokens_test.exs|household|1
 backend/test/famichat/auth/tokens_test.exs|household|2
-backend/test/famichat/chat/conversation_log_concurrency_test.exs|message_type|1
 backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership|1
 backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership|2
 backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership|3

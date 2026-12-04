@@ -35,9 +35,6 @@ classes:
   audit_90d:
     meaning: Deleted after 90 days.
     enforced: false
-  retired:
-    meaning: Left from the deleted server MLS path or unused. Removed in the subtraction review.
-    enforced: false
   system:
     meaning: Framework bookkeeping, no personal data.
     enforced: true
@@ -68,17 +65,12 @@ tables:
     class: expiring
     all: [id, device_id, bytes, last_resort, expires_at, claimed_at, inserted_at, updated_at]
   messages:
-    all: [id, sender_id, conversation_id, message_type, content, media_url, metadata, status, timestamp, inserted_at, updated_at, message_seq, client_message_id, kind, ciphertext, epoch, sender_device_id, welcome, welcome_device_ids, removed_device_ids, event, subject_id]
+    all: [id, sender_id, conversation_id, content, inserted_at, updated_at, message_seq, client_message_id, kind, ciphertext, epoch, sender_device_id, welcome, welcome_device_ids, removed_device_ids, event, subject_id]
     class: mailbox_metadata
     columns:
       content: mailbox
       ciphertext: mailbox
       welcome: mailbox
-      metadata: mailbox
-      message_type: retired
-      media_url: retired
-      status: retired
-      timestamp: retired
   passkeys:
     class: account
     all: [id, user_id, credential_id, public_key, sign_count, aaguid, label, last_used_at, disabled_at, inserted_at, updated_at]

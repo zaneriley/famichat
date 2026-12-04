@@ -103,27 +103,17 @@ defmodule Famichat.Repo.Seed do
     end)
   end
 
-  defp create_message(
-         conversation_id,
-         sender_id,
-         message_type,
-         content,
-         metadata \\ %{},
-         timestamp \\ DateTime.utc_now()
-       ) do
+  defp create_message(conversation_id, sender_id, content) do
     message_attrs = %{
       conversation_id: conversation_id,
       sender_id: sender_id,
-      message_type: message_type,
-      content: content,
-      metadata: metadata,
-      timestamp: timestamp
+      content: content
     }
 
     case Message.changeset(%Message{}, message_attrs) |> Repo.insert() do
       {:ok, message} ->
         IO.puts(
-          "  Created message (type: #{message_type}) in conversation #{conversation_id} from sender #{sender_id}"
+          "  Created message in conversation #{conversation_id} from sender #{sender_id}"
         )
 
         {:ok, message}
@@ -280,14 +270,12 @@ defmodule Famichat.Repo.Seed do
     create_message(
       convo_zane_naho.id,
       zane_user.id,
-      :text,
       "Hey Naho, everything good?"
     )
 
     create_message(
       convo_zane_naho.id,
       naho_user.id,
-      :text,
       "Yeah, just working from home today. You?"
     )
 
@@ -295,14 +283,12 @@ defmodule Famichat.Repo.Seed do
     create_message(
       convo_jacob_shae.id,
       jacob_user.id,
-      :text,
       "Shae, can you pick up groceries later?"
     )
 
     create_message(
       convo_jacob_shae.id,
       shae_user.id,
-      :text,
       "Sure, what do we need?"
     )
 
@@ -310,14 +296,12 @@ defmodule Famichat.Repo.Seed do
     create_message(
       convo_katharine_yuka.id,
       katharine_user.id,
-      :text,
       "Yuka, did you book the flights?"
     )
 
     create_message(
       convo_katharine_yuka.id,
       yuka_user.id,
-      :text,
       "Almost done, just confirming dates."
     )
 
@@ -325,14 +309,12 @@ defmodule Famichat.Repo.Seed do
     create_message(
       convo_chelsey_clayton.id,
       chelsey_user.id,
-      :text,
       "Clayton, Theo's soccer practice is at 4pm."
     )
 
     create_message(
       convo_chelsey_clayton.id,
       clayton_user.id,
-      :text,
       "Got it, thanks for the reminder."
     )
 
@@ -340,14 +322,12 @@ defmodule Famichat.Repo.Seed do
     create_message(
       convo_chelsey_theo.id,
       chelsey_user.id,
-      :text,
       "Theo, how was school today?"
     )
 
     create_message(
       convo_chelsey_theo.id,
       theo_user.id,
-      :text,
       "It was fun! We learned about space."
     )
 
@@ -355,21 +335,18 @@ defmodule Famichat.Repo.Seed do
     create_message(
       convo_sample_group.id,
       chelsey_user.id,
-      :text,
       "Hi everyone, quick update on the family trip."
     )
 
     create_message(
       convo_sample_group.id,
       clayton_user.id,
-      :text,
       "Sounds good, Chelsey! Looking forward to it."
     )
 
     create_message(
       convo_sample_group.id,
       theo_user.id,
-      :text,
       "Are we there yet?"
     )
 

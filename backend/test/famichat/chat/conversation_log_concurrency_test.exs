@@ -469,11 +469,11 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
 
   @insert """
   INSERT INTO messages (
-    id, conversation_id, sender_id, message_type, status, kind, content,
+    id, conversation_id, sender_id, kind, content,
     ciphertext, epoch, sender_device_id, client_message_id, welcome,
     welcome_device_ids, removed_device_ids, inserted_at, updated_at
   )
-  VALUES ($1, $2, $3, 'text', 'sent', $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), now())
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), now())
   RETURNING message_seq
   """
 
