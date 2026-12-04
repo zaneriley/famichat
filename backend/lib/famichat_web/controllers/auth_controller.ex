@@ -159,8 +159,7 @@ defmodule FamichatWeb.AuthController do
       with {:ok, username} <- invite_username_from(params),
            {:ok, %{user: user, passkey_register_token: register_token}} <-
              Onboarding.complete_registration(registration_token, %{
-               username: username,
-               email: Map.get(params, "email")
+               username: username
              }) do
         conn
         |> put_status(:created)
@@ -398,7 +397,7 @@ defmodule FamichatWeb.AuthController do
           error: %{
             code: "reauth_required",
             reauth_required: true,
-            methods: ["passkey", "magic"]
+            methods: ["passkey"]
           }
         })
 
@@ -409,7 +408,7 @@ defmodule FamichatWeb.AuthController do
           error: %{
             code: "reauth_required",
             reauth_required: true,
-            methods: ["passkey", "magic"]
+            methods: ["passkey"]
           }
         })
 
@@ -442,144 +441,6 @@ defmodule FamichatWeb.AuthController do
   end
 
   def revoke_device(conn, _params) do
-    conn
-    |> put_status(:bad_request)
-    |> json(%{error: %{code: "invalid_parameters"}})
-  end
-
-  def issue_magic_link(conn, %{"email" => email}) do
-    case Identity.issue_magic_link(email) do
-      {:ok, token, _} ->
-        conn
-        |> maybe_put_test_token(token)
-        |> put_status(:accepted)
-        |> json(%{status: "accepted"})
-
-      {:error, {:rate_limited, retry}} ->
-        conn
-        |> put_status(:too_many_requests)
-        |> json(%{error: %{code: "rate_limited", retry_in: retry}})
-
-      {:error, :user_not_found} ->
-        conn
-        |> put_status(:accepted)
-        |> json(%{status: "accepted"})
-
-      {:error, reason} ->
-        unexpected_error(
-          conn,
-          "issue_magic_link",
-          reason,
-          "magic_link_issue_failed"
-        )
-    end
-  end
-
-  def issue_magic_link(conn, _params) do
-    conn
-    |> put_status(:bad_request)
-    |> json(%{error: %{code: "invalid_parameters"}})
-  end
-
-  def redeem_magic_link(conn, %{"token" => token}) do
-    rate_limit_token!(conn, :magic_link, token)
-
-    case Identity.redeem_magic_link(token) do
-      {:ok, user} ->
-        rate_limit_user!(conn, :magic_link, user.id)
-        json(conn, %{user_id: user.id, username: user.username})
-
-      {:error, :invalid} ->
-        conn |> put_status(:not_found) |> json(%{error: %{code: "invalid"}})
-
-      {:error, :expired} ->
-        conn |> put_status(:gone) |> json(%{error: %{code: "expired"}})
-
-      {:error, :used} ->
-        conn |> put_status(:gone) |> json(%{error: %{code: "used"}})
-    end
-  end
-
-  def redeem_magic_link(conn, _params) do
-    conn
-    |> put_status(:bad_request)
-    |> json(%{error: %{code: "invalid_parameters"}})
-  end
-
-  def issue_otp(conn, %{"email" => email}) do
-    case Identity.issue_otp(email) do
-      {:ok, code, _} ->
-        conn
-        |> maybe_put_test_token(code)
-        |> put_status(:accepted)
-        |> json(%{status: "accepted"})
-
-      {:error, {:rate_limited, retry}} ->
-        conn
-        |> put_status(:too_many_requests)
-        |> json(%{error: %{code: "rate_limited", retry_in: retry}})
-
-      {:error, :user_not_found} ->
-        conn
-        |> put_status(:accepted)
-        |> json(%{status: "accepted"})
-
-      {:error, reason} ->
-        unexpected_error(conn, "issue_otp", reason, "otp_issue_failed")
-    end
-  end
-
-  def issue_otp(conn, _params) do
-    conn
-    |> put_status(:bad_request)
-    |> json(%{error: %{code: "invalid_parameters"}})
-  end
-
-  def verify_otp(conn, %{"email" => email, "code" => code}) do
-    rate_limit_token!(conn, :otp_verify, code)
-
-    case Identity.verify_otp(email, code) do
-      {:ok, user} ->
-        rate_limit_user!(conn, :otp_verify, user.id)
-
-        case start_browser_session(conn, user, remember_device?: true) do
-          {:ok, session} ->
-            conn
-            |> put_status(:created)
-            |> put_signed_in(user, session)
-            |> json(%{
-              user_id: user.id,
-              username: user.username,
-              access_token: session.access_token,
-              refresh_token: session.refresh_token,
-              device_id: session.device_id
-            })
-
-          {:error, :device_owner_mismatch} ->
-            device_owner_mismatch(conn, "verify_otp")
-
-          {:error, reason} ->
-            unexpected_error(conn, "verify_otp", reason, "session_start_failed")
-        end
-
-      {:error, :invalid} ->
-        conn |> put_status(:unauthorized) |> json(%{error: %{code: "invalid"}})
-
-      {:error, :expired} ->
-        conn |> put_status(:gone) |> json(%{error: %{code: "expired"}})
-
-      {:error, :used} ->
-        conn |> put_status(:gone) |> json(%{error: %{code: "used"}})
-
-      {:error, {:rate_limited, _retry_in}} ->
-        # Map rate-limited to the same 401/invalid response as a wrong code.
-        # Returning 429 or a distinct error body would reveal that the email
-        # address exists and is being actively tried, enabling enumeration.
-        conn |> put_status(:unauthorized) |> json(%{error: %{code: "invalid"}})
-    end
-  end
-
-  def verify_otp(conn, _params) do
     conn
     |> put_status(:bad_request)
     |> json(%{error: %{code: "invalid_parameters"}})
@@ -824,7 +685,6 @@ defmodule FamichatWeb.AuthController do
   defp maybe_rate_limit_assert(conn, params) do
     discoverable? =
       not (Map.has_key?(params, "username") or
-             Map.has_key?(params, "email") or
              Map.has_key?(params, "identifier"))
 
     if discoverable? do
@@ -923,18 +783,6 @@ defmodule FamichatWeb.AuthController do
     |> json(%{error: %{code: "invalid_invite"}})
   end
 
-  defp handle_complete_invite_error(conn, {:error, :email_required}) do
-    conn
-    |> put_status(:bad_request)
-    |> json(%{error: %{code: "email_required"}})
-  end
-
-  defp handle_complete_invite_error(conn, {:error, :email_mismatch}) do
-    conn
-    |> put_status(:unprocessable_entity)
-    |> json(%{error: %{code: "email_mismatch"}})
-  end
-
   defp handle_complete_invite_error(conn, {:error, :username_taken}) do
     conn
     |> put_status(:conflict)
@@ -994,21 +842,6 @@ defmodule FamichatWeb.AuthController do
 
   defp rate_limit_bucket(:pairing, :token), do: :auth_pairing_token
   defp rate_limit_bucket(:pairing, :ip), do: :auth_pairing_ip
-  defp rate_limit_bucket(:magic_link, :token), do: :auth_magic_link_token
-  defp rate_limit_bucket(:magic_link, :ip), do: :auth_magic_link_ip
-  defp rate_limit_bucket(:magic_link, :user), do: :auth_magic_link_user
-
-  defp rate_limit_bucket(:magic_link_request, :token),
-    do: :auth_magic_link_issue_token
-
-  defp rate_limit_bucket(:magic_link_request, :ip),
-    do: :auth_magic_link_issue_ip
-
-  defp rate_limit_bucket(:otp_verify, :token), do: :auth_otp_verify_token
-  defp rate_limit_bucket(:otp_verify, :ip), do: :auth_otp_verify_ip
-  defp rate_limit_bucket(:otp_verify, :user), do: :auth_otp_verify_user
-  defp rate_limit_bucket(:otp_request, :token), do: :auth_otp_issue_token
-  defp rate_limit_bucket(:otp_request, :ip), do: :auth_otp_issue_ip
   defp rate_limit_bucket(:recovery, :token), do: :auth_recovery_token
   defp rate_limit_bucket(:recovery, :ip), do: :auth_recovery_ip
   defp rate_limit_bucket(:recovery, :user), do: :auth_recovery_user

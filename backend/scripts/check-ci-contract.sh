@@ -189,4 +189,11 @@ allowed_root='.agents .claude .devcontainer .github .gitignore .gitleaks.toml .l
 [[ "${root_entries}" == "${allowed_root}" ]] ||
   fail "repository root entries changed. Allowed: ${allowed_root}; found: ${root_entries}"
 
+# Two migrations with one version run as one: Ecto records the version once
+# and skips the other file for good. Each version must be unique.
+dup_versions="$(git -C "${repo_root}" ls-files 'backend/priv/repo/migrations/*.exs' |
+  xargs -n1 basename | cut -d_ -f1 | sort | uniq -d | tr '\n' ' ')"
+[[ -z "${dup_versions}" ]] ||
+  fail "migration versions used twice in backend/priv/repo/migrations: ${dup_versions}"
+
 printf 'ci contract check passed\n'

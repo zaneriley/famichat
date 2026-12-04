@@ -13,17 +13,16 @@ defmodule Famichat.Auth.Onboarding.InvitePolicyTest do
     family = ChatFixtures.family_fixture()
     admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
     member = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})
-    invitee_email = ChatFixtures.unique_user_email()
 
     assert {:error, :forbidden} =
-             Onboarding.issue_invite(member.id, invitee_email, %{
+             Onboarding.issue_invite(member.id, %{
                household_id: family.id,
                role: :member
              })
 
     events =
       TelemetryHelpers.capture([@invite_event], fn ->
-        Onboarding.issue_invite(admin.id, invitee_email, %{
+        Onboarding.issue_invite(admin.id, %{
           household_id: family.id,
           role: :member
         })
@@ -39,7 +38,7 @@ defmodule Famichat.Auth.Onboarding.InvitePolicyTest do
     RedactionHelpers.pii_free!(metadata)
 
     {:ok, %{invite: invite_token}} =
-      Onboarding.issue_invite(admin.id, invitee_email, %{
+      Onboarding.issue_invite(admin.id, %{
         household_id: family.id,
         role: :member
       })

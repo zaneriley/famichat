@@ -2,7 +2,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
   # Not async: the sign-in routes share rate-limit buckets keyed by IP.
   use FamichatWeb.ConnCase, async: false
 
-  alias Famichat.Accounts.UserDevice
+  alias Famichat.Accounts.{Passkey, UserDevice}
   alias Famichat.Auth.{Passkeys, Sessions}
   alias Famichat.ChatFixtures
   alias Famichat.Repo
@@ -37,7 +37,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
   describe "sign out and sign in again in the same browser" do
     test "gives the same device id and working tokens, and the old tokens fail",
          %{conn: conn, user: user} do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
       device_id = first["device_id"]
 
       assert {:ok, %{device_id: ^device_id}} =
@@ -63,7 +63,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
       assert %UserDevice{revoked_at: nil} =
                Repo.get_by!(UserDevice, device_id: device_id)
 
-      {conn, second} = otp_sign_in(conn, user)
+      {conn, second} = sign_in(conn, user)
 
       assert second["device_id"] == device_id
       assert second["access_token"] != first["access_token"]
@@ -93,7 +93,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
     end
 
     test "sign-out leaves the device cookie alone", %{conn: conn, user: user} do
-      {conn, session} = otp_sign_in(conn, user)
+      {conn, session} = sign_in(conn, user)
 
       logout_conn = get(conn, "/en/logout")
 
@@ -106,7 +106,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
 
     test "sign-out with an expired access token still ends the session",
          %{conn: conn, user: user} do
-      {_conn, session} = otp_sign_in(conn, user)
+      {_conn, session} = sign_in(conn, user)
       device_id = session["device_id"]
 
       logout_conn =
@@ -129,7 +129,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
 
     test "sign-out with a wrong refresh token changes nothing",
          %{conn: conn, user: user} do
-      {_conn, session} = otp_sign_in(conn, user)
+      {_conn, session} = sign_in(conn, user)
       device_id = session["device_id"]
 
       build_conn()
@@ -148,7 +148,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
   describe "refresh with a token that is not the current one" do
     test "a reused token ends the session, keeps the device and its id",
          %{conn: conn, user: user} do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
       device_id = first["device_id"]
 
       rotated =
@@ -181,13 +181,13 @@ defmodule FamichatWeb.StableDeviceIdTest do
                })
                |> json_response(401)
 
-      {_conn, again} = otp_sign_in(conn, user)
+      {_conn, again} = sign_in(conn, user)
       assert again["device_id"] == device_id
     end
 
     test "a value that is no token of the session changes nothing",
          %{conn: conn, user: user} do
-      {_conn, session} = otp_sign_in(conn, user)
+      {_conn, session} = sign_in(conn, user)
       device_id = session["device_id"]
 
       assert %{"error" => %{"code" => "invalid_refresh"}} =
@@ -224,8 +224,8 @@ defmodule FamichatWeb.StableDeviceIdTest do
     end
   end
 
-  describe "the three sign-in routes" do
-    test "passkey register, passkey assert and OTP verify share one device id",
+  describe "the sign-in routes" do
+    test "passkey register, passkey assert and a second passkey share one device id",
          %{conn: conn, user: user} do
       {conn, registered, passkey} = passkey_register(conn, user)
       device_id = registered["device_id"]
@@ -244,7 +244,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
       assert {:error, _} =
                Sessions.verify_access_token(asserted["access_token"])
 
-      {_conn, verified} = otp_sign_in(conn, user)
+      {_conn, verified} = sign_in(conn, user)
       assert verified["device_id"] == device_id
 
       assert {:ok, %{device_id: ^device_id}} =
@@ -277,7 +277,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
           passkey_assert(conn, user, passkey, 2, %{"device_id" => device_param})
 
         {_conn, verified} =
-          otp_sign_in(conn, user, %{"device_id" => device_param})
+          sign_in(conn, user, %{"device_id" => device_param})
 
         for body <- [registered, asserted, verified] do
           assert is_binary(body["device_id"])
@@ -308,10 +308,10 @@ defmodule FamichatWeb.StableDeviceIdTest do
       user: user,
       other_user: other_user
     } do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
       conn = sign_out(conn)
 
-      {conn, second} = otp_sign_in(conn, other_user)
+      {conn, second} = sign_in(conn, other_user)
       conn = sign_out(conn)
 
       assert second["device_id"] != first["device_id"]
@@ -322,9 +322,9 @@ defmodule FamichatWeb.StableDeviceIdTest do
       assert Repo.get_by!(UserDevice, device_id: second["device_id"]).user_id ==
                other_user.id
 
-      {conn, first_again} = otp_sign_in(conn, user)
+      {conn, first_again} = sign_in(conn, user)
       conn = sign_out(conn)
-      {_conn, second_again} = otp_sign_in(conn, other_user)
+      {_conn, second_again} = sign_in(conn, other_user)
 
       assert first_again["device_id"] == first["device_id"]
       assert second_again["device_id"] == second["device_id"]
@@ -334,8 +334,8 @@ defmodule FamichatWeb.StableDeviceIdTest do
 
     test "a second person signing in without a sign-out does not take the first device",
          %{conn: conn, user: user, other_user: other_user} do
-      {conn, first} = otp_sign_in(conn, user)
-      {conn, second} = otp_sign_in(conn, other_user)
+      {conn, first} = sign_in(conn, user)
+      {conn, second} = sign_in(conn, other_user)
 
       assert second["device_id"] != first["device_id"]
 
@@ -347,12 +347,12 @@ defmodule FamichatWeb.StableDeviceIdTest do
   describe "a revoked device" do
     test "gets a new device id at the next sign-in and the old id stays revoked",
          %{conn: conn, user: user} do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
       revoked_id = first["device_id"]
 
       assert {:ok, :revoked} = Sessions.revoke_device(user.id, revoked_id)
 
-      {conn, second} = otp_sign_in(conn, user)
+      {conn, second} = sign_in(conn, user)
       new_id = second["device_id"]
 
       assert new_id != revoked_id
@@ -365,13 +365,13 @@ defmodule FamichatWeb.StableDeviceIdTest do
 
       # The browser now remembers the new id.
       conn = sign_out(conn)
-      {_conn, third} = otp_sign_in(conn, user)
+      {_conn, third} = sign_in(conn, user)
       assert third["device_id"] == new_id
     end
 
     test "a device removed through the API gets a new id at the next sign-in",
          %{conn: conn, user: user} do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
 
       conn
       |> recycle()
@@ -379,7 +379,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
       |> delete(~p"/api/v1/auth/devices/#{first["device_id"]}")
       |> response(204)
 
-      {_conn, second} = otp_sign_in(conn, user)
+      {_conn, second} = sign_in(conn, user)
 
       assert second["device_id"] != first["device_id"]
       assert Repo.get_by!(UserDevice, device_id: first["device_id"]).revoked_at
@@ -387,17 +387,17 @@ defmodule FamichatWeb.StableDeviceIdTest do
 
     test "a remembered id whose device row is gone is not used again",
          %{conn: conn, user: user} do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
       Repo.delete!(Repo.get_by!(UserDevice, device_id: first["device_id"]))
 
-      {_conn, second} = otp_sign_in(conn, user)
+      {_conn, second} = sign_in(conn, user)
       assert second["device_id"] != first["device_id"]
     end
   end
 
   describe "a cookie the server did not write" do
     test "a tampered device cookie is ignored", %{conn: conn, user: user} do
-      {conn, first} = otp_sign_in(conn, user)
+      {conn, first} = sign_in(conn, user)
       signed = conn.resp_cookies[DeviceCookie.name()].value
 
       tampered = change_one_char(signed)
@@ -406,7 +406,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
         build_conn()
         |> put_req_header("content-type", @json)
         |> put_req_cookie(DeviceCookie.name(), tampered)
-        |> otp_sign_in(user)
+        |> sign_in(user)
 
       assert second["device_id"] != first["device_id"]
 
@@ -437,7 +437,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
         {_conn, body} =
           conn
           |> put_req_cookie(DeviceCookie.name(), forged)
-          |> otp_sign_in(user)
+          |> sign_in(user)
 
         refute body["device_id"] in [wanted, other_session.device_id]
         Famichat.DataCase.clear_cache()
@@ -453,7 +453,7 @@ defmodule FamichatWeb.StableDeviceIdTest do
   describe "the device cookie" do
     test "is signed, httpOnly, SameSite=Lax, Secure and long-lived",
          %{conn: conn, user: user} do
-      {conn, session} = otp_sign_in(conn, user)
+      {conn, session} = sign_in(conn, user)
 
       cookie = conn.resp_cookies[DeviceCookie.name()]
 
@@ -588,20 +588,46 @@ defmodule FamichatWeb.StableDeviceIdTest do
 
   # Each helper returns the response conn. Passing it to the next request
   # carries the cookies over, as one browser profile does.
-  defp otp_sign_in(conn, user, extra_params \\ %{}) do
-    otp_conn = post(conn, ~p"/api/v1/auth/otp/request", %{email: user.email})
-    assert json_response(otp_conn, 202)["status"] == "accepted"
-    code = otp_conn |> get_resp_header("x-test-token") |> List.first()
-    refute is_nil(code)
+  # Signs `user` in with a passkey assertion. The first call for a user
+  # stores a passkey for them directly (no session, no device); later calls
+  # reuse it. A sign count of 0 on both sides means "no counter", so the
+  # same passkey can sign in any number of times.
+  defp sign_in(conn, user, extra_params \\ %{}) do
+    passkey_assert(conn, user, stored_passkey(user), 0, extra_params)
+  end
 
-    verify_conn =
-      post(
-        otp_conn,
-        ~p"/api/v1/auth/otp/verify",
-        Map.merge(%{"email" => user.email, "code" => code}, extra_params)
-      )
+  defp stored_passkey(user) do
+    case Process.get({:stored_passkey, user.id}) do
+      nil ->
+        {private_key, pub_point} =
+          :crypto.generate_key(:ecdh, :secp256r1) |> swap()
 
-    {verify_conn, json_response(verify_conn, 201)}
+        <<4, x::binary-size(32), y::binary-size(32)>> = pub_point
+        credential_id = :crypto.strong_rand_bytes(32)
+
+        public_key =
+          Jason.encode!(%{
+            "1" => 2,
+            "3" => -7,
+            "-1" => 1,
+            "-2" => Base.encode64(x),
+            "-3" => Base.encode64(y)
+          })
+
+        Repo.insert!(%Passkey{
+          user_id: user.id,
+          credential_id: credential_id,
+          public_key: public_key,
+          sign_count: 0
+        })
+
+        passkey = %{private_key: private_key, credential_id: credential_id}
+        Process.put({:stored_passkey, user.id}, passkey)
+        passkey
+
+      passkey ->
+        passkey
+    end
   end
 
   defp passkey_register(conn, user, extra_params \\ %{}) do

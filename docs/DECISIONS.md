@@ -34,6 +34,7 @@ Resolved decisions and explicitly rejected items. Reference document — answers
 - [x] Decide: enforce `Famichat.Auth` facade or accept direct sub-module access? — RESOLVED: accept direct sub-module access; facade has zero callers; 8 Auth sub-boundaries work as independent top-level boundaries → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
 - [x] Decide: Capacitor 7 or 8 — RESOLVED: Capacitor 7 per ADR 012; SPM plugin support confirmed → .tmp/2026-03-20-spa-readiness/round-1/consensus.md | agent:spa-readiness
 - [x] Decide: wasm-pack #1490 workaround — RESOLVED per BACKLOG-ARCHIVE.md; bypass wasm-pack or shared release profile → .tmp/2026-03-20-spa-readiness/round-1/consensus.md | agent:spa-readiness
+- [x] Decide: keep email addresses for magic-link and OTP sign-in? — DECIDED (2026-12-04, Z): drop stored email. The server stores no email address; magic-link and OTP sign-in are removed. If built later, the server keeps the address only for the request plus a keyed HMAC, never stored ciphertext. See SPEC.md "Email sign-in"
 
 ## Cut / Won't do
 

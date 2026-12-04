@@ -67,7 +67,7 @@ defmodule FamichatWeb.Plugs.EnsureTrusted do
       error: %{
         code: "reauth_required",
         reauth_required: true,
-        methods: ["passkey", "magic"]
+        methods: ["passkey"]
       }
     })
     |> halt()

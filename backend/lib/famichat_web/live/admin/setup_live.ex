@@ -345,7 +345,7 @@ defmodule FamichatWeb.AdminLive.SetupLive do
     if is_nil(admin_user_id) or is_nil(family_id) do
       {:noreply, assign(socket, :error, :not_logged_in)}
     else
-      case Onboarding.issue_invite(admin_user_id, nil, %{
+      case Onboarding.issue_invite(admin_user_id, %{
              household_id: family_id,
              role: "member"
            }) do

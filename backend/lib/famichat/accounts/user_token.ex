@@ -1,6 +1,6 @@
 defmodule Famichat.Accounts.UserToken do
   @moduledoc """
-  Ledgered authentication tokens (invite, magic link, OTP, etc.).
+  Ledgered authentication tokens (invite, pairing, recovery, etc.).
 
   Write owner: `Famichat.Auth.Tokens.Storage`.
   """

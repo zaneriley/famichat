@@ -28,7 +28,6 @@ defmodule Famichat.ChatTest do
 
       valid_attrs = %{
         username: "some username",
-        email: "some_email@example.com",
         family_id: family.id,
         role: :member
       }
@@ -36,7 +35,6 @@ defmodule Famichat.ChatTest do
       assert {:ok, %User{} = user} = Chat.create_user(valid_attrs)
       assert user.community_id == family.community_id
       assert user.username == "some username"
-      assert user.email == "some_email@example.com"
 
       membership =
         Repo.get_by!(HouseholdMembership,

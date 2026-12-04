@@ -39,7 +39,6 @@ person = fn name ->
     |> User.changeset(%{
       community_id: family.community_id,
       username: "#{name}_#{suffix}",
-      email: "#{name}_#{suffix}@example.test",
       status: :active,
       confirmed_at: DateTime.utc_now()
     })

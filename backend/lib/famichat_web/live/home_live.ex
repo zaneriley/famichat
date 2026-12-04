@@ -477,7 +477,7 @@ defmodule FamichatWeb.HomeLive do
            gettext("You must be in a family to generate an invite.")
        )}
     else
-      case Onboarding.issue_invite(user.id, nil, %{
+      case Onboarding.issue_invite(user.id, %{
              household_id: family.id,
              role: "member"
            }) do

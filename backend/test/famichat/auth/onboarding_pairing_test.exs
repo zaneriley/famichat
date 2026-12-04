@@ -10,10 +10,9 @@ defmodule Famichat.Auth.Onboarding.PairingTest do
   test "admin pairing codes are always exactly 6 digits" do
     family = ChatFixtures.family_fixture()
     admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
-    invitee_email = ChatFixtures.unique_user_email()
 
     {:ok, %{admin_code: admin_code}} =
-      Onboarding.issue_invite(admin.id, invitee_email, %{
+      Onboarding.issue_invite(admin.id, %{
         household_id: family.id,
         role: :member
       })
@@ -33,13 +32,12 @@ defmodule Famichat.Auth.Onboarding.PairingTest do
   test "pairing tokens redeem once and reject reuse" do
     family = ChatFixtures.family_fixture()
     admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
-    invitee_email = ChatFixtures.unique_user_email()
     result_ref = make_ref()
 
     events =
       TelemetryHelpers.capture([@tokens_event], fn ->
         result =
-          Onboarding.issue_invite(admin.id, invitee_email, %{
+          Onboarding.issue_invite(admin.id, %{
             household_id: family.id,
             role: :member
           })

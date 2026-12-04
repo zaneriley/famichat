@@ -97,7 +97,26 @@ defmodule Famichat.DataRetentionTest do
     assert problems(inventory(), db_columns()) == []
   end
 
+  @doc false
+  def email_columns(db_columns) do
+    for {table, column} <- db_columns,
+        String.contains?(String.downcase(column), "email") do
+      "#{table}.#{column}"
+    end
+  end
+
+  # Decision 2026-12-04 (Z): drop stored email. No table keeps an email
+  # address, a hash of one, or its ciphertext; a column named for one fails.
+  test "no column in any table is named for an email address" do
+    assert email_columns(db_columns()) == []
+  end
+
   describe "the check itself" do
+    test "finds a column named for an email address" do
+      columns = [{"users", "id"}, {"invites", "invitee_Email_hash"}]
+      assert email_columns(columns) == ["invites.invitee_Email_hash"]
+    end
+
     test "finds a new column in a known table" do
       inv = %{
         "classes" => %{"account" => %{}},

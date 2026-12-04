@@ -152,64 +152,55 @@ defmodule Famichat.Repo.Seed do
     {:ok, zane_user} =
       create_user(homelab_family.id, %{
         username: "Zane",
-        role: "admin",
-        email: "zane@example.com"
+        role: "admin"
       })
 
     {:ok, naho_user} =
       create_user(homelab_family.id, %{
         username: "Naho",
-        role: "member",
-        email: "naho@example.com"
+        role: "member"
       })
 
     {:ok, jacob_user} =
       create_user(mclaws_family.id, %{
         username: "Jacob",
-        role: "admin",
-        email: "jacob@example.com"
+        role: "admin"
       })
 
     {:ok, shae_user} =
       create_user(mclaws_family.id, %{
         username: "Shae",
-        role: "member",
-        email: "shae@example.com"
+        role: "member"
       })
 
     {:ok, katharine_user} =
       create_user(li_family.id, %{
         username: "Katharine",
-        role: "admin",
-        email: "katharine@example.com"
+        role: "admin"
       })
 
     {:ok, yuka_user} =
       create_user(li_family.id, %{
         username: "Yuka",
-        role: "member",
-        email: "yuka@example.com"
+        role: "member"
       })
 
     {:ok, chelsey_user} =
       create_user(sample_family.id, %{
         username: "Chelsey",
-        role: "admin",
-        email: "chelsey@example.com"
+        role: "admin"
       })
 
     {:ok, clayton_user} =
       create_user(sample_family.id, %{
         username: "Clayton",
-        role: "member",
-        email: "clayton@example.com"
+        role: "member"
       })
 
     {:ok, theo_user} =
       create_user(sample_family.id, %{
         username: "Theo",
-        role: "member",
-        email: "theo@example.com"
+        role: "member"
       })
 
     # --- Direct Conversations ---

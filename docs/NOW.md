@@ -81,7 +81,7 @@ Also not now:
 
 - Anything from the Svelte plan: SPA routes, a `frontend/` directory, SvelteKit, Capacitor, Tauri, Dexie.js, Comlink
 - Server-side message previews or server-side search of message text
-- **OTP email delivery.** The infrastructure is not set up.
+- **Sign-in by email (magic link, OTP).** Removed on 2026-12-04. The server stores no email address.
 - **Photo sharing, message threads, reactions, letters.** Validate daily text use first.
 - **Design system work and LiveView abstractions.** Keep the LiveViews simple and tightly coupled.
 - **QR pairing interface.** The invite link is enough for two people.

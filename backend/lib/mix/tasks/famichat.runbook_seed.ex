@@ -226,10 +226,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeed do
   end
 
   defp ensure_member(username, family_id, role) do
-    email = "#{username}@example.test"
-
-    with {:ok, user} <-
-           Identity.ensure_user(%{username: username, email: email}),
+    with {:ok, user} <- Identity.ensure_user(%{username: username}),
          {:ok, _membership} <-
            Households.upsert_membership(user.id, family_id, role) do
       {:ok, user}

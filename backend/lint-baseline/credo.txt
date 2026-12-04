@@ -14,7 +14,6 @@ lib/famichat/accounts/user_device.ex|Readability.Specs|Famichat.Accounts.UserDev
 lib/famichat/accounts/user_token.ex|Readability.Specs|Famichat.Accounts.UserToken.changeset|changeset|1
 lib/famichat/auth/identity.ex|Custom.NoCrossContextRepo|Famichat.Auth.Identity.verify_family_membership|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/auth/identity.ex|Readability.StrictModuleLayout|Famichat.Auth.Identity|Famichat.Auth.Identity|1
-lib/famichat/auth/identity.ex|Refactor.ABCSize|Famichat.Auth.Identity.redeem_magic_link|redeem_magic_link|1
 lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.bootstrap_admin|Famichat.Chat.Family|1
 lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.create_family_self_service|Famichat.Chat.Family|1
 lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.create_family_with_setup_link|Famichat.Chat.Family|1
@@ -137,7 +136,6 @@ lib/famichat_web/controllers/auth_controller.ex|Refactor.ABCSize|FamichatWeb.Aut
 lib/famichat_web/controllers/auth_controller.ex|Refactor.ABCSize|FamichatWeb.AuthController.passkey_assert|passkey_assert|1
 lib/famichat_web/controllers/auth_controller.ex|Refactor.ABCSize|FamichatWeb.AuthController.passkey_register|passkey_register|1
 lib/famichat_web/controllers/auth_controller.ex|Refactor.ABCSize|FamichatWeb.AuthController.refresh_session|refresh_session|1
-lib/famichat_web/controllers/auth_controller.ex|Refactor.ABCSize|FamichatWeb.AuthController.verify_otp|verify_otp|1
 lib/famichat_web/controllers/fallback_controller.ex|Design.AliasUsage|FamichatWeb.FallbackController.fallback_locale|FamichatWeb.Plugs.SetLocale|1
 lib/famichat_web/controllers/fallback_controller.ex|Design.AliasUsage|FamichatWeb.FallbackController.infer_locale|FamichatWeb.Plugs.LocaleRedirection|1
 lib/famichat_web/controllers/family_context_controller.ex|Refactor.ABCSize|FamichatWeb.FamilyContextController.switch|switch|1

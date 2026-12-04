@@ -38,16 +38,6 @@ defmodule Famichat.ChatFixtures do
     do: "some username#{System.unique_integer([:positive])}"
 
   @doc """
-  Generates a unique email with random suffix.
-
-  ## Examples
-
-      unique_user_email() # => "user1234@example.com"
-  """
-  def unique_user_email,
-    do: "user#{System.unique_integer([:positive])}@example.com"
-
-  @doc """
   Generates a unique family name with random suffix.
 
   ## Examples
@@ -116,7 +106,6 @@ defmodule Famichat.ChatFixtures do
       |> Enum.into(%{
         community_id: family.community_id,
         username: unique_user_username(),
-        email: unique_user_email(),
         status: :active,
         confirmed_at: DateTime.utc_now()
       })

@@ -95,9 +95,9 @@ defmodule Famichat.Auth.Passkeys do
   end
 
   @doc """
-  Issues an assertion challenge based on a flexible identifier (user id,
-  username, or email). When the identifier map is empty (no username/email),
-  issues a discoverable credential challenge for resident keys.
+  Issues an assertion challenge based on a flexible identifier (user id or
+  username). When the identifier map is empty (no username), issues a
+  discoverable credential challenge for resident keys.
   """
   @spec issue_assertion_challenge(map() | String.t()) ::
           {:ok, map()} | {:error, term()}
@@ -117,14 +117,13 @@ defmodule Famichat.Auth.Passkeys do
   # Classifies a map-based assertion request into one of three categories:
   # - :invalid — only user_id with no public lookup key
   # - :discoverable — no identifier at all (resident key flow)
-  # - {:identified, map} — has a username, email, or identifier key
+  # - {:identified, map} — has a username or identifier key
   defp classify_assertion_request(%{"user_id" => _} = m)
-       when not is_map_key(m, "username") and not is_map_key(m, "email"),
+       when not is_map_key(m, "username"),
        do: :invalid
 
   defp classify_assertion_request(m)
        when not is_map_key(m, "username") and
-              not is_map_key(m, "email") and
               not is_map_key(m, "identifier"),
        do: :discoverable
 
@@ -854,7 +853,7 @@ defmodule Famichat.Auth.Passkeys do
 
   defp sign_handle(%Challenge{id: id, type: type}, ttl) do
     payload = %{"challenge_id" => id, "type" => Atom.to_string(type)}
-    TokenStorage.sign(payload, @challenge_salt, ttl: ttl)
+    TokenStorage.sign(payload, @challenge_salt, max_age: ttl)
   end
 
   defp fetch_by_handle(type, handle) do
@@ -1015,9 +1014,6 @@ defmodule Famichat.Auth.Passkeys do
       normalized -> "username:" <> normalized
     end
   end
-
-  defp passkey_identifier_key(%{"email" => email}) when is_binary(email),
-    do: "email:" <> Identity.normalize_email(email)
 
   defp passkey_identifier_key(identifier) when is_binary(identifier) do
     case Username.normalize(identifier) do

@@ -99,7 +99,7 @@ tables:
     all: [id, user_id, context, token_hash, payload, expires_at, used_at, inserted_at, updated_at, kind, audience, subject_id]
   users:
     class: account
-    all: [id, username, inserted_at, updated_at, email, email_fingerprint, status, password_hash, confirmed_at, last_login_at, enrollment_required_since, username_fingerprint, registration_token_id, community_id, last_active_family_id, locale, community_admin, enrollment_session_hash]
+    all: [id, username, inserted_at, updated_at, status, password_hash, confirmed_at, last_login_at, enrollment_required_since, username_fingerprint, registration_token_id, community_id, last_active_family_id, locale, community_admin, enrollment_session_hash]
   webauthn_challenges:
     class: expiring
     all: [id, user_id, type, challenge, expires_at, consumed_at, inserted_at]

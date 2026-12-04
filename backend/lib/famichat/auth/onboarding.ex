@@ -43,10 +43,10 @@ defmodule Famichat.Auth.Onboarding do
   @self_service_bucket :"family.self_service"
   @passkey_reissue_bucket :"passkey.reissue"
 
-  @spec issue_invite(Ecto.UUID.t(), String.t() | nil, map()) ::
+  @spec issue_invite(Ecto.UUID.t(), map()) ::
           {:ok, %{invite: String.t(), qr: String.t(), admin_code: String.t()}}
           | {:error, term()}
-  def issue_invite(inviter_id, email, %{role: role} = payload)
+  def issue_invite(inviter_id, %{role: role} = payload)
       when role in ["admin", "member", :admin, :member] do
     household_id = household_id_from_payload(payload)
 
@@ -61,14 +61,14 @@ defmodule Famichat.Auth.Onboarding do
                  limit: 20,
                  interval: 60
                ) do
-            :ok -> do_issue_invite(inviter_id, email, payload, household_id)
+            :ok -> do_issue_invite(inviter_id, payload, household_id)
             error -> error
           end
       )
     end
   end
 
-  def issue_invite(_, _, _), do: {:error, :invalid_role}
+  def issue_invite(_, _), do: {:error, :invalid_role}
 
   @spec issue_invite_validated(Ecto.UUID.t(), map()) ::
           {:ok, %{invite: String.t(), qr: String.t(), admin_code: String.t()}}
@@ -77,10 +77,9 @@ defmodule Famichat.Auth.Onboarding do
       when is_binary(inviter_id) and is_map(params) do
     household_id = household_id_from_payload(params)
     role = Map.get(params, "role") || Map.get(params, :role) || "member"
-    email = Map.get(params, "email") || Map.get(params, :email)
 
     with {:ok, normalized_household_id} <- validate_household_id(household_id) do
-      issue_invite(inviter_id, email, %{
+      issue_invite(inviter_id, %{
         household_id: normalized_household_id,
         role: role
       })
@@ -291,13 +290,13 @@ defmodule Famichat.Auth.Onboarding do
     end
   end
 
-  defp do_issue_invite(inviter_id, email, payload, household_id) do
+  defp do_issue_invite(inviter_id, payload, household_id) do
     Repo.transaction(fn ->
       with {:ok, inviter} <- Identity.fetch_user(inviter_id),
            {:ok, _membership} <-
              Households.ensure_admin_membership(inviter.id, household_id),
            {:ok, _family} <- fetch_family(household_id),
-           payload_map <- invite_payload(payload, email, inviter_id),
+           payload_map <- invite_payload(payload, inviter_id),
            {:ok, %IssuedToken{raw: invite_raw, record: invite_record}} <-
              Tokens.issue(:invite, payload_map),
            {:ok, pairing_bundle} <-
@@ -354,8 +353,6 @@ defmodule Famichat.Auth.Onboarding do
           "invite_token_id" => invite.id,
           "family_id" => payload["household_id"] || payload["family_id"],
           "role" => payload["role"],
-          "email_ciphertext" => Map.get(invite.payload, "email_ciphertext"),
-          "email_fingerprint" => Map.get(invite.payload, "email_fingerprint"),
           "inviter_id" => Map.get(invite.payload, "inviter_id")
         })
 
@@ -428,8 +425,6 @@ defmodule Famichat.Auth.Onboarding do
         "family_id" =>
           token.payload["household_id"] || token.payload["family_id"],
         "role" => token.payload["role"],
-        "email_ciphertext" => Map.get(token.payload, "email_ciphertext"),
-        "email_fingerprint" => Map.get(token.payload, "email_fingerprint"),
         "inviter_id" => Map.get(token.payload, "inviter_id")
       })
 
@@ -491,8 +486,6 @@ defmodule Famichat.Auth.Onboarding do
           | {:error, :used_registration_token}
           | {:error, :invalid_registration}
           | {:error, {:rate_limited, pos_integer()}}
-          | {:error, :email_required}
-          | {:error, :email_mismatch}
           | {:error, :family_not_found}
           | {:error, :username_taken}
           | {:error, Ecto.Changeset.t()}
@@ -546,7 +539,7 @@ defmodule Famichat.Auth.Onboarding do
          {:ok, family} <-
            fetch_family(claims["household_id"] || claims["family_id"]),
          {:ok, user} <-
-           find_or_create_pending_user(claims, attrs, reg_token_record.id),
+           find_or_create_pending_user(attrs, reg_token_record.id),
          {:ok, _membership} <-
            Households.upsert_membership(user.id, family.id, claims["role"]),
          {:ok, %IssuedToken{raw: register_token}} <-
@@ -1027,7 +1020,7 @@ defmodule Famichat.Auth.Onboarding do
       else: :ok
   end
 
-  defp invite_payload(payload, email, inviter_id) do
+  defp invite_payload(payload, inviter_id) do
     household_id = household_id_from_payload(payload)
 
     %{
@@ -1036,7 +1029,6 @@ defmodule Famichat.Auth.Onboarding do
       "role" => format_role(payload[:role] || payload["role"]),
       "inviter_id" => inviter_id
     }
-    |> maybe_put_email_secret(email)
   end
 
   defp household_id_from_payload(payload) do
@@ -1063,8 +1055,7 @@ defmodule Famichat.Auth.Onboarding do
   defp sanitize_invite_payload(payload) do
     payload
     |> Map.put_new("household_id", Map.get(payload, "family_id"))
-    |> Map.take(["household_id", "role", "email_fingerprint"])
-    |> Map.put("email_present", Map.has_key?(payload, "email_ciphertext"))
+    |> Map.take(["household_id", "role"])
   end
 
   defp maybe_put_inviter_username(payload, nil), do: payload
@@ -1136,34 +1127,26 @@ defmodule Famichat.Auth.Onboarding do
   # NOTE: a pending user is only reachable via the passkey registration path.
   # It cannot log in, cannot be discovered by username lookup in auth flows,
   # and will be cleaned up by the pending-user expiry job.
-  defp find_or_create_pending_user(claims, attrs, registration_token_id) do
+  defp find_or_create_pending_user(attrs, registration_token_id) do
     case Repo.get_by(User, registration_token_id: registration_token_id) do
       %User{} = existing_pending ->
         {:ok, existing_pending}
 
       nil ->
-        create_pending_user_from_invite(claims, attrs, registration_token_id)
+        create_pending_user_from_invite(attrs, registration_token_id)
     end
   end
 
-  defp create_pending_user_from_invite(claims, attrs, registration_token_id) do
-    email =
-      Map.get(attrs, "email") ||
-        Map.get(attrs, :email) ||
-        maybe_email_from_claims(claims)
+  defp create_pending_user_from_invite(attrs, registration_token_id) do
+    user_attrs =
+      attrs
+      |> Identity.permit_user_attrs()
+      |> Map.put(:status, :pending)
+      |> Map.put(:registration_token_id, registration_token_id)
 
-    with :ok <- assert_invite_email_match(claims, email) do
-      user_attrs =
-        attrs
-        |> Identity.permit_user_attrs()
-        |> Map.put(:status, :pending)
-        |> Map.put(:email, email)
-        |> Map.put(:registration_token_id, registration_token_id)
-
-      # Note: confirmed_at is NOT set here. It is set in maybe_activate_pending_user/1
-      # inside passkeys.ex after passkey registration succeeds.
-      insert_pending_user(user_attrs)
-    end
+    # Note: confirmed_at is NOT set here. It is set in maybe_activate_pending_user/1
+    # inside passkeys.ex after passkey registration succeeds.
+    insert_pending_user(user_attrs)
   end
 
   defp insert_pending_user(user_attrs, enrollment_session_hash \\ nil) do
@@ -1201,39 +1184,6 @@ defmodule Famichat.Auth.Onboarding do
     |> Enum.any?(&(Keyword.get(&1, :constraint) == :unique))
   end
 
-  defp maybe_email_from_claims(%{"email_ciphertext" => ciphertext}) do
-    case Base.decode64(ciphertext) do
-      {:ok, decoded} -> Vault.decrypt!(decoded)
-      :error -> nil
-    end
-  rescue
-    _ -> nil
-  end
-
-  defp maybe_email_from_claims(_), do: nil
-
-  defp assert_invite_email_match(%{"email_fingerprint" => expected}, email)
-       when is_binary(expected) do
-    expected_hash =
-      case Base.decode16(expected, case: :mixed) do
-        {:ok, decoded} -> decoded
-        :error -> expected
-      end
-
-    cond do
-      not is_binary(email) ->
-        {:error, :email_required}
-
-      Identity.email_hash(Identity.normalize_email(email)) == expected_hash ->
-        :ok
-
-      true ->
-        {:error, :email_mismatch}
-    end
-  end
-
-  defp assert_invite_email_match(_, _), do: :ok
-
   defp format_role(role) when is_atom(role), do: Atom.to_string(role)
   defp format_role(role), do: role
 
@@ -1254,20 +1204,6 @@ defmodule Famichat.Auth.Onboarding do
       %Family{} = family -> {:ok, family}
       nil -> {:error, :family_not_found}
     end
-  end
-
-  defp maybe_put_email_secret(map, email) when not is_binary(email), do: map
-
-  defp maybe_put_email_secret(map, email) do
-    normalized = Identity.normalize_email(email)
-
-    fingerprint =
-      Identity.email_hash(normalized)
-      |> Base.encode16(case: :lower)
-
-    map
-    |> Map.put("email_fingerprint", fingerprint)
-    |> Map.put("email_ciphertext", Base.encode64(Vault.encrypt!(normalized)))
   end
 
   defp emit_onboarding_event(action, metadata) do

@@ -25,10 +25,10 @@ defmodule Famichat.Auth.Tokens.PolicyTest do
 
   describe "default_ttl/1 + max_ttl/1" do
     test "return positive values" do
-      assert Policy.default_ttl(:magic_link) > 0
+      assert Policy.default_ttl(:recovery) > 0
 
-      assert Policy.max_ttl(:magic_link) >=
-               Policy.default_ttl(:magic_link)
+      assert Policy.max_ttl(:recovery) >=
+               Policy.default_ttl(:recovery)
     end
   end
 end
