@@ -1,18 +1,25 @@
 defmodule Famichat.Chat.GroupMembershipTest do
   @moduledoc """
-  Changes to a group's members: add, remove, leave and role (MEM-01 to
-  MEM-04). The property runs random changes by random actors against a
-  model of the rules and compares the answer and the members after each.
-  It also compares the group's log with the model's list of events (MEM-05):
-  one row for each change that happened, in order, and none for a refusal
-  or a change of role.
+  Changes to a group: add, remove, leave and role (MEM-01 to MEM-04),
+  rename (CNV-07) and close (CNV-11), and sends. The property runs random
+  operations by random actors against a model of the rules and compares the
+  answer and the members after each. It also compares the group's log with
+  the model's list of entries (MEM-05): one system row for each change that
+  happened, in order, none for a refusal or a change of role, and nothing
+  after the close but a person leaving.
   """
   use Famichat.DataCase, async: true
   use ExUnitProperties
 
   import Ecto.Query
 
-  alias Famichat.Chat.{ConversationMember, ConversationService, Membership}
+  alias Famichat.Chat.{
+    ConversationMember,
+    ConversationService,
+    Membership,
+    MessageService
+  }
+
   alias Famichat.ChatFixtures
 
   setup do
@@ -132,7 +139,10 @@ defmodule Famichat.Chat.GroupMembershipTest do
       tuple({constant(:add), p, p}),
       tuple({constant(:remove), p, p}),
       tuple({constant(:leave), p}),
-      tuple({constant(:role), p, p, member_of([:admin, :member])})
+      tuple({constant(:role), p, p, member_of([:admin, :member])}),
+      tuple({constant(:rename), p, member_of(["G", "H"])}),
+      tuple({constant(:close), p}),
+      tuple({constant(:send), p})
     ])
   end
 
@@ -148,6 +158,32 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp run(world, {:role, a, t, role}),
     do: Membership.set_role(id(world, a), world.group.id, id(world, t), role)
 
+  defp run(world, {:rename, a, name}),
+    do: ConversationService.rename_group(id(world, a), world.group.id, name)
+
+  defp run(world, {:close, a}),
+    do: ConversationService.close_group(id(world, a), world.group.id)
+
+  # A refused insert ends the statement with an error; a savepoint keeps
+  # the test's transaction.
+  defp run(world, {:send, p}) do
+    Repo.transaction(fn ->
+      case MessageService.send_message(%{
+             conversation_id: world.group.id,
+             sender_id: id(world, p),
+             content: "hi"
+           }) do
+        {:ok, message} -> message
+        refused -> Repo.rollback(refused)
+      end
+    end)
+    |> case do
+      {:ok, message} -> {:ok, message}
+      {:error, refused} -> refused
+    end
+  end
+
+  defp id(_world, nil), do: nil
   defp id(world, p), do: elem(world.people, p).id
 
   # The model: members maps a person to {role, join order}.
@@ -155,12 +191,27 @@ defmodule Famichat.Chat.GroupMembershipTest do
     actor = elem(op, 1)
 
     cond do
+      elem(op, 0) == :send -> expect_send(model, actor)
       not Map.has_key?(model.members, actor) -> {{:error, :not_found}, model}
       elem(op, 0) == :leave -> {:ok, drop(model, actor)}
       role(model, actor) != :admin -> {{:error, :not_admin}, model}
+      model.closed -> {{:error, :closed}, model}
       true -> expect_as_admin(model, op)
     end
   end
+
+  defp expect_send(model, p) do
+    cond do
+      not Map.has_key?(model.members, p) -> {{:error, :not_member}, model}
+      model.closed -> {{:error, :closed}, model}
+      true -> {:ok, model}
+    end
+  end
+
+  defp expect_as_admin(model, {:rename, _a, name}),
+    do: {:ok, %{model | name: name}}
+
+  defp expect_as_admin(model, {:close, _a}), do: {:ok, %{model | closed: true}}
 
   defp expect_as_admin(model, {:add, _a, t}) do
     cond do
@@ -213,21 +264,32 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp admins(model),
     do: for({p, {:admin, _}} <- model.members, do: p)
 
-  # The event that a change writes to the log, as {event, actor, subject}.
+  # The entry that a change writes to the log, as {kind, event, actor,
+  # subject}, for a model whose name was `name` before the change.
+  defp entry(op, name) do
+    case op do
+      {:send, p} -> {:plain, nil, p, nil}
+      {:rename, _a, ^name} -> nil
+      {:rename, a, _new} -> {:system, :renamed, a, nil}
+      {:close, a} -> {:system, :closed, a, nil}
+      op -> with {e, a, t} <- event(op), do: {:system, e, a, t}
+    end
+  end
+
   defp event({:add, a, t}), do: {:added, a, t}
   defp event({:remove, a, a}), do: {:left, a, a}
   defp event({:remove, a, t}), do: {:removed, a, t}
   defp event({:leave, p}), do: {:left, p, p}
   defp event({:role, _a, _t, _role}), do: nil
 
-  defp record(model, :ok, op) do
-    case event(op) do
+  defp record(model, :ok, op, name_before) do
+    case entry(op, name_before) do
       nil -> model
-      event -> %{model | events: model.events ++ [event]}
+      entry -> %{model | entries: model.entries ++ [entry]}
     end
   end
 
-  defp record(model, _refused, _op), do: model
+  defp record(model, _refused, _op, _name_before), do: model
 
   defp log(group) do
     Repo.all(
@@ -242,8 +304,16 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp answer({:ok, _}), do: :ok
   defp answer(error), do: error
 
-  @tag req: ["MEM-01", "MEM-02", "MEM-03", "MEM-04", "MEM-05"]
-  property "member changes follow the rules, whoever makes them" do
+  @tag req: [
+         "MEM-01",
+         "MEM-02",
+         "MEM-03",
+         "MEM-04",
+         "MEM-05",
+         "CNV-07",
+         "CNV-11"
+       ]
+  property "changes to a group follow the rules, whoever makes them" do
     check all(ops <- list_of(operation(), max_length: 30), max_runs: 50) do
       family = ChatFixtures.family_fixture()
 
@@ -265,13 +335,15 @@ defmodule Famichat.Chat.GroupMembershipTest do
       model = %{
         members: %{0 => {:admin, 0}, 1 => {:member, 1}},
         next: 2,
-        events: [{:added, 0, 0}, {:added, 0, 1}]
+        name: "G",
+        closed: false,
+        entries: [{:system, :added, 0, 0}, {:system, :added, 0, 1}]
       }
 
-      Enum.reduce(ops, model, fn op, model ->
-        {expected, model} = expect(model, op)
+      Enum.reduce(ops, model, fn op, before ->
+        {expected, model} = expect(before, op)
         assert answer(run(world, op)) == expected, "#{inspect(op)}"
-        model = record(model, expected, op)
+        model = record(model, expected, op, before.name)
 
         assert roles(group) ==
                  Map.new(model.members, fn {p, {role, _}} ->
@@ -280,11 +352,14 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
         # MEM-05: exactly one row for each change, in seq order.
         assert log(group) ==
-                 model.events
+                 model.entries
                  |> Enum.with_index(1)
-                 |> Enum.map(fn {{event, a, t}, seq} ->
-                   {seq, :system, event, id(world, a), id(world, t)}
+                 |> Enum.map(fn {{kind, event, a, t}, seq} ->
+                   {seq, kind, event, id(world, a), id(world, t)}
                  end)
+
+        assert Repo.get!(Famichat.Chat.Conversation, group.id).metadata["name"] ==
+                 model.name
 
         model
       end)

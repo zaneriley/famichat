@@ -459,13 +459,12 @@ defmodule Famichat.Chat.MessageService do
         end
     end
   rescue
-    # A conversation that has an MLS group takes no plain text (trigger
-    # `messages_accept_log_entry`).
+    # A conversation that has an MLS group takes no plain text, and a closed
+    # group takes nothing (trigger `messages_accept_log_entry`).
     error in Postgrex.Error ->
-      if ConversationLog.stale_error?(error) do
-        Map.put(state, :error, :stale)
-      else
-        reraise error, __STACKTRACE__
+      case ConversationLog.refusal(error) do
+        nil -> reraise error, __STACKTRACE__
+        reason -> Map.put(state, :error, reason)
       end
   end
 

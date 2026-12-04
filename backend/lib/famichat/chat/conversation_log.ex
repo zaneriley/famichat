@@ -67,8 +67,9 @@ defmodule Famichat.Chat.ConversationLog do
 
   alias Famichat.Repo
 
-  # SQLSTATE that the trigger `messages_accept_log_entry` raises.
+  # SQLSTATEs that the trigger `messages_accept_log_entry` raises.
   @stale_sqlstate "MLS01"
+  @closed_sqlstate "CLS01"
 
   @max_bytes %{application: 65_536, commit: 262_144, welcome: 262_144}
   @max_device_ids 256
@@ -109,6 +110,7 @@ defmodule Famichat.Chat.ConversationLog do
           | {:error, {:too_large, atom(), pos_integer()}}
           | {:error, {:invalid, atom(), atom()}}
           | {:error, :stale, state()}
+          | {:error, :closed}
 
   @doc """
   The largest accepted size in bytes of an application message, a commit or a
@@ -191,14 +193,19 @@ defmodule Famichat.Chat.ConversationLog do
   end
 
   @doc """
-  Returns whether a database error is the rejection of the trigger
-  `messages_accept_log_entry`.
+  The reason of a refusal by the trigger `messages_accept_log_entry`:
+  `:stale` (an old epoch, plain text in an MLS conversation, an open
+  removal) or `:closed` (the group is closed, CNV-11). `nil` for any other
+  error.
   """
-  @spec stale_error?(Exception.t()) :: boolean()
-  def stale_error?(%Postgrex.Error{postgres: %{pg_code: @stale_sqlstate}}),
-    do: true
+  @spec refusal(Exception.t()) :: :stale | :closed | nil
+  def refusal(%Postgrex.Error{postgres: %{pg_code: @stale_sqlstate}}),
+    do: :stale
 
-  def stale_error?(_error), do: false
+  def refusal(%Postgrex.Error{postgres: %{pg_code: @closed_sqlstate}}),
+    do: :closed
+
+  def refusal(_error), do: nil
 
   # -- Append -----------------------------------------------------------------
 
@@ -465,12 +472,13 @@ defmodule Famichat.Chat.ConversationLog do
     |> Repo.insert()
   rescue
     error in Postgrex.Error ->
-      if stale_error?(error) do
-        {:error, :stale}
-      else
-        reraise error, __STACKTRACE__
+      case refusal(error) do
+        nil -> reraise error, __STACKTRACE__
+        reason -> {:error, reason}
       end
   end
+
+  defp rejected(:closed, _conversation), do: {:error, :closed}
 
   defp rejected(:stale, conversation),
     do: {:error, :stale, state_of(conversation)}
