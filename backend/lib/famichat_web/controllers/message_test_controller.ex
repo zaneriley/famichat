@@ -2,11 +2,7 @@ defmodule FamichatWeb.MessageTestController do
   @moduledoc """
   Secure CLI broadcast verification endpoint used in development and test.
 
-  Canonical endpoint:
-  - `POST /api/test/broadcast`
-
-  Compatibility alias endpoint:
-  - `POST /api/test/test_events` (adds deprecation headers)
+  Endpoint: `POST /api/test/broadcast`
   """
   use FamichatWeb, :controller
 
@@ -21,26 +17,10 @@ defmodule FamichatWeb.MessageTestController do
   }
   @conversation_types Map.keys(@type_map)
 
-  @alias_sunset "Tue, 31 Mar 2026 00:00:00 GMT"
-
   @doc """
-  Canonical secure test broadcast endpoint.
+  Sends a message through the real send path and broadcasts it.
   """
   def broadcast(conn, params), do: handle_broadcast(conn, params)
-
-  @doc """
-  Temporary compatibility alias for one sprint.
-  """
-  def broadcast_alias(conn, params) do
-    conn
-    |> put_resp_header("deprecation", "true")
-    |> put_resp_header("sunset", @alias_sunset)
-    |> put_resp_header(
-      "link",
-      ~s(</api/test/broadcast>; rel="successor-version")
-    )
-    |> handle_broadcast(params)
-  end
 
   defp handle_broadcast(
          %{assigns: %{current_user_id: user_id, current_device_id: device_id}} =

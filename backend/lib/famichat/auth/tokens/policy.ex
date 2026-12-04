@@ -183,7 +183,7 @@ defmodule Famichat.Auth.Tokens.Policy do
   @spec policy!(Famichat.Auth.Tokens.kind()) :: Definition.t()
   def policy!(kind) do
     policy_map()
-    |> Map.fetch!(canonicalize_kind(kind))
+    |> Map.fetch!(kind)
     |> enforce_bounds()
   end
 
@@ -208,8 +208,7 @@ defmodule Famichat.Auth.Tokens.Policy do
   """
   @spec legacy_kind_string(Famichat.Auth.Tokens.kind()) :: String.t() | nil
   def legacy_kind_string(kind) do
-    canonical_kind = canonicalize_kind(kind)
-    Map.fetch!(@legacy_kind_map, canonical_kind)
+    Map.fetch!(@legacy_kind_map, kind)
   end
 
   @doc "Raw policy map (kind => policy)."
@@ -217,11 +216,6 @@ defmodule Famichat.Auth.Tokens.Policy do
           optional(Famichat.Auth.Tokens.kind()) => Definition.t()
         }
   def policy_map, do: unquote(@policies)
-
-  defp canonicalize_kind(:passkey_reg), do: :passkey_registration
-  defp canonicalize_kind(:passkey_assert), do: :passkey_assertion
-  defp canonicalize_kind(:device_refresh), do: :session_refresh
-  defp canonicalize_kind(kind), do: kind
 
   defp enforce_bounds(%Definition{} = policy) do
     ttl = min(policy.ttl, policy.max_ttl)

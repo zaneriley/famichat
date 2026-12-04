@@ -27,25 +27,17 @@ defmodule FamichatWeb.HomeLive do
          {:ok, user} <- Identity.fetch_user(user_id) do
       case FamilyContext.resolve(user_id, candidate_family_id) do
         {:ok, family, source} ->
-          mount_with_family(
-            socket,
-            user,
-            device_id,
-            token,
-            params,
-            family,
-            source
-          )
+          mount_with_family(socket, user, device_id, family, source)
 
         {:error, :no_family} ->
-          mount_without_family(socket, user, device_id, token, params)
+          mount_without_family(socket, user, device_id)
       end
     else
       {:error, reason} -> assign_auth_error(socket, reason)
     end
   end
 
-  defp mount_with_family(socket, user, device_id, token, params, family, source) do
+  defp mount_with_family(socket, user, device_id, family, source) do
     family_members = load_family_members(family.id, user.id)
     is_admin = load_is_admin(user.id, family.id)
     all_memberships = FamilyContext.all_memberships(user.id)
@@ -64,7 +56,7 @@ defmodule FamichatWeb.HomeLive do
 
     base_socket =
       socket
-      |> assign_socket_state(user, device_id, token, params)
+      |> assign_socket_state(user, device_id)
       |> assign(
         current_user: user,
         family: family,
@@ -111,10 +103,10 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
-  defp mount_without_family(socket, user, device_id, token, params) do
+  defp mount_without_family(socket, user, device_id) do
     {:ok,
      socket
-     |> assign_socket_state(user, device_id, token, params)
+     |> assign_socket_state(user, device_id)
      |> assign(
        current_user: user,
        family: nil,
@@ -136,7 +128,7 @@ defmodule FamichatWeb.HomeLive do
   # Sets all common socket assigns shared across every mount path (success and
   # empty-conversations). Keeping this in one place means adding a new assign
   # only requires touching this function and assign_auth_error/2.
-  defp assign_socket_state(socket, user, device_id, _token, params) do
+  defp assign_socket_state(socket, user, device_id) do
     assign(socket,
       channel_joined: false,
       conversation_type: nil,
@@ -150,7 +142,6 @@ defmodule FamichatWeb.HomeLive do
       topic: nil,
       security_reason: nil,
       security_action: nil,
-      revoke_target: params["revoke_target"] |> to_string() |> String.trim(),
       last_seen_message_id: nil,
       last_shown: nil,
       time_zone: browser_time_zone(socket),
@@ -215,7 +206,6 @@ defmodule FamichatWeb.HomeLive do
        topic: nil,
        security_reason: nil,
        security_action: nil,
-       revoke_target: "",
        last_seen_message_id: nil,
        last_shown: nil,
        time_zone: nil,
@@ -227,26 +217,6 @@ defmodule FamichatWeb.HomeLive do
      )
      |> stream(:messages, [], reset: true)
      |> push_navigate(to: locale_path(socket, "/login"))}
-  end
-
-  # Developer tools. The template hides their controls outside dev, but a
-  # client can push any event name, so the server must also refuse them.
-  @dev_only_events ~w(
-    update-revoke-target
-    revoke-target-device
-  )
-
-  @impl true
-  def handle_event(event, params, socket) when event in @dev_only_events do
-    if socket.assigns[:dev_mode] == true do
-      handle_dev_event(event, params, socket)
-    else
-      Logger.warning(
-        "[HomeLive] Refused dev-only event #{event} outside dev mode"
-      )
-
-      {:noreply, socket}
-    end
   end
 
   @impl true
@@ -521,39 +491,6 @@ defmodule FamichatWeb.HomeLive do
   @impl true
   def handle_event("skip-welcome-prompt", _params, socket) do
     {:noreply, assign(socket, show_welcome_prompt: false)}
-  end
-
-  defp handle_dev_event("update-revoke-target", %{"value" => target}, socket) do
-    {:noreply, assign(socket, revoke_target: target)}
-  end
-
-  defp handle_dev_event("revoke-target-device", _params, socket) do
-    target = socket.assigns.revoke_target |> to_string() |> String.trim()
-
-    if target == "" do
-      {:noreply,
-       assign(socket, error_message: gettext("Enter a device id to revoke."))}
-    else
-      case Sessions.revoke_device(socket.assigns.user_id, target) do
-        {:ok, :revoked} ->
-          {:noreply,
-           socket
-           |> assign(error_message: nil)
-           |> put_system_notice(
-             gettext("Revoked device %{device}.", device: target)
-           )}
-
-        {:error, :not_found} ->
-          {:noreply,
-           assign(
-             socket,
-             error_message:
-               gettext("Device %{device} not found for this user.",
-                 device: target
-               )
-           )}
-      end
-    end
   end
 
   # A live update can be lost (a dropped frame, a failed broadcast). Without

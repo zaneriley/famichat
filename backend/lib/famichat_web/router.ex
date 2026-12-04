@@ -139,18 +139,13 @@ defmodule FamichatWeb.Router do
       pipe_through [:api, :api_authenticated]
 
       post "/broadcast", MessageTestController, :broadcast
-      post "/test_events", MessageTestController, :broadcast_alias
     end
 
     scope "/admin", FamichatWeb do
       pipe_through [:admin]
 
       live_session :admin, on_mount: {FamichatWeb.LiveHelpers, :admin} do
-        live "/spike", SpikeStartLive, :index
-        # Canonical message QA route
         live "/message", MessageTestLive, :index
-        # Compatibility alias retained for existing links/scripts
-        live "/message-test", MessageTestLive, :index
       end
 
       # Keep non-LiveView routes outside the live_session

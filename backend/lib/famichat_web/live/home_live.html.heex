@@ -295,8 +295,7 @@
             </.typography>
           </.notice>
 
-          <%!-- Developer tools: a throwaway harness over real backend paths.
-          The server refuses these events outside dev. --%>
+          <%!-- Developer tools: shown only in dev. --%>
           <details :if={@dev_mode} class="ac-dev-panel">
             <summary>
               <.typography tag="span" size="2xs" color="deemphasized">
@@ -305,8 +304,7 @@
             </summary>
             <div class="ac-dev-panel-body">
               <.typography tag="p" size="2xs" color="deemphasized">
-                Use <a href="/admin/spike" class="underline">/admin/spike</a>
-                to open/share actor links. Topic status:
+                Topic status:
                 <span class="font-mono">{@topic || "not_joined"}</span>
               </.typography>
               <.pill_button
@@ -324,27 +322,6 @@
                 phx-click="reload-history"
               >
                 Reload History
-              </.pill_button>
-              <label class="flex min-w-0 grow flex-col">
-                <.typography tag="span" size="2xs" color="deemphasized">
-                  Revoke device id
-                </.typography>
-                <input
-                  type="text"
-                  class="ac-text-input w-full"
-                  value={@revoke_target}
-                  phx-keyup="update-revoke-target"
-                  phx-debounce="150"
-                  name="value"
-                  placeholder="spike-zane-device-2"
-                />
-              </label>
-              <.pill_button
-                kind="secondary"
-                size="2xs"
-                phx-click="revoke-target-device"
-              >
-                Revoke
               </.pill_button>
             </div>
           </details>

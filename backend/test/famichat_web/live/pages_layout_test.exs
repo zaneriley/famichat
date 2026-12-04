@@ -131,7 +131,7 @@ defmodule FamichatWeb.PagesLayoutTest do
     @no_css ~r/\b(?:gap|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|space-[xy])-(?:sm|lg|xl|xs)\b|\btext-(?:xs|sm|base|lg|xl)\b|size="(?:xs|sm|base|lg|xl)"/
 
     # Pages for the developer only, and the generated Phoenix components.
-    @skip ~w(message_test_live.html.heex spike_start_live.html.heex core_components.ex)
+    @skip ~w(message_test_live.html.heex core_components.ex)
 
     test "use only spacing and size names that make CSS" do
       found =

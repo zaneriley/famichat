@@ -25,7 +25,6 @@ lib/famichat_web/live/auth/invite_live.ex
 lib/famichat_web/live/auth/login_live.ex
 lib/famichat_web/live/home_live.ex
 lib/famichat_web/live/message_test_live.ex
-lib/famichat_web/live/spike_start_live.ex
 lib/famichat_web/plugs/csp_header.ex
 lib/famichat_web/plugs/locale_redirection.ex
 lib/famichat_web/plugs/set_locale.ex
