@@ -236,7 +236,6 @@ backend/lib/famichat_web/components/typography_helpers.ex|Helpers|1
 backend/lib/famichat_web/conn_helpers.ex|Helpers|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|ChatReadController|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|last_acked_seq|1
-backend/lib/famichat_web/controllers/api/chat_read_controller.ex|last_acked_seq|2
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|2
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|3

@@ -79,6 +79,24 @@ defmodule Famichat.Chat.Membership do
       where: m.conversation_id == ^conversation_id
   end
 
+  @doc """
+  The person's own member rows of the given conversations, by conversation
+  id. Each row carries the person's settings.
+  """
+  @spec mine(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
+          Ecto.UUID.t() => ConversationMember.t()
+        }
+  def mine(_user_id, []), do: %{}
+
+  def mine(user_id, conversation_ids) do
+    Repo.all(
+      from m in ConversationMember,
+        where: m.user_id == ^user_id and m.conversation_id in ^conversation_ids,
+        select: {m.conversation_id, m}
+    )
+    |> Map.new()
+  end
+
   @doc "Returns a composable query of the conversations the person is a member of."
   @spec for_user(Ecto.UUID.t()) :: Ecto.Query.t()
   def for_user(user_id) do
@@ -147,6 +165,30 @@ defmodule Famichat.Chat.Membership do
   end
 
   defp notify_removed(result, _conversation_id, _user_id), do: result
+
+  # --- the person's own settings (CNV-06) --------------------------------
+
+  @doc """
+  Changes the person's own settings on a conversation (CNV-06): `archived`,
+  `pinned`, `muted_until`. Keys left out keep their value. A closed group
+  still takes settings: they are the person's, not the group's.
+  """
+  @spec update_settings(Ecto.UUID.t(), term(), map()) ::
+          {:ok, ConversationMember.t()} | {:error, :not_found | :invalid}
+  def update_settings(user_id, conversation_id, attrs) when is_map(attrs) do
+    acting(user_id, fn ->
+      with {:ok, conversation} <- fetch(conversation_id, user_id),
+           {:ok, member} <- lock_member(conversation.id, user_id) do
+        member
+        |> ConversationMember.settings_changeset(attrs)
+        |> Repo.update()
+        |> invalid_on_error()
+      end
+    end)
+  end
+
+  def update_settings(_user_id, _conversation_id, _attrs),
+    do: {:error, :invalid}
 
   # --- changes to a group's members (MEM-01 to MEM-04) -------------------
   #
@@ -340,6 +382,21 @@ defmodule Famichat.Chat.Membership do
       {0, _} -> {:error, :not_member}
     end
   end
+
+  defp lock_member(conversation_id, user_id) do
+    Repo.one(
+      from m in ConversationMember,
+        where: m.conversation_id == ^conversation_id and m.user_id == ^user_id,
+        lock: "FOR UPDATE"
+    )
+    |> case do
+      nil -> {:error, :not_found}
+      member -> {:ok, member}
+    end
+  end
+
+  defp invalid_on_error({:ok, member}), do: {:ok, member}
+  defp invalid_on_error({:error, %Ecto.Changeset{}}), do: {:error, :invalid}
 
   defp done({:ok, _}), do: :ok
   defp done(error), do: error

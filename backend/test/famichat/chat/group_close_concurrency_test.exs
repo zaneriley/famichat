@@ -13,17 +13,12 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
   import Famichat.Racing
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias Famichat.Accounts.{Community, User}
-  alias Famichat.Chat.{Conversation, ConversationService, Family}
-  alias Famichat.ChatFixtures
   alias Famichat.Repo
 
   @closed "CLS01"
 
   setup do
-    world = Sandbox.unboxed_run(Repo, &create_world/0)
-    on_exit(fn -> Sandbox.unboxed_run(Repo, fn -> delete_world(world) end) end)
-    {:ok, world}
+    {:ok, group_world()}
   end
 
   @tag req: "CNV-11"
@@ -106,24 +101,6 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
     end)
   end
 
-  @send_plain """
-  INSERT INTO messages (id, conversation_id, sender_id, kind,
-    content, inserted_at, updated_at)
-  VALUES ($1, $2, $3, 'plain', 'hi', now(), now())
-  RETURNING message_seq
-  """
-
-  defp send_plain(connection, world, sender_id) do
-    case Postgrex.query(connection, @send_plain, [
-           Ecto.UUID.bingenerate(),
-           Ecto.UUID.dump!(world.group_id),
-           Ecto.UUID.dump!(sender_id)
-         ]) do
-      {:ok, %Postgrex.Result{rows: [[seq]]}} -> {:ok, seq}
-      {:error, %Postgrex.Error{postgres: %{pg_code: code}}} -> {:error, code}
-    end
-  end
-
   # -- Reads ------------------------------------------------------------------
 
   defp last_event(world) do
@@ -177,39 +154,5 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
         ])
       end)
     end)
-  end
-
-  # -- The committed rows of one test ----------------------------------------
-
-  defp create_world do
-    community_existed? = Repo.exists?(Community)
-    family = ChatFixtures.family_fixture()
-    ann = ChatFixtures.user_fixture(%{family_id: family.id})
-    ben = ChatFixtures.user_fixture(%{family_id: family.id})
-
-    {:ok, group} =
-      ConversationService.create_group(ann.id, family.id, "G", [ben.id])
-
-    %{
-      community_existed?: community_existed?,
-      family_id: family.id,
-      group_id: group.id,
-      ann_id: ann.id,
-      ben_id: ben.id
-    }
-  end
-
-  defp delete_world(world) do
-    Repo.delete_all(from c in Conversation, where: c.id == ^world.group_id)
-
-    Repo.delete_all(
-      from u in User, where: u.id in ^[world.ann_id, world.ben_id]
-    )
-
-    Repo.delete_all(from f in Family, where: f.id == ^world.family_id)
-
-    unless world.community_existed? do
-      Repo.delete_all(Community)
-    end
   end
 end

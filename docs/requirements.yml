@@ -54,18 +54,18 @@ requirements:
     area: "Conversations"
     title: "List my conversations with last activity and unread count"
     status: done
-    now: "GET /me/conversations (chat_read_controller.ex)"
+    now: "GET /me/conversations (chat_read_controller.ex); each item has my settings"
     api: "GET /me/conversations"
-    must_hold: "Only conversations I am in. Newest activity first."
+    must_hold: "Only conversations I am in. Pinned first, then newest activity."
     who: server
     proof: [example, property, contract]
   - id: CNV-06
     area: "Conversations"
     title: "Read one conversation: name, members, my role, my settings"
-    status: partial
-    now: "GET /conversations/:id gives name, members with roles and my role; no per-person settings exist yet"
-    api: "GET /conversations/:id"
-    must_hold: "Non-member gets 404, same as a missing id."
+    status: done
+    now: "GET /conversations/:id gives name, members with roles, my role and my settings; PATCH /conversations/:id/settings changes them. Settings are on my member row (migration 20261211100000); the database lets only me change them"
+    api: "GET /conversations/:id; PATCH /conversations/:id/settings {archived, pinned, muted_until}"
+    must_hold: "Non-member gets 404, same as a missing id. Only I change my settings; nobody else sees them."
     who: server
     proof: [example, property, contract]
   - id: CNV-07
@@ -80,27 +80,27 @@ requirements:
   - id: CNV-08
     area: "Conversations"
     title: "Archive and unarchive for me"
-    status: missing
-    now: "No code. The unused hide/unhide service and hidden_by_users were removed in PR 1 (nothing wrote them)"
-    api: "PUT/DELETE /conversations/:id/archive"
+    status: done
+    now: "conversation_members.archived; the messages_unarchive trigger unarchives on a plain or application message for every member not muted; archive takes the pin off"
+    api: "PATCH /conversations/:id/settings {archived}"
     must_hold: "Per person. A new message unarchives unless muted."
     who: metadata
     proof: [example, property]
   - id: CNV-09
     area: "Conversations"
     title: "Mute for me, with an end time"
-    status: missing
-    now: "No code"
-    api: "PUT /conversations/:id/mute {until}"
+    status: partial
+    now: "conversation_members.muted_until; in effect while later than now; a muted conversation stays archived on a new message. Push does not exist yet (NTF-01), so 'no push' has nothing to hold"
+    api: "PATCH /conversations/:id/settings {muted_until}"
     must_hold: "Per person. Muted: no push. Ends at the time given."
     who: metadata
     proof: [example, property]
   - id: CNV-10
     area: "Conversations"
     title: "Pin a conversation for me"
-    status: missing
-    now: "No code"
-    api: "PUT/DELETE /conversations/:id/pin"
+    status: done
+    now: "conversation_members.pinned; GET /me/conversations sorts pinned first; a pin takes the archive off"
+    api: "PATCH /conversations/:id/settings {pinned}"
     must_hold: "Per person. Pinned first in my list."
     who: metadata
     proof: [example]

@@ -6,9 +6,84 @@ defmodule Famichat.Racing do
   racer is its own connection and its rows really commit; the test deletes
   them at the end.
   """
+  import Ecto.Query
   import ExUnit.Assertions
 
+  alias Ecto.Adapters.SQL.Sandbox
+  alias Famichat.Accounts.{Community, User}
+  alias Famichat.Chat.{Conversation, ConversationService, Family}
+  alias Famichat.ChatFixtures
   alias Famichat.Repo
+
+  @doc """
+  Commits a family with two people, Ann (admin) and Ben, and a group of
+  both, and deletes them when the test ends. Call it from `setup`.
+  """
+  def group_world do
+    world = Sandbox.unboxed_run(Repo, &create_world/0)
+
+    ExUnit.Callbacks.on_exit(fn ->
+      Sandbox.unboxed_run(Repo, fn -> delete_world(world) end)
+    end)
+
+    world
+  end
+
+  defp create_world do
+    community_existed? = Repo.exists?(Community)
+    family = ChatFixtures.family_fixture()
+    ann = ChatFixtures.user_fixture(%{family_id: family.id})
+    ben = ChatFixtures.user_fixture(%{family_id: family.id})
+
+    {:ok, group} =
+      ConversationService.create_group(ann.id, family.id, "G", [ben.id])
+
+    %{
+      community_existed?: community_existed?,
+      family_id: family.id,
+      group_id: group.id,
+      ann_id: ann.id,
+      ben_id: ben.id
+    }
+  end
+
+  defp delete_world(world) do
+    Repo.delete_all(from c in Conversation, where: c.id == ^world.group_id)
+
+    Repo.delete_all(
+      from u in User, where: u.id in ^[world.ann_id, world.ben_id]
+    )
+
+    Repo.delete_all(from f in Family, where: f.id == ^world.family_id)
+
+    unless world.community_existed? do
+      Repo.delete_all(Community)
+    end
+  end
+
+  @doc """
+  Sends a plain message to the world's group on `connection`. Gives
+  `{:ok, message_seq}` or `{:error, sqlstate}`.
+  """
+  def send_plain(connection, world, sender_id) do
+    case Postgrex.query(
+           connection,
+           """
+           INSERT INTO messages (id, conversation_id, sender_id, kind,
+             content, inserted_at, updated_at)
+           VALUES ($1, $2, $3, 'plain', 'hi', now(), now())
+           RETURNING message_seq
+           """,
+           [
+             Ecto.UUID.bingenerate(),
+             Ecto.UUID.dump!(world.group_id),
+             Ecto.UUID.dump!(sender_id)
+           ]
+         ) do
+      {:ok, %Postgrex.Result{rows: [[seq]]}} -> {:ok, seq}
+      {:error, %Postgrex.Error{postgres: %{pg_code: code}}} -> {:error, code}
+    end
+  end
 
   @doc "A new connection of its own to the test database."
   def connect do

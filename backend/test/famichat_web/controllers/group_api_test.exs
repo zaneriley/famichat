@@ -247,4 +247,82 @@ defmodule FamichatWeb.API.GroupApiTest do
     assert %{"closed_at" => ^closed_at} =
              conn |> as(ben) |> get(path) |> json_response(200)
   end
+
+  @tag req: ["CNV-06", "CNV-08", "CNV-09", "CNV-10"]
+  test "PATCH settings changes only mine; the read shows only mine",
+       %{conn: conn, ann: ann, ben: ben, cat: cat} do
+    id = start_group(conn, ann, [ben])["id"]
+    path = ~p"/api/v1/conversations/#{id}/settings"
+    until = DateTime.utc_now() |> DateTime.add(3600) |> DateTime.to_iso8601()
+
+    assert %{"my_settings" => %{"pinned" => true, "archived" => false}} =
+             conn
+             |> as(ben)
+             |> patch(path, %{pinned: true})
+             |> json_response(200)
+
+    assert %{"my_settings" => %{"muted_until" => muted_until}} =
+             conn
+             |> as(ben)
+             |> patch(path, %{muted_until: until})
+             |> json_response(200)
+
+    assert {:ok, _, _} = DateTime.from_iso8601(muted_until)
+
+    assert %{"my_settings" => %{"archived" => true, "pinned" => false}} =
+             conn
+             |> as(ben)
+             |> patch(path, %{archived: true})
+             |> json_response(200)
+
+    read =
+      conn
+      |> as(ann)
+      |> get(~p"/api/v1/conversations/#{id}")
+      |> json_response(200)
+
+    assert read["my_settings"] ==
+             %{"archived" => false, "pinned" => false, "muted_until" => nil}
+
+    assert Enum.all?(
+             read["members"],
+             &(Map.keys(&1) == ["id", "role", "username"])
+           )
+
+    assert %{"error" => %{"code" => "invalid_parameters"}} =
+             conn
+             |> as(ben)
+             |> patch(path, %{archived: true, pinned: true})
+             |> json_response(422)
+
+    assert %{"error" => %{"code" => "not_found"}} =
+             conn
+             |> as(cat)
+             |> patch(path, %{pinned: true})
+             |> json_response(404)
+  end
+
+  @tag req: ["CNV-05", "CNV-10"]
+  test "my list shows pinned conversations first, each with my settings",
+       %{conn: conn, ann: ann, ben: ben} do
+    first = start_group(conn, ann, [ben])["id"]
+    second = start_group(conn, ann, [ben])["id"]
+
+    conn
+    |> as(ann)
+    |> patch(~p"/api/v1/conversations/#{first}/settings", %{pinned: true})
+    |> json_response(200)
+
+    list =
+      conn
+      |> as(ann)
+      |> get(~p"/api/v1/me/conversations")
+      |> json_response(200)
+      |> Map.fetch!("data")
+
+    groups = Enum.filter(list, &(&1["id"] in [first, second]))
+    assert Enum.map(groups, & &1["id"]) == [first, second]
+    assert hd(list)["id"] == first
+    assert Enum.all?(list, &is_map(&1["my_settings"]))
+  end
 end
