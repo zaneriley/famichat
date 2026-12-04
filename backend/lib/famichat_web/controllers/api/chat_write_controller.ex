@@ -120,14 +120,25 @@ defmodule FamichatWeb.API.ChatWriteController do
         %{"id" => conversation_id} = params
       ) do
     with {:ok, body} <- normalize_body(params),
+         {:ok, client_message_id} <- cast_client_message_id(params),
          {:ok, conversation} <- fetch_conversation(conversation_id, user_id),
-         {:ok, payload} <-
-           send_message(conversation.id, user_id, device_id, body) do
+         {:ok, payload, status} <-
+           send_message(
+             conversation.id,
+             user_id,
+             device_id,
+             body,
+             client_message_id
+           ) do
       topic = topic_for(conversation, user_id)
-      FamichatWeb.Endpoint.broadcast!(topic, "new_msg", payload)
+
+      # A repeated client message id was broadcast when it was first stored.
+      if status == :new do
+        FamichatWeb.Endpoint.broadcast!(topic, "new_msg", payload)
+      end
 
       conn
-      |> put_status(:created)
+      |> put_status(if(status == :new, do: :created, else: :ok))
       |> json(%{
         data: %{
           topic: topic,
@@ -261,13 +272,45 @@ defmodule FamichatWeb.API.ChatWriteController do
     end
   end
 
-  defp send_message(conversation_id, user_id, device_id, body) do
+  # Optional on a plain message. With it, a retry returns the stored message
+  # (MSG-02); without it, every request is a new message.
+  defp cast_client_message_id(%{"client_message_id" => value})
+       when is_binary(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, uuid} ->
+        {:ok, uuid}
+
+      :error ->
+        {:error, :validation, %{"client_message_id" => "must be a UUID"}}
+    end
+  end
+
+  defp cast_client_message_id(%{"client_message_id" => nil}), do: {:ok, nil}
+
+  defp cast_client_message_id(%{"client_message_id" => _other}),
+    do: {:error, :validation, %{"client_message_id" => "must be a UUID"}}
+
+  defp cast_client_message_id(_params), do: {:ok, nil}
+
+  defp send_message(
+         conversation_id,
+         user_id,
+         device_id,
+         body,
+         client_message_id
+       ) do
     %{sender_id: user_id, conversation_id: conversation_id, content: body}
-    |> MessagingDispatch.send_message(device_id)
+    |> put_client_message_id(client_message_id)
+    |> MessagingDispatch.send_message_once(device_id)
     |> map_send_error()
   end
 
-  defp map_send_error({:ok, payload}), do: {:ok, payload}
+  defp put_client_message_id(params, nil), do: params
+
+  defp put_client_message_id(params, client_message_id),
+    do: Map.put(params, :client_message_id, client_message_id)
+
+  defp map_send_error({:ok, payload, status}), do: {:ok, payload, status}
   defp map_send_error({:error, :not_participant}), do: {:error, :not_found}
   defp map_send_error({:error, :wrong_family}), do: {:error, :not_found}
 

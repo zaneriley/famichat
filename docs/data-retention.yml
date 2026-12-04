@@ -1,0 +1,113 @@
+# Data inventory: how long the server keeps each database column.
+#
+# Authority: ADR 014 "The server holds as little as possible".
+# CI (test/famichat/data_retention_test.exs) fails when a column in the
+# database has no class here, or when an entry here names a column that does
+# not exist. A new column therefore needs a retention decision before it lands.
+#
+# Each table has a default class; `columns` overrides it for single columns.
+# `all` lists every column the decision covers, so a new column fails the
+# check until someone adds it here and picks its class.
+# This file records the decision. The jobs that enforce each class are
+# requirements RET-01..05 in docs/requirements.yml; until they exist, the
+# `enforced` flag of each class says so honestly.
+#
+# Classes:
+classes:
+  account:
+    meaning: Kept while the person, family, device or conversation exists. Removed with it.
+    enforced: true
+  mailbox:
+    meaning: Log entry bytes. Erased when every member device has the entry, and at 30 days.
+    enforced: false
+  mailbox_metadata:
+    meaning: Who, when and how big for a log entry. Erased with the bytes; the tombstone keeps seq only.
+    enforced: false
+  position:
+    meaning: Only the latest value is kept (read and delivered positions, summaries).
+    enforced: true
+  expiring:
+    meaning: Deleted after the expiry time in the same row (tokens, challenges, KeyPackages).
+    enforced: true
+  security_7d:
+    meaning: Kept at most 7 days for security alerts, then cleared.
+    enforced: false
+  audit_90d:
+    meaning: Deleted after 90 days.
+    enforced: false
+  retired:
+    meaning: Left from the deleted server MLS path or unused. Removed in the subtraction review.
+    enforced: false
+  system:
+    meaning: Framework bookkeeping, no personal data.
+    enforced: true
+
+tables:
+  auth_audit_logs:
+    class: audit_90d
+    all: [id, event, actor_id, subject_id, household_id, scope, metadata, inserted_at, community_id]
+  communities:
+    class: account
+    all: [id, name, settings, inserted_at, updated_at]
+  conversation_security_revocations:
+    class: retired
+    all: [id, conversation_id, revocation_ref, status, subject_type, subject_id, revocation_reason, actor_id, error_code, error_reason, committed_epoch, proposal_ref, inserted_at, updated_at]
+  conversation_summaries:
+    class: position
+    all: [conversation_id, conversation_type, member_count, latest_message_seq, last_message_at, inserted_at, updated_at]
+  conversation_users:
+    class: account
+    all: [conversation_id, user_id, inserted_at, updated_at]
+  conversations:
+    all: [id, family_id, conversation_type, metadata, inserted_at, updated_at, direct_key, hidden_by_users, community_id, security_epoch, mls_public_group, roster_version]
+    class: account
+    columns:
+      hidden_by_users: retired
+  families:
+    class: account
+    all: [id, name, settings, inserted_at, updated_at, community_id]
+  family_memberships:
+    class: account
+    all: [id, family_id, user_id, role, inserted_at, updated_at]
+  group_conversation_privileges:
+    class: account
+    all: [id, conversation_id, user_id, granted_by_id, role, granted_at, inserted_at, updated_at]
+  key_packages:
+    class: expiring
+    all: [id, device_id, bytes, last_resort, expires_at, claimed_at, inserted_at, updated_at]
+  messages:
+    all: [id, sender_id, conversation_id, message_type, content, media_url, metadata, status, timestamp, inserted_at, updated_at, message_seq, client_message_id, kind, ciphertext, epoch, sender_device_id, welcome, welcome_device_ids, removed_device_ids]
+    class: mailbox_metadata
+    columns:
+      content: mailbox
+      ciphertext: mailbox
+      welcome: mailbox
+      metadata: mailbox
+      message_type: retired
+      media_url: retired
+      status: retired
+      timestamp: retired
+  passkeys:
+    class: account
+    all: [id, user_id, credential_id, public_key, sign_count, aaguid, label, last_used_at, disabled_at, inserted_at, updated_at]
+  schema_migrations:
+    class: system
+    all: [version, inserted_at]
+  user_devices:
+    all: [id, user_id, device_id, refresh_token_hash, previous_token_hash, user_agent, ip, trusted_until, last_active_at, revoked_at, inserted_at, updated_at, mls_credential, mls_signature_key]
+    class: account
+    columns:
+      user_agent: security_7d
+      ip: security_7d
+  user_read_cursors:
+    class: position
+    all: [user_id, conversation_id, last_acked_seq, updated_at]
+  user_tokens:
+    class: expiring
+    all: [id, user_id, context, token_hash, payload, expires_at, used_at, inserted_at, updated_at, kind, audience, subject_id]
+  users:
+    class: account
+    all: [id, username, inserted_at, updated_at, email, email_fingerprint, status, password_hash, confirmed_at, last_login_at, enrollment_required_since, username_fingerprint, registration_token_id, community_id, last_active_family_id, locale, community_admin, enrollment_session_hash]
+  webauthn_challenges:
+    class: expiring
+    all: [id, user_id, type, challenge, expires_at, consumed_at, inserted_at]

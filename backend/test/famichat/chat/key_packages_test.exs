@@ -31,6 +31,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
   end
 
   describe "a device uploads KeyPackages" do
+    @tag req: "DEV-03"
     test "the first upload sets the credential and the signature key of the device",
          %{bob: bob} do
       assert {:ok, %{available: 2, last_resort: false}} =

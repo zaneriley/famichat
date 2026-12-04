@@ -23,6 +23,7 @@ defmodule Famichat.Chat.RosterTest do
   end
 
   describe "the roster of a conversation" do
+    @tag req: "MEM-09"
     test "is every enrolled, active device of every member",
          %{conversation: conversation, alice: alice, bob: bob} do
       alice_phone = device_fixture(alice)
@@ -37,6 +38,7 @@ defmodule Famichat.Chat.RosterTest do
                ])
     end
 
+    @tag req: ["MEM-09", "DEV-02"]
     test "has no device that is revoked",
          %{conversation: conversation, alice: alice, bob: bob} do
       alice_phone = device_fixture(alice)

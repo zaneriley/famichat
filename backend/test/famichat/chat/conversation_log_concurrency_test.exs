@@ -67,6 +67,7 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       assert [{"commit", 0, _seq}] = log(world)
     end
 
+    @tag req: ["MSG-03", "MEM-09"]
     test "of many commits racing for each epoch, exactly one wins each time",
          world do
       racers = for _ <- 1..8, do: connect()
@@ -115,6 +116,7 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       assert [{"commit", 0, 1}, {"commit", 1, 2}] = log(world)
     end
 
+    @tag req: "MSG-03"
     test "a message that races a commit and wins is before it in the log",
          world do
       committer = connect()

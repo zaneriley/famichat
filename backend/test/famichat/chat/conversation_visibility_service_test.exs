@@ -43,6 +43,7 @@ defmodule Famichat.Chat.ConversationVisibilityServiceTest do
        conversation3: conversation3}
     end
 
+    @tag req: "CNV-08"
     test "hide_conversation/2 hides a conversation for a user", %{
       user1: user1,
       conversation1: conversation
@@ -154,6 +155,7 @@ defmodule Famichat.Chat.ConversationVisibilityServiceTest do
       refute user1.id in updated_convo2.hidden_by_users
     end
 
+    @tag req: "CNV-08"
     test "list_visible_conversations/1 excludes hidden conversations", %{
       user1: user1,
       conversation1: conversation1,

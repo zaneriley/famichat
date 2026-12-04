@@ -79,6 +79,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     }
   end
 
+  @tag req: "CNV-05"
   test "lists visible conversations without PII", %{
     authed_conn: authed_conn,
     conversation: conversation,
@@ -120,6 +121,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
            end)
   end
 
+  @tag req: "CNV-05"
   test "does not leak foreign family conversations in me conversations", %{
     conn: conn,
     conversation: conversation,
@@ -155,6 +157,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
            end)
   end
 
+  @tag req: "MSG-04"
   test "paginates messages oldest to newest using cast params", %{
     authed_conn: authed_conn,
     conversation: conversation,
@@ -193,6 +196,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert Map.has_key?(error_response["details"], "limit")
   end
 
+  @tag req: "MSG-04"
   test "supports catch-up via after cursor", %{
     authed_conn: authed_conn,
     conversation: conversation,
@@ -309,6 +313,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert response["meta"]["has_more"] == false
   end
 
+  @tag req: "MEM-07"
   test "returns not_found for conversations the user does not belong to", %{
     authed_conn: authed_conn,
     partner: partner
@@ -330,6 +335,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert response == %{"error" => %{"code" => "not_found"}}
   end
 
+  @tag req: "MEM-07"
   test "returns indistinguishable not_found for inaccessible vs unknown conversation ids",
        %{
          authed_conn: authed_conn,
@@ -378,5 +384,106 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     authed_conn
     |> get(~p"/api/v1/conversations/#{Ecto.UUID.generate()}/messages")
     |> json_response(404)
+  end
+
+  defp unread_count(conn, conversation_id) do
+    conn
+    |> get(~p"/api/v1/me/conversations")
+    |> json_response(200)
+    |> Map.fetch!("data")
+    |> Enum.find(&(&1["id"] == conversation_id))
+    |> Map.fetch!("unread_count")
+  end
+
+  @tag req: ["SIG-05", "SIG-03"]
+  test "unread count is the messages after my read position", %{
+    authed_conn: authed_conn,
+    user: user,
+    partner: partner,
+    conversation: conversation
+  } do
+    assert unread_count(authed_conn, conversation.id) == 1
+
+    {:ok, second} =
+      MessageService.send_message(%{
+        conversation_id: conversation.id,
+        sender_id: partner.id,
+        content: "second"
+      })
+
+    assert unread_count(authed_conn, conversation.id) == 2
+
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    advance = &Famichat.Chat.advance_read_cursor/3
+    :ok = advance.(user.id, conversation.id, second.message_seq)
+
+    assert unread_count(authed_conn, conversation.id) == 0
+  end
+
+  @tag req: "SIG-03"
+  test "a read position never moves back", %{
+    authed_conn: authed_conn,
+    user: user,
+    partner: partner,
+    conversation: conversation
+  } do
+    {:ok, second} =
+      MessageService.send_message(%{
+        conversation_id: conversation.id,
+        sender_id: partner.id,
+        content: "second"
+      })
+
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    advance = &Famichat.Chat.advance_read_cursor/3
+    :ok = advance.(user.id, conversation.id, second.message_seq)
+
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1)
+    assert unread_count(authed_conn, conversation.id) == 0
+  end
+
+  # SIG-05 says my own messages never count as unread. Today they do: the
+  # unread count is latest seq minus my read position, and sending does not
+  # move my read position. This test records the gap until PR 3 fixes it.
+  @tag req: "SIG-05"
+  @tag :known_failure
+  test "my own message does not count as unread", %{
+    authed_conn: authed_conn,
+    user: user,
+    conversation: conversation
+  } do
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1)
+
+    {:ok, _mine} =
+      MessageService.send_message(%{
+        conversation_id: conversation.id,
+        sender_id: user.id,
+        content: "mine"
+      })
+
+    assert unread_count(authed_conn, conversation.id) == 0
+  end
+
+  @tag req: "MSG-13"
+  test "the server sets the time of a message, not the sender", %{
+    user: user,
+    conversation: conversation
+  } do
+    claimed = ~U[2001-01-01 00:00:00.000000Z]
+    before = DateTime.utc_now()
+
+    {:ok, message} =
+      MessageService.send_message(%{
+        conversation_id: conversation.id,
+        sender_id: user.id,
+        content: "what time is it",
+        inserted_at: claimed
+      })
+
+    stored = Famichat.Repo.get!(Famichat.Chat.Message, message.id)
+    assert DateTime.compare(stored.inserted_at, before) != :lt
+    refute stored.inserted_at == claimed
   end
 end

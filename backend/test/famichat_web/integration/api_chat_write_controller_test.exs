@@ -49,6 +49,7 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
      }}
   end
 
+  @tag req: "MSG-01"
   test "POST /api/v1/conversations/:id/messages broadcasts + persists", %{
     sender_conn: sender_conn,
     receiver_conn: receiver_conn,
@@ -120,5 +121,47 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
       },
       remember_device?: true
     )
+  end
+
+  @tag req: ["MSG-02", "API-04"]
+  test "a REST retry with the same client message id stores one message", %{
+    sender_conn: sender_conn,
+    conversation: conversation,
+    topic: topic
+  } do
+    @endpoint.subscribe(topic)
+    cid = Ecto.UUID.generate()
+    body = %{"body" => "only once", "client_message_id" => cid}
+    path = "/api/v1/conversations/#{conversation.id}/messages"
+
+    first = sender_conn |> post(path, body) |> json_response(201)
+    assert_receive %Phoenix.Socket.Broadcast{event: "new_msg"}
+
+    again = sender_conn |> post(path, body) |> json_response(200)
+    refute_receive %Phoenix.Socket.Broadcast{event: "new_msg"}, 200
+
+    assert again["data"]["payload"]["message_seq"] ==
+             first["data"]["payload"]["message_seq"]
+
+    contents =
+      sender_conn
+      |> get(path)
+      |> json_response(200)
+      |> Map.fetch!("data")
+      |> Enum.map(& &1["content"])
+
+    assert contents == ["only once"]
+  end
+
+  test "a REST send refuses a client message id that is not a UUID", %{
+    sender_conn: sender_conn,
+    conversation: conversation
+  } do
+    sender_conn
+    |> post("/api/v1/conversations/#{conversation.id}/messages", %{
+      "body" => "x",
+      "client_message_id" => "not-a-uuid"
+    })
+    |> json_response(422)
   end
 end

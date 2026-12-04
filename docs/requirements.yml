@@ -1,0 +1,718 @@
+# Messaging requirements register.
+#
+# One entry per requirement. Ids are permanent: never reuse or renumber one.
+# Status: done | partial | missing | later.
+# who: server (server enforces) | metadata (server sees, not content) |
+#      encrypted (inside the MLS message, server relays) | client (device only).
+# proof: the kinds of check that must exist (example, property, database,
+#        rust, tla, contract, browser).
+#
+# CI (mix famichat.requirements) fails when:
+#   - a requirement with status done or partial has no test tagged with its id;
+#   - a test is tagged with an id that is not in this file.
+# Tag a test with `@tag req: "MSG-07"` or a list `@tag req: ["MSG-07", "MSG-09"]`.
+# Names follow docs/ia-lexicon.md.
+
+requirements:
+  - id: CNV-01
+    area: "Conversations"
+    title: "Start a 1:1 conversation"
+    status: done
+    now: "create_direct_conversation; unique direct_key; race test exists"
+    api: "POST /conversations {participant_id}"
+    must_hold: "One 1:1 per pair. Both people share a family."
+    who: server
+    proof: [example, property, database]
+  - id: CNV-02
+    area: "Conversations"
+    title: "Start a group with a name and members"
+    status: partial
+    now: "Service create_group_conversation; no API route"
+    api: "POST /conversations {type:group, name, member_ids, client_id}"
+    must_hold: "Creator becomes admin. Every member is in the same family."
+    who: server
+    proof: [example, property, contract]
+  - id: CNV-03
+    area: "Conversations"
+    title: "Every family has one family conversation"
+    status: missing
+    now: "Type :family and its member query exist; nothing creates one"
+    api: "Made with the family; listed in GET /me/conversations"
+    must_hold: "Exactly one per family. Members equal family members at all times."
+    who: server
+    proof: [example, property, database]
+  - id: CNV-04
+    area: "Conversations"
+    title: "Notes to self"
+    status: partial
+    now: "Chat.Self.get_or_create; channel topic only"
+    api: "GET /me/self-conversation"
+    must_hold: "Exactly one per person, one member."
+    who: server
+    proof: [example, contract]
+  - id: CNV-05
+    area: "Conversations"
+    title: "List my conversations with last activity and unread count"
+    status: done
+    now: "GET /me/conversations (chat_read_controller.ex)"
+    api: "GET /me/conversations"
+    must_hold: "Only conversations I am in. Newest activity first."
+    who: server
+    proof: [example, property, contract]
+  - id: CNV-06
+    area: "Conversations"
+    title: "Read one conversation: name, members, my role, my settings"
+    status: missing
+    now: "No route"
+    api: "GET /conversations/:id"
+    must_hold: "Non-member gets 404, same as a missing id."
+    who: server
+    proof: [example, property, contract]
+  - id: CNV-07
+    area: "Conversations"
+    title: "Rename a group"
+    status: missing
+    now: "Name set at creation only (metadata.name)"
+    api: "PATCH /conversations/:id {name}"
+    must_hold: "Admins only. Change shows in the log as a system event."
+    who: server
+    proof: [example, property]
+  - id: CNV-08
+    area: "Conversations"
+    title: "Archive and unarchive for me"
+    status: partial
+    now: "hide/unhide service; no API"
+    api: "PUT/DELETE /conversations/:id/archive"
+    must_hold: "Per person. A new message unarchives unless muted."
+    who: metadata
+    proof: [example, property]
+  - id: CNV-09
+    area: "Conversations"
+    title: "Mute for me, with an end time"
+    status: missing
+    now: "No code"
+    api: "PUT /conversations/:id/mute {until}"
+    must_hold: "Per person. Muted: no push. Ends at the time given."
+    who: metadata
+    proof: [example, property]
+  - id: CNV-10
+    area: "Conversations"
+    title: "Pin a conversation for me"
+    status: missing
+    now: "No code"
+    api: "PUT/DELETE /conversations/:id/pin"
+    must_hold: "Per person. Pinned first in my list."
+    who: metadata
+    proof: [example]
+  - id: CNV-11
+    area: "Conversations"
+    title: "Close a group"
+    status: missing
+    now: "No code"
+    api: "DELETE /conversations/:id"
+    must_hold: "Admins only. After close: no send, history still readable, blobs erased."
+    who: server
+    proof: [example, property]
+  - id: CNV-12
+    area: "Conversations"
+    title: "Mark a conversation unread"
+    status: missing
+    now: "Read cursor only goes up"
+    api: "PUT /conversations/:id/unread"
+    must_hold: "A flag, not a cursor move. Cleared on next read."
+    who: metadata
+    proof: [example]
+  - id: MEM-01
+    area: "Membership"
+    title: "Add a person to a group"
+    status: partial
+    now: "Service assign_member; no API"
+    api: "POST /conversations/:id/members {user_id}"
+    must_hold: "Admins only. Same family. Roster version goes up."
+    who: server
+    proof: [example, property, database]
+  - id: MEM-02
+    area: "Membership"
+    title: "Remove a person from a group"
+    status: missing
+    now: "remove_privilege deletes the role row only"
+    api: "DELETE /conversations/:id/members/:user_id"
+    must_hold: "Admins only. Roster version goes up. Their open sockets close."
+    who: server
+    proof: [example, property, tla]
+  - id: MEM-03
+    area: "Membership"
+    title: "Leave a group"
+    status: missing
+    now: "No code"
+    api: "POST /conversations/:id/leave"
+    must_hold: "The last admin must name a new admin first, or the group closes when empty."
+    who: server
+    proof: [example, property]
+  - id: MEM-04
+    area: "Membership"
+    title: "Promote and demote admins"
+    status: partial
+    now: "assign_admin, admin? in service; no API"
+    api: "PUT /conversations/:id/members/:user_id {role}"
+    must_hold: "A group with members always has at least one admin."
+    who: server
+    proof: [example, property, database]
+  - id: MEM-05
+    area: "Membership"
+    title: "Changes appear in the log as system events"
+    status: missing
+    now: "No system event kind"
+    api: "Log rows kind=system, read with messages"
+    must_hold: "Every add, remove, leave, rename, close has exactly one event, in seq order."
+    who: server
+    proof: [example, property, database]
+  - id: MEM-06
+    area: "Membership"
+    title: "A new member sees only messages from when they joined"
+    status: missing
+    now: "Plain path returns all history"
+    api: "Enforced on GET messages and catch-up"
+    must_hold: "No read returns a row with seq before the join seq."
+    who: server
+    proof: [example, property, database]
+  - id: MEM-07
+    area: "Membership"
+    title: "A removed person can no longer read, send or listen"
+    status: partial
+    now: "Access checked per read and send; live sockets not closed"
+    api: "Server pushes leave and closes channel"
+    must_hold: "After removal commits, no row with a later seq reaches them."
+    who: server
+    proof: [example, property, tla]
+  - id: MEM-08
+    area: "Membership"
+    title: "Leaving a family removes the person from its conversations"
+    status: missing
+    now: "No cascade"
+    api: "Inside family member removal"
+    must_hold: "No conversation of a family has a member outside that family."
+    who: server
+    proof: [property, database]
+  - id: MEM-09
+    area: "Membership"
+    title: "Group devices follow members under MLS"
+    status: partial
+    now: "roster_version and gap closing exist; core cannot start a group (no group_info)"
+    api: "Roster, welcomes, key packages (existing)"
+    must_hold: "Roster devices equal member active devices after gap is closed."
+    who: server
+    proof: [property, tla, rust]
+  - id: MSG-01
+    area: "Messages"
+    title: "Send a text message"
+    status: done
+    now: "Channel new_msg and POST messages"
+    api: "POST /conversations/:id/messages"
+    must_hold: "Only members send. Stored before ok reply."
+    who: server
+    proof: [example, property, browser]
+  - id: MSG-02
+    area: "Messages"
+    title: "A retry never makes a second message"
+    status: done
+    now: "client_message_id unique per conversation and sender (PR 31). The REST plain path ignored it until PR 0; the reference model found this."
+    api: "Same route, same client_message_id"
+    must_hold: "Same id returns the same row and no broadcast."
+    who: server
+    proof: [example, property, database, browser]
+  - id: MSG-03
+    area: "Messages"
+    title: "One order for every reader"
+    status: done
+    now: "message_seq trigger"
+    api: "seq in every message"
+    must_hold: "Seq is unique per conversation and has no gaps."
+    who: server
+    proof: [database, tla]
+  - id: MSG-04
+    area: "Messages"
+    title: "Read history in pages and catch up after a seq"
+    status: done
+    now: "GET messages with limit, after"
+    api: "Server: catch-up only (?after=). Older history comes from the device (ADR 014)."
+    must_hold: "Pages join with no gap and no repeat."
+    who: server
+    proof: [example, property]
+  - id: MSG-05
+    area: "Messages"
+    title: "Size and rate limits"
+    status: done
+    now: "8 KB plain; 20 per 10 s per device"
+    api: "413 and 429 with retry-after"
+    must_hold: "Refused sends store nothing."
+    who: server
+    proof: [example]
+  - id: MSG-06
+    area: "Messages"
+    title: "Reply to a message"
+    status: missing
+    now: "No code"
+    api: "Message event reply_to (client id)"
+    must_hold: "Target must be in the same conversation; if gone, show a stub."
+    who: encrypted
+    proof: [rust, example]
+  - id: MSG-07
+    area: "Messages"
+    title: "Edit my message"
+    status: missing
+    now: "No code"
+    api: "Message event edit {target, text}"
+    must_hold: "Only the sender's edits count. Highest seq wins. Edit after delete is ignored."
+    who: encrypted
+    proof: [rust, property]
+  - id: MSG-08
+    area: "Messages"
+    title: "Hide a message for me"
+    status: missing
+    now: "No code"
+    api: "PUT /conversations/:id/messages/:seq/hidden"
+    must_hold: "Per person. Others still see it."
+    who: metadata
+    proof: [example, property]
+  - id: MSG-09
+    area: "Messages"
+    title: "Unsend a message (for everyone)"
+    status: missing
+    now: "No code"
+    api: "DELETE /conversations/:id/messages/:id + message event"
+    must_hold: "Sender only. Server erases the bytes, keeps seq, sends a tombstone. Repeat is a no-op."
+    who: server
+    proof: [example, property, database, rust]
+  - id: MSG-10
+    area: "Messages"
+    title: "React with an emoji, and take it back"
+    status: missing
+    now: "message_type :reaction exists, never written"
+    api: "Message event react {target, emoji, on|off}"
+    must_hold: "One per person per emoji per message. Last event by seq wins."
+    who: encrypted
+    proof: [rust, property]
+  - id: MSG-11
+    area: "Messages"
+    title: "Mention a person"
+    status: missing
+    now: "No code"
+    api: "Message event field mentions"
+    must_hold: "Only members can be named. Push rules use it on the device."
+    who: encrypted
+    proof: [rust, example]
+  - id: MSG-12
+    area: "Messages"
+    title: "Forward a message"
+    status: missing
+    now: "No code"
+    api: "Client sends a new message with forwarded flag"
+    must_hold: "Forward copies content; it never shares a blob key across conversations."
+    who: client
+    proof: [example]
+  - id: MSG-13
+    area: "Messages"
+    title: "Server time on every message"
+    status: done
+    now: "inserted_at"
+    api: "inserted_at in every message"
+    must_hold: "The server sets it, not the client."
+    who: server
+    proof: [example]
+  - id: MSG-14
+    area: "Messages"
+    title: "Jump to a message with its context"
+    status: missing
+    now: "Only after-cursor paging"
+    api: "Device store, not server (ADR 014)"
+    must_hold: "Works on the messages this device holds."
+    who: client
+    proof: [example, property]
+  - id: SIG-01
+    area: "Receipts and signals"
+    title: "Sender learns the message is stored"
+    status: done
+    now: "ok reply with message_id, seq, client id"
+    api: "Reply to send"
+    must_hold: "Reply comes only after the row commits."
+    who: server
+    proof: [example, browser]
+  - id: SIG-02
+    area: "Receipts and signals"
+    title: "Delivered position per device (required by RET-01)"
+    status: missing
+    now: "message_ack exists but is stored as read"
+    api: "Channel delivered {seq}"
+    must_hold: "Per device. Only goes up. Never past the latest seq."
+    who: metadata
+    proof: [example, property, tla]
+  - id: SIG-03
+    area: "Receipts and signals"
+    title: "Read position per person"
+    status: partial
+    now: "user_read_cursors.last_acked_seq; fed by ack on arrival"
+    api: "POST /conversations/:id/read {seq}"
+    must_hold: "Only goes up. Never past the latest seq. Sending marks my own message read."
+    who: metadata
+    proof: [example, property, database, tla]
+  - id: SIG-04
+    area: "Receipts and signals"
+    title: "See who has read up to where"
+    status: missing
+    now: "Cursor not shared with others"
+    api: "GET /conversations/:id/receipts; channel receipt event"
+    must_hold: "Shown only if both people share receipts (SIG-08)."
+    who: metadata
+    proof: [example, property]
+  - id: SIG-05
+    area: "Receipts and signals"
+    title: "Unread count per conversation and in total"
+    status: partial
+    now: "Per conversation in list; no total. My own messages count as unread (known_failure test in chat_read_controller_test.exs)."
+    api: "GET /me/unread"
+    must_hold: "Count = messages after my read seq, not mine, not erased."
+    who: metadata
+    proof: [example, property]
+  - id: SIG-06
+    area: "Receipts and signals"
+    title: "Typing indicator"
+    status: missing
+    now: "No code"
+    api: "Channel typing {on}"
+    must_hold: "Not stored. Ends after 6 s, on stop, or on send. Not sent to the typist."
+    who: metadata
+    proof: [example, tla]
+  - id: SIG-07
+    area: "Receipts and signals"
+    title: "Online now"
+    status: missing
+    now: "user_devices.last_active_at exists; no presence"
+    api: "Phoenix Presence on a family topic"
+    must_hold: "Online if any device has an open socket. No last seen kept beyond that column."
+    who: metadata
+    proof: [example]
+  - id: SIG-08
+    area: "Receipts and signals"
+    title: "Privacy settings for receipts, typing, online"
+    status: missing
+    now: "No code"
+    api: "PATCH /me/settings"
+    must_hold: "Server enforces. Defaults off, as SPEC says."
+    who: metadata
+    proof: [example, property]
+  - id: ATT-01
+    area: "Attachments"
+    title: "Upload an encrypted file"
+    status: missing
+    now: "media_url column only, never set"
+    api: "POST /conversations/:id/blobs (bytes, size, sha256)"
+    must_hold: "Members only. Size limit. Hash must match."
+    who: server
+    proof: [example, property]
+  - id: ATT-02
+    area: "Attachments"
+    title: "Download a file"
+    status: missing
+    now: "No code"
+    api: "GET /blobs/:id"
+    must_hold: "Only members of its conversation. Non-member gets 404."
+    who: server
+    proof: [example, property]
+  - id: ATT-03
+    area: "Attachments"
+    title: "Images, voice notes, video, files"
+    status: missing
+    now: "message_type values only"
+    api: "Message event attachment {blob, key, mime, size, thumb, duration}"
+    must_hold: "Key and thumbnail stay inside the message."
+    who: encrypted
+    proof: [rust, example]
+  - id: ATT-04
+    area: "Attachments"
+    title: "Storage quota and cleanup"
+    status: missing
+    now: "No code"
+    api: "413 over quota"
+    must_hold: "Blobs not named in 24 h are erased. Family quota holds."
+    who: server
+    proof: [example, property]
+  - id: NTF-01
+    area: "Notifications"
+    title: "Register a device for push"
+    status: missing
+    now: "No code"
+    api: "POST /me/devices/:id/push"
+    must_hold: "One subscription per device. Removed with the device."
+    who: metadata
+    proof: [example]
+  - id: NTF-02
+    area: "Notifications"
+    title: "Push when a message arrives"
+    status: missing
+    now: "No code"
+    api: "Web Push, no content"
+    must_hold: "Payload has no text. Not to the sender's devices, not to devices online in that conversation."
+    who: metadata
+    proof: [example, property]
+  - id: NTF-03
+    area: "Notifications"
+    title: "No push when muted"
+    status: missing
+    now: "No code"
+    api: "Uses CNV-09"
+    must_hold: "Muted conversation sends no push."
+    who: metadata
+    proof: [example, property]
+  - id: NTF-04
+    area: "Notifications"
+    title: "Badge count"
+    status: missing
+    now: "No code"
+    api: "In push payload"
+    must_hold: "Equals SIG-05 total."
+    who: metadata
+    proof: [example]
+  - id: SRC-01
+    area: "Search"
+    title: "Search my messages by text, person, date, type"
+    status: missing
+    now: "No code"
+    api: "Rust core index in the browser; no server route"
+    must_hold: "The server never receives search terms."
+    who: client
+    proof: [rust, example]
+  - id: DEV-01
+    area: "Devices"
+    title: "List my devices"
+    status: missing
+    now: "Revoke route only"
+    api: "GET /me/devices"
+    must_hold: "Shows name, last active, revoked or not."
+    who: server
+    proof: [example, contract]
+  - id: DEV-02
+    area: "Devices"
+    title: "Remove a device"
+    status: partial
+    now: "DELETE /auth/devices/:id; MLS removal by gap closing"
+    api: "Existing route"
+    must_hold: "Its tokens stop at once; its sockets close; groups remove it."
+    who: server
+    proof: [example, property, tla]
+  - id: DEV-03
+    area: "Devices"
+    title: "A new device joins its groups"
+    status: partial
+    now: "Welcomes API; core never sends group_info"
+    api: "GET welcomes (existing)"
+    must_hold: "Gets Welcome, sees only new messages (MEM-06)."
+    who: server
+    proof: [property, rust]
+  - id: DEV-04
+    area: "Devices"
+    title: "My messages from one device show on my others"
+    status: done
+    now: "One log per conversation"
+    api: "Catch-up"
+    must_hold: "Every device of a member reads the same log."
+    who: server
+    proof: [browser, property]
+  - id: RET-01
+    area: "Retention"
+    title: "Delete a log entry once every member device has it"
+    status: missing
+    now: "Rows kept forever"
+    api: "Server job after delivered receipts (SIG-02)"
+    must_hold: "Bytes deleted when all devices that were members at that seq confirmed. A device added later is not waited for. Tombstone keeps seq only."
+    who: server
+    proof: [tla, property, database]
+  - id: RET-02
+    area: "Retention"
+    title: "Delete at the cap and remove devices that fell behind"
+    status: missing
+    now: "No cap"
+    api: "Server job; device gets removed from groups"
+    must_hold: "No entry older than the cap holds bytes. A device behind the cap is out of every group."
+    who: server
+    proof: [tla, property, database]
+  - id: RET-03
+    area: "Retention"
+    title: "Same rules for photos and files"
+    status: missing
+    now: "No blobs yet"
+    api: "Blob store job"
+    must_hold: "No blob outlives its log entry."
+    who: server
+    proof: [property, database]
+  - id: RET-04
+    area: "Retention"
+    title: "Keep the least metadata for the shortest time"
+    status: missing
+    now: "IP, browser name, audit log and logs kept forever"
+    api: "Retention jobs; no typing or online rows"
+    must_hold: "Every database column has a retention class; CI fails on a column without one. Nothing older than its class."
+    who: server
+    proof: [database, example]
+  - id: RET-05
+    area: "Retention"
+    title: "Backups never hold the mailbox"
+    status: missing
+    now: "Backups copy everything"
+    api: "Backup script"
+    must_hold: "A restored backup has an empty mailbox."
+    who: server
+    proof: [example]
+  - id: HIS-01
+    area: "Retention"
+    title: "Move history to my new device"
+    status: missing
+    now: "No code"
+    api: "Device to device, server relays encrypted bytes only"
+    must_hold: "Server stores nothing from the transfer."
+    who: client
+    proof: [rust, browser]
+  - id: DEV-05
+    area: "Devices"
+    title: "Rejoin after removal for falling behind"
+    status: missing
+    now: "Core has no external commit"
+    api: "MLS external commit, or a member adds it again"
+    must_hold: "Rejoined device shows the missed range. It never decrypts entries from before it rejoined."
+    who: server
+    proof: [rust, tla]
+  - id: SEC-01
+    area: "Security"
+    title: "One source for the MLS cipher suite"
+    status: missing
+    now: "Suite hard-coded in 7 places, e.g. KeyPackages @cipher_suite 0x0001"
+    api: "Config read by server and client core"
+    must_hold: "Server and client core refuse any other suite. A grep check finds no second copy."
+    who: server
+    proof: [example, database]
+  - id: SEC-02
+    area: "Security"
+    title: "Move a conversation to a new MLS group"
+    status: missing
+    now: "No code"
+    api: "Re-group flow (new group, same conversation)"
+    must_hold: "Members and seq continue. No entry is readable by a device that was not a member."
+    who: server
+    proof: [tla, rust, property]
+  - id: SEC-03
+    area: "Security"
+    title: "Post-quantum TLS at the reverse proxy"
+    status: missing
+    now: "Not configured"
+    api: "Proxy config"
+    must_hold: "Handshake uses X25519MLKEM768 when the browser offers it."
+    who: server
+    proof: [example]
+  - id: SEC-04
+    area: "Security"
+    title: "Size limits follow the cipher suite"
+    status: partial
+    now: "Fixed caps in conversation_log.ex and key_packages.ex; hybrid fits"
+    api: "Caps derived per suite"
+    must_hold: "A 50-device add commit fits under the cap for every allowed suite."
+    who: server
+    proof: [example, property]
+  - id: SEC-05
+    area: "Security"
+    title: "Use the hybrid post-quantum suite everywhere"
+    status: missing
+    now: "Suite 0x0001 (X25519) in 7 places"
+    api: "MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519; suite stored per conversation and KeyPackage"
+    must_hold: "No group or KeyPackage with another suite is accepted. Core tests run per allowed suite in CI."
+    who: server
+    proof: [example, rust]
+  - id: API-01
+    area: "Agent API"
+    title: "Every action has a REST route"
+    status: partial
+    now: "Many service functions have no route"
+    api: "All routes above"
+    must_hold: "Each requirement with an API names a route that exists."
+    who: server
+    proof: [contract]
+  - id: API-02
+    area: "Agent API"
+    title: "One OpenAPI file, checked in CI"
+    status: missing
+    now: "No file"
+    api: "/api/v1/openapi.json"
+    must_hold: "Router and file match. Responses match schemas."
+    who: server
+    proof: [contract]
+  - id: API-03
+    area: "Agent API"
+    title: "Same error shape and codes everywhere"
+    status: partial
+    now: "SPEC lists codes; shapes vary"
+    api: "{error:{code}}"
+    must_hold: "Each code in the file has a test that causes it."
+    who: server
+    proof: [example, contract]
+  - id: API-04
+    area: "Agent API"
+    title: "Every create is safe to retry"
+    status: partial
+    now: "Messages only"
+    api: "client_id on create routes"
+    must_hold: "Same client id gives the same result."
+    who: server
+    proof: [example, property]
+  - id: API-05
+    area: "Agent API"
+    title: "Live events for agents"
+    status: partial
+    now: "Channel new_msg, security_state"
+    api: "Channel events: message, erase, member, receipt, typing"
+    must_hold: "Every state change in the register has an event."
+    who: server
+    proof: [example, contract]
+  - id: LTR-01
+    area: "Later"
+    title: "Bot accounts with scoped tokens"
+    status: later
+    who: server
+  - id: LTR-02
+    area: "Later"
+    title: "Disappearing messages"
+    status: later
+    who: encrypted
+  - id: LTR-03
+    area: "Later"
+    title: "Pinned messages in a conversation"
+    status: later
+    who: encrypted
+  - id: LTR-04
+    area: "Later"
+    title: "Link previews made on the device"
+    status: later
+    who: client
+  - id: LTR-05
+    area: "Later"
+    title: "Encrypted group name and avatar"
+    status: later
+    who: encrypted
+  - id: LTR-06
+    area: "Later"
+    title: "Account deletion and export"
+    status: later
+    who: server
+  - id: LTR-08
+    area: "Later"
+    title: "Encrypted backup with a key only the person holds"
+    status: later
+    who: client
+  - id: LTR-09
+    area: "Later"
+    title: "Hide the sender from the server (sealed sender)"
+    status: later
+    who: server
+  - id: LTR-07
+    area: "Later"
+    title: "Polls"
+    status: later
+    who: encrypted
