@@ -49,9 +49,6 @@ tables:
   communities:
     class: account
     all: [id, name, settings, inserted_at, updated_at]
-  conversation_security_revocations:
-    class: retired
-    all: [id, conversation_id, revocation_ref, status, subject_type, subject_id, revocation_reason, actor_id, error_code, error_reason, committed_epoch, proposal_ref, inserted_at, updated_at]
   conversation_summaries:
     class: position
     all: [conversation_id, latest_message_seq, last_message_at, inserted_at, updated_at]

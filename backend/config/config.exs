@@ -51,7 +51,6 @@ config :logger, :console,
     :conversation_id,
     :conversation_type,
     :conversation_count,
-    :revocation_ref,
     :error_code,
     :code,
     :timeout_ms

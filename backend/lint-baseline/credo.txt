@@ -90,8 +90,6 @@ lib/famichat/chat/conversation.ex|Readability.Specs|Famichat.Chat.Conversation.c
 lib/famichat/chat/conversation_log.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationLog.device_ids_of|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.ConversationLog.checked_insert|checked_insert|1
 lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.ConversationLog.do_append|do_append|1
-lib/famichat/chat/conversation_security_revocation_lifecycle.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationSecurityRevocationLifecycle.user_id_for_client|Famichat.Accounts.UserDevice|1
-lib/famichat/chat/conversation_security_revocation_store.ex|Refactor.ABCSize|Famichat.Chat.ConversationSecurityRevocationStore.start_or_load|start_or_load|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.get_user|Famichat.Accounts.User|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.member_of_family?|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.shared_family_id|Famichat.Accounts.HouseholdMembership|1
@@ -199,8 +197,6 @@ test/famichat/auth/sessions/rotation_policy_property_test.exs|Readability.AliasO
 test/famichat/auth/sessions_contract_test.exs|Readability.AliasOrder|Famichat.Auth.Sessions.ContractTest|Famichat.Auth.Sessions|1
 test/famichat/auth/sessions_trust_window_test.exs|Readability.AliasOrder|Famichat.Auth.Sessions.TrustWindowTest|Famichat.Auth.Sessions|1
 test/famichat/chat/conversation_changeset_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationChangesetTest|Famichat.Chat.ConversationChangesetTest|1
-test/famichat/chat/conversation_security_revocation_lifecycle_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationSecurityRevocationLifecycleTest|Famichat.Chat.ConversationSecurityRevocationLifecycleTest|1
-test/famichat/chat/conversation_security_revocation_store_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationSecurityRevocationStoreTest|Famichat.Chat.ConversationSecurityRevocationStoreTest|1
 test/famichat/chat/conversation_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationServiceTest|Famichat.Chat.ConversationServiceTest|1
 test/famichat/chat/conversation_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationTest|Famichat.Chat.ConversationTest|1
 test/famichat/chat/conversation_test.exs|Readability.UnnecessaryAliasExpansion|Famichat.Chat.ConversationTest|Conversation|1
