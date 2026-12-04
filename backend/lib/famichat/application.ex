@@ -28,7 +28,6 @@ defmodule Famichat.Application do
       {DNSCluster,
        query: Application.get_env(:famichat, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Famichat.PubSub},
-      {Finch, name: Famichat.Finch},
       {Task.Supervisor, name: Famichat.TaskSupervisor},
       Famichat.Chat.MessageRateLimiter,
       Famichat.Auth.PendingUserReaper,

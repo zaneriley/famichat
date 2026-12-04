@@ -25,7 +25,7 @@ defmodule Famichat.Auth.Sessions.RotationPolicyPropertyTest do
         Enum.reduce(1..rotation_count, [session.refresh_token], fn _, acc ->
           current = List.last(acc)
 
-          Famichat.Cache.clear()
+          Cachex.clear(:content_cache)
 
           {:ok, refreshed} =
             Sessions.refresh_session(session.device_id, current)
@@ -54,7 +54,7 @@ defmodule Famichat.Auth.Sessions.RotationPolicyPropertyTest do
 
       # Once the session has ended, every token of it keeps failing
       Enum.each(tokens_with_latest, fn token ->
-        Famichat.Cache.clear()
+        Cachex.clear(:content_cache)
 
         assert {:error, :session_ended} ==
                  Sessions.refresh_session(session.device_id, token)

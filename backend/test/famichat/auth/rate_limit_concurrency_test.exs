@@ -2,10 +2,9 @@ defmodule Famichat.Auth.RateLimitConcurrencyTest do
   use ExUnit.Case, async: false
 
   alias Famichat.Auth.RateLimit
-  alias Famichat.Cache
 
   setup do
-    Cache.clear()
+    Cachex.clear(:content_cache)
     :ok
   end
 

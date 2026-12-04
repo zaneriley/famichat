@@ -8,7 +8,6 @@ defmodule Famichat do
     exports: [
       Cache,
       Ecto.Pagination,
-      Mailer,
       Repo,
       Schema.Validations,
       TelemetryHandler,

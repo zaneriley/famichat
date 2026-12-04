@@ -101,8 +101,4 @@ config :phoenix, :json_library, Jason
 
 config :tzdata, :autoupdate, :disabled
 
-config :famichat, Famichat.Mailer, adapter: Swoosh.Adapters.Local
-
-config :swoosh, :api_client, false
-
 import_config "#{Mix.env()}.exs"
