@@ -9,8 +9,8 @@
 //! Welcome given to a client, the end of the random wait, a stop and restart
 //! of a client, one request that reaches the server two times, one lost
 //! request or response, one device enrolled, one device removed, one event
-//! row that the server writes (such as "a person joined"), and a message
-//! that a person asks to send.
+//! row that the server writes (such as "a person joined"), an admin who
+//! closes the group (CNV-11), and a message that a person asks to send.
 //!
 //! Safety. The search checks the eight invariants of the protocol model in
 //! the verification strategy:
@@ -26,12 +26,15 @@
 //! 7. A one-time KeyPackage is in at most one commit (D3).
 //! 8. The saved version never goes down, and the fake saves before it sends
 //!    (C1, C2).
+//! 9. After the row that closes the group, the log has no message or commit,
+//!    and a client stops only at that row (CNV-11, E2).
 //!
-//! It also fails if an honest client stops with a report.
+//! It also fails if an honest client stops with any other report.
 //!
 //! Progress (S4). When faults stop, no continuation runs in a cycle, and
 //! every continuation ends in a settled state: all gaps closed, each active
-//! client a member at the epoch of the server, each message in the log. The
+//! client a member at the epoch of the server, each message in the log. In a
+//! closed group, settled means each member client stopped at the close row. The
 //! random wait is a free choice of which waiting client goes first, so this
 //! covers every outcome of the wait, also two clients at the same time.
 //!
@@ -56,7 +59,7 @@ use std::time::Instant;
 
 use mls_wasm::decide::{
     decide, ClientMessageId, DeviceId, DeviceSet, Effect, Input, LogPosition, LogRow, Membership,
-    Roster, RowKind, State, Work,
+    Report, Roster, RowKind, State, Work,
 };
 use support::model_server::{Answer, KeyPackageId, ModelServer, Post, UserId};
 
@@ -79,6 +82,8 @@ struct Bound {
     removable: &'static [usize],
     /// System rows that the server writes, such as "a person joined".
     system_rows: u8,
+    /// Closes of the group by an admin: 0 or 1 (CNV-11).
+    closes: u8,
     /// Commits after the start. The search fails if a run needs more.
     commits: u64,
     /// One-time KeyPackages of each device.
@@ -99,16 +104,18 @@ const STRATEGY_BOUND: Bound = Bound {
     senders: &[1],
     removable: &[2],
     system_rows: 0,
+    closes: 0,
     commits: 3,
     key_packages: 2,
 };
 
-/// The default run: the strategy bound in three parts. The first has the
+/// The default run: the strategy bound in four parts. The first has the
 /// repeated request and no loss. The second has the loss and no repeated
-/// request. The third has a system row of the server, with neither.
-/// Only runs with two of them in one run are left to `STRATEGY_BOUND` and
-/// `SYSTEM_ROW_BOUND`.
-const DEFAULT_BOUNDS: [Bound; 3] = [
+/// request. The third has a system row of the server, with neither. The
+/// fourth has a close of the group at any point, with neither.
+/// Only runs with two of them in one run are left to `STRATEGY_BOUND`,
+/// `SYSTEM_ROW_BOUND` and `CLOSE_BOUND`.
+const DEFAULT_BOUNDS: [Bound; 4] = [
     Bound {
         losses: 0,
         ..STRATEGY_BOUND
@@ -123,11 +130,23 @@ const DEFAULT_BOUNDS: [Bound; 3] = [
         system_rows: 1,
         ..STRATEGY_BOUND
     },
+    Bound {
+        duplicates: 0,
+        losses: 0,
+        closes: 1,
+        ..STRATEGY_BOUND
+    },
 ];
 
 /// The strategy bound with one system row of the server at any point.
 const SYSTEM_ROW_BOUND: Bound = Bound {
     system_rows: 1,
+    ..STRATEGY_BOUND
+};
+
+/// The strategy bound with a close of the group at any point.
+const CLOSE_BOUND: Bound = Bound {
+    closes: 1,
     ..STRATEGY_BOUND
 };
 
@@ -264,6 +283,7 @@ struct World {
     enrol_left: bool,
     removes_left: u8,
     system_rows_left: u8,
+    closes_left: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,6 +304,7 @@ enum Label {
     EnrolDevice,
     RemoveDevice(usize),
     SystemRow,
+    Close,
 }
 
 impl Label {
@@ -321,6 +342,8 @@ struct Reach {
     message_accepted: u64,
     row_out_of_order: u64,
     system_row_read: u64,
+    stopped_at_close: u64,
+    post_after_close: u64,
 }
 
 struct Run {
@@ -479,6 +502,16 @@ impl World {
                 }
                 Effect::StartWait => run.reach.waited += 1,
                 Effect::JoinFromWelcome { .. } => run.reach.joined_from_welcome += 1,
+                // Invariant 9: a client stops at the close row, and only
+                // there. `decide` keeps the position of the row it stopped on.
+                Effect::StopAndReport(Report::Closed) => {
+                    let at = self.server.row_at(view.next());
+                    run.check(
+                        at.is_some_and(|r| r.kind == RowKind::System { closes: true }),
+                        "E2: a client stopped as closed, not at the close row",
+                    );
+                    run.reach.stopped_at_close += 1;
+                }
                 Effect::StopAndReport(report) => {
                     run.fail(format!("an honest client stopped: {report:?}"));
                 }
@@ -580,7 +613,7 @@ impl World {
                                 );
                                 run.reach.message_accepted += 1;
                             }
-                            (RowKind::System, true) => {
+                            (RowKind::System { .. }, true) => {
                                 run.fail("a client posted a system row".into())
                             }
                             (RowKind::Commit { adds, removes }, true) => {
@@ -612,6 +645,8 @@ impl World {
                         }
                     }
                     Answer::NotAllowed => {}
+                    // The client finds the close row when it reads the log.
+                    Answer::Closed => run.reach.post_after_close += 1,
                 }
             }
         }
@@ -662,7 +697,7 @@ impl World {
             }
             if view.membership() == Membership::Member {
                 if let Some(row) = self.server.row_at(view.next()) {
-                    if row.kind == RowKind::System {
+                    if matches!(row.kind, RowKind::System { .. }) {
                         run.reach.system_row_read += 1;
                     }
                     let mut next = self.clone();
@@ -762,6 +797,16 @@ impl World {
             }
             push(run, Label::SystemRow, next);
         }
+        if self.closes_left > 0 {
+            let mut next = self.clone();
+            next.closes_left -= 1;
+            let row = next.server.close();
+            next.check_log(run);
+            for index in 0..next.clients.len() {
+                next.give_out_of_order(run, index, &row);
+            }
+            push(run, Label::Close, next);
+        }
         found
     }
 
@@ -771,8 +816,23 @@ impl World {
         let log = self.server.log();
         // Invariant 1 (D1): one commit for each epoch, in order.
         let mut commits = 0;
+        // Invariant 9 (CNV-11): no message or commit after the close row.
+        if let Some(close) = log
+            .iter()
+            .position(|s| s.row.kind == RowKind::System { closes: true })
+        {
+            run.check(
+                log[close..]
+                    .iter()
+                    .all(|s| matches!(s.row.kind, RowKind::System { .. })),
+                "CNV-11: a message or commit after the close row",
+            );
+        }
         // A system row of the server has no epoch.
-        let mls_rows = || log.iter().filter(|s| s.row.kind != RowKind::System);
+        let mls_rows = || {
+            log.iter()
+                .filter(|s| !matches!(s.row.kind, RowKind::System { .. }))
+        };
         for stored in mls_rows() {
             let row = &stored.row;
             if matches!(row.kind, RowKind::Commit { .. }) {
@@ -852,8 +912,26 @@ impl World {
     }
 
     /// All gaps are closed, nothing is on the way, and each active client is
-    /// a member at the end of the log with nothing left to send.
+    /// a member at the end of the log with nothing left to send. In a closed
+    /// group: nothing is on the way, and each active client stopped at the
+    /// close row or never joined.
     fn settled(&self) -> bool {
+        if self.server.is_closed() {
+            return self.clients.iter().enumerate().all(|(index, client)| {
+                let view = client.state.view();
+                let at_close = self
+                    .server
+                    .row_at(view.next())
+                    .is_some_and(|r| r.kind == RowKind::System { closes: true });
+                !self.active(index)
+                    || (client.wire.is_empty()
+                        && match view.membership() {
+                            Membership::Stopped => at_close,
+                            Membership::Outside => true,
+                            Membership::Member => false,
+                        })
+            });
+        }
         let roster = self.server.roster();
         let epoch = self.server.security_epoch();
         let end = LogPosition::new(self.server.log().len() as u64);
@@ -893,6 +971,7 @@ fn start(run: &mut Run) -> World {
         enrol_left: false,
         removes_left: 0,
         system_rows_left: 0,
+        closes_left: 0,
     };
     world.input(run, 0, Input::NewConversation, &[]);
     // With no faults there is one way to the first settled state, but for the
@@ -910,6 +989,7 @@ fn start(run: &mut Run) -> World {
     world.enrol_left = true;
     world.removes_left = 1;
     world.system_rows_left = run.bound.system_rows;
+    world.closes_left = run.bound.closes;
     world
 }
 
@@ -1091,9 +1171,17 @@ fn assert_reach(reach: &Reach, bound: Bound) {
     if bound.system_rows > 0 {
         assert!(reach.system_row_read > 0, "never read a system row");
     }
+    if bound.closes > 0 {
+        assert!(reach.stopped_at_close > 0, "never stopped at a close row");
+        assert!(
+            reach.post_after_close > 0,
+            "never refused a post after the close"
+        );
+    }
 }
 
-/// For work on the search: `BOUND=stops,duplicates,losses,sends,commits,system_rows`.
+/// For work on the search:
+/// `BOUND=stops,duplicates,losses,sends,commits,system_rows,closes`.
 #[test]
 #[ignore = "a tool to try other bounds"]
 fn try_a_bound() {
@@ -1102,8 +1190,8 @@ fn try_a_bound() {
         return;
     };
     let n: Vec<u64> = text.split(',').filter_map(|v| v.parse().ok()).collect();
-    let [stops, duplicates, losses, sends, commits, system_rows] = n[..] else {
-        panic!("set BOUND=stops,duplicates,losses,sends,commits,system_rows");
+    let [stops, duplicates, losses, sends, commits, system_rows, closes] = n[..] else {
+        panic!("set BOUND=stops,duplicates,losses,sends,commits,system_rows,closes");
     };
     let bound = Bound {
         stops: stops as u8,
@@ -1111,6 +1199,7 @@ fn try_a_bound() {
         losses: losses as u8,
         sends: sends as u8,
         system_rows: system_rows as u8,
+        closes: closes as u8,
         commits,
         ..STRATEGY_BOUND
     };
@@ -1120,7 +1209,7 @@ fn try_a_bound() {
 
 #[test]
 fn every_order_of_events_keeps_the_rules_and_settles() {
-    for (name, bound) in ["no loss", "no repeated request", "a system row"]
+    for (name, bound) in ["no loss", "no repeated request", "a system row", "a close"]
         .into_iter()
         .zip(DEFAULT_BOUNDS)
     {
@@ -1145,6 +1234,13 @@ fn every_order_of_events_at_the_strategy_bound() {
 fn every_order_of_events_with_a_system_row_at_the_strategy_bound() {
     let outcome = search("strategy bound with a system row", SYSTEM_ROW_BOUND);
     assert_reach(&outcome.reach, SYSTEM_ROW_BOUND);
+}
+
+#[test]
+#[ignore = "5.3 million states, about 75 seconds with --release"]
+fn every_order_of_events_with_a_close_at_the_strategy_bound() {
+    let outcome = search("strategy bound with a close", CLOSE_BOUND);
+    assert_reach(&outcome.reach, CLOSE_BOUND);
 }
 
 #[test]

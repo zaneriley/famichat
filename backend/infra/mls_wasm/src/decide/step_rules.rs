@@ -17,7 +17,7 @@ fn commit_of(input: &Input) -> Option<(&LogRow, &DeviceSet, &DeviceSet)> {
     match input {
         Input::Row(row) => match &row.kind {
             RowKind::Commit { adds, removes } => Some((row, adds, removes)),
-            RowKind::Message | RowKind::System => None,
+            RowKind::Message | RowKind::System { .. } => None,
         },
         _ => None,
     }
@@ -38,6 +38,9 @@ pub(super) enum Rule {
     C9,
     /// A system row that the server wrote changes only the position.
     E1,
+    /// The system row that closes the group stops the client, with nothing
+    /// posted (CNV-11).
+    E2,
 }
 
 /// The rules to check. A Kani proof takes one rule, so that the solver can
@@ -216,8 +219,9 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
         // E1: the client moves past the next system row, whatever its epoch,
         // sender or id. The row does not change the group or the epoch, and
         // the client does not open it.
-        let system =
-            row.filter(|r| r.kind == RowKind::System && was_member && r.position == o.next);
+        let system = row.filter(|r| {
+            r.kind == RowKind::System { closes: false } && was_member && r.position == o.next
+        });
         let room = o.next.next().is_some() && old.version.next().is_some();
         if system.is_some() && room {
             assert!(!stopped, "E1: a system row does not stop the client");
@@ -240,6 +244,26 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
             assert!(
                 count(opens) == 0,
                 "E1: the client does not open a system row"
+            );
+        }
+    }
+
+    if rules.has(Rule::E2) {
+        // E2: the row that closes the group stops the client, whatever its
+        // epoch, sender or id. The only effect is the report: no message,
+        // commit or claim leaves, also for unsent messages and a pending
+        // commit. A stopped client takes no more steps (Shape), so nothing
+        // is posted after it.
+        let close = row.filter(|r| {
+            r.kind == RowKind::System { closes: true } && was_member && r.position == o.next
+        });
+        if close.is_some() {
+            assert!(stopped, "E2: the close row stops the client");
+            assert!(
+                effects
+                    .iter()
+                    .eq([Effect::StopAndReport(Report::Closed)].iter()),
+                "E2: the client reports the close and posts nothing"
             );
         }
     }
@@ -368,14 +392,16 @@ mod proofs {
     fn any_row() -> LogRow {
         let mut row = any_row_of(kani::any());
         if kani::any() {
-            row.kind = RowKind::System;
+            row.kind = RowKind::System {
+                closes: kani::any(),
+            };
         }
         row
     }
 
-    fn any_system_row() -> LogRow {
+    fn any_system_row(closes: bool) -> LogRow {
         let mut row = any_row_of(false);
-        row.kind = RowKind::System;
+        row.kind = RowKind::System { closes };
         row
     }
 
@@ -392,6 +418,7 @@ mod proofs {
             1 => Report::BadRow,
             2 => Report::OwnCommitUnknown,
             3 => Report::CounterFull,
+            4 => Report::Closed,
             _ => Report::LocalError,
         }
     }
@@ -462,7 +489,10 @@ mod proofs {
         c9_key_packages: C9, 0, Input::KeyPackages(any_set());
         c9_retry: C9, 0, Input::Retry;
         // E1, for a system row with any epoch, sender and id.
-        e1_system_row: E1, 1, Input::Row(any_system_row());
+        e1_system_row: E1, 1, Input::Row(any_system_row(false));
+        // E2, for the close row with any epoch, sender and id, and up to two
+        // unsent messages that must not leave.
+        e2_close_row: E2, 2, Input::Row(any_system_row(true));
         // The shape of the state.
         shape_log_row: Shape, 0, Input::Row(any_row());
         shape_welcome: Shape, 0, any_welcome();
@@ -572,7 +602,11 @@ mod tests {
         ];
         // Commits that add and remove different devices, and one that adds
         // and removes the same device.
-        let mut kinds = vec![RowKind::Message, RowKind::System];
+        let mut kinds = vec![
+            RowKind::Message,
+            RowKind::System { closes: false },
+            RowKind::System { closes: true },
+        ];
         for adds in sets() {
             for removes in sets() {
                 if adds.is_disjoint(&removes) || adds == sets()[2] {

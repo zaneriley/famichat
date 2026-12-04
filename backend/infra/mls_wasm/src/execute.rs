@@ -72,10 +72,14 @@ pub enum Event {
     /// A row of the conversation log, as the server gives it.
     Row(ServerRow),
     /// A row that the server wrote, such as "a person joined" (log kind
-    /// `system`). It has no MLS bytes. The client moves past it.
+    /// `system`). It has no MLS bytes. The client moves past it, but for the
+    /// row of event `closed` (CNV-11): there the client stops and posts
+    /// nothing more.
     SystemRow {
         /// The position of the row in the log.
         position: LogPosition,
+        /// True for the row of event `closed`.
+        closes: bool,
     },
     /// The server answered `stale` to a post, with the roster.
     Stale {
@@ -443,7 +447,11 @@ impl<P: OpenMlsProvider> Device<P> {
         let input = match event {
             Event::NewConversation => Input::NewConversation,
             Event::Row(row) => self.open_row(conversation, now, row, held)?,
-            Event::SystemRow { position } => Input::Row(LogRow::system(position)),
+            Event::SystemRow { position, closes } => Input::Row(if closes {
+                LogRow::close(position)
+            } else {
+                LogRow::system(position)
+            }),
             Event::Stale {
                 epoch,
                 roster,
