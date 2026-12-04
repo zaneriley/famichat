@@ -16,7 +16,7 @@ defmodule Famichat.Chat.Roster do
   import Ecto.Query
 
   alias Famichat.Accounts.UserDevice
-  alias Famichat.Chat.{Conversation, ConversationQueries}
+  alias Famichat.Chat.{Conversation, Membership}
   alias Famichat.Repo
 
   @typedoc "One device of the roster. `device_id` is `user_devices.device_id`."
@@ -38,7 +38,7 @@ defmodule Famichat.Chat.Roster do
   # 20261202100000 bump `conversations.roster_version` on every change to it.
   defp roster_query(conversation) do
     conversation
-    |> ConversationQueries.members()
+    |> Membership.members()
     |> join(:inner, [u], d in UserDevice, on: d.user_id == u.id, as: :device)
     |> where(
       [device: d],

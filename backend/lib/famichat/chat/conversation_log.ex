@@ -58,7 +58,7 @@ defmodule Famichat.Chat.ConversationLog do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationAccess,
+    Membership,
     Message,
     MlsHeader,
     MlsValidator,
@@ -550,7 +550,7 @@ defmodule Famichat.Chat.ConversationLog do
   end
 
   defp member_conversation(conversation_id, user_id),
-    do: ConversationAccess.fetch_for_member(conversation_id, user_id)
+    do: Membership.fetch(conversation_id, user_id)
 
   # The clear MLS header must agree with the request. The MLS group id of a
   # conversation is the 16 bytes of its id. A commit is a PublicMessage that a

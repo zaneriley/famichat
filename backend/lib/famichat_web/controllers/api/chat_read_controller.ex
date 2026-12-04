@@ -5,8 +5,8 @@ defmodule FamichatWeb.API.ChatReadController do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationAccess,
     ConversationService,
+    Membership,
     MessageService
   }
 
@@ -15,7 +15,7 @@ defmodule FamichatWeb.API.ChatReadController do
         _params
       ) do
     conversations =
-      Chat.list_conversations(user_id, preload: [:explicit_users])
+      Chat.list_conversations(user_id, preload: [:members])
 
     conversation_ids = Enum.map(conversations, & &1.id)
 
@@ -94,10 +94,8 @@ defmodule FamichatWeb.API.ChatReadController do
   end
 
   defp authorize_message_read(conversation_id, user_id) do
-    case ConversationAccess.authorize(conversation_id, user_id, :send_message) do
-      :ok -> :ok
-      {:error, _reason} -> {:error, :not_found}
-    end
+    with {:ok, _conversation} <- Membership.fetch(conversation_id, user_id),
+         do: :ok
   end
 
   defp present_conversation(
@@ -123,7 +121,7 @@ defmodule FamichatWeb.API.ChatReadController do
     }
   end
 
-  defp participant_usernames(%Conversation{explicit_users: users})
+  defp participant_usernames(%Conversation{members: users})
        when is_list(users) and users != [] do
     users
     |> Enum.map(& &1.username)
@@ -179,7 +177,7 @@ defmodule FamichatWeb.API.ChatReadController do
   end
 
   defp direct_other_username(conversation, current_user_id) do
-    conversation.explicit_users
+    conversation.members
     |> List.wrap()
     |> Enum.find(fn user -> user.id != current_user_id end)
     |> case do

@@ -8,8 +8,8 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
   import Ecto.Query, warn: false
 
   alias Famichat.Accounts.UserDevice
-  alias Famichat.Chat.ConversationQueries
   alias Famichat.Chat.ConversationSecurityRevocationStore
+  alias Famichat.Chat.Membership
   alias Famichat.Repo
 
   @max_revocation_ref_length 128
@@ -336,7 +336,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycle do
   defp list_conversation_ids_for_user(user_id) do
     sync_fanout_limit_value = sync_fanout_limit()
 
-    ConversationQueries.for_user(user_id)
+    Membership.for_user(user_id)
     |> select([c], c.id)
     |> order_by([c], asc: c.id)
     |> limit(^(sync_fanout_limit_value + 1))

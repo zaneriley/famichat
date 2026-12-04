@@ -34,7 +34,7 @@ defmodule Famichat.Chat.ConversationService do
     Accounts.HouseholdMembership,
     Chat.Conversation,
     Chat.ConversationMember,
-    Chat.ConversationQueries,
+    Chat.Membership,
     Chat.ConversationSummary
   }
 
@@ -142,7 +142,7 @@ defmodule Famichat.Chat.ConversationService do
           ensure_direct_summary(repo, changes)
         end)
         |> Ecto.Multi.run(:preload, fn repo, %{participants: conversation} ->
-          {:ok, repo.preload(conversation, :explicit_users)}
+          {:ok, repo.preload(conversation, :members)}
         end)
 
       case Repo.transaction(multi) do
@@ -163,7 +163,7 @@ defmodule Famichat.Chat.ConversationService do
   @spec list_members(Conversation.t()) :: [User.t()]
   def list_members(%Conversation{} = conversation) do
     conversation
-    |> ConversationQueries.members()
+    |> Membership.members()
     |> Repo.all()
   end
 
@@ -245,7 +245,7 @@ defmodule Famichat.Chat.ConversationService do
         end)
         |> Ecto.Multi.run(:preload_users, fn repo,
                                              %{conversation: conversation} ->
-          {:ok, repo.preload(conversation, :explicit_users)}
+          {:ok, repo.preload(conversation, :members)}
         end)
 
       case Repo.transaction(multi) do

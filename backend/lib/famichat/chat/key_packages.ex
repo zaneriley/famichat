@@ -22,8 +22,8 @@ defmodule Famichat.Chat.KeyPackages do
   alias Famichat.Accounts.UserDevice
 
   alias Famichat.Chat.{
-    ConversationAccess,
     KeyPackage,
+    Membership,
     MlsHeader,
     MlsValidator,
     Roster
@@ -367,7 +367,7 @@ defmodule Famichat.Chat.KeyPackages do
     with :ok <- claim_format(device_ids),
          {:ok, _device} <- Roster.active_device(user_id, device_id),
          {:ok, conversation} <-
-           ConversationAccess.fetch_for_member(conversation_id, user_id),
+           Membership.fetch(conversation_id, user_id),
          :ok <- in_roster(conversation, device_ids) do
       now = DateTime.utc_now()
 

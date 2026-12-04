@@ -111,10 +111,11 @@ defmodule FamichatWeb.MessageChannel do
   alias Famichat.Chat.{
     Conversation,
     ConversationSecurityPolicy,
+    Membership,
     Self
   }
 
-  alias Famichat.Auth.{Identity, Sessions}
+  alias Famichat.Auth.Sessions
   alias FamichatWeb.MessagingDispatch
 
   @encryption_metadata_fields ~w(version_tag encryption_flag key_id)
@@ -244,10 +245,9 @@ defmodule FamichatWeb.MessageChannel do
         "family" -> :family
       end
 
-    with {:ok, _uuid} <- validate_conversation_id(id),
-         {:ok, user} <- fetch_user(user_id),
-         {:ok, conversation} <- fetch_conversation(id),
-         :ok <- authorize_conversation(conversation, user, type_atom),
+    # Every refusal is :not_found, so a join does not say whether the
+    # conversation exists.
+    with {:ok, conversation} <- Membership.fetch(id, user_id),
          :ok <- ensure_conversation_type(conversation, type_atom) do
       Logger.debug(
         "User authorized for #{type} conversation, joining channel with user_id: #{user_id}"
@@ -276,7 +276,7 @@ defmodule FamichatWeb.MessageChannel do
           error_reason: reason
         })
 
-        {:error, %{reason: reason_to_string(public_join_reason(reason))}}
+        {:error, %{reason: reason_to_string(reason)}}
     end
   end
 
@@ -532,8 +532,7 @@ defmodule FamichatWeb.MessageChannel do
   defp message_send_error({:rate_limited, _retry_in}), do: "rate_limited"
   defp message_send_error({:missing_fields, _missing}), do: "invalid_message"
   defp message_send_error(:invalid_client_message_id), do: "invalid_message"
-  defp message_send_error(:not_participant), do: "unauthorized"
-  defp message_send_error(:wrong_family), do: "unauthorized"
+  defp message_send_error(:not_member), do: "unauthorized"
 
   defp message_send_error(reason) when is_atom(reason),
     do: reason_to_string(reason)
@@ -685,25 +684,6 @@ defmodule FamichatWeb.MessageChannel do
     }
   end
 
-  defp validate_conversation_id(id) do
-    case Ecto.UUID.cast(id) do
-      {:ok, _uuid} -> {:ok, id}
-      :error -> {:error, :invalid_conversation_id}
-    end
-  end
-
-  defp fetch_conversation(id) do
-    case Chat.get_conversation(id) do
-      %Conversation{} = conversation ->
-        {:ok, conversation}
-
-      nil ->
-        {:error, :conversation_not_found}
-    end
-  end
-
-  defp fetch_user(user_id), do: Identity.fetch_user(user_id)
-
   defp ensure_socket_device_active(socket) do
     user_id = socket.assigns[:user_id]
     device_id = socket.assigns[:device_id]
@@ -718,12 +698,6 @@ defmodule FamichatWeb.MessageChannel do
     end
   end
 
-  defp authorize_conversation(conversation, user, _type) do
-    if Chat.conversation_member?(conversation, user.id),
-      do: :ok,
-      else: {:error, :unauthorized}
-  end
-
   defp ensure_conversation_type(
          %Conversation{conversation_type: conversation_type},
          expected_type
@@ -732,23 +706,18 @@ defmodule FamichatWeb.MessageChannel do
        do: :ok
 
   defp ensure_conversation_type(_conversation, _expected_type),
-    do: {:error, :invalid_conversation_type}
+    do: {:error, :not_found}
 
   defp encryption_status(%Conversation{conversation_type: type}) do
     ConversationSecurityPolicy.status(type)
   end
 
-  defp reason_to_string(:invalid_conversation_id), do: "invalid_conversation_id"
-  defp reason_to_string(:conversation_not_found), do: "conversation_not_found"
   defp reason_to_string(:not_found), do: "not_found"
   defp reason_to_string(:revoked), do: "device_revoked"
   defp reason_to_string(:trust_required), do: "reauth_required"
   defp reason_to_string(:trust_expired), do: "reauth_required"
   defp reason_to_string(:device_not_found), do: "invalid_token"
   defp reason_to_string(:invalid), do: "invalid_token"
-
-  defp reason_to_string(:invalid_conversation_type),
-    do: "invalid_conversation_type"
 
   defp reason_to_string(:user_not_found), do: "unauthorized"
   defp reason_to_string(:not_in_family), do: "unauthorized"
@@ -757,22 +726,6 @@ defmodule FamichatWeb.MessageChannel do
   defp reason_to_string(:unauthorized), do: "unauthorized"
   defp reason_to_string(:invalid_topic_format), do: "invalid_topic_format"
   defp reason_to_string(other), do: to_string(other)
-
-  # Join failures that must not reveal whether a conversation exists are
-  # collapsed to :not_found. Kept as a lookup table (not function clauses) so
-  # the mapping stays in place even for reasons the current join path cannot
-  # produce yet.
-  @public_join_reasons %{
-    invalid_conversation_id: :not_found,
-    conversation_not_found: :not_found,
-    invalid_conversation_type: :not_found,
-    unauthorized: :not_found,
-    user_not_found: :not_found,
-    wrong_family: :not_found
-  }
-
-  defp public_join_reason(reason),
-    do: Map.get(@public_join_reasons, reason, reason)
 
   defp topic_context(%{
          topic: "message:self:" <> topic_user_id,

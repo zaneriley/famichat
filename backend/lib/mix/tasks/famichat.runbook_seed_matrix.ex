@@ -321,7 +321,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
     case Repo.one(existing_query) do
       %Conversation{} = conversation ->
         with :ok <- ensure_group_participants(conversation.id, participant_ids) do
-          {:ok, Repo.preload(conversation, :explicit_users)}
+          {:ok, Repo.preload(conversation, :members)}
         end
 
       nil ->
@@ -333,7 +333,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
                  %{}
                ),
              :ok <- ensure_group_participants(conversation.id, participant_ids) do
-          {:ok, Repo.preload(conversation, :explicit_users)}
+          {:ok, Repo.preload(conversation, :members)}
         end
     end
   end

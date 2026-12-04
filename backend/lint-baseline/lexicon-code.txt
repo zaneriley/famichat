@@ -26,10 +26,8 @@ backend/lib/famichat/chat.ex|household
 backend/lib/famichat/chat.ex|last_acked_seq
 backend/lib/famichat/chat.ex|read cursor
 backend/lib/famichat/chat.ex|user_read_cursors
-backend/lib/famichat/chat/conversation.ex|explicit_users
 backend/lib/famichat/chat/conversation.ex|letter
 backend/lib/famichat/chat/conversation.ex|participant
-backend/lib/famichat/chat/conversation_access.ex|participant
 backend/lib/famichat/chat/conversation_security_policy.ex|ConversationSecurityPolicy
 backend/lib/famichat/chat/conversation_security_policy.ex|conversation security policy
 backend/lib/famichat/chat/conversation_security_policy.ex|encryption policy
@@ -51,7 +49,6 @@ backend/lib/famichat/chat/mls_validator.ex|message_type
 backend/lib/famichat/chat/orphan_family_cleanup.ex|HouseholdMembership
 backend/lib/famichat/chat/orphan_family_cleanup.ex|household
 backend/lib/famichat/chat/self.ex|HouseholdMembership
-backend/lib/famichat/chat/self.ex|explicit_users
 backend/lib/famichat/chat/self.ex|household
 backend/lib/famichat/chat/self.ex|participant
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq
@@ -65,7 +62,6 @@ backend/lib/famichat_web/channels/message_channel.ex|conversation security polic
 backend/lib/famichat_web/channels/message_channel.ex|encryption_flag
 backend/lib/famichat_web/channels/message_channel.ex|key_id
 backend/lib/famichat_web/channels/message_channel.ex|message_ack
-backend/lib/famichat_web/channels/message_channel.ex|participant
 backend/lib/famichat_web/channels/message_channel.ex|read cursor
 backend/lib/famichat_web/channels/message_channel.ex|security_state
 backend/lib/famichat_web/channels/message_channel.ex|version_tag
@@ -73,19 +69,16 @@ backend/lib/famichat_web/channels/user_socket.ex|channel_bootstrap_token
 backend/lib/famichat_web/components/typography_helpers.ex|Helpers
 backend/lib/famichat_web/conn_helpers.ex|Helpers
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|ChatReadController
-backend/lib/famichat_web/controllers/api/chat_read_controller.ex|explicit_users
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|last_acked_seq
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|read cursor
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|ChatWriteController
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|MessagingDispatch
-backend/lib/famichat_web/controllers/api/chat_write_controller.ex|participant
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant
 backend/lib/famichat_web/controllers/auth_controller.ex|household
 backend/lib/famichat_web/controllers/message_test_controller.ex|MessagingDispatch
 backend/lib/famichat_web/controllers/message_test_controller.ex|encryption_flag
 backend/lib/famichat_web/controllers/message_test_controller.ex|key_id
-backend/lib/famichat_web/controllers/message_test_controller.ex|participant
 backend/lib/famichat_web/controllers/message_test_controller.ex|version_tag
 backend/lib/famichat_web/live/admin/community_admin_live.ex|household
 backend/lib/famichat_web/live/admin/setup_live.ex|household
@@ -114,7 +107,6 @@ backend/lib/famichat_web/telemetry.ex|key_id
 backend/lib/famichat_web/telemetry.ex|version_tag
 backend/lib/famichat_web/token_verify_cache.ex|purge
 backend/lib/mix/tasks/famichat.runbook_seed.ex|household
-backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|explicit_users
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|household
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant
 backend/priv/repo/seeds.exs|message_type
@@ -132,21 +124,16 @@ backend/test/famichat/auth/onboarding_pairing_test.exs|household
 backend/test/famichat/auth/recovery_issue_test.exs|household
 backend/test/famichat/auth/recovery_redeem_test.exs|household
 backend/test/famichat/auth/tokens_test.exs|household
-backend/test/famichat/chat/conversation_access_test.exs|participant
 backend/test/famichat/chat/conversation_log_concurrency_test.exs|message_type
 backend/test/famichat/chat/conversation_security_policy_test.exs|ConversationSecurityPolicy
 backend/test/famichat/chat/conversation_security_policy_test.exs|conversation security policy
 backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership
 backend/test/famichat/chat/conversation_service_test.exs|explicit_participants
-backend/test/famichat/chat/conversation_service_test.exs|explicit_users
 backend/test/famichat/chat/conversation_service_test.exs|household
 backend/test/famichat/chat/conversation_service_test.exs|participant
-backend/test/famichat/chat/conversation_test.exs|explicit_users
-backend/test/famichat/chat/message_authorization_redaction_test.exs|participant
 backend/test/famichat/chat/message_service_test.exs|participant
 backend/test/famichat/chat/roster_version_test.exs|HouseholdMembership
 backend/test/famichat/chat/self_test.exs|HouseholdMembership
-backend/test/famichat/chat/self_test.exs|explicit_users
 backend/test/famichat/chat/self_test.exs|household
 backend/test/famichat/chat/self_test.exs|participant
 backend/test/famichat/chat_test.exs|HouseholdMembership
