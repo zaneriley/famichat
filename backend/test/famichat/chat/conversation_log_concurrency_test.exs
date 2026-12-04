@@ -2,15 +2,12 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
   @moduledoc """
   The rules of the conversation log, under real concurrency.
 
-  These tests do not use the Ecto sandbox for the racing writes. The sandbox
-  gives every process of a test the same connection and the same transaction,
-  so it can prove nothing about row locks. Here each racer is its own
-  PostgreSQL connection, the rows are really committed, and the test deletes
-  them at the end.
+  The racing writes run outside the Ecto sandbox (`Famichat.Racing`).
   """
   use ExUnit.Case, async: false
 
   import Ecto.Query
+  import Famichat.Racing
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Famichat.Accounts.{Community, User, UserDevice}
@@ -32,8 +29,8 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       first = connect()
       second = connect()
 
-      held = hold_open(first, commit(world, world.alice_device, 0))
-      assert {:ok, _} = held.inserted
+      held = hold_open(first, &insert(&1, commit(world, world.alice_device, 0)))
+      assert {:ok, _} = held.result
 
       racing =
         Task.async(fn -> insert(second, commit(world, world.bob_device, 0)) end)
@@ -53,7 +50,7 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       first = connect()
       second = connect()
 
-      held = hold_open(first, commit(world, world.alice_device, 0))
+      held = hold_open(first, &insert(&1, commit(world, world.alice_device, 0)))
 
       racing =
         Task.async(fn -> insert(second, commit(world, world.bob_device, 0)) end)
@@ -99,8 +96,10 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       sender = connect()
       assert {:ok, _} = insert(committer, commit(world, world.alice_device, 0))
 
-      held = hold_open(committer, commit(world, world.alice_device, 1))
-      assert {:ok, _} = held.inserted
+      held =
+        hold_open(committer, &insert(&1, commit(world, world.alice_device, 1)))
+
+      assert {:ok, _} = held.result
 
       racing =
         Task.async(fn ->
@@ -123,8 +122,10 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       sender = connect()
       assert {:ok, _} = insert(committer, commit(world, world.alice_device, 0))
 
-      held = hold_open(sender, application(world, world.bob_device, 1))
-      assert {:ok, _} = held.inserted
+      held =
+        hold_open(sender, &insert(&1, application(world, world.bob_device, 1)))
+
+      assert {:ok, _} = held.result
 
       racing =
         Task.async(fn ->
@@ -309,7 +310,9 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       committer = connect()
       sender = connect()
 
-      held = hold_open(committer, commit(world, world.alice_device, 0))
+      held =
+        hold_open(committer, &insert(&1, commit(world, world.alice_device, 0)))
+
       racing = Task.async(fn -> insert(sender, plain(world, "hello")) end)
       refute Task.yield(racing, 300)
 
@@ -457,16 +460,6 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
 
   # -- Connections ------------------------------------------------------------
 
-  defp connect do
-    options =
-      Repo.config()
-      |> Keyword.take([:hostname, :port, :username, :password, :database])
-      |> Keyword.put(:pool_size, 1)
-
-    {:ok, connection} = Postgrex.start_link(options)
-    connection
-  end
-
   @insert """
   INSERT INTO messages (
     id, conversation_id, sender_id, kind, content,
@@ -500,64 +493,6 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
       {:error, %Postgrex.Error{postgres: %{pg_code: code} = postgres}} ->
         {:error, code, Map.get(postgres, :detail)}
     end
-  end
-
-  # Inserts a row in a transaction and keeps the transaction open until
-  # `release/2`.
-  defp hold_open(connection, row) do
-    test = self()
-
-    task =
-      Task.async(fn ->
-        Postgrex.transaction(connection, fn transaction ->
-          send(test, {:inserted, self(), insert(transaction, row)})
-
-          receive do
-            :commit -> :committed
-            :rollback -> Postgrex.rollback(transaction, :rolled_back)
-          end
-        end)
-      end)
-
-    pid = task.pid
-    assert_receive {:inserted, ^pid, inserted}, 5_000
-    %{task: task, inserted: inserted}
-  end
-
-  defp release(%{task: task}, :commit) do
-    send(task.pid, :commit)
-    assert {:ok, :committed} = Task.await(task)
-  end
-
-  defp release(%{task: task}, :rollback) do
-    send(task.pid, :rollback)
-    assert {:error, :rolled_back} = Task.await(task)
-  end
-
-  # Runs `fun` on every connection at the same moment.
-  defp race(connections, fun) do
-    test = self()
-
-    tasks =
-      connections
-      |> Enum.with_index()
-      |> Enum.map(fn {connection, index} ->
-        Task.async(fn ->
-          send(test, {:ready, self()})
-
-          receive do
-            :go -> fun.(connection, index)
-          end
-        end)
-      end)
-
-    for task <- tasks do
-      pid = task.pid
-      assert_receive {:ready, ^pid}, 5_000
-    end
-
-    Enum.each(tasks, &send(&1.pid, :go))
-    Task.await_many(tasks, 15_000)
   end
 
   defp revoke(connection, device_id) do
