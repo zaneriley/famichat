@@ -33,7 +33,7 @@ Keep naming and ownership boundaries stable so implementation work does not drif
 | Context | Owns | Code |
 |---|---|---|
 | Identity | persons, devices, sessions, passkeys, invites | `Famichat.Auth.*`, `Famichat.Accounts` |
-| Family | families, family members, family roles | `Famichat.Auth.Households` and `Famichat.Chat.Family` today. All family member writes go through one module. |
+| Family | families, family members, family roles | `Famichat.Auth.FamilyMembers` (writes, schema `Famichat.Accounts.FamilyMember`) and `Famichat.Chat.Family`. All family member writes go through one module. |
 | Conversations | conversations, conversation members, the conversation log, read and delivered positions, per-person settings, roster, KeyPackages, attachments | `Famichat.Chat` |
 | Notifications | push subscriptions, push delivery | `Famichat.Notifications` (new). Depends on Chat; Chat does not depend on it. |
 | Client core | message events and their fold, local history, search, history transfer | `backend/infra/famichat_mls_core`. The server never reads message events. |

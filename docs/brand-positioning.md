@@ -45,7 +45,7 @@ Real decisions from the codebase. "Good" vs "almost good" — the second column 
 | "Sign in with passkey" | "Log in with passkey" | "Sign in" is warmer, less sysadmin. Consistent everywhere. |
 | "Your family space is ready." | "Your family has been created." | "Created" is a database verb. "Ready" implies something waiting for you. |
 | "Something went wrong connecting. Try refreshing." | "Connection failed. Please retry." | Soft opener + casual action. Brand voice is resigned-not-alarmed. |
-| "The person who invited you" | "Your household admin" | Relational, not role-based. Users don't know what "admin" means in this context. |
+| "The person who invited you" | "Your family admin" | Relational, not role-based. Users don't know what "admin" means in this context. |
 | "Set up your family space" | "Create a family" | "Set up" = preparing a place. "Create a family" is existentially weird. |
 | "Family name — optional" | "Enter your family name (optional)" | "Enter your" is form-label boilerplate. |
 | "Your device will ask to confirm it's you." | "Biometric authentication required." | Describes what actually happens, not the technology category. |

@@ -221,7 +221,7 @@ defmodule FamichatWeb.AuthLive.InviteLive do
 
   @impl true
   def handle_event("register-success", _params, socket) do
-    family_id = get_in(socket.assigns, [:payload, "household_id"])
+    family_id = get_in(socket.assigns, [:payload, "family_id"])
 
     if family_id do
       Phoenix.PubSub.broadcast(

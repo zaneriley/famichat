@@ -24,14 +24,14 @@ defmodule Famichat.Auth.Recovery.IssueTest do
           assert is_binary(token)
           assert record.user_id == admin.id
           assert record.payload["scope"] == "target_user"
-          refute Map.has_key?(record.payload, "household_id")
+          refute Map.has_key?(record.payload, "family_id")
         end)
 
       assert [%{metadata: metadata}] = events
       assert metadata[:scope] == :target_user
       assert metadata[:subject_id] == member.id
       assert metadata[:admin_id] == admin.id
-      assert metadata[:household_id] == nil
+      assert metadata[:family_id] == nil
       RedactionHelpers.pii_free!(metadata)
 
       [audit] = Repo.all(AuditLog)
@@ -40,10 +40,10 @@ defmodule Famichat.Auth.Recovery.IssueTest do
       assert audit.subject_id == member.id
       assert audit.community_id == CommunityScope.default_id()
       assert audit.scope == "target_user"
-      assert audit.household_id == nil
+      assert audit.family_id == nil
     end
 
-    test "issues household scoped recovery when a single household matches" do
+    test "issues family scoped recovery when a single family matches" do
       family = ChatFixtures.family_fixture()
       admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
       member = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})
@@ -51,26 +51,24 @@ defmodule Famichat.Auth.Recovery.IssueTest do
       events =
         TelemetryHelpers.capture([@issue_event], fn ->
           assert {:ok, _token, record} =
-                   Recovery.issue_recovery(admin.id, member.id,
-                     scope: :household
-                   )
+                   Recovery.issue_recovery(admin.id, member.id, scope: :family)
 
-          assert record.payload["scope"] == "household"
-          assert record.payload["household_id"] == family.id
+          assert record.payload["scope"] == "family"
+          assert record.payload["family_id"] == family.id
         end)
 
       assert [%{metadata: metadata}] = events
-      assert metadata[:scope] == :household
-      assert metadata[:household_id] == family.id
+      assert metadata[:scope] == :family
+      assert metadata[:family_id] == family.id
       RedactionHelpers.pii_free!(metadata)
 
       [audit] = Repo.all(AuditLog)
       assert audit.community_id == CommunityScope.default_id()
-      assert audit.scope == "household"
-      assert audit.household_id == family.id
+      assert audit.scope == "family"
+      assert audit.family_id == family.id
     end
 
-    test "rejects household scope when multiple shared households exist" do
+    test "rejects family scope when multiple shared families exist" do
       family_one = ChatFixtures.family_fixture()
       family_two = ChatFixtures.family_fixture()
 
@@ -83,11 +81,11 @@ defmodule Famichat.Auth.Recovery.IssueTest do
       ChatFixtures.membership_fixture(admin, family_two, :admin)
       ChatFixtures.membership_fixture(member, family_two, :member)
 
-      assert {:error, :ambiguous_household} =
-               Recovery.issue_recovery(admin.id, member.id, scope: :household)
+      assert {:error, :ambiguous_family} =
+               Recovery.issue_recovery(admin.id, member.id, scope: :family)
     end
 
-    test "rejects household scope without shared membership" do
+    test "rejects family scope without shared membership" do
       family = ChatFixtures.family_fixture()
       other_family = ChatFixtures.family_fixture()
 
@@ -97,7 +95,7 @@ defmodule Famichat.Auth.Recovery.IssueTest do
         ChatFixtures.user_fixture(%{family_id: other_family.id, role: :member})
 
       assert {:error, :forbidden} =
-               Recovery.issue_recovery(admin.id, outsider.id, scope: :household)
+               Recovery.issue_recovery(admin.id, outsider.id, scope: :family)
     end
 
     test "rejects unsupported scopes" do

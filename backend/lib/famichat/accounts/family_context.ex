@@ -23,7 +23,7 @@ defmodule Famichat.Accounts.FamilyContext do
   import Ecto.Query
   require Logger
 
-  alias Famichat.Accounts.{HouseholdMembership, User}
+  alias Famichat.Accounts.{FamilyMember, User}
   alias Famichat.Chat.Family
   alias Famichat.Repo
 
@@ -66,7 +66,7 @@ defmodule Famichat.Accounts.FamilyContext do
   """
   @spec all_memberships(binary()) :: [%{family: Family.t(), role: atom()}]
   def all_memberships(user_id) do
-    from(m in HouseholdMembership,
+    from(m in FamilyMember,
       where: m.user_id == ^user_id,
       order_by: [asc: m.inserted_at],
       preload: [:family]
@@ -109,7 +109,7 @@ defmodule Famichat.Accounts.FamilyContext do
 
   defp resolve_from_memberships(user_id) do
     memberships =
-      from(m in HouseholdMembership,
+      from(m in FamilyMember,
         where: m.user_id == ^user_id,
         order_by: [asc: m.inserted_at],
         preload: [:family]
@@ -129,7 +129,7 @@ defmodule Famichat.Accounts.FamilyContext do
   end
 
   defp fetch_membership_with_family(user_id, family_id) do
-    case from(m in HouseholdMembership,
+    case from(m in FamilyMember,
            where: m.user_id == ^user_id and m.family_id == ^family_id,
            preload: [:family]
          )

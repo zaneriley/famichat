@@ -17,7 +17,7 @@ defmodule Famichat.Accounts do
       CommunityScope,
       FamilyContext,
       FirstRun,
-      HouseholdMembership,
+      FamilyMember,
       Passkey,
       User,
       UserDevice,

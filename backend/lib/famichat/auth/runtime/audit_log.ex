@@ -14,7 +14,7 @@ defmodule Famichat.Auth.Runtime.AuditLog do
     field :subject_id, :binary_id
     field :community_id, :binary_id, read_after_writes: true
     belongs_to :community, Famichat.Accounts.Community, define_field: false
-    field :household_id, :binary_id
+    field :family_id, :binary_id
     field :scope, :string
     field :metadata, :map, default: %{}
 
@@ -25,7 +25,7 @@ defmodule Famichat.Auth.Runtime.AuditLog do
     :event,
     :actor_id,
     :subject_id,
-    :household_id,
+    :family_id,
     :scope,
     :metadata
   ]

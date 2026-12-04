@@ -59,7 +59,7 @@ defmodule Famichat.Auth.Recovery.RedeemTest do
     assert second == []
   end
 
-  test "redeeming household scope revokes all members and audits each subject" do
+  test "redeeming family scope revokes all members and audits each subject" do
     family = ChatFixtures.family_fixture()
     admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
     member_a = ChatFixtures.user_fixture(%{family_id: family.id, role: :member})
@@ -69,7 +69,7 @@ defmodule Famichat.Auth.Recovery.RedeemTest do
     session_b = start_session(member_b)
 
     {:ok, recovery_token, _record} =
-      Recovery.issue_recovery(admin.id, member_a.id, scope: :household)
+      Recovery.issue_recovery(admin.id, member_a.id, scope: :family)
 
     events =
       TelemetryHelpers.capture([@redeem_event], fn ->
@@ -78,10 +78,10 @@ defmodule Famichat.Auth.Recovery.RedeemTest do
       end)
 
     assert [%{metadata: metadata}] = events
-    assert metadata[:scope] == :household
+    assert metadata[:scope] == :family
     expected_ids = Enum.sort([admin.id, member_a.id, member_b.id])
     assert Enum.sort(metadata[:subject_ids]) == expected_ids
-    assert metadata[:household_id] == family.id
+    assert metadata[:family_id] == family.id
     RedactionHelpers.pii_free!(metadata)
 
     Enum.each(
@@ -123,8 +123,8 @@ defmodule Famichat.Auth.Recovery.RedeemTest do
              expected_ids
 
     Enum.each(redeem_audits, fn audit ->
-      assert audit.household_id == family.id
-      assert audit.scope == "household"
+      assert audit.family_id == family.id
+      assert audit.scope == "family"
     end)
   end
 

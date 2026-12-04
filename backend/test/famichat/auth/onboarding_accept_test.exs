@@ -12,14 +12,14 @@ defmodule Famichat.Auth.Onboarding.AcceptInviteTest do
 
     {:ok, %{invite: invite_token}} =
       Onboarding.issue_invite(admin.id, %{
-        household_id: family.id,
+        family_id: family.id,
         role: :member
       })
 
     {:ok, %{payload: payload, registration_token: registration_token}} =
       Onboarding.accept_invite(invite_token)
 
-    assert payload["household_id"] == family.id
+    assert payload["family_id"] == family.id
     assert is_binary(registration_token)
 
     assert {:error, :used} = Onboarding.accept_invite(invite_token)
@@ -31,7 +31,7 @@ defmodule Famichat.Auth.Onboarding.AcceptInviteTest do
 
     {:ok, %{invite: invite_token}} =
       Onboarding.issue_invite_validated(admin.id, %{
-        "household_id" => family.id,
+        "family_id" => family.id,
         "role" => "member",
         "email" => "invitee@example.test"
       })

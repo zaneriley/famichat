@@ -346,7 +346,7 @@ defmodule FamichatWeb.AdminLive.SetupLive do
       {:noreply, assign(socket, :error, :not_logged_in)}
     else
       case Onboarding.issue_invite(admin_user_id, %{
-             household_id: family_id,
+             family_id: family_id,
              role: "member"
            }) do
         {:ok, %{invite: invite_token}} ->

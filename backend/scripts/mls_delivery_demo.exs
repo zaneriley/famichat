@@ -17,7 +17,7 @@
 
 import Ecto.Query
 
-alias Famichat.Accounts.{HouseholdMembership, User}
+alias Famichat.Accounts.{FamilyMember, User}
 alias Famichat.Auth.Sessions
 alias Famichat.Chat
 alias Famichat.Chat.{Conversation, ConversationParticipant}
@@ -44,8 +44,8 @@ person = fn name ->
     })
     |> Repo.insert!()
 
-  %HouseholdMembership{}
-  |> HouseholdMembership.changeset(%{
+  %FamilyMember{}
+  |> FamilyMember.changeset(%{
     user_id: user.id,
     family_id: family.id,
     role: :member

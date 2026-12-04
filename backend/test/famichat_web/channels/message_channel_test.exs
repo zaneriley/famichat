@@ -4,7 +4,7 @@ defmodule FamichatWeb.MessageChannelTest do
   import Ecto.Query, only: [from: 2]
   require Logger
 
-  alias Famichat.Accounts.{HouseholdMembership, User, UserDevice}
+  alias Famichat.Accounts.{FamilyMember, User, UserDevice}
   alias Famichat.Auth.Sessions
   alias Famichat.Auth.Sessions.SessionBinding
 
@@ -1317,8 +1317,8 @@ defmodule FamichatWeb.MessageChannelTest do
       |> User.changeset(user_attrs)
       |> Repo.insert!()
 
-    %HouseholdMembership{}
-    |> HouseholdMembership.changeset(%{
+    %FamilyMember{}
+    |> FamilyMember.changeset(%{
       user_id: user.id,
       family_id: family_id,
       role: Map.get(user_attrs, :role, :member)

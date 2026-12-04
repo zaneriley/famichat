@@ -11,7 +11,7 @@ defmodule FamichatWeb.AdminLive.CommunityAdminLive do
     2. :dashboard — Family list + "Add a family" button
     3. :create_family — Family name form
     4. :show_setup_link — Displays the setup URL; offers copy
-    5. :unauthorized — Caller is not an admin of any household
+    5. :unauthorized — Caller is not an admin of any family
   """
   use FamichatWeb, :live_view
 

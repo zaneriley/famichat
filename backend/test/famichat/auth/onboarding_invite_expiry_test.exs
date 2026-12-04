@@ -16,7 +16,7 @@ defmodule Famichat.Auth.Onboarding.InviteExpiryTest do
 
     {:ok, %{invite: invite_token}} =
       Onboarding.issue_invite(admin.id, %{
-        household_id: family.id,
+        family_id: family.id,
         role: :member
       })
 

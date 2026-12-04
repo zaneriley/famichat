@@ -14,7 +14,7 @@ defmodule Famichat.Accounts.User do
                        ~w(en ja)
                      )
 
-  alias Famichat.Accounts.HouseholdMembership
+  alias Famichat.Accounts.FamilyMember
   alias Famichat.Accounts.Passkey
   alias Famichat.Accounts.UserDevice
   alias Famichat.Accounts.Username
@@ -59,7 +59,7 @@ defmodule Famichat.Accounts.User do
     field :locale, :string
     field :community_admin, :boolean, default: false
 
-    has_many :memberships, HouseholdMembership
+    has_many :memberships, FamilyMember
     has_many :families, through: [:memberships, :family]
     has_many :passkeys, Passkey
     has_many :devices, UserDevice
