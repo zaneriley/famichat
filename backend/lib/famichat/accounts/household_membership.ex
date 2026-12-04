@@ -41,12 +41,3 @@ defmodule Famichat.Accounts.HouseholdMembership do
     )
   end
 end
-
-defmodule Famichat.Accounts.FamilyMembership do
-  @moduledoc "Deprecated alias for `Famichat.Accounts.HouseholdMembership`."
-  @deprecated "use Famichat.Accounts.HouseholdMembership"
-
-  alias Famichat.Accounts.HouseholdMembership, as: Target
-
-  defdelegate changeset(membership, attrs), to: Target
-end
