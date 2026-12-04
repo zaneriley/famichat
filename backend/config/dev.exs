@@ -27,12 +27,7 @@ config :famichat, Famichat.Repo, show_sensitive_data_on_connection_error: true
 
 config :famichat, :csp, report_only: true
 
-config :famichat, :cache,
-  ttl: :timer.seconds(5),
-  limit: 100,
-  policy: Cachex.Policy.LRU
-
-# Optionally, to disable caching in development:
+# No rate limiting in development (see Famichat.Cache).
 config :famichat, :cache, disabled: true
 
 config :logger, :console,

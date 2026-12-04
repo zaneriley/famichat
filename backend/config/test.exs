@@ -30,8 +30,6 @@ config :logger, :console,
   ],
   level: :warning
 
-config :famichat, Famichat.Mailer, adapter: Swoosh.Adapters.Test
-
 # You can't use mix.env in release builds, so setting this
 # let's us check for the environment in the application
 config :famichat, environment: :test

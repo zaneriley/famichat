@@ -25,8 +25,6 @@ config :logger, :console,
   ],
   level: :info
 
-config :swoosh, api_client: Swoosh.ApiClient.Finch, finch_name: Famichat.Finch
-
 # You can't use mix.env in release builds, so setting this
 # let's us check for the environment in the application
 config :famichat, environment: :prod
