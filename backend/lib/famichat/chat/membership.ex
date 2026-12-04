@@ -149,12 +149,12 @@ defmodule Famichat.Chat.Membership do
   """
   @spec leave(Ecto.UUID.t(), term()) :: :ok | {:error, change_error()}
   def leave(user_id, conversation_id) do
-    fn ->
+    user_id
+    |> guarded(fn ->
       with {:ok, conversation} <- fetch(conversation_id, user_id),
            :ok <- group(conversation),
            do: delete_member(conversation.id, user_id)
-    end
-    |> guarded()
+    end)
     |> done()
   end
 
@@ -173,7 +173,7 @@ defmodule Famichat.Chat.Membership do
   end
 
   defp as_admin(actor_id, conversation_id, change) do
-    guarded(fn ->
+    guarded(actor_id, fn ->
       with {:ok, conversation} <- fetch(conversation_id, actor_id),
            :ok <- group(conversation),
            :ok <- admin(conversation.id, actor_id),
@@ -181,10 +181,36 @@ defmodule Famichat.Chat.Membership do
     end)
   end
 
+  @doc """
+  Runs `change` in a transaction as `actor_id`. The database writes one log
+  row for each member added or removed in it (MEM-05) and names the actor as
+  its sender: `removed` when the actor removes another person, `left` when
+  the actor removes themself. Inside the transaction the actor is in the
+  setting `famichat.actor`. A commit clears it here and a rollback undoes
+  it, so a later change in the same outer transaction does not take it.
+  """
+  @spec acting(Ecto.UUID.t(), (-> {:ok, result} | {:error, reason})) ::
+          {:ok, result} | {:error, reason}
+        when result: term(), reason: term()
+  def acting(actor_id, change) do
+    Repo.transact(fn ->
+      set_actor(actor_id)
+
+      with {:ok, _value} = result <- change.() do
+        set_actor("")
+        result
+      end
+    end)
+  end
+
+  defp set_actor(actor_id) do
+    Repo.query!("SELECT set_config('famichat.actor', $1, true)", [actor_id])
+  end
+
   # The shape rule is deferred to commit; checked now, inside the
   # transaction, its refusal is an answer and not a failed commit.
-  defp guarded(change) do
-    Repo.transact(fn ->
+  defp guarded(actor_id, change) do
+    acting(actor_id, fn ->
       Repo.query!("SET CONSTRAINTS conversation_members_shape IMMEDIATE")
       change.()
     end)

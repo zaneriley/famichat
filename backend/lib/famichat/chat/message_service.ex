@@ -16,7 +16,7 @@ defmodule Famichat.Chat.MessageService do
 
   alias Famichat.Ecto.Pagination
 
-  @default_preloads [:sender, :conversation]
+  @default_preloads [:sender, :subject, :conversation]
 
   @doc """
   Pipeline-based message retrieval with structured error handling:

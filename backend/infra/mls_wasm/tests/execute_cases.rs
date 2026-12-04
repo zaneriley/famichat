@@ -143,6 +143,27 @@ fn a_commit_id_is_a_uuid_v8_made_from_the_commit_bytes() {
 }
 
 #[test]
+fn a_client_moves_past_an_event_row_of_the_server() {
+    let mut net = pair();
+    // Position 2: "a person joined". Position 3: A's next message. B gets
+    // the event late, after the message, and reads both in order.
+    net.server.write_system_row();
+    net.send(A, ClientMessageId(2), b"m2");
+    net.settle(20);
+    let b = &net.nodes[&B];
+    assert!(b.stops.is_empty(), "B stopped: {:?}", b.stops);
+    assert_eq!(b.conversation.state().view().next(), LogPosition::new(4));
+    assert_eq!(b.shown.last().map(|s| s.text.as_slice()), Some(&b"m2"[..]));
+    // A pushed event moves a node that is at the end of the log.
+    net.write_system_row();
+    net.settle(20);
+    assert_eq!(
+        net.nodes[&B].conversation.state().view().next(),
+        LogPosition::new(5)
+    );
+}
+
+#[test]
 fn an_old_row_of_an_own_message_ends_a_repeated_send() {
     let mut net = pair();
     let row = net.row(1);

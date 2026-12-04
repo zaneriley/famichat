@@ -158,4 +158,36 @@ defmodule FamichatWeb.API.GroupApiTest do
              })
              |> json_response(422)
   end
+
+  @tag req: "MEM-05"
+  test "the messages route gives each change as a system row",
+       %{conn: conn, ann: ann, ben: ben, cat: cat} do
+    group = start_group(conn, ann, [ben])
+
+    conn
+    |> as(ann)
+    |> post(~p"/api/v1/conversations/#{group["id"]}/members", %{user_id: cat.id})
+    |> json_response(201)
+
+    conn
+    |> as(ben)
+    |> post(~p"/api/v1/conversations/#{group["id"]}/leave")
+    |> response(204)
+
+    rows =
+      conn
+      |> as(cat)
+      |> get(~p"/api/v1/conversations/#{group["id"]}/messages")
+      |> json_response(200)
+      |> Map.fetch!("data")
+
+    assert [
+             %{"kind" => "system", "event" => "added", "message_seq" => 3} =
+               added,
+             %{"kind" => "system", "event" => "left", "message_seq" => 4} = left
+           ] = rows
+
+    assert {added["sender_id"], added["subject_id"]} == {ann.id, cat.id}
+    assert {left["sender_id"], left["subject_id"]} == {ben.id, ben.id}
+  end
 end

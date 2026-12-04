@@ -112,7 +112,27 @@ pub struct LogRow {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RowKind {
     Message,
-    Commit { adds: DeviceSet, removes: DeviceSet },
+    Commit {
+        adds: DeviceSet,
+        removes: DeviceSet,
+    },
+    /// A row that the server wrote, such as "a person joined". It has no
+    /// MLS content and does not change the group. The client moves past it.
+    /// `decide` reads only its position.
+    System,
+}
+
+impl LogRow {
+    /// A system row at this position. Its other fields are not read.
+    pub fn system(position: LogPosition) -> Self {
+        Self {
+            position,
+            epoch: Epoch::new(0),
+            sender: DeviceId(0),
+            id: ClientMessageId(0),
+            kind: RowKind::System,
+        }
+    }
 }
 
 /// One event from the host.
@@ -527,7 +547,7 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
     }
     // C6: rows are read strictly in position order (`reads_row`). A missing
     // position stops the read until the log gives it.
-    if row.epoch != view.epoch {
+    if row.kind != RowKind::System && row.epoch != view.epoch {
         return Err(Report::BadRow);
     }
     let after = row.position.next().ok_or(Report::CounterFull)?;
@@ -544,6 +564,7 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
         RowKind::Commit { adds, removes } => {
             read_commit(view, effects, row.position, row.sender, adds, removes)?;
         }
+        RowKind::System => {}
     }
     view.next = after;
     settle(view, effects, false);

@@ -161,12 +161,12 @@ requirements:
   - id: MEM-05
     area: "Membership"
     title: "Changes appear in the log as system events"
-    status: missing
-    now: "No system event kind"
+    status: partial
+    now: "A database trigger writes one kind=system row (added, removed, left) for each change to a group's members, in seq order; the client core moves past it (rule E1). Rename and close come with CNV-07 and CNV-11"
     api: "Log rows kind=system, read with messages"
     must_hold: "Every add, remove, leave, rename, close has exactly one event, in seq order."
     who: server
-    proof: [example, property, database]
+    proof: [example, property, database, rust]
   - id: MEM-06
     area: "Membership"
     title: "A new member sees only messages from when they joined"

@@ -400,8 +400,8 @@ impl Net {
             Output::StartWait => self.push(device, Event::WaitElapsed),
             Output::FetchLog { from } => {
                 for position in from.get()..self.server.log().len() as u64 {
-                    let row = self.row(position);
-                    self.push(device, Event::Row(row));
+                    let event = self.log_entry(position);
+                    self.push(device, event);
                 }
             }
             Output::FetchRoster => {
@@ -446,6 +446,27 @@ impl Net {
                     .stops
                     .push(report);
             }
+        }
+    }
+
+    /// The server writes a system row, such as "a person joined", and
+    /// pushes its position to each active node.
+    pub fn write_system_row(&mut self) {
+        let position = self.server.write_system_row().position;
+        for node in self.active() {
+            self.push(node, Event::SystemRow { position });
+        }
+    }
+
+    /// The row at this position, as the host gives it to the core.
+    pub fn log_entry(&self, position: u64) -> Event {
+        let stored = &self.server.log()[position as usize];
+        if stored.row.kind == RowKind::System {
+            Event::SystemRow {
+                position: stored.row.position,
+            }
+        } else {
+            Event::Row(self.row(position))
         }
     }
 

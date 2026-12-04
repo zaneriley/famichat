@@ -11,6 +11,8 @@
 //!   commit row that removes it.
 //! - D8: a post with a client message id that is in the log returns the
 //!   stored row.
+//! - The server writes its own system rows, such as "a person joined", at
+//!   any time. They have no MLS content and change no epoch.
 //!
 //! The model has no table of group members. It reads what the commit rows say.
 
@@ -212,7 +214,8 @@ impl ModelServer {
             return Answer::NotAllowed;
         }
         // D8: a known client message id returns the stored row.
-        if let Some(stored) = self.log.iter().find(|s| s.row.id == post.id) {
+        let posted = |s: &&StoredRow| s.row.kind != RowKind::System && s.row.id == post.id;
+        if let Some(stored) = self.log.iter().find(posted) {
             return Answer::Stored {
                 row: stored.row.clone(),
                 new: false,
@@ -243,6 +246,17 @@ impl ModelServer {
             key_packages: post.key_packages,
         });
         Answer::Stored { row, new: true }
+    }
+
+    /// The server writes a system row, such as "a person joined". Clients
+    /// get only its position.
+    pub fn write_system_row(&mut self) -> LogRow {
+        let row = LogRow::system(LogPosition::new(self.log.len() as u64));
+        Rc::make_mut(&mut self.log).push(StoredRow {
+            row: row.clone(),
+            key_packages: Vec::new(),
+        });
+        row
     }
 
     /// The Welcomes for one device. Only an active device gets them.

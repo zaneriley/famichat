@@ -230,7 +230,7 @@ defmodule Famichat.Chat.ConversationService do
   @spec create_group(Ecto.UUID.t(), Ecto.UUID.t(), String.t(), [term()]) ::
           {:ok, Conversation.t()} | {:error, atom()}
   def create_group(creator_id, family_id, name, member_ids) do
-    Repo.transact(fn ->
+    Membership.acting(creator_id, fn ->
       with {:ok, conversation} <-
              create_group_conversation(creator_id, family_id, name),
            :ok <- add_members(conversation, member_ids, creator_id) do
@@ -288,18 +288,19 @@ defmodule Famichat.Chat.ConversationService do
             metadata: Map.put(metadata, "name", name)
           })
         end)
-        |> Ecto.Multi.insert(:creator, fn %{conversation: conversation} ->
-          ConversationMember.changeset(%ConversationMember{}, %{
-            conversation_id: conversation.id,
-            user_id: user_id,
-            role: :admin
-          })
-        end)
         |> Ecto.Multi.run(:summary, fn repo, %{conversation: conversation} ->
           repo.insert(%ConversationSummary{
             conversation_id: conversation.id,
             latest_message_seq: 0,
             last_message_at: nil
+          })
+        end)
+        # After the summary: the member row writes the first log row.
+        |> Ecto.Multi.insert(:creator, fn %{conversation: conversation} ->
+          ConversationMember.changeset(%ConversationMember{}, %{
+            conversation_id: conversation.id,
+            user_id: user_id,
+            role: :admin
           })
         end)
         |> Ecto.Multi.run(:preload_users, fn repo,

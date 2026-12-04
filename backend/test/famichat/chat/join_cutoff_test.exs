@@ -3,6 +3,9 @@ defmodule Famichat.Chat.JoinCutoffTest do
   MEM-06: a person reads only the messages from when they joined. The
   property keeps its own model of the seqs and of when each person joined,
   so it does not trust the `joined_seq` the database stores.
+
+  Each join and each leave of a group is a log row too (MEM-05), so it takes
+  a seq. A person reads the row of their own join.
   """
   use Famichat.DataCase, async: true
   use ExUnitProperties
@@ -57,12 +60,13 @@ defmodule Famichat.Chat.JoinCutoffTest do
   @tag req: "MEM-06"
   test "a person who joins later reads from their join on",
        %{ann: ann, ben: ben, group: group} do
+    # 1: Ann joined (she made the group). 2: before. 3: Ben joined. 4: after.
     send!(group, ann, "before")
     {:ok, _} = add(group, ben)
     send!(group, ann, "after")
 
-    assert seqs(group, ann) == [1, 2]
-    assert seqs(group, ben) == [2]
+    assert seqs(group, ann) == [1, 2, 3, 4]
+    assert seqs(group, ben) == [3, 4]
   end
 
   @tag req: "MEM-06"
@@ -81,7 +85,9 @@ defmodule Famichat.Chat.JoinCutoffTest do
     {:ok, _} = add(group, ben)
     send!(group, ann, "three")
 
-    assert seqs(group, ben) == [3]
+    # 1 Ann joined, 2 Ben joined, 3 one, 4 Ben left, 5 two, 6 Ben joined,
+    # 7 three.
+    assert seqs(group, ben) == [6, 7]
   end
 
   @tag req: "MEM-06"
@@ -90,11 +96,12 @@ defmodule Famichat.Chat.JoinCutoffTest do
     for text <- ["one", "two"], do: send!(group, ann, text)
     {:ok, _} = add(group, ben)
 
-    # Ben's read position starts at the message before he joined.
+    # 1 Ann joined, 2 and 3 the messages, 4 Ben joined. Ben's read position
+    # starts at the row before his join.
     # lexicon:allow read_cursor the function's name today
     cursor = Famichat.Chat.read_cursors(ben.id, [group.id])[group.id]
     # lexicon:allow last_acked_seq the column's name today
-    assert cursor.last_acked_seq == 2
+    assert cursor.last_acked_seq == 3
   end
 
   @tag req: ["MEM-06", "MEM-07"]
@@ -119,8 +126,9 @@ defmodule Famichat.Chat.JoinCutoffTest do
     ])
   end
 
-  # The model: `sent` is the number of messages so far; `joined` maps each
-  # member to the seq of the first message they may read.
+  # The model: `sent` is the number of log rows so far (messages, joins and
+  # leaves); `joined` maps each member to the seq of the first row they may
+  # read, which is the row of their join.
   defp step({:send, p}, people, group, model) do
     if Map.has_key?(model.joined, p) do
       send!(group, elem(people, p), "m")
@@ -134,21 +142,29 @@ defmodule Famichat.Chat.JoinCutoffTest do
     role = if model.joined == %{}, do: :admin, else: :member
 
     case add(group, elem(people, p), role) do
-      {:ok, _} -> put_in(model.joined[p], model.sent + 1)
-      {:error, _} -> model
+      {:ok, _} ->
+        %{
+          model
+          | sent: model.sent + 1,
+            joined: Map.put(model.joined, p, model.sent + 1)
+        }
+
+      {:error, _} ->
+        model
     end
   end
 
   defp step({:leave, p}, people, group, model) do
-    Repo.delete_all(
-      from(m in ConversationMember,
-        where:
-          m.conversation_id == ^group.id and
-            m.user_id == ^elem(people, p).id
+    {left, _} =
+      Repo.delete_all(
+        from(m in ConversationMember,
+          where:
+            m.conversation_id == ^group.id and
+              m.user_id == ^elem(people, p).id
+        )
       )
-    )
 
-    %{model | joined: Map.delete(model.joined, p)}
+    %{model | sent: model.sent + left, joined: Map.delete(model.joined, p)}
   end
 
   @tag req: "MEM-06"
@@ -170,7 +186,8 @@ defmodule Famichat.Chat.JoinCutoffTest do
           "G"
         )
 
-      Enum.reduce(ops, %{sent: 0, joined: %{0 => 1}}, fn op, model ->
+      # Seq 1 is the row of person 0 joining: they made the group.
+      Enum.reduce(ops, %{sent: 1, joined: %{0 => 1}}, fn op, model ->
         model = step(op, people, group, model)
 
         for p <- @people do
