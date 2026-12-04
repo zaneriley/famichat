@@ -15,9 +15,9 @@ defmodule Famichat.Chat.Conversation do
 
   ## Validation
 
-  Uses different changesets depending on the operation:
-    - `create_changeset/2` - For initial creation, enforces type requirements
-    - `update_changeset/2` - For updates, prevents type modification
+  `create_changeset/2` builds a new conversation. A group's name changes
+  and a group closes only through `Famichat.Chat.ConversationService`
+  (CNV-07, CNV-11), which the database writes to the log.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -32,6 +32,7 @@ defmodule Famichat.Chat.Conversation do
           messages: [Famichat.Chat.Message.t()] | nil,
           members: [Famichat.Accounts.User.t()] | nil,
           security_epoch: pos_integer() | nil,
+          closed_at: DateTime.t() | nil,
           inserted_at: DateTime.t(),
           updated_at: DateTime.t()
         }
@@ -70,6 +71,10 @@ defmodule Famichat.Chat.Conversation do
     # (`Famichat.Chat.Roster`). Read only.
     field :roster_version, :integer, read_after_writes: true
 
+    # When an admin closed the group (CNV-11). Set one time; the log then
+    # takes no new entry but a person leaving (migration 20261209200000).
+    field :closed_at, :utc_datetime_usec
+
     has_many :messages, Famichat.Chat.Message, foreign_key: :conversation_id
 
     many_to_many :members, Famichat.Accounts.User,
@@ -102,25 +107,6 @@ defmodule Famichat.Chat.Conversation do
     ])
     |> validate_required([:family_id, :conversation_type])
     |> validate_direct_key()
-    |> validate_metadata()
-  end
-
-  @doc """
-  Creates a changeset for updating an existing conversation.
-
-  This changeset prevents modification of immutable fields:
-  - conversation_type cannot be changed
-  - Enforces field validation based on existing type
-
-  ## Examples
-
-      iex> update_changeset(conversation, %{metadata: %{name: "New Name"}})
-      %Ecto.Changeset{...}
-  """
-  @spec update_changeset(t() | Ecto.Changeset.t(), any()) :: Ecto.Changeset.t()
-  def update_changeset(conversation, attrs) do
-    conversation
-    |> cast(attrs, [:metadata])
     |> validate_metadata()
   end
 
@@ -159,14 +145,32 @@ defmodule Famichat.Chat.Conversation do
   end
 
   defp validate_group_metadata(changeset) do
-    metadata = get_field(changeset, :metadata)
+    case group_name(get_field(changeset, :metadata)["name"]) do
+      {:ok, _name} ->
+        changeset
 
-    if is_map(metadata) && Map.has_key?(metadata, "name") do
-      changeset
-    else
-      add_error(changeset, :metadata, "group conversations require a name")
+      {:error, :invalid_name} ->
+        add_error(changeset, :metadata, "group conversations require a name")
     end
   end
+
+  @max_group_name 100
+
+  @doc """
+  Checks a group name: 1 to #{@max_group_name} code points, not only spaces.
+  The database holds the same rule (`conversations_group_name`). The name is
+  kept as given; a client trims it.
+  """
+  @spec group_name(term()) :: {:ok, String.t()} | {:error, :invalid_name}
+  def group_name(name) when is_binary(name) do
+    # Code points, as `char_length` in the database counts them.
+    if String.trim(name) != "" and
+         length(String.codepoints(name)) <= @max_group_name,
+       do: {:ok, name},
+       else: {:error, :invalid_name}
+  end
+
+  def group_name(_name), do: {:error, :invalid_name}
 
   @doc """
   Computes a unique key for direct conversations based on the sorted user IDs,

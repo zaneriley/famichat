@@ -13,6 +13,9 @@
 //!   stored row.
 //! - The server writes its own system rows, such as "a person joined", at
 //!   any time. They have no MLS content and change no epoch.
+//! - CNV-11: after the row that closes the group, the server takes no
+//!   message or commit (`closed`). A repeated post still gets its stored
+//!   row (D8), as the Elixir server does.
 //!
 //! The model has no table of group members. It reads what the commit rows say.
 
@@ -73,6 +76,8 @@ pub enum Answer {
     },
     /// The sender is not an active device of the conversation.
     NotAllowed,
+    /// The group is closed (CNV-11).
+    Closed,
 }
 
 /// The Welcome that a commit row holds for one added device.
@@ -214,12 +219,16 @@ impl ModelServer {
             return Answer::NotAllowed;
         }
         // D8: a known client message id returns the stored row.
-        let posted = |s: &&StoredRow| s.row.kind != RowKind::System && s.row.id == post.id;
+        let posted =
+            |s: &&StoredRow| !matches!(s.row.kind, RowKind::System { .. }) && s.row.id == post.id;
         if let Some(stored) = self.log.iter().find(posted) {
             return Answer::Stored {
                 row: stored.row.clone(),
                 new: false,
             };
+        }
+        if self.is_closed() {
+            return Answer::Closed;
         }
         // D1 and D2: the epoch of the post must be the current epoch.
         // D5: no message while a removal is open.
@@ -251,7 +260,27 @@ impl ModelServer {
     /// The server writes a system row, such as "a person joined". Clients
     /// get only its position.
     pub fn write_system_row(&mut self) -> LogRow {
-        let row = LogRow::system(LogPosition::new(self.log.len() as u64));
+        self.write(LogRow::system(self.end()))
+    }
+
+    /// An admin closes the group (CNV-11). The server writes the close row
+    /// one time; after it, no message or commit.
+    pub fn close(&mut self) -> LogRow {
+        assert!(!self.is_closed(), "a group closes one time");
+        self.write(LogRow::close(self.end()))
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.log
+            .iter()
+            .any(|s| s.row.kind == RowKind::System { closes: true })
+    }
+
+    fn end(&self) -> LogPosition {
+        LogPosition::new(self.log.len() as u64)
+    }
+
+    fn write(&mut self, row: LogRow) -> LogRow {
         Rc::make_mut(&mut self.log).push(StoredRow {
             row: row.clone(),
             key_packages: Vec::new(),

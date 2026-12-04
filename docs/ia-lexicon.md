@@ -124,7 +124,7 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `add`, `remove`, `leave`, `promote`, `demote` | The verbs for conversation members. |
 | `archive` | Per person: move a conversation out of the main list. |
 | `mute`, `pin` | Per person settings on a conversation. |
-| `close` | An admin ends a group. No new entries. The log is erased. |
+| `close` | An admin ends a group, one time. No new entries but a person leaving. The log is erased (ADR 014). Event `closed`. |
 
 ### Log and messages
 
@@ -134,7 +134,7 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `log entry` | One row in the log. Kinds: `message`, `commit`, `system event`, `tombstone`. MLS entries are sent to `POST /conversations/:id/log`. |
 | `message` | What a person sends and sees. |
 | `message event` | The one item inside an encrypted message: `text`, `edit`, `reaction`, `unsend`, `attachment`, with optional `reply_to` and `mentions`. The client core folds message events into what each message shows. The server never reads them. |
-| `system event` | A log entry the server writes for a member change, rename or close. |
+| `system event` | A log entry the server writes for a member change (`added`, `removed`, `left`), a rename (`renamed`) or a close (`closed`). |
 | `seq` | The position of an entry in its log (column `message_seq`). |
 | `unsend` | A person removes their own message for everyone. |
 | `hide` | A person removes a message from their own view only. |

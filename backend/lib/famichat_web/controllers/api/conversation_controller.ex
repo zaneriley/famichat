@@ -79,6 +79,20 @@ defmodule FamichatWeb.API.ConversationController do
     end
   end
 
+  @doc "PATCH /conversations/:id {name} (CNV-07): rename a group."
+  def update(%{assigns: %{current_user_id: actor}} = conn, params) do
+    actor
+    |> ConversationService.rename_group(params["id"], params["name"])
+    |> reply(conn, actor, params["id"], :ok)
+  end
+
+  @doc "DELETE /conversations/:id (CNV-11): close a group."
+  def close(%{assigns: %{current_user_id: actor}} = conn, %{"id" => id}) do
+    actor
+    |> ConversationService.close_group(id)
+    |> reply(conn, actor, id, :ok)
+  end
+
   @doc "POST /conversations/:id/members (MEM-01)."
   def add_member(%{assigns: %{current_user_id: actor}} = conn, params) do
     actor
@@ -136,6 +150,7 @@ defmodule FamichatWeb.API.ConversationController do
       id: conversation.id,
       conversation_type: Atom.to_string(conversation.conversation_type),
       name: conversation.metadata["name"],
+      closed_at: conversation.closed_at,
       my_role:
         Enum.find_value(members, fn m -> m.user_id == user_id && m.role end),
       members:
@@ -154,7 +169,8 @@ defmodule FamichatWeb.API.ConversationController do
     family_mismatch: {:unprocessable_entity, "not_in_family"},
     ambiguous_family: {:unprocessable_entity, "family_id_required"},
     already_member: {:conflict, "already_member"},
-    last_admin: {:conflict, "last_admin"}
+    last_admin: {:conflict, "last_admin"},
+    closed: {:conflict, "conversation_closed"}
   }
 
   defp refuse(conn, reason) do

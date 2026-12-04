@@ -71,12 +71,12 @@ requirements:
   - id: CNV-07
     area: "Conversations"
     title: "Rename a group"
-    status: missing
-    now: "Name set at creation only (metadata.name)"
+    status: done
+    now: "PATCH /conversations/:id; ConversationService.rename_group; a database trigger writes one renamed row and refuses a rename with no actor; the name is 1 to 100 code points (app and database)"
     api: "PATCH /conversations/:id {name}"
     must_hold: "Admins only. Change shows in the log as a system event."
     who: server
-    proof: [example, property]
+    proof: [example, property, database]
   - id: CNV-08
     area: "Conversations"
     title: "Archive and unarchive for me"
@@ -107,12 +107,12 @@ requirements:
   - id: CNV-11
     area: "Conversations"
     title: "Close a group"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "DELETE /conversations/:id; ConversationService.close_group sets closed_at one time; the database writes one closed row and then refuses every entry but a person leaving, under the conversation row lock (race test); the client core stops at the closed row (rule E2, Kani, exhaustive search). Missing: the server erasing the log and blobs, which comes with erase (PR 2) and attachments"
     api: "DELETE /conversations/:id"
-    must_hold: "Admins only. After close: no send, history still readable, blobs erased."
+    must_hold: "Admins only. After close: no new entry but a person leaving, history stays readable on devices, the server erases the log and blobs (ADR 014)."
     who: server
-    proof: [example, property]
+    proof: [example, property, database, rust]
   - id: CNV-12
     area: "Conversations"
     title: "Mark a conversation unread"
@@ -161,8 +161,8 @@ requirements:
   - id: MEM-05
     area: "Membership"
     title: "Changes appear in the log as system events"
-    status: partial
-    now: "A database trigger writes one kind=system row (added, removed, left) for each change to a group's members, in seq order; the client core moves past it (rule E1). Rename and close come with CNV-07 and CNV-11"
+    status: done
+    now: "Database triggers write one kind=system row for each change to a group: added, removed, left (with the person as subject), renamed and closed (no subject), in seq order. The client core moves past each (rule E1) and stops at closed (rule E2)"
     api: "Log rows kind=system, read with messages"
     must_hold: "Every add, remove, leave, rename, close has exactly one event, in seq order."
     who: server

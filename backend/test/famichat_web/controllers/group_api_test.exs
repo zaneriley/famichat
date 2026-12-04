@@ -1,7 +1,8 @@
 defmodule FamichatWeb.API.GroupApiTest do
   @moduledoc """
-  The group routes: start, read, add, remove, role, leave. The rules live in
-  `Famichat.Chat.Membership` (tested there); this checks each route answers
+  The group routes: start, read, rename, close, add, remove, role, leave.
+  The rules live in `Famichat.Chat.Membership` and
+  `Famichat.Chat.ConversationService` (tested there); this checks each route answers
   with the right status and body.
   """
   use FamichatWeb.ConnCase, async: true
@@ -189,5 +190,61 @@ defmodule FamichatWeb.API.GroupApiTest do
 
     assert {added["sender_id"], added["subject_id"]} == {ann.id, cat.id}
     assert {left["sender_id"], left["subject_id"]} == {ben.id, ben.id}
+  end
+
+  @tag req: ["CNV-07", "MEM-05"]
+  test "an admin renames with PATCH; a member gets 403; a bad name 422",
+       %{conn: conn, ann: ann, ben: ben} do
+    id = start_group(conn, ann, [ben])["id"]
+    path = ~p"/api/v1/conversations/#{id}"
+
+    assert %{"name" => "Trip"} =
+             conn
+             |> as(ann)
+             |> patch(path, %{name: "Trip"})
+             |> json_response(200)
+
+    assert %{"error" => %{"code" => "not_admin"}} =
+             conn |> as(ben) |> patch(path, %{name: "X"}) |> json_response(403)
+
+    assert %{"error" => %{"code" => "invalid_parameters"}} =
+             conn |> as(ann) |> patch(path, %{name: " "}) |> json_response(422)
+
+    assert [%{"event" => "renamed", "subject_id" => nil} = row] =
+             conn
+             |> as(ben)
+             |> get(~p"/api/v1/conversations/#{id}/messages")
+             |> json_response(200)
+             |> Map.fetch!("data")
+             |> Enum.filter(&(&1["event"] == "renamed"))
+
+    assert row["sender_id"] == ann.id
+  end
+
+  @tag req: ["CNV-11", "MEM-05"]
+  test "an admin closes with DELETE; then a send gets 409 conversation_closed",
+       %{conn: conn, ann: ann, ben: ben} do
+    id = start_group(conn, ann, [ben])["id"]
+    path = ~p"/api/v1/conversations/#{id}"
+
+    assert %{"error" => %{"code" => "not_admin"}} =
+             conn |> as(ben) |> delete(path) |> json_response(403)
+
+    assert %{"closed_at" => closed_at} =
+             conn |> as(ann) |> delete(path) |> json_response(200)
+
+    assert is_binary(closed_at)
+
+    assert %{"error" => %{"code" => "conversation_closed"}} =
+             conn |> as(ann) |> delete(path) |> json_response(409)
+
+    assert %{"error" => %{"code" => "conversation_closed"}} =
+             conn
+             |> as(ben)
+             |> post(~p"/api/v1/conversations/#{id}/messages", %{body: "hi"})
+             |> json_response(409)
+
+    assert %{"closed_at" => ^closed_at} =
+             conn |> as(ben) |> get(path) |> json_response(200)
   end
 end

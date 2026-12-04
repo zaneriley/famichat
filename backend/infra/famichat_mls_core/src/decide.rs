@@ -8,7 +8,7 @@
 //! clock and no random source. The execution part and the host do that work.
 //!
 //! Each rule names the property it holds (C1, C3, C4, C6, C9) from the
-//! verification strategy.
+//! verification strategy, or a rule for system rows (E1, E2).
 
 #![deny(
     clippy::arithmetic_side_effects,
@@ -117,20 +117,37 @@ pub enum RowKind {
         removes: DeviceSet,
     },
     /// A row that the server wrote, such as "a person joined". It has no
-    /// MLS content and does not change the group. The client moves past it.
-    /// `decide` reads only its position.
-    System,
+    /// MLS content and does not change the group. `decide` reads only its
+    /// position and `closes`.
+    ///
+    /// `closes` is true for the row that says an admin closed the group
+    /// (CNV-11). After it the server takes no message or commit, so the
+    /// client stops there (rule E2). Every other system row the client moves
+    /// past (rule E1).
+    System {
+        /// True for the row that closes the group.
+        closes: bool,
+    },
 }
 
 impl LogRow {
     /// A system row at this position. Its other fields are not read.
     pub fn system(position: LogPosition) -> Self {
+        Self::server_row(position, false)
+    }
+
+    /// The system row that closes the group, at this position.
+    pub fn close(position: LogPosition) -> Self {
+        Self::server_row(position, true)
+    }
+
+    fn server_row(position: LogPosition, closes: bool) -> Self {
         Self {
             position,
             epoch: Epoch::new(0),
             sender: DeviceId(0),
             id: ClientMessageId(0),
-            kind: RowKind::System,
+            kind: RowKind::System { closes },
         }
     }
 }
@@ -215,6 +232,9 @@ pub enum Report {
     CounterFull,
     /// The execute part failed on its own work, for example in its store.
     LocalError,
+    /// An admin closed the group (CNV-11). This is not a fault: the
+    /// conversation takes nothing more, and its unsent messages stay unsent.
+    Closed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -547,8 +567,12 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
     }
     // C6: rows are read strictly in position order (`reads_row`). A missing
     // position stops the read until the log gives it.
-    if row.kind != RowKind::System && row.epoch != view.epoch {
+    if !matches!(row.kind, RowKind::System { .. }) && row.epoch != view.epoch {
         return Err(Report::BadRow);
+    }
+    // E2: the client posts nothing after a closed group's last row.
+    if row.kind == (RowKind::System { closes: true }) {
+        return Err(Report::Closed);
     }
     let after = row.position.next().ok_or(Report::CounterFull)?;
     match row.kind {
@@ -564,7 +588,7 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
         RowKind::Commit { adds, removes } => {
             read_commit(view, effects, row.position, row.sender, adds, removes)?;
         }
-        RowKind::System => {}
+        RowKind::System { .. } => {}
     }
     view.next = after;
     settle(view, effects, false);
