@@ -161,10 +161,9 @@ defmodule Famichat.Chat.MembershipEventsTest do
     insert = fn fields ->
       Repo.query(
         """
-        -- lexicon:allow message_type a retired column that is still NOT NULL
-        INSERT INTO messages (id, conversation_id, sender_id, kind, message_type,
+        INSERT INTO messages (id, conversation_id, sender_id, kind,
           event, subject_id, inserted_at, updated_at)
-        VALUES (gen_random_uuid(), $1, $2, $3, 'text', $4, $5, now(), now())
+        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now(), now())
         """,
         fields
       )
