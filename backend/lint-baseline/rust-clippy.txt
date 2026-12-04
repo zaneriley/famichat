@@ -50,15 +50,6 @@ infra/mls_wasm/src/execute.rs|missing_docs|DeviceError|x3
 infra/mls_wasm/src/execute.rs|missing_docs|Event|x9
 infra/mls_wasm/src/execute.rs|missing_docs|Output|x17
 infra/mls_wasm/src/execute.rs|missing_docs|ServerRow|x5
-infra/mls_wasm/src/lib.rs|missing_docs|add_member
-infra/mls_wasm/src/lib.rs|missing_docs|create_group
-infra/mls_wasm/src/lib.rs|missing_docs|create_member
-infra/mls_wasm/src/lib.rs|missing_docs|decide
-infra/mls_wasm/src/lib.rs|missing_docs|decrypt_message
-infra/mls_wasm/src/lib.rs|missing_docs|encrypt_message
-infra/mls_wasm/src/lib.rs|missing_docs|health_check
-infra/mls_wasm/src/lib.rs|missing_docs|join_group
-infra/mls_wasm/src/lib.rs|missing_docs|process_commit
 infra/outbox/src/lib.rs|missing_docs|Effect|x3
 infra/outbox/src/lib.rs|missing_docs|Entry|x4
 infra/outbox/src/lib.rs|missing_docs|Event|x14

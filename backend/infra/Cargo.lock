@@ -1069,17 +1069,14 @@ dependencies = [
  "hpke-rs",
  "hpke-rs-crypto",
  "hpke-rs-rust-crypto",
- "js-sys",
  "openmls",
  "openmls_basic_credential",
  "openmls_memory_storage",
  "openmls_rust_crypto",
  "openmls_traits",
  "rand_chacha",
- "serde",
  "serde_json",
  "sha2",
- "wasm-bindgen",
 ]
 
 [[package]]

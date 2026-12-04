@@ -2845,11 +2845,11 @@ function rust:verify {
 }
 
 # -----------------------------------------------------------------------------
-# WASM Spike
+# Client core (infra/mls_wasm)
 # -----------------------------------------------------------------------------
 
 function wasm:check {
-  # Check WASM crate builds and compiles cleanly
+  # Check that the client core compiles for wasm32-unknown-unknown
   cmd cargo check --target wasm32-unknown-unknown --manifest-path "infra/Cargo.toml" --package "mls_wasm"
 }
 
@@ -2888,29 +2888,6 @@ function outbox:wasm:build {
 function outbox:wasm:check {
   # Fail if assets/wasm/famichat_outbox.wasm does not match infra/outbox
   cmd bash scripts/build-outbox-wasm.sh --check
-}
-
-function wasm:build {
-  # Build WASM module for Node.js testing
-  # Requires wasm-pack: install with 'curl https://rustwasm.org/wasm-pack/installer/init.sh -sSf | sh'
-  if ! command -v wasm-pack >/dev/null 2>&1; then
-    echo "wasm-pack not found. Install with:" >&2
-    echo "  curl https://rustwasm.org/wasm-pack/installer/init.sh -sSf | sh" >&2
-    return 1
-  fi
-
-  cd "infra/mls_wasm" || return $?
-  wasm-pack build --target nodejs --release
-  cd - > /dev/null || return $?
-}
-
-function wasm:test {
-  # Build WASM and run test harness
-  wasm:build || return $?
-
-  cd "infra/mls_wasm" || return $?
-  node js/test.mjs
-  cd - > /dev/null || return $?
 }
 
 # -----------------------------------------------------------------------------

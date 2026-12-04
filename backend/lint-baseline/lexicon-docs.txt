@@ -97,7 +97,3 @@ docs/runbooks/canonical-messaging-flow.md|security_state|2
 docs/runbooks/messaging-qa-runbook.md|security_state|1
 docs/runbooks/messaging-qa-runbook.md|security_state|2
 docs/runbooks/messaging-qa-runbook.md|security_state|3
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|1
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|2
-docs/spikes/WASM_SPIKE_DEFINITION.md|mls_nif|3
-docs/spikes/WASM_SPIKE_REPORT.md|mls_nif|1
