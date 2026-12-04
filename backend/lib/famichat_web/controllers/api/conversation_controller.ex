@@ -3,7 +3,13 @@ defmodule FamichatWeb.API.ConversationController do
 
   alias Famichat.Auth.Identity
   alias Famichat.Chat
-  alias Famichat.Chat.{Conversation, ConversationService, Membership}
+
+  alias Famichat.Chat.{
+    Conversation,
+    ConversationMember,
+    ConversationService,
+    Membership
+  }
 
   require Logger
 
@@ -71,7 +77,7 @@ defmodule FamichatWeb.API.ConversationController do
     |> json(%{error: %{code: "invalid_parameters"}})
   end
 
-  @doc "GET /conversations/:id (CNV-06): name, members with roles, my role."
+  @doc "GET /conversations/:id (CNV-06): name, members with roles, my role and my settings."
   def show(%{assigns: %{current_user_id: user_id}} = conn, %{"id" => id}) do
     case Membership.fetch(id, user_id) do
       {:ok, conversation} -> json(conn, present(conversation, user_id))
@@ -91,6 +97,16 @@ defmodule FamichatWeb.API.ConversationController do
     actor
     |> ConversationService.close_group(id)
     |> reply(conn, actor, id, :ok)
+  end
+
+  @doc "PATCH /conversations/:id/settings (CNV-06): change my own settings."
+  def update_settings(%{assigns: %{current_user_id: user_id}} = conn, params) do
+    user_id
+    |> Membership.update_settings(
+      params["id"],
+      Map.take(params, ["archived", "pinned", "muted_until"])
+    )
+    |> reply(conn, user_id, params["id"], :ok)
   end
 
   @doc "POST /conversations/:id/members (MEM-01)."
@@ -145,14 +161,16 @@ defmodule FamichatWeb.API.ConversationController do
 
   defp present(%Conversation{} = conversation, user_id) do
     members = Membership.list(conversation)
+    me = Enum.find(members, &(&1.user_id == user_id))
 
     %{
       id: conversation.id,
       conversation_type: Atom.to_string(conversation.conversation_type),
       name: conversation.metadata["name"],
       closed_at: conversation.closed_at,
-      my_role:
-        Enum.find_value(members, fn m -> m.user_id == user_id && m.role end),
+      # `me` is nil only if the person was removed after `fetch`.
+      my_role: me && me.role,
+      my_settings: me && ConversationMember.settings(me),
       members:
         Enum.map(members, fn m ->
           %{id: m.user_id, username: m.user.username, role: m.role}

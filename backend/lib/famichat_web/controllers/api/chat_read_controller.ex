@@ -5,7 +5,9 @@ defmodule FamichatWeb.API.ChatReadController do
 
   alias Famichat.Chat.{
     Conversation,
+    ConversationMember,
     ConversationService,
+    Membership,
     MessageService
   }
 
@@ -18,32 +20,25 @@ defmodule FamichatWeb.API.ChatReadController do
 
     conversation_ids = Enum.map(conversations, & &1.id)
 
-    # Batch-load summaries and cursors in two queries rather than N+1.
+    # Batch-load summaries, cursors and my member rows: three queries, not N+1.
     summaries = Chat.conversation_summaries(conversation_ids)
     cursors = Chat.read_cursors(user_id, conversation_ids)
+    mine = Membership.mine(user_id, conversation_ids)
 
     data =
       conversations
-      |> Enum.sort_by(
-        fn c ->
-          summary = Map.get(summaries, c.id)
-          last_message_at = if summary, do: summary.last_message_at, else: nil
-          last_message_at || c.updated_at
-        end,
-        {:desc, DateTime}
-      )
+      |> in_my_order(mine, summaries)
       |> Enum.map(fn conversation ->
-        summary =
-          Map.get(summaries, conversation.id, %{
-            latest_message_seq: 0,
-            last_message_at: nil
-          })
-
-        cursor = Map.get(cursors, conversation.id, %{last_acked_seq: 0})
-        latest_seq = Map.get(summary, :latest_message_seq, 0)
-        acked_seq = Map.get(cursor, :last_acked_seq, 0)
-        unread_count = max(0, latest_seq - acked_seq)
-        present_conversation(conversation, user_id, summary, unread_count)
+        conversation
+        |> present_conversation(
+          user_id,
+          Map.get(summaries, conversation.id, %{}),
+          unread_count(summaries, cursors, conversation.id)
+        )
+        |> Map.put(
+          "my_settings",
+          ConversationMember.settings(mine[conversation.id])
+        )
       end)
 
     json(conn, %{data: data})
@@ -75,6 +70,35 @@ defmodule FamichatWeb.API.ChatReadController do
       {:error, :not_found} ->
         not_found(conn)
     end
+  end
+
+  # Pinned first (CNV-10), then newest activity (CNV-05). A conversation the
+  # person left between the queries has no member row and is left out.
+  defp in_my_order(conversations, mine, summaries) do
+    conversations
+    |> Enum.filter(&Map.has_key?(mine, &1.id))
+    |> Enum.sort_by(&{mine[&1.id].pinned, activity(&1, summaries)}, :desc)
+  end
+
+  # Microseconds of the last message, or of the last change to the row.
+  defp activity(conversation, summaries) do
+    case Map.get(summaries, conversation.id) do
+      %{last_message_at: %DateTime{} = at} -> at
+      _ -> conversation.updated_at
+    end
+    |> DateTime.to_unix(:microsecond)
+  end
+
+  defp unread_count(summaries, cursors, conversation_id) do
+    latest =
+      summaries
+      |> Map.get(conversation_id, %{})
+      |> Map.get(:latest_message_seq, 0)
+
+    acked =
+      cursors |> Map.get(conversation_id, %{}) |> Map.get(:last_acked_seq, 0)
+
+    max(0, latest - acked)
   end
 
   defp present_conversation(

@@ -422,7 +422,7 @@
     },
     "/api/v1/me/conversations": {
       "get": {
-        "summary": "List my conversations with last activity and unread count",
+        "summary": "List my conversations: pinned first, then last activity; unread count and my settings",
         "operationId": "get_me_conversations",
         "responses": {
           "2XX": {
@@ -446,6 +446,7 @@
         ],
         "x-requirements": [
           "CNV-05",
+          "CNV-10",
           "SIG-05"
         ]
       }
@@ -482,7 +483,7 @@
     },
     "/api/v1/conversations/{id}": {
       "get": {
-        "summary": "Read one conversation: name, members with roles, my role",
+        "summary": "Read one conversation: name, members with roles, my role, my settings",
         "operationId": "get_conversations_id",
         "responses": {
           "2XX": {
@@ -583,6 +584,64 @@
           "CNV-11",
           "MEM-05"
         ]
+      }
+    },
+    "/api/v1/conversations/{id}/settings": {
+      "patch": {
+        "summary": "Change my own settings on a conversation: archive, pin, mute until a time",
+        "operationId": "patch_conversations_id_settings",
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-requirements": [
+          "CNV-06",
+          "CNV-08",
+          "CNV-09",
+          "CNV-10"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "archived": {
+                    "type": "boolean"
+                  },
+                  "pinned": {
+                    "type": "boolean"
+                  },
+                  "muted_until": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time",
+                    "description": "Later than now; null unmutes"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/conversations/{id}/members": {

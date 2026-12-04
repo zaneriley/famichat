@@ -122,8 +122,10 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `conversation` | A place where messages are sent. Types: `direct`, `group`, `family`, `self`. The type never changes (ADR 001). |
 | `conversation member` | A person in a conversation, with a role (`admin`, `member`) and the seq at which they joined. One table, `conversation_members`, for every type, the family conversation too. A family member joining or leaving changes these rows in the same transaction. |
 | `add`, `remove`, `leave`, `promote`, `demote` | The verbs for conversation members. |
-| `archive` | Per person: move a conversation out of the main list. |
-| `mute`, `pin` | Per person settings on a conversation. |
+| `my settings` | A person's own settings on a conversation: `archive`, `mute`, `pin`. Kept on their member row, so they go when the person leaves. Only the person changes them and sees them. |
+| `archive` | Per person: move a conversation out of the main list. A new message unarchives it, unless the person muted it. |
+| `mute` | Per person, until an end time (`muted_until`). |
+| `pin` | Per person: the conversation comes first in my list. A pinned conversation is not archived. |
 | `close` | An admin ends a group, one time. No new entries but a person leaving. The log is erased (ADR 014). Event `closed`. |
 
 ### Log and messages
