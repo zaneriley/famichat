@@ -24,7 +24,6 @@ lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.creat
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.create_family_with_setup_link|Famichat.Accounts.CommunityScope|1
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.create_pending_family_admin|Famichat.Accounts.CommunityScope|1
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.issue_family_setup_link_for_existing_family|Famichat.Accounts.CommunityScope|1
-lib/famichat/auth/onboarding.ex|Readability.AliasOrder|Famichat.Auth.Onboarding|Famichat.Auth.Runtime.Instrumentation|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.accept_invite|accept_invite|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.bootstrap_admin|bootstrap_admin|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.complete_registration|complete_registration|1
@@ -32,7 +31,6 @@ lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.create
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.create_family_with_setup_link|create_family_with_setup_link|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.do_issue_invite|do_issue_invite|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.redeem_pairing|redeem_pairing|1
-lib/famichat/auth/passkeys/passkeys.ex|Readability.AliasOrder|Famichat.Auth.Passkeys|Famichat.Auth.Runtime.Instrumentation|1
 lib/famichat/auth/passkeys/passkeys.ex|Readability.PreferImplicitTry|Famichat.Auth.Passkeys.decode_cose_key_json|try|1
 lib/famichat/auth/passkeys/passkeys.ex|Readability.PreferImplicitTry|Famichat.Auth.Passkeys.load_legacy_cose_key|try|1
 lib/famichat/auth/passkeys/passkeys.ex|Refactor.ABCSize|Famichat.Auth.Passkeys.do_assert_passkey|do_assert_passkey|1
@@ -50,7 +48,6 @@ lib/famichat/auth/recovery.ex|Refactor.ABCSize|Famichat.Auth.Recovery.issue_reco
 lib/famichat/auth/recovery.ex|Refactor.ABCSize|Famichat.Auth.Recovery.redeem_recovery|redeem_recovery|1
 lib/famichat/auth/runtime/audit_log.ex|Readability.Specs|Famichat.Auth.Runtime.AuditLog.changeset|changeset|1
 lib/famichat/auth/sessions.ex|Custom.NoCrossContextRepo|Famichat.Auth.Sessions.revoke_all_for_household|Famichat.Accounts.HouseholdMembership|1
-lib/famichat/auth/sessions.ex|Readability.AliasOrder|Famichat.Auth.Sessions|Famichat.Auth.Runtime.Instrumentation|1
 lib/famichat/auth/sessions.ex|Readability.StrictModuleLayout|Famichat.Auth.Sessions|Famichat.Auth.Sessions|1
 lib/famichat/auth/sessions/refresh_rotation.ex|Readability.AliasOrder|Famichat.Auth.Sessions.RefreshRotation|Famichat.Auth.Tokens.Storage|1
 lib/famichat/auth/token_reaper.ex|Readability.Specs|Famichat.Auth.TokenReaper.start_link|start_link|1

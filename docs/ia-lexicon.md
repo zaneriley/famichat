@@ -200,6 +200,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `ConversationSecurityKeyPackagePolicy`, `ConversationSecurityClientInventoryPolicy` | `KeyPackage`, `key_packages` | code, docs |
 | `conversation security state record`, `MLS protocol state`, `ConversationSecurityState`, `ConversationSecurityStateStore`, `conversation_security_states` | nothing: the server keeps no conversation security state | code, docs |
 | `Famichat.Crypto.MLS`, `mls_nif` | nothing: deleted | code, docs |
+| `Famichat.Auth.Runtime.Instrumentation`, `Instrumentation.span` | `:telemetry.span/3` (a span that emits an event); the old macro emitted nothing | code |
 | `session snapshot` | nothing | code, docs |
 | `channel_bootstrap_token` | `channel_token` | code, docs |
 | `ConversationEncryptionPolicy`, `ConversationTypePolicy`, `conversation security policy`, `message security state`, `encryption policy` | nothing: the server makes no encryption decision; the client core encrypts every message | code, docs |

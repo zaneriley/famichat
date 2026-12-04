@@ -24,7 +24,6 @@ defmodule Famichat.Auth.Onboarding do
   alias Famichat.Auth.Households
   alias Famichat.Auth.Identity
   alias Famichat.Auth.Passkeys
-  alias Famichat.Auth.Runtime.Instrumentation
   alias Famichat.Auth.RateLimit
   alias Famichat.Auth.Tokens
   alias Famichat.Auth.Tokens.IssuedToken
@@ -32,8 +31,6 @@ defmodule Famichat.Auth.Onboarding do
   alias Famichat.Chat.Family
   alias Famichat.Repo
   alias Famichat.Vault
-
-  require Famichat.Auth.Runtime.Instrumentation
 
   @invite_issue_bucket :"invite.issue"
   @invite_accept_bucket :"invite.accept"
@@ -53,18 +50,13 @@ defmodule Famichat.Auth.Onboarding do
     if is_nil(household_id) do
       {:error, :missing_household_id}
     else
-      Instrumentation.span(
-        [:famichat, :auth, :onboarding, :issue_invite],
-        %{inviter_id: inviter_id, household_id: household_id},
-        do:
-          case RateLimit.check(@invite_issue_bucket, inviter_id,
-                 limit: 20,
-                 interval: 60
-               ) do
-            :ok -> do_issue_invite(inviter_id, payload, household_id)
-            error -> error
-          end
-      )
+      case RateLimit.check(@invite_issue_bucket, inviter_id,
+             limit: 20,
+             interval: 60
+           ) do
+        :ok -> do_issue_invite(inviter_id, payload, household_id)
+        error -> error
+      end
     end
   end
 
