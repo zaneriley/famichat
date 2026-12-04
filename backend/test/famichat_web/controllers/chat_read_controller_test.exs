@@ -79,8 +79,15 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
       |> get(~p"/api/v1/me/conversations")
       |> json_response(200)
 
-    assert %{"data" => [conversation_json]} = response
-    assert conversation_json["id"] == conversation.id
+    # The family conversation is listed too: every family member is in it.
+    assert ["direct", "family"] ==
+             response["data"]
+             |> Enum.map(& &1["conversation_type"])
+             |> Enum.sort()
+
+    conversation_json =
+      Enum.find(response["data"], &(&1["id"] == conversation.id))
+
     assert conversation_json["conversation_type"] == "direct"
     assert conversation_json["title"] == partner.username
 

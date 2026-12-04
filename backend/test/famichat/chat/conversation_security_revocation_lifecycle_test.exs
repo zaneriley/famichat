@@ -9,7 +9,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "stage_user_revocation stages pending-commit entries across user conversations and is idempotent" do
     %{user: user, conversation_ids: conversation_ids} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     assert {:ok, first} =
              Chat.stage_user_revocation(user.id, "user-revocation-1", %{
@@ -17,10 +17,10 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
                actor_id: user.id
              })
 
-    assert first.conversation_count == 2
-    assert first.started_count == 2
+    assert first.conversation_count == 3
+    assert first.started_count == 3
     assert first.existing_count == 0
-    assert first.pending_commit_count == 2
+    assert first.pending_commit_count == 3
 
     assert {:ok, second} =
              Chat.stage_user_revocation(user.id, "user-revocation-1", %{
@@ -28,10 +28,10 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
                actor_id: user.id
              })
 
-    assert second.conversation_count == 2
+    assert second.conversation_count == 3
     assert second.started_count == 0
-    assert second.existing_count == 2
-    assert second.pending_commit_count == 2
+    assert second.existing_count == 3
+    assert second.pending_commit_count == 3
 
     assert_pending_commit_rows(
       conversation_ids,
@@ -43,7 +43,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "stage_client_revocation resolves user by client id and stages pending-commit entries" do
     %{user: user, conversation_ids: conversation_ids} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     client_id = start_client_session!(user)
 
@@ -53,9 +53,9 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
                actor_id: user.id
              })
 
-    assert result.conversation_count == 2
-    assert result.started_count == 2
-    assert result.pending_commit_count == 2
+    assert result.conversation_count == 3
+    assert result.started_count == 3
+    assert result.pending_commit_count == 3
 
     assert_pending_commit_rows(
       conversation_ids,
@@ -76,7 +76,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
   end
 
   test "stage_user_revocation rejects subject mismatch reuse for the same revocation_ref" do
-    %{user: user} = user_with_two_conversations()
+    %{user: user} = user_with_three_conversations()
     client_id = start_client_session!(user)
 
     assert {:ok, _first} =
@@ -96,7 +96,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "concurrent stage_user_revocation calls converge with no duplicate records" do
     %{user: user, conversation_ids: conversation_ids} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     results =
       1..8
@@ -141,7 +141,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "complete_conversation_revocation seals a pending revocation and is idempotent" do
     %{user: user, conversation_ids: [conversation_id | _]} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     assert {:ok, _staged} =
              Chat.stage_user_revocation(user.id, "user-revocation-complete", %{
@@ -173,7 +173,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "complete_conversation_revocation requires committed_epoch for pending records" do
     %{user: user, conversation_ids: [conversation_id | _]} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     assert {:ok, _staged} =
              Chat.stage_user_revocation(
@@ -192,7 +192,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "fail_conversation_revocation marks pending revocation as failed and completion stays fail-closed" do
     %{user: user, conversation_ids: [conversation_id | _]} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     assert {:ok, _staged} =
              Chat.stage_user_revocation(user.id, "user-revocation-failed", %{
@@ -235,7 +235,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
 
   test "fail_conversation_revocation requires error_code while revocation is pending" do
     %{user: user, conversation_ids: [conversation_id | _]} =
-      user_with_two_conversations()
+      user_with_three_conversations()
 
     assert {:ok, _staged} =
              Chat.stage_user_revocation(
@@ -272,7 +272,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
       )
     end)
 
-    %{user: user} = user_with_two_conversations()
+    %{user: user} = user_with_three_conversations()
 
     assert {:error, :async_required, details} =
              ConversationSecurityRevocationLifecycle.stage_user_revocation(
@@ -285,7 +285,7 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
     assert details[:sync_fanout_limit] == 1
   end
 
-  defp user_with_two_conversations do
+  defp user_with_three_conversations do
     family = family_fixture()
     user = user_fixture(%{family: family})
     peer_1 = user_fixture(%{family: family})
@@ -307,9 +307,18 @@ defmodule Famichat.Chat.ConversationSecurityRevocationLifecycleTest do
         user2: peer_2
       })
 
+    # The family conversation is the third: the user is a member of it too.
+    family_conversation =
+      conversation_fixture(%{conversation_type: :family, family: family})
+
     %{
       user: user,
-      conversation_ids: Enum.sort([conversation_1.id, conversation_2.id])
+      conversation_ids:
+        Enum.sort([
+          conversation_1.id,
+          conversation_2.id,
+          family_conversation.id
+        ])
     }
   end
 

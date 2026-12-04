@@ -73,7 +73,6 @@ lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.get_family|Famichat
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.get_user!|Famichat.Accounts.User|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_families_with_member_counts|Famichat.Chat.Family|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_families|Famichat.Chat.Family|1
-lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_family_conversations|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_other_family_members|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_other_family_members|Famichat.Accounts.User|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_users|Famichat.Accounts.User|1
@@ -96,10 +95,7 @@ lib/famichat/chat/conversation_access.ex|Readability.AliasOrder|Famichat.Chat.Co
 lib/famichat/chat/conversation_log.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationLog.device_ids_of|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.ConversationLog.checked_insert|checked_insert|1
 lib/famichat/chat/conversation_log.ex|Refactor.ABCSize|Famichat.Chat.ConversationLog.do_append|do_append|1
-lib/famichat/chat/conversation_queries.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationQueries.for_user|Famichat.Accounts.HouseholdMembership|1
-lib/famichat/chat/conversation_queries.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationQueries.members|Famichat.Accounts.HouseholdMembership|1
 lib/famichat/chat/conversation_queries.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationQueries.members|Famichat.Accounts.User|1
-lib/famichat/chat/conversation_queries.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationQueries.members|Famichat.Accounts.User|2
 lib/famichat/chat/conversation_security_revocation_lifecycle.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationSecurityRevocationLifecycle.user_id_for_client|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/conversation_security_revocation_store.ex|Refactor.ABCSize|Famichat.Chat.ConversationSecurityRevocationStore.start_or_load|start_or_load|1
 lib/famichat/chat/conversation_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.ConversationService.get_user|Famichat.Accounts.User|1

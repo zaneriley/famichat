@@ -35,8 +35,8 @@ requirements:
   - id: CNV-03
     area: "Conversations"
     title: "Every family has one family conversation"
-    status: missing
-    now: "Type :family and its member query exist; nothing creates one"
+    status: done
+    now: "The database adds it with the family and keeps its member rows equal to the family (migration 20261205100000)"
     api: "Made with the family; listed in GET /me/conversations"
     must_hold: "Exactly one per family. Members equal family members at all times."
     who: server

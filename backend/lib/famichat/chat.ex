@@ -492,38 +492,19 @@ defmodule Famichat.Chat do
 
   @doc """
   Returns the conversations in a family that the user can see, newest first:
-  those where the user is a participant, plus the family conversation.
+  those where the user is a member, the family conversation among them.
   """
   @spec list_family_conversations(Ecto.UUID.t(), Ecto.UUID.t()) :: [
           Conversation.t()
         ]
   def list_family_conversations(user_id, family_id) do
-    explicit_ids =
-      from p in ConversationMember,
-        join: c in Conversation,
-        on: c.id == p.conversation_id,
+    Repo.all(
+      from c in Conversation,
+        join: p in ConversationMember,
+        on: p.conversation_id == c.id,
         where: p.user_id == ^user_id and c.family_id == ^family_id,
-        select: p.conversation_id
-
-    implicit_ids =
-      from c in Conversation,
-        join: m in HouseholdMembership,
-        on: m.family_id == c.family_id,
-        where:
-          c.conversation_type == :family and
-            m.user_id == ^user_id and
-            c.family_id == ^family_id,
-        select: c.id
-
-    query =
-      from c in Conversation,
-        distinct: true,
-        where:
-          c.id in subquery(explicit_ids) or
-            c.id in subquery(implicit_ids),
         order_by: [desc: c.inserted_at]
-
-    Repo.all(query)
+    )
   end
 
   @doc "Returns `%{id, username}` for each member of a family except one user."
