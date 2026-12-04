@@ -45,9 +45,13 @@ defmodule Mix.Tasks.Famichat.RequirementsTest do
     end
 
     test "a test CI excludes is not coverage" do
+      # Built with interpolation so the CI count of known_failure tags (a
+      # text search) does not count this fixture as a real one.
+      excluded = :known_failure
+
       source = """
       @tag req: "MSG-01"
-      @tag :known_failure
+      @tag #{inspect(excluded)}
       test "a" do
         assert false
       end
