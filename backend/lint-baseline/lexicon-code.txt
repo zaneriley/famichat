@@ -186,8 +186,6 @@ backend/lib/famichat/chat/conversation_service.ex|HouseholdMembership|4
 backend/lib/famichat/chat/conversation_service.ex|Service|1
 backend/lib/famichat/chat/conversation_service.ex|explicit_users|1
 backend/lib/famichat/chat/conversation_service.ex|household|1
-backend/lib/famichat/chat/conversation_service.ex|household|2
-backend/lib/famichat/chat/conversation_service.ex|household|3
 backend/lib/famichat/chat/conversation_service.ex|participant|1
 backend/lib/famichat/chat/conversation_service.ex|participant|10
 backend/lib/famichat/chat/conversation_service.ex|participant|11
@@ -219,10 +217,6 @@ backend/lib/famichat/chat/mls_validator.ex|message_type|1
 backend/lib/famichat/chat/orphan_family_cleanup.ex|HouseholdMembership|1
 backend/lib/famichat/chat/orphan_family_cleanup.ex|HouseholdMembership|2
 backend/lib/famichat/chat/orphan_family_cleanup.ex|household|1
-backend/lib/famichat/chat/self.ex|HouseholdMembership|1
-backend/lib/famichat/chat/self.ex|HouseholdMembership|2
-backend/lib/famichat/chat/self.ex|household|1
-backend/lib/famichat/chat/self.ex|household|2
 backend/lib/famichat/chat/self.ex|participant|1
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|1
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|2
@@ -402,7 +396,6 @@ backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership|3
 backend/test/famichat/chat/conversation_service_test.exs|HouseholdMembership|4
 backend/test/famichat/chat/conversation_service_test.exs|explicit_participants|1
 backend/test/famichat/chat/conversation_service_test.exs|household|1
-backend/test/famichat/chat/conversation_service_test.exs|household|2
 backend/test/famichat/chat/conversation_service_test.exs|participant|1
 backend/test/famichat/chat/conversation_service_test.exs|participant|2
 backend/test/famichat/chat/conversation_service_test.exs|participant|3
@@ -415,7 +408,6 @@ backend/test/famichat/chat/roster_version_test.exs|HouseholdMembership|3
 backend/test/famichat/chat/self_test.exs|HouseholdMembership|1
 backend/test/famichat/chat/self_test.exs|HouseholdMembership|2
 backend/test/famichat/chat/self_test.exs|household|1
-backend/test/famichat/chat/self_test.exs|household|2
 backend/test/famichat/chat/self_test.exs|participant|1
 backend/test/famichat/chat/self_test.exs|participant|2
 backend/test/famichat/chat/self_test.exs|participant|3

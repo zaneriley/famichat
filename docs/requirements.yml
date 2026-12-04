@@ -26,8 +26,8 @@ requirements:
   - id: CNV-02
     area: "Conversations"
     title: "Start a group with a name and members"
-    status: partial
-    now: "Service create_group_conversation; no API route"
+    status: done
+    now: "POST /conversations {type: group}; ConversationService.create_group; the database refuses members outside the family"
     api: "POST /conversations {type:group, name, member_ids, client_id}"
     must_hold: "Creator becomes admin. Every member is in the same family."
     who: server
@@ -62,8 +62,8 @@ requirements:
   - id: CNV-06
     area: "Conversations"
     title: "Read one conversation: name, members, my role, my settings"
-    status: missing
-    now: "No route"
+    status: partial
+    now: "GET /conversations/:id gives name, members with roles and my role; no per-person settings exist yet"
     api: "GET /conversations/:id"
     must_hold: "Non-member gets 404, same as a missing id."
     who: server
@@ -125,8 +125,8 @@ requirements:
   - id: MEM-01
     area: "Membership"
     title: "Add a person to a group"
-    status: missing
-    now: "No code. The unused assign_member service was removed in PR 1; add comes back on the role column"
+    status: done
+    now: "Membership.add, admin only (actor row locked FOR SHARE); the database keeps the family rule and bumps the roster"
     api: "POST /conversations/:id/members {user_id}"
     must_hold: "Admins only. Same family. Roster version goes up."
     who: server
@@ -134,8 +134,8 @@ requirements:
   - id: MEM-02
     area: "Membership"
     title: "Remove a person from a group"
-    status: missing
-    now: "remove_privilege deletes the role row only"
+    status: partial
+    now: "Membership.remove, admin only; open sockets are not closed yet (MEM-07)"
     api: "DELETE /conversations/:id/members/:user_id"
     must_hold: "Admins only. Roster version goes up. Their open sockets close."
     who: server
@@ -143,17 +143,17 @@ requirements:
   - id: MEM-03
     area: "Membership"
     title: "Leave a group"
-    status: missing
-    now: "No code"
+    status: done
+    now: "Membership.leave; when the last admin leaves, the database makes the first joiner admin"
     api: "POST /conversations/:id/leave"
-    must_hold: "The last admin must name a new admin first, or the group closes when empty."
+    must_hold: "Any member can leave. A group with members always keeps an admin: the first joiner takes over."
     who: server
     proof: [example, property]
   - id: MEM-04
     area: "Membership"
     title: "Promote and demote admins"
-    status: partial
-    now: "conversation_members.role with database rules (admin only in a group, a group keeps an admin, first joiner takes over); no API"
+    status: done
+    now: "Membership.set_role, admin only; the shape rule refuses the last admin stepping down (409 last_admin)"
     api: "PUT /conversations/:id/members/:user_id {role}"
     must_hold: "A group with members always has at least one admin."
     who: server

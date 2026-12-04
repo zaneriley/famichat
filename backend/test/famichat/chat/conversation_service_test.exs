@@ -296,7 +296,7 @@ defmodule Famichat.Chat.ConversationServiceTest do
       membership_fixture(user1, other_family)
       membership_fixture(user2, other_family)
 
-      assert {:error, :ambiguous_household} =
+      assert {:error, :ambiguous_family} =
                ConversationService.create_direct_conversation(
                  user1.id,
                  user2.id

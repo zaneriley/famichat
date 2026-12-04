@@ -59,6 +59,17 @@ defmodule Famichat.Chat.Membership do
     end
   end
 
+  @doc "Returns the member rows of a conversation with their people, in join order."
+  @spec list(Conversation.t()) :: [ConversationMember.t()]
+  def list(%Conversation{id: conversation_id}) do
+    Repo.all(
+      from m in ConversationMember,
+        where: m.conversation_id == ^conversation_id,
+        order_by: [asc: m.joined_seq, asc: m.inserted_at, asc: m.user_id],
+        preload: [:user]
+    )
+  end
+
   @doc "Returns a composable query for the members of `conversation`."
   @spec members(Conversation.t()) :: Ecto.Query.t()
   def members(%Conversation{id: conversation_id}) do
@@ -91,6 +102,175 @@ defmodule Famichat.Chat.Membership do
         m.conversation_id == msg.conversation_id and m.user_id == ^user_id and
           msg.message_seq >= m.joined_seq,
       where: msg.conversation_id == ^conversation_id
+  end
+
+  # --- changes to a group's members (MEM-01 to MEM-04) -------------------
+  #
+  # Only an admin of the group adds, removes or changes a role; any member
+  # can leave. The actor's member row is locked FOR SHARE, so a concurrent
+  # change to the actor's role waits for this one. The database keeps the
+  # rest: same family, one row per person, a group with members keeps an
+  # admin, and the first joiner takes over when the last admin leaves.
+
+  @type change_error ::
+          :not_found
+          | :not_a_group
+          | :not_admin
+          | :not_member
+          | :already_member
+          | :not_in_family
+          | :last_admin
+          | :invalid
+
+  @doc "Adds a person to a group as a member (MEM-01). Only an admin can."
+  @spec add(Ecto.UUID.t(), term(), term()) ::
+          {:ok, ConversationMember.t()} | {:error, change_error()}
+  def add(actor_id, conversation_id, user_id) do
+    as_admin(actor_id, conversation_id, fn conversation ->
+      with {:ok, user_id} <- cast_id(user_id),
+           do: insert_member(conversation.id, user_id)
+    end)
+  end
+
+  @doc "Removes a person from a group (MEM-02). Only an admin can."
+  @spec remove(Ecto.UUID.t(), term(), term()) :: :ok | {:error, change_error()}
+  def remove(actor_id, conversation_id, user_id) do
+    actor_id
+    |> as_admin(conversation_id, fn conversation ->
+      with {:ok, user_id} <- cast_id(user_id),
+           do: delete_member(conversation.id, user_id)
+    end)
+    |> done()
+  end
+
+  @doc """
+  Leaves a group (MEM-03). When the last admin leaves, the member who joined
+  first becomes admin; the database does this.
+  """
+  @spec leave(Ecto.UUID.t(), term()) :: :ok | {:error, change_error()}
+  def leave(user_id, conversation_id) do
+    fn ->
+      with {:ok, conversation} <- fetch(conversation_id, user_id),
+           :ok <- group(conversation),
+           do: delete_member(conversation.id, user_id)
+    end
+    |> guarded()
+    |> done()
+  end
+
+  @doc """
+  Sets a member's role (MEM-04). Only an admin can. A group with members
+  keeps an admin, so the last admin cannot step down: `:last_admin`.
+  """
+  @spec set_role(Ecto.UUID.t(), term(), term(), term()) ::
+          {:ok, ConversationMember.t()} | {:error, change_error()}
+  def set_role(actor_id, conversation_id, user_id, role) do
+    as_admin(actor_id, conversation_id, fn conversation ->
+      with {:ok, user_id} <- cast_id(user_id),
+           {:ok, role} <- cast_role(role),
+           do: update_role(conversation.id, user_id, role)
+    end)
+  end
+
+  defp as_admin(actor_id, conversation_id, change) do
+    guarded(fn ->
+      with {:ok, conversation} <- fetch(conversation_id, actor_id),
+           :ok <- group(conversation),
+           :ok <- admin(conversation.id, actor_id),
+           do: change.(conversation)
+    end)
+  end
+
+  # The shape rule is deferred to commit; checked now, inside the
+  # transaction, its refusal is an answer and not a failed commit.
+  defp guarded(change) do
+    Repo.transact(fn ->
+      Repo.query!("SET CONSTRAINTS conversation_members_shape IMMEDIATE")
+      change.()
+    end)
+  rescue
+    error in Postgrex.Error ->
+      case error.postgres do
+        %{constraint: "conversation_members_shape"} -> {:error, :last_admin}
+        _ -> reraise error, __STACKTRACE__
+      end
+  end
+
+  defp group(%Conversation{conversation_type: :group}), do: :ok
+  defp group(_conversation), do: {:error, :not_a_group}
+
+  defp admin(conversation_id, user_id) do
+    role =
+      Repo.one(
+        from m in ConversationMember,
+          where:
+            m.conversation_id == ^conversation_id and m.user_id == ^user_id,
+          lock: "FOR SHARE",
+          select: m.role
+      )
+
+    if role == :admin, do: :ok, else: {:error, :not_admin}
+  end
+
+  defp insert_member(conversation_id, user_id) do
+    %ConversationMember{}
+    |> ConversationMember.changeset(%{
+      conversation_id: conversation_id,
+      user_id: user_id
+    })
+    |> Repo.insert()
+    |> case do
+      {:ok, member} -> {:ok, member}
+      {:error, changeset} -> {:error, insert_error(changeset)}
+    end
+  end
+
+  defp update_role(conversation_id, user_id, role) do
+    case Repo.update_all(
+           from(m in ConversationMember,
+             where:
+               m.conversation_id == ^conversation_id and m.user_id == ^user_id,
+             select: m
+           ),
+           set: [role: role, updated_at: DateTime.utc_now()]
+         ) do
+      {1, [member]} -> {:ok, member}
+      {0, _} -> {:error, :not_member}
+    end
+  end
+
+  defp delete_member(conversation_id, user_id) do
+    case Repo.delete_all(
+           from m in ConversationMember,
+             where:
+               m.conversation_id == ^conversation_id and m.user_id == ^user_id
+         ) do
+      {1, _} -> {:ok, :removed}
+      {0, _} -> {:error, :not_member}
+    end
+  end
+
+  defp done({:ok, _}), do: :ok
+  defp done(error), do: error
+
+  defp cast_id(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> {:ok, id}
+      :error -> {:error, :invalid}
+    end
+  end
+
+  defp cast_role(role) when role in [:admin, :member], do: {:ok, role}
+  defp cast_role("admin"), do: {:ok, :admin}
+  defp cast_role("member"), do: {:ok, :member}
+  defp cast_role(_role), do: {:error, :invalid}
+
+  defp insert_error(%Ecto.Changeset{errors: errors}) do
+    cond do
+      Keyword.has_key?(errors, :user_id) -> :not_in_family
+      Keyword.has_key?(errors, :conversation_id) -> :already_member
+      true -> :invalid
+    end
   end
 
   defp deny(conversation_id, user_id) do

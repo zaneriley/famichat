@@ -105,6 +105,18 @@ defmodule FamichatWeb.Router do
 
     get "/me/conversations", ChatReadController, :index_me_conversations
     post "/conversations", ConversationController, :create
+    get "/conversations/:id", ConversationController, :show
+    post "/conversations/:id/members", ConversationController, :add_member
+
+    delete "/conversations/:id/members/:user_id",
+           ConversationController,
+           :remove_member
+
+    put "/conversations/:id/members/:user_id",
+        ConversationController,
+        :update_member
+
+    post "/conversations/:id/leave", ConversationController, :leave
     get "/conversations/:id/messages", ChatReadController, :index_messages
     post "/conversations/:id/messages", ChatWriteController, :create_message
 
