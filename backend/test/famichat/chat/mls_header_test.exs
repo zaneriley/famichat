@@ -3,7 +3,7 @@ defmodule Famichat.Chat.MlsHeaderTest do
   The header reader against real MLS bytes.
 
   `test/support/fixtures/mls/golden_messages.json` is the output of OpenMLS:
-  `backend/infra/mls_wasm/examples/golden_messages.rs` wrote it. Each entry
+  `backend/infra/famichat_mls_core/examples/golden_messages.rs` wrote it. Each entry
   carries the bytes and the values the reader must find in them.
   """
   use ExUnit.Case, async: true

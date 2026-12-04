@@ -89,7 +89,7 @@ require_function_body_absent() {
 run_file="${backend_dir}/run"
 toolchain_file="${backend_dir}/rust-toolchain.toml"
 workspace_cargo="${backend_dir}/infra/Cargo.toml"
-wasm_cargo="${backend_dir}/infra/mls_wasm/Cargo.toml"
+wasm_cargo="${backend_dir}/infra/famichat_mls_core/Cargo.toml"
 dockerfile="${backend_dir}/Dockerfile"
 lint_workflow="${repo_root}/.github/workflows/lint.yml"
 test_workflow="${repo_root}/.github/workflows/ci-test.yml"
@@ -132,9 +132,9 @@ require_function_body_match "${run_file}" 'ci:test' 'rust:test' 'backend/run ci:
 require_match "${toolchain_file}" 'channel = "1.100.1"' 'root rust-toolchain.toml is not pinned to 1.100.1'
 require_match "${toolchain_file}" 'targets = ["wasm32-unknown-unknown"]' 'root rust-toolchain.toml does not provision the wasm target'
 
-require_match "${workspace_cargo}" '[profile.release.package.mls_wasm]' 'workspace Cargo.toml is missing the mls_wasm release override'
-require_match "${workspace_cargo}" 'opt-level = "z"' 'workspace Cargo.toml is missing the mls_wasm opt-level override'
-require_absent "${wasm_cargo}" '[profile.release]' 'mls_wasm Cargo.toml still carries a package-local release profile'
+require_match "${workspace_cargo}" '[profile.release.package.famichat_mls_core]' 'workspace Cargo.toml is missing the famichat_mls_core release override'
+require_match "${workspace_cargo}" 'opt-level = "z"' 'workspace Cargo.toml is missing the famichat_mls_core opt-level override'
+require_absent "${wasm_cargo}" '[profile.release]' 'famichat_mls_core Cargo.toml still carries a package-local release profile'
 
 require_match "${dockerfile}" 'default-toolchain 1.100.1' 'Dockerfile does not install the pinned Rust toolchain'
 require_match "${dockerfile}" 'rustup target add wasm32-unknown-unknown' 'Dockerfile does not install the wasm target'

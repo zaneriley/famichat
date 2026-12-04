@@ -421,6 +421,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "famichat_mls_core"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "ed25519-dalek",
+ "getrandom",
+ "hpke-rs",
+ "hpke-rs-crypto",
+ "hpke-rs-rust-crypto",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_memory_storage",
+ "openmls_rust_crypto",
+ "openmls_traits",
+ "rand_chacha",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "famichat_mls_test_client"
 version = "0.1.0"
 dependencies = [
@@ -1058,26 +1078,6 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
-
-[[package]]
-name = "mls_wasm"
-version = "0.1.0"
-dependencies = [
- "base64",
- "ed25519-dalek",
- "getrandom",
- "hpke-rs",
- "hpke-rs-crypto",
- "hpke-rs-rust-crypto",
- "openmls",
- "openmls_basic_credential",
- "openmls_memory_storage",
- "openmls_rust_crypto",
- "openmls_traits",
- "rand_chacha",
- "serde_json",
- "sha2",
-]
 
 [[package]]
 name = "nom"

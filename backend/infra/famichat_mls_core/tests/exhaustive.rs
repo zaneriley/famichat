@@ -54,7 +54,7 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::rc::Rc;
 use std::time::Instant;
 
-use mls_wasm::decide::{
+use famichat_mls_core::decide::{
     decide, ClientMessageId, DeviceId, DeviceSet, Effect, Input, LogPosition, LogRow, Membership,
     Roster, RowKind, State, Work,
 };

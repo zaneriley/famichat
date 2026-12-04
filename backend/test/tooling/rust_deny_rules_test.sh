@@ -56,16 +56,16 @@ expect_output "crate 'openmls = 0.10.0-rc.1' is explicitly banned"
 expect_output "direct parent 'famichat_outbox = 0.1.0'"
 restore
 
-add_dependency mls_validator_nif 'mls_wasm = { path = "../mls_wasm", version = "0.1.0" }'
+add_dependency mls_validator_nif 'famichat_mls_core = { path = "../famichat_mls_core", version = "0.1.0" }'
 expect_fail "rust:deny fails when the NIF wraps the client core" deny_copy bans
-expect_output "crate 'mls_wasm = 0.1.0' is explicitly banned"
+expect_output "crate 'famichat_mls_core = 0.1.0' is explicitly banned"
 expect_output "direct parent 'famichat_mls_validator_nif = 0.1.0'"
 restore
 
-add_dependency mls_wasm 'rustler = "0.39.0"'
+add_dependency famichat_mls_core 'rustler = "0.39.0"'
 expect_fail "rust:deny fails when the client core depends on Rustler" deny_copy bans
 expect_output "crate 'rustler = 0.39.0' is explicitly banned"
-expect_output "direct parent 'mls_wasm = 0.1.0'"
+expect_output "direct parent 'famichat_mls_core = 0.1.0'"
 restore
 
 cp "${copy_rel}/deny.toml" "${copy_rel}/deny.toml.orig"

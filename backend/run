@@ -2762,7 +2762,7 @@ function rust:clippy:ratchet {
 
 # shellcheck disable=SC2120
 function rust:decide:purity {
-  # Build mls_wasm's decide alone with no dependencies: no OpenMLS, execute, clock, IO or randomness
+  # Build famichat_mls_core's decide alone with no dependencies: no OpenMLS, execute, clock, IO or randomness
   _ensure_rust_toolchain || return $?
 
   cmd bash scripts/lint/rust-decide-purity.sh "${@}"
@@ -2845,12 +2845,12 @@ function rust:verify {
 }
 
 # -----------------------------------------------------------------------------
-# Client core (infra/mls_wasm)
+# Client core (infra/famichat_mls_core)
 # -----------------------------------------------------------------------------
 
 function wasm:check {
   # Check that the client core compiles for wasm32-unknown-unknown
-  cmd cargo check --target wasm32-unknown-unknown --manifest-path "infra/Cargo.toml" --package "mls_wasm"
+  cmd cargo check --target wasm32-unknown-unknown --manifest-path "infra/Cargo.toml" --package "famichat_mls_core"
 }
 
 function ci:check-contract {

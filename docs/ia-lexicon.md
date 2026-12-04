@@ -88,7 +88,7 @@ Use the words from RFC 9420 without translation. Do not invent a Famichat word f
 ### Related names
 
 1. `client core`
-   - The one Rust crate that holds all keys and all MLS state on a device: `famichat_mls_core` (today `backend/infra/mls_wasm`). It builds as WASM for the browser and as native code for tests.
+   - The one Rust crate that holds all keys and all MLS state on a device: `famichat_mls_core` (`backend/infra/famichat_mls_core`). It builds as WASM for the browser and as native code for tests.
 2. `message pane`
    - The small TypeScript part of the browser interface that loads the client core and encrypts, decrypts, and shows messages.
 3. `MLS delivery service`
@@ -209,6 +209,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `FamichatWeb.SystemChannel`, `session_terminated` | nothing: dropped Svelte plan | code, docs |
 | `ConversationCrypto`, `CryptoWorkerManager`, `MlsWorkerApi` | the client core (`famichat_mls_core`) | code, docs |
 | `famichat_mls_keystore`, `famichat_messages` | the client core store | code, docs |
+| `mls_wasm` | `famichat_mls_core` (the client core crate) | code, docs |
 | `KeyPackage`, `epoch`, `MLS` | plain words for people; MLS words never reach the interface (the rule also covers Welcome, commit, credential, roster and gap in their MLS sense; they are common English words, so the check does not scan for them) | ui |
 
 ---

@@ -67,7 +67,7 @@ RUN apt-get update \
 
 USER elixir
 
-# Install Rust toolchain for the OpenMLS WASM crate (infra/mls_wasm) checks.
+# Install Rust toolchain for the client core crate (infra/famichat_mls_core) checks.
 ENV RUSTUP_HOME="/home/elixir/.rustup" \
     CARGO_HOME="/home/elixir/.cargo" \
     PATH="/home/elixir/.cargo/bin:${PATH}"

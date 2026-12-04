@@ -10,7 +10,7 @@ This document says what is true now and what to work on next. It changes often. 
 
 Famichat is getting real end-to-end encryption with MLS (RFC 9420, OpenMLS 0.9.2, cipher suite `0x0001`, one MLS member per device).
 
-- **Keys live on devices.** One Rust crate, the client core `famichat_mls_core`, holds all keys and all MLS state. Today the crate is `backend/infra/mls_wasm`. It will be renamed later. It builds as WASM for the browser and as native code for tests.
+- **Keys live on devices.** One Rust crate, the client core `famichat_mls_core`, holds all keys and all MLS state. It is `backend/infra/famichat_mls_core`. It builds as WASM for the browser and as native code for tests.
 - **The server is an MLS delivery service.** It stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text. The server work lives inside the existing `Famichat.Chat` context.
 - **The browser gets a small TypeScript message pane** that loads the client core. Elixir/Phoenix stays. LiveView keeps sign-in, lists, settings, and admin.
 
@@ -111,7 +111,7 @@ This list was true on 2026-03-21. It has not been checked again since then.
 | Decision | Details |
 |---|---|
 | Encryption | MLS on devices; the server is a delivery service. ADR 013. |
-| Client core | One Rust crate, `famichat_mls_core` (today `backend/infra/mls_wasm`) |
+| Client core | One Rust crate, `famichat_mls_core` (`backend/infra/famichat_mls_core`) |
 | Browser | A small TypeScript message pane. No Svelte. No single-page application. |
 | LiveView scope | Sign-in, lists, settings, admin |
 | Server-side MLS | Deleted. The server never holds a private key. |

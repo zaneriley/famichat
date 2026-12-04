@@ -1,7 +1,7 @@
 //! A scale smoke test: 50 devices in one conversation.
 //!
 //! It prints the time of each phase. Run it with
-//! `cargo test -p mls_wasm --test sim_scale -- --nocapture`.
+//! `cargo test -p famichat_mls_core --test sim_scale -- --nocapture`.
 
 #[path = "support/sim/mod.rs"]
 mod sim;

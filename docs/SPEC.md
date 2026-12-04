@@ -328,7 +328,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 
 **Target state (decided — [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)):**
 - MLS (RFC 9420, OpenMLS), hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (decided 2026-12-03, replaces `0x0001`), one MLS member per device
-- All keys live on devices in one Rust crate, the client core `famichat_mls_core` (today `backend/infra/mls_wasm`), built as WASM for the browser and as native code for tests
+- All keys live on devices in one Rust crate, the client core `famichat_mls_core` (`backend/infra/famichat_mls_core`), built as WASM for the browser and as native code for tests
 - The server is an MLS delivery service: it stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text
 - A small TypeScript message pane in the browser loads the client core. LiveView keeps sign-in, lists, settings, and admin
 - There is no Svelte single-page application and no server-side MLS
@@ -467,7 +467,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 ### Frontend & Client Platform (ADR 013)
 - **LiveView** keeps sign-in, lists, settings, and admin
 - **Message pane**: a small TypeScript pane in the browser loads the client core (WASM) and encrypts, decrypts, and shows messages
-- **Client core**: one Rust crate, `famichat_mls_core` (today `backend/infra/mls_wasm`), WASM for the browser and native for tests
+- **Client core**: one Rust crate, `famichat_mls_core` (`backend/infra/famichat_mls_core`), WASM for the browser and native for tests
 - No Svelte, no single-page application, no Capacitor, no Tauri. ADR 011 and ADR 012 are superseded
 - A native client is deferred
 - The interface never shows an MLS word to a person
