@@ -27,8 +27,7 @@ Telemetry is a key tool for monitoring the performance and behavior of the Famic
     - Alerts can be set if a function's 95th percentile execution time exceeds our performance budget.
 
 - **Sensitive Data Handling:**
-  - For operations dealing with sensitive information (like encrypted message data), set the `:filter_sensitive_metadata` option to true.
-  - This ensures encryption metadata and sensitive fields are not included in telemetry events.
+  - Do not put tokens, codes, emails, ciphertext or message bodies in telemetry metadata in the first place; the helpers do not strip fields for you.
 
 - **Integration with Monitoring Tools:**
   - Metrics will be pushed to a monitoring backend (such as Prometheus/Grafana) for visualization and alerting.

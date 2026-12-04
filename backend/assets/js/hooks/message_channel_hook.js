@@ -413,7 +413,6 @@ const MessageChannelHook = {
       timestamp: payload.inserted_at || new Date().toISOString(),
       user_id: payload.user_id || "unknown",
       device_id: payload.device_id || null,
-      encrypted: payload.encryption_flag || false,
       message_id: messageId,
       message_seq: payload.message_seq ?? null,
       client_message_id: payload.client_message_id || null,

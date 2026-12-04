@@ -3,7 +3,7 @@ defmodule Famichat.TestSupport.RedactionHelpers do
 
   import ExUnit.Assertions
 
-  @forbidden ~w[token code email ciphertext key_id secret raw]
+  @forbidden ~w[token code email ciphertext secret raw]
 
   @doc """
   Asserts that telemetry metadata does not expose sensitive fields.

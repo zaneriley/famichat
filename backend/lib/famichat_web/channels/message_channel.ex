@@ -46,18 +46,13 @@ defmodule FamichatWeb.MessageChannel do
   ```javascript
   {
     "body": "message content",
-    "version_tag": "v1.0.0",      // Optional: For encryption versioning
-    "encryption_flag": true,       // Optional: Indicates if content is encrypted
-    "key_id": "KEY_USER_v1"       // Optional: For key rotation/management
+    "client_message_id": "uuid"  // Optional: makes a repeated send safe
   }
   ```
 
-  ### Encryption-Aware Fields
-
-  The channel supports end-to-end encryption with the following metadata fields:
-  - `version_tag`: String matching pattern "v[0-9]+\\.[0-9]+\\.[0-9]+"
-  - `encryption_flag`: Boolean indicating if the message is encrypted
-  - `key_id`: String matching pattern "KEY_[A-Z]+_v[0-9]+"
+  This is the plain-text path. The server stores and relays the body; it does
+  not encrypt it. End-to-end encryption is done by the client core on each
+  device (ADR 013); the server only delivers MLS messages.
 
   ## Mobile Background Handling
 
@@ -75,24 +70,11 @@ defmodule FamichatWeb.MessageChannel do
   Each event includes standard measurements (duration, timestamps) and contextual metadata.
   Performance budgets are enforced (default: 200ms) and exceeded thresholds are logged.
 
-  For sensitive operations, encryption-related metadata is filtered from telemetry events
-  to prevent leakage of security information.
-
   ## Examples
 
   Sending a message:
   ```javascript
   channel.push("new_msg", {body: "Hello!"});
-  ```
-
-  Sending an encrypted message:
-  ```javascript
-  channel.push("new_msg", {
-    body: encryptedContent,
-    version_tag: "v1.0.0",
-    encryption_flag: true,
-    key_id: "KEY_USER_v1"
-  });
   ```
 
   Receiving messages:
@@ -110,7 +92,6 @@ defmodule FamichatWeb.MessageChannel do
 
   alias Famichat.Chat.{
     Conversation,
-    ConversationSecurityPolicy,
     Membership,
     Self
   }
@@ -118,7 +99,6 @@ defmodule FamichatWeb.MessageChannel do
   alias Famichat.Auth.Sessions
   alias FamichatWeb.MessagingDispatch
 
-  @encryption_metadata_fields ~w(version_tag encryption_flag key_id)
   @default_perf_budget 200
   intercept(["new_msg"])
 
@@ -136,8 +116,8 @@ defmodule FamichatWeb.MessageChannel do
   ## Telemetry
 
   Emits [:famichat, :message_channel, :join] event with the following metadata:
-  - On success: %{encryption_status: "enabled"}
-  - On failure: %{}
+  - On success: user_id, conversation_type, conversation_id, status
+  - On failure: user_id, status, error_reason (when known)
   """
   @impl true
   def join("message:" <> rest, _payload, socket) do
@@ -208,7 +188,6 @@ defmodule FamichatWeb.MessageChannel do
         user_id: user_id,
         conversation_type: "self",
         conversation_id: conversation.id,
-        encryption_status: encryption_status(conversation),
         status: :success
       })
 
@@ -257,7 +236,6 @@ defmodule FamichatWeb.MessageChannel do
         user_id: user_id,
         conversation_type: type,
         conversation_id: id,
-        encryption_status: encryption_status(conversation),
         status: :success
       })
 
@@ -285,8 +263,7 @@ defmodule FamichatWeb.MessageChannel do
     emit_telemetry(
       [:famichat, :message_channel, :join],
       measurements.start_time,
-      metadata,
-      filter_sensitive_metadata: true
+      metadata
     )
   end
 
@@ -412,15 +389,11 @@ defmodule FamichatWeb.MessageChannel do
     message_size =
       if is_binary(payload["body"]), do: byte_size(payload["body"]), else: 0
 
-    encryption_status =
-      if Map.get(payload, "encryption_flag"), do: "enabled", else: "disabled"
-
     %{
       user_id: socket.assigns.user_id,
       conversation_type: type,
       conversation_id: id,
-      message_size: message_size,
-      encryption_status: encryption_status
+      message_size: message_size
     }
   end
 
@@ -492,33 +465,11 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   defp build_message_params(payload, sender_id, conversation_id) do
-    params = %{
+    %{
       sender_id: sender_id,
       conversation_id: conversation_id,
       content: payload["body"]
     }
-
-    case extract_encryption_metadata(payload) do
-      nil ->
-        params
-
-      encryption_metadata ->
-        Map.put(params, :encryption_metadata, encryption_metadata)
-    end
-  end
-
-  defp extract_encryption_metadata(payload) do
-    encryption_metadata =
-      payload
-      |> Map.take(@encryption_metadata_fields)
-      |> Enum.reject(fn {_field, value} -> is_nil(value) end)
-      |> Map.new()
-
-    if map_size(encryption_metadata) > 0 do
-      encryption_metadata
-    else
-      nil
-    end
   end
 
   defp message_send_error(%Ecto.Changeset{} = changeset) do
@@ -647,8 +598,7 @@ defmodule FamichatWeb.MessageChannel do
     emit_telemetry(
       [:famichat, :message_channel, :broadcast],
       measurements.start_time,
-      metadata,
-      filter_sensitive_metadata: true
+      metadata
     )
   end
 
@@ -663,15 +613,12 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   # New helper to centralize telemetry emission
-  defp emit_telemetry(event_name, start_time, metadata, opts \\ []) do
+  defp emit_telemetry(event_name, start_time, metadata) do
     FamichatWeb.Telemetry.emit_event(
       event_name,
       start_time,
       metadata,
-      filter_sensitive_metadata:
-        Keyword.get(opts, :filter_sensitive_metadata, false),
-      performance_budget_ms:
-        Keyword.get(opts, :performance_budget_ms, @default_perf_budget)
+      performance_budget_ms: @default_perf_budget
     )
   end
 
@@ -707,10 +654,6 @@ defmodule FamichatWeb.MessageChannel do
 
   defp ensure_conversation_type(_conversation, _expected_type),
     do: {:error, :not_found}
-
-  defp encryption_status(%Conversation{conversation_type: type}) do
-    ConversationSecurityPolicy.status(type)
-  end
 
   defp reason_to_string(:not_found), do: "not_found"
   defp reason_to_string(:revoked), do: "device_revoked"

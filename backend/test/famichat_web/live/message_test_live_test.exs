@@ -28,8 +28,7 @@ defmodule FamichatWeb.MessageTestLiveTest do
         "body" => "other tab message",
         "timestamp" => "2026-02-25T09:20:00Z",
         "user_id" => "user-1",
-        "device_id" => "device-2",
-        "encrypted" => false
+        "device_id" => "device-2"
       }
 
       assert {:noreply, updated_socket} =
@@ -39,7 +38,6 @@ defmodule FamichatWeb.MessageTestLiveTest do
       [message] = updated_socket.assigns.messages
       assert message.body == "other tab message"
       assert message.outgoing == false
-      assert message.encrypted == false
     end
   end
 

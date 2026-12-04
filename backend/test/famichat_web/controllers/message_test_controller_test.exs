@@ -244,32 +244,6 @@ defmodule FamichatWeb.MessageTestControllerTest do
       assert_no_broadcast_on_topic(topic)
     end
 
-    test "returns 422 for invalid encryption metadata and does not broadcast",
-         %{
-           authed_conn: authed_conn,
-           conversation: conversation
-         } do
-      topic = topic(:direct, conversation.id)
-      @endpoint.subscribe(topic)
-
-      conn =
-        post(authed_conn, ~p"/api/test/broadcast", %{
-          "conversation_type" => "direct",
-          "conversation_id" => conversation.id,
-          "body" => "encrypted",
-          "encryption_flag" => true,
-          "key_id" => "bad",
-          "version_tag" => "v1.0.0"
-        })
-
-      response = json_response(conn, 422)
-      assert response["status"] == "error"
-      assert response["error"] == "invalid_request"
-      assert response["details"]["key_id"] == "must match KEY_[A-Z]+_v[0-9]+"
-
-      assert_no_broadcast_on_topic(topic)
-    end
-
     test "broadcasts successfully for the caller's own self conversation", %{
       authed_conn: authed_conn,
       user: user,

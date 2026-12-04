@@ -192,7 +192,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `read cursor`, `last_acked_seq`, `user_read_cursors` | `read position`, `read_seq` | code, docs |
 | `message_ack` | `delivered position` (`delivered_seq`) or `read position`, whichever is meant | code |
 | `last seen` | `online` (memory only) | code, docs, ui |
-| `ConversationSecurityPolicy`, `encryption_flag`, `key_id`, `version_tag`, `security_state` | nothing: deleted server MLS path | code, docs |
+| `ConversationSecurityPolicy`, `encryption_flag`, `encryption_status`, `key_id`, `version_tag`, `security_state` | nothing: deleted server MLS path and the fake server-side encryption flags | code, docs |
 | `MessagingDispatch`, `ChatReadController`, `ChatWriteController` | a name for the concept (one controller per resource) | code |
 | `Service`, `Dispatch`, `Helper`, `Helpers`, `Utils` (module name suffix) | a name for the concept | code |
 | `client inventory`, `conversation security client inventory`, `client inventory entry`, `conversation security client inventory policy` | `KeyPackage`, `key_packages` | code, docs |

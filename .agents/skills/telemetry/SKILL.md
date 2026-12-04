@@ -55,5 +55,5 @@ Include relevant measurements (execution time, message size) and metadata
 
 - Instrument every new or modified performance-critical function
 - Use centralized helpers (`emit_event/4`, `with_telemetry/4`) for consistency
-- For sensitive data operations, use `filter_sensitive_metadata: true` to prevent
-  sensitive information from being logged or exported
+- Never put tokens, codes, emails, ciphertext or message bodies in telemetry
+  metadata; the helpers do not strip fields for you

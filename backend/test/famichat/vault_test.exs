@@ -121,7 +121,7 @@ defmodule Famichat.VaultTest do
           key: :crypto.strong_rand_bytes(16)
         )
 
-        assert_raise ArgumentError, fn -> Vault.encrypt!("x") end
+        assert_raise ErlangError, fn -> Vault.encrypt!("x") end
       after
         Application.put_env(:famichat, Vault, original)
       end

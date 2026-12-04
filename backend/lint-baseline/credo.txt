@@ -59,7 +59,6 @@ lib/famichat/auth/tokens.ex|Readability.AliasOrder|Famichat.Auth.Tokens|Famichat
 lib/famichat/auth/tokens.ex|Refactor.ABCSize|Famichat.Auth.Tokens.do_issue|do_issue|1
 lib/famichat/auth/tokens/policy.ex|Readability.StrictModuleLayout|Famichat.Auth.Tokens.Policy|Famichat.Auth.Tokens.Policy|1
 lib/famichat/auth/tokens/storage.ex|Refactor.ABCSize|Famichat.Auth.Tokens.Storage.issue_ledgered|issue_ledgered|1
-lib/famichat/cache.ex|Readability.Specs|Famichat.Cache.put|put|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.change_user|Famichat.Accounts.User|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.create_family|Famichat.Chat.Family|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.create_family|Famichat.Chat.Family|2
@@ -104,9 +103,7 @@ lib/famichat/chat/family.ex|Readability.Specs|Famichat.Chat.Family.changeset|cha
 lib/famichat/chat/key_packages.ex|Custom.NoCrossContextRepo|Famichat.Chat.KeyPackages.enrol|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/membership.ex|Custom.NoCrossContextRepo|Famichat.Chat.Membership.members|Famichat.Accounts.User|1
 lib/famichat/chat/message_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.MessageService.validate_sender|Famichat.Accounts.User|1
-lib/famichat/chat/message_service.ex|Refactor.ABCSize|Famichat.Chat.MessageService.deserialize_message|deserialize_message|1
 lib/famichat/chat/message_service.ex|Refactor.NegatedIsNil|Famichat.Chat.MessageService.assign_next_cursor|not|1
-lib/famichat/chat/message_service.ex|Warning.UnsafeToAtom|Famichat.Chat.MessageService.deserialize_message|String.to_atom|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_key_package_body|read_key_package_body|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_private_message|read_private_message|1
 lib/famichat/chat/orphan_family_cleanup.ex|Custom.NoCrossContextRepo|Famichat.Chat.OrphanFamilyCleanup.run|Famichat.Accounts.HouseholdMembership|1
@@ -199,7 +196,6 @@ test/famichat/auth/rate_limit_test.exs|Warning.UnsafeToAtom|Famichat.Auth.RateLi
 test/famichat/auth/sessions/rotation_policy_property_test.exs|Readability.AliasOrder|Famichat.Auth.Sessions.RotationPolicyPropertyTest|Famichat.Auth.Sessions|1
 test/famichat/auth/sessions_contract_test.exs|Readability.AliasOrder|Famichat.Auth.Sessions.ContractTest|Famichat.Auth.Sessions|1
 test/famichat/auth/sessions_trust_window_test.exs|Readability.AliasOrder|Famichat.Auth.Sessions.TrustWindowTest|Famichat.Auth.Sessions|1
-test/famichat/cache_test.exs|Refactor.MapMap|Famichat.CacheTest| >|1
 test/famichat/chat/conversation_changeset_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationChangesetTest|Famichat.Chat.ConversationChangesetTest|1
 test/famichat/chat/conversation_security_revocation_lifecycle_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationSecurityRevocationLifecycleTest|Famichat.Chat.ConversationSecurityRevocationLifecycleTest|1
 test/famichat/chat/conversation_security_revocation_store_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationSecurityRevocationStoreTest|Famichat.Chat.ConversationSecurityRevocationStoreTest|1

@@ -30,8 +30,6 @@ defmodule FamichatWeb.MessageChannelTest do
   @group_conversation_id "22222222-2222-2222-2222-222222222222"
   @family_conversation_id "33333333-3333-3333-3333-333333333333"
   @telemetry_timeout 1000
-  @encryption_metadata_fields ~w(version_tag encryption_flag key_id)
-  @encryption_metadata_atom_fields [:version_tag, :encryption_flag, :key_id]
 
   setup do
     # Start a telemetry handler for our tests
@@ -298,7 +296,6 @@ defmodule FamichatWeb.MessageChannelTest do
 
       # Assert metadata for successful join
       assert metadata.status == :success
-      assert metadata.encryption_status == "enabled"
       assert metadata.user_id == @valid_user_id
       assert metadata.conversation_type == "self"
       assert metadata.conversation_id == @self_conversation_id
@@ -484,9 +481,7 @@ defmodule FamichatWeb.MessageChannelTest do
       assert metadata.error_reason == :not_found
     end
 
-    # New tests for encryption-aware telemetry
-    test "failed join telemetry does not contain sensitive encryption metadata",
-         %{socket: socket} do
+    test "failed join telemetry reports an error status", %{socket: socket} do
       # Test with invalid topic format
       topic = "message:invalid:some-id"
 
@@ -499,8 +494,6 @@ defmodule FamichatWeb.MessageChannelTest do
                      @telemetry_timeout
 
       assert metadata.status == :error
-      refute Map.has_key?(metadata, :encryption_status)
-      assert_no_sensitive_encryption_metadata(metadata)
 
       # Test with unauthorized access (using a socket without user_id)
       socket_without_auth = socket_without_user_id()
@@ -515,44 +508,6 @@ defmodule FamichatWeb.MessageChannelTest do
                      @telemetry_timeout
 
       assert metadata.status == :error
-      refute Map.has_key?(metadata, :encryption_status)
-      assert_no_sensitive_encryption_metadata(metadata)
-    end
-
-    test "successful join telemetry only includes encryption_status field", %{
-      socket: socket
-    } do
-      # Test with direct conversation
-      topic = "message:direct:#{@direct_conversation_id}"
-
-      assert {:ok, _reply, _socket} =
-               subscribe_and_join(socket, MessageChannel, topic)
-
-      # Verify telemetry event
-      assert_receive {:telemetry_event, [:famichat, :message_channel, :join],
-                      _measurements, metadata},
-                     @telemetry_timeout
-
-      assert metadata.status == :success
-      assert Map.has_key?(metadata, :encryption_status)
-      assert metadata.encryption_status in ["enabled", "disabled"]
-      assert_no_sensitive_encryption_metadata(metadata)
-
-      # Test with self conversation
-      topic = "message:self:#{@valid_user_id}"
-
-      assert {:ok, _reply, _socket} =
-               subscribe_and_join(socket, MessageChannel, topic)
-
-      # Verify telemetry event
-      assert_receive {:telemetry_event, [:famichat, :message_channel, :join],
-                      _measurements, metadata},
-                     @telemetry_timeout
-
-      assert metadata.status == :success
-      assert Map.has_key?(metadata, :encryption_status)
-      assert metadata.encryption_status in ["enabled", "disabled"]
-      assert_no_sensitive_encryption_metadata(metadata)
     end
   end
 
@@ -573,48 +528,7 @@ defmodule FamichatWeb.MessageChannelTest do
 
     test "broadcasts messages on direct conversation channel", %{socket: socket} do
       payload = %{"body" => "Hello from direct conversation!"}
-      {_, metadata} = push_and_assert_broadcast(socket, :direct, payload)
-      assert metadata.encryption_status == "disabled"
-    end
-
-    test "broadcasts encrypted messages on direct conversation channel", %{
-      socket: socket
-    } do
-      encrypted_message = %{
-        "body" => "encrypted_direct_message",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_USER_v1"
-      }
-
-      {_, metadata} =
-        push_and_assert_broadcast(socket, :direct, encrypted_message)
-
-      assert metadata.encryption_status == "enabled"
-    end
-
-    test "broadcast telemetry only includes encryption_status field", %{
-      socket: socket
-    } do
-      encrypted_payload = %{
-        "body" => "encrypted message",
-        "encryption_flag" => true,
-        "version_tag" => "v1.0.0",
-        "key_id" => "KEY_USER_v1"
-      }
-
-      {_, encrypted_metadata} =
-        push_and_assert_broadcast(socket, :direct, encrypted_payload)
-
-      assert encrypted_metadata.encryption_status == "enabled"
-
-      plain_payload = %{"body" => "plain text message"}
-
-      {_, plain_metadata} =
-        push_and_assert_broadcast(socket, :direct, plain_payload)
-
-      assert plain_metadata.encryption_status == "disabled"
-      assert plain_metadata.user_id == @valid_user_id
+      push_and_assert_broadcast(socket, :direct, payload)
     end
 
     test "persists messages before broadcast", %{socket: socket} do
@@ -659,29 +573,6 @@ defmodule FamichatWeb.MessageChannelTest do
       payload = %{"body" => "Note to self: Remember to buy milk"}
       push_and_assert_broadcast(socket, :self, payload)
     end
-
-    @doc """
-    Tests broadcasting an encrypted message in a self conversation.
-
-    This test verifies:
-    1. The message with encryption metadata is correctly broadcast
-    2. Telemetry events include encryption_status but not sensitive encryption metadata
-    3. The payload preserves all encryption-related fields
-    """
-
-    test "broadcasts encrypted messages in self conversation", %{socket: socket} do
-      encrypted_message = %{
-        "body" => "encrypted_self_note",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_USER_v1"
-      }
-
-      {_, metadata} =
-        push_and_assert_broadcast(socket, :self, encrypted_message)
-
-      assert metadata.encryption_status == "enabled"
-    end
   end
 
   describe "message broadcasting - group conversation" do
@@ -710,31 +601,6 @@ defmodule FamichatWeb.MessageChannelTest do
       payload = %{"body" => "Hello group members!"}
       push_and_assert_broadcast(socket, :group, payload)
     end
-
-    @doc """
-    Tests broadcasting an encrypted message in a group conversation.
-
-    This test verifies:
-    1. The message with encryption metadata is correctly broadcast
-    2. Telemetry events include encryption_status but not sensitive encryption metadata
-    3. The payload preserves all encryption-related fields
-    """
-
-    test "broadcasts encrypted messages in group conversation", %{
-      socket: socket
-    } do
-      encrypted_message = %{
-        "body" => "encrypted_group_message",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_GROUP_v1"
-      }
-
-      {_, metadata} =
-        push_and_assert_broadcast(socket, :group, encrypted_message)
-
-      assert metadata.encryption_status == "enabled"
-    end
   end
 
   describe "message broadcasting - family conversation" do
@@ -762,31 +628,6 @@ defmodule FamichatWeb.MessageChannelTest do
     } do
       payload = %{"body" => "Family announcement: Dinner at 7pm"}
       push_and_assert_broadcast(socket, :family, payload)
-    end
-
-    @doc """
-    Tests broadcasting an encrypted message in a family conversation.
-
-    This test verifies:
-    1. The message with encryption metadata is correctly broadcast
-    2. Telemetry events include encryption_status but not sensitive encryption metadata
-    3. The payload preserves all encryption-related fields
-    """
-
-    test "broadcasts encrypted messages in family conversation", %{
-      socket: socket
-    } do
-      encrypted_message = %{
-        "body" => "encrypted_family_message",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_FAMILY_v1"
-      }
-
-      {_, metadata} =
-        push_and_assert_broadcast(socket, :family, encrypted_message)
-
-      assert metadata.encryption_status == "enabled"
     end
   end
 
@@ -997,52 +838,6 @@ defmodule FamichatWeb.MessageChannelTest do
                  "message:invalid:format"
                )
     end
-
-    @doc """
-    Tests handling of encrypted messages with all required metadata.
-
-    This test verifies:
-    1. Encrypted messages with all required metadata are broadcast correctly
-    2. The encryption metadata is preserved in the broadcast
-    3. Telemetry events include encryption_status but not sensitive encryption metadata
-    """
-    test "broadcasts encrypted messages with complete metadata", %{
-      socket: socket
-    } do
-      # Prepare encrypted message with all required metadata
-      encrypted_message = %{
-        "body" => "encrypted_message",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_USER_v1"
-      }
-
-      # Send the message
-      push(socket, "new_msg", encrypted_message)
-
-      # Verify the message is broadcast with all encryption metadata preserved
-      assert_broadcast "new_msg", %{
-        "body" => "encrypted_message",
-        "user_id" => @valid_user_id,
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_USER_v1"
-      }
-
-      # Verify broadcast telemetry
-      assert_receive {:broadcast_telemetry_event,
-                      [:famichat, :message_channel, :broadcast], _measurements,
-                      metadata},
-                     @telemetry_timeout
-
-      # Assert encryption status in telemetry metadata
-      assert metadata.encryption_status == "enabled"
-
-      # Assert sensitive encryption metadata is NOT present in telemetry
-      refute Map.has_key?(metadata, :key_id)
-      refute Map.has_key?(metadata, :encryption_flag)
-      refute Map.has_key?(metadata, :version_tag)
-    end
   end
 
   describe "integration tests - client subscription and event reception" do
@@ -1093,73 +888,6 @@ defmodule FamichatWeb.MessageChannelTest do
       assert_push "new_msg", %{
         "body" => ^response_body,
         "user_id" => @second_user_id
-      }
-    end
-
-    @doc """
-    Tests the complete flow of a client subscribing to a channel and receiving encrypted messages.
-
-    This integration test verifies:
-    1. A client can successfully connect to the socket with a valid token
-    2. The client can subscribe to a channel with a valid topic
-    3. The client receives encrypted broadcast messages with all encryption metadata preserved
-    4. The client can send encrypted messages that are broadcast to all subscribers
-    """
-    test "client can subscribe to channel and receive encrypted messages", %{
-      user_session: user_session,
-      second_user: second_user
-    } do
-      # Create two clients
-      token1 = user_session.access_token
-      token2 = token_for_user(second_user)
-
-      # Connect first client
-      {:ok, socket1} = connect_with_access_token(token1)
-
-      # Connect second client
-      {:ok, socket2} = connect_with_access_token(token2)
-
-      # Both clients join the same direct conversation channel
-      topic = "message:direct:#{@direct_conversation_id}"
-      {:ok, _, socket1} = subscribe_and_join(socket1, MessageChannel, topic)
-      {:ok, _, socket2} = subscribe_and_join(socket2, MessageChannel, topic)
-
-      # First client sends an encrypted message
-      encrypted_message = %{
-        "body" => "encrypted_content_from_client_1",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_DIRECT_v1"
-      }
-
-      push(socket1, "new_msg", encrypted_message)
-
-      # Verify second client receives the encrypted message with all metadata
-      assert_push "new_msg", %{
-        "body" => "encrypted_content_from_client_1",
-        "user_id" => @valid_user_id,
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_DIRECT_v1"
-      }
-
-      # Second client sends an encrypted message
-      encrypted_response = %{
-        "body" => "encrypted_content_from_client_2",
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_DIRECT_v1"
-      }
-
-      push(socket2, "new_msg", encrypted_response)
-
-      # Verify first client receives the encrypted message with all metadata
-      assert_push "new_msg", %{
-        "body" => "encrypted_content_from_client_2",
-        "user_id" => @second_user_id,
-        "version_tag" => "v1.0.0",
-        "encryption_flag" => true,
-        "key_id" => "KEY_DIRECT_v1"
       }
     end
 
@@ -1361,7 +1089,6 @@ defmodule FamichatWeb.MessageChannelTest do
       assert logs =~ "conversation_type=direct"
       assert logs =~ "conversation_id=#{@direct_conversation_id}"
       assert logs =~ "user_id=#{@valid_user_id}"
-      assert logs =~ "encryption_status=disabled"
       assert logs =~ "message_size=100"
       assert logs =~ "duration_ms="
     end
@@ -1491,7 +1218,7 @@ defmodule FamichatWeb.MessageChannelTest do
 
     expected_subset =
       payload
-      |> Map.take(["body"] ++ @encryption_metadata_fields)
+      |> Map.take(["body"])
       |> Map.put("user_id", user_id)
       |> Map.put("device_id", device_id)
 
@@ -1516,9 +1243,6 @@ defmodule FamichatWeb.MessageChannelTest do
     assert Map.has_key?(broadcast_payload, "sender_name"),
            "Broadcast payload missing \"sender_name\""
 
-    encryption_status =
-      if Map.get(payload, "encryption_flag"), do: "enabled", else: "disabled"
-
     message_size =
       case Map.get(payload, "body") do
         body when is_binary(body) -> byte_size(body)
@@ -1530,7 +1254,6 @@ defmodule FamichatWeb.MessageChannelTest do
         type,
         conversation_id(type),
         user_id: user_id,
-        encryption_status: encryption_status,
         message_size: message_size
       )
 
@@ -1539,7 +1262,6 @@ defmodule FamichatWeb.MessageChannelTest do
 
   defp assert_broadcast_telemetry(type, conversation_id, opts) do
     user_id = Keyword.get(opts, :user_id, @valid_user_id)
-    encryption_status = Keyword.get(opts, :encryption_status, "disabled")
     message_size = Keyword.get(opts, :message_size, 0)
 
     assert_receive {:broadcast_telemetry_event,
@@ -1553,23 +1275,10 @@ defmodule FamichatWeb.MessageChannelTest do
     assert metadata.user_id == user_id
     assert metadata.conversation_type == type_to_string(type)
     assert metadata.conversation_id == conversation_id
-    assert metadata.encryption_status == encryption_status
     assert metadata.message_size == message_size
     assert Map.has_key?(metadata, :timestamp)
 
-    assert_no_sensitive_encryption_metadata(metadata)
-
     {measurements, metadata}
-  end
-
-  defp assert_no_sensitive_encryption_metadata(metadata) do
-    Enum.each(@encryption_metadata_atom_fields, fn field ->
-      refute Map.has_key?(metadata, field)
-    end)
-
-    Enum.each(@encryption_metadata_fields, fn field ->
-      refute Map.has_key?(metadata, field)
-    end)
   end
 
   defp conversation_topic(type) do

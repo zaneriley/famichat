@@ -21,8 +21,6 @@ defmodule FamichatWeb.MessageTestController do
   }
   @conversation_types Map.keys(@type_map)
 
-  @default_key_id "KEY_TEST_v1"
-  @default_version_tag "v1.0.0"
   @alias_sunset "Tue, 31 Mar 2026 00:00:00 GMT"
 
   @doc """
@@ -132,21 +130,14 @@ defmodule FamichatWeb.MessageTestController do
         %{
           "conversation_type" => params["conversation_type"],
           "conversation_id" => Map.get(params, "conversation_id"),
-          "body" => params["body"],
-          "encryption_flag" => Map.get(params, "encryption_flag"),
-          "key_id" => Map.get(params, "key_id"),
-          "version_tag" => Map.get(params, "version_tag")
+          "body" => params["body"]
         }
 
       has_key?(params, "type") and has_key?(params, "id") ->
         %{
           "conversation_type" => params["type"],
           "conversation_id" => params["id"],
-          "body" => params["body"],
-          "encryption_flag" =>
-            first_non_nil(params["encryption_flag"], params["encryption"]),
-          "key_id" => Map.get(params, "key_id"),
-          "version_tag" => Map.get(params, "version_tag")
+          "body" => params["body"]
         }
 
       has_key?(params, "topic") ->
@@ -155,11 +146,7 @@ defmodule FamichatWeb.MessageTestController do
             %{
               "conversation_type" => conversation_type,
               "conversation_id" => conversation_id,
-              "body" => first_non_nil(params["body"], params["content"]),
-              "encryption_flag" =>
-                first_non_nil(params["encryption_flag"], params["encryption"]),
-              "key_id" => Map.get(params, "key_id"),
-              "version_tag" => Map.get(params, "version_tag")
+              "body" => first_non_nil(params["body"], params["content"])
             }
 
           {:error, :invalid_topic} ->
@@ -167,10 +154,6 @@ defmodule FamichatWeb.MessageTestController do
               "conversation_type" => nil,
               "conversation_id" => nil,
               "body" => first_non_nil(params["body"], params["content"]),
-              "encryption_flag" =>
-                first_non_nil(params["encryption_flag"], params["encryption"]),
-              "key_id" => Map.get(params, "key_id"),
-              "version_tag" => Map.get(params, "version_tag"),
               "__topic_error__" => "invalid topic format"
             }
         end
@@ -179,10 +162,7 @@ defmodule FamichatWeb.MessageTestController do
         %{
           "conversation_type" => nil,
           "conversation_id" => nil,
-          "body" => params["body"],
-          "encryption_flag" => Map.get(params, "encryption_flag"),
-          "key_id" => Map.get(params, "key_id"),
-          "version_tag" => Map.get(params, "version_tag")
+          "body" => params["body"]
         }
     end
   end
@@ -216,8 +196,6 @@ defmodule FamichatWeb.MessageTestController do
       |> validate_conversation_type(params)
       |> validate_conversation_id(params)
       |> validate_body(params)
-      |> validate_encryption_flag(params)
-      |> maybe_validate_encryption_metadata(params)
 
     if details == %{} do
       {:ok, build_request(params)}
@@ -263,49 +241,6 @@ defmodule FamichatWeb.MessageTestController do
 
       _ ->
         Map.put(details, "body", "must be a non-empty string")
-    end
-  end
-
-  defp validate_encryption_flag(details, params) do
-    if is_boolean(encryption_flag(params)) do
-      details
-    else
-      Map.put(details, "encryption_flag", "must be a boolean")
-    end
-  end
-
-  defp maybe_validate_encryption_metadata(details, params) do
-    if encryption_flag(params) == true do
-      validate_encryption_metadata(details, params)
-    else
-      details
-    end
-  end
-
-  defp validate_encryption_metadata(details, params) do
-    key_id = default_if_nil(Map.get(params, "key_id"), @default_key_id)
-
-    version_tag =
-      default_if_nil(Map.get(params, "version_tag"), @default_version_tag)
-
-    key_id_valid =
-      is_binary(key_id) and Regex.match?(~r/^KEY_[A-Z]+_v[0-9]+$/, key_id)
-
-    version_tag_valid =
-      is_binary(version_tag) and
-        Regex.match?(~r/^v[0-9]+\.[0-9]+\.[0-9]+$/, version_tag)
-
-    details =
-      if key_id_valid do
-        details
-      else
-        Map.put(details, "key_id", "must match KEY_[A-Z]+_v[0-9]+")
-      end
-
-    if version_tag_valid do
-      details
-    else
-      Map.put(details, "version_tag", "must match v[0-9]+.[0-9]+.[0-9]+")
     end
   end
 
@@ -385,21 +320,11 @@ defmodule FamichatWeb.MessageTestController do
   end
 
   defp build_message_params(request, user_id, conversation_id) do
-    params = %{
+    %{
       sender_id: user_id,
       conversation_id: conversation_id,
       content: request.body
     }
-
-    if request.encryption_flag do
-      Map.put(params, :encryption_metadata, %{
-        "encryption_flag" => true,
-        "key_id" => request.key_id,
-        "version_tag" => request.version_tag
-      })
-    else
-      params
-    end
   end
 
   defp map_send_error({:ok, payload}), do: {:ok, payload}
@@ -433,25 +358,14 @@ defmodule FamichatWeb.MessageTestController do
         Map.fetch!(@type_map, Map.get(params, "conversation_type")),
       conversation_type_string: Map.get(params, "conversation_type"),
       conversation_id: Map.get(params, "conversation_id"),
-      body: String.trim(Map.get(params, "body")),
-      encryption_flag: encryption_flag(params),
-      key_id: default_if_nil(Map.get(params, "key_id"), @default_key_id),
-      version_tag:
-        default_if_nil(Map.get(params, "version_tag"), @default_version_tag)
+      body: String.trim(Map.get(params, "body"))
     }
-  end
-
-  defp encryption_flag(params) do
-    default_if_nil(Map.get(params, "encryption_flag"), false)
   end
 
   defp has_key?(params, key) when is_map(params), do: Map.has_key?(params, key)
 
   defp first_non_nil(nil, second), do: second
   defp first_non_nil(first, _second), do: first
-
-  defp default_if_nil(nil, default), do: default
-  defp default_if_nil(value, _default), do: value
 
   defp message_too_large_changeset?(changeset) do
     Enum.any?(changeset.errors, fn

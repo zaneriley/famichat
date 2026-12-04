@@ -272,9 +272,6 @@
                   <div class="grow">
                     <p class="text-[#ae8c59] text-xs mb-1 font-medium">
                       {Calendar.strftime(message.timestamp, "%H:%M:%S")}
-                      <%= if Map.get(message, :encrypted, false) do %>
-                        <span class="ml-2">🔒</span>
-                      <% end %>
                     </p>
                     <p class="text-[#5c5c3d] leading-relaxed">
                       {message.body}
@@ -284,72 +281,6 @@
               <% end %>
             </div>
           <% end %>
-        </div>
-        <!-- Encryption Options -->
-        <div class="mb-3">
-          <details class="group bg-[#f9e8b3] rounded-2xl border-2 border-[#cea569] overflow-hidden ac-card">
-            <summary class="flex items-center p-md cursor-pointer hover:bg-[#f7e1a2] focus:outline-hidden transition-colors">
-              <Heroicons.lock_closed
-                solid
-                class="h-md w-md text-[#825d29] bg-[#f1c97a] h-6 w-6 rounded-full flex items-center justify-center mr-1xs shadow-xs"
-              />
-              <.typography
-                tag="span"
-                size="1xs"
-                class="text-[#825d29] font-medium"
-              >
-                Encryption Options
-              </.typography>
-            </summary>
-
-            <div class="p-md border-t border-[#e0c69c] bg-[#f9e8b3]">
-              <label class="inline-flex items-center">
-                <input
-                  type="checkbox"
-                  class="form-checkbox h-1xl w-md rounded-md border-2 border-[#cea569] text-[#45bd7f] focus:ring-[#45bd7f]"
-                  checked={@encryption_enabled}
-                  phx-click="toggle-encryption"
-                  onclick="console.log('[MessageTest] Encryption toggled', { enabled: !this.checked })"
-                />
-                <Heroicons.shield_check
-                  solid
-                  class={[
-                    "h-md w-md ml-md mr-1xs",
-                    @encryption_enabled && "text-[#45bd7f]"
-                  ]}
-                />
-                <span class="text-[#825d29] font-medium">Encrypt Messages</span>
-              </label>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-md">
-                <label class="text-2xs block mb-md text-[#825d29] font-medium">
-                  Key ID
-                  <input
-                    type="text"
-                    id="key-id"
-                    class="w-full rounded-xl border-2 border-[#cea569] p-md bg-[#fdf6e3] text-[#5c5c3d] shadow-xs focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden disabled:opacity-50 disabled:bg-[#f0ecd8]"
-                    value={@key_id}
-                    disabled={!@encryption_enabled}
-                    phx-blur="update-key-id"
-                    onblur="console.log('[MessageTest] Key ID updated', { value: this.value })"
-                  />
-                </label>
-
-                <label class="text-2xs block mb-md text-[#825d29] font-medium">
-                  Version Tag
-                  <input
-                    type="text"
-                    id="version-tag"
-                    class="w-full rounded-xl border-2 border-[#cea569] p-md bg-[#fdf6e3] text-[#5c5c3d] shadow-xs focus:ring-2 focus:ring-[#94c561] focus:border-[#94c561] outline-hidden disabled:opacity-50 disabled:bg-[#f0ecd8]"
-                    value={@version_tag}
-                    disabled={!@encryption_enabled}
-                    phx-blur="update-version-tag"
-                    onblur="console.log('[MessageTest] Version tag updated', { value: this.value })"
-                  />
-                </label>
-              </div>
-            </div>
-          </details>
         </div>
         <!-- Message Input -->
         <div class="mb-md p-md bg-[#f9e8b3] rounded-3xl border-2 border-[#cea569] flex items-end gap-md ac-card">
@@ -390,51 +321,8 @@
           </button>
         </div>
       </div>
-      <!-- Right Panel: Encryption Debug Panel -->
+      <!-- Right Panel: Debug Panel -->
       <div class="flex flex-col w-1/2 overflow-y-auto p-md">
-        <!-- Encryption Status Monitor -->
-        <div class="mb-md bg-[#f9e8b3] rounded-2xl border-2 border-[#cea569] p-md ac-card">
-          <h2 class="text-[#825d29] font-bold text-lg mb-3 flex items-center">
-            🔐 Encryption Status
-          </h2>
-          <div class="bg-[#fdf6e3] rounded-md p-md border border-[#cea569]">
-            <div class="flex items-center mb-2">
-              <div class={[
-                "h-md w-md rounded-full mr-md flex-shrink-0",
-                if(@encryption_enabled,
-                  do: "bg-[#45bd7f]",
-                  else: "bg-[#ff6b6b]"
-                )
-              ]}>
-              </div>
-              <span class="font-medium">
-                Status: {if @encryption_enabled,
-                  do: "ENABLED ✓",
-                  else: "DISABLED ✗"}
-              </span>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <span class="text-xs text-[#ae8c59]">Key ID:</span>
-                <div class="bg-[#f1f0e4] px-2 py-1 rounded-sm text-sm font-mono overflow-x-auto">
-                  {@key_id || "N/A"}
-                </div>
-              </div>
-              <div>
-                <span class="text-xs text-[#ae8c59]">Version Tag:</span>
-                <div class="bg-[#f1f0e4] px-2 py-1 rounded-sm text-sm font-mono overflow-x-auto">
-                  {@version_tag || "N/A"}
-                </div>
-              </div>
-            </div>
-            <div class="mt-2">
-              <span class="text-xs text-[#ae8c59]">Encryption Algorithm:</span>
-              <div class="bg-[#f1f0e4] px-2 py-1 rounded-sm text-sm font-mono">
-                AES-256-GCM
-              </div>
-            </div>
-          </div>
-        </div>
         <!-- Message Payload View -->
         <div class="mb-md bg-[#f9e8b3] rounded-2xl border-2 border-[#cea569] p-md ac-card">
           <h2 class="text-[#825d29] font-bold text-lg mb-3 flex items-center">
@@ -446,18 +334,7 @@
             <pre class="bg-[#fdf6e3] rounded-md p-md border border-[#cea569] text-sm font-mono overflow-x-auto whitespace-pre-wrap"><%=
               Jason.encode!(%{
                 content: @current_message || "Hello world",
-                timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
-                encryption: if @encryption_enabled do
-                  %{
-                    enabled: true,
-                    key_id: @key_id,
-                    version_tag: @version_tag
-                  }
-                else
-                  %{
-                    enabled: false
-                  }
-                end
+                timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
               }, pretty: true) %></pre>
           </div>
 
@@ -478,18 +355,7 @@
                       id: "msg_#{message_id(last_message)}",
                       content: last_message.body,
                       sender_id: @user_id,
-                      timestamp: last_message.timestamp,
-                      encryption: if @encryption_enabled do
-                        %{
-                          enabled: true,
-                          key_id: @key_id,
-                          version_tag: @version_tag
-                        }
-                      else
-                        %{
-                          enabled: false
-                        }
-                      end
+                      timestamp: last_message.timestamp
                     }, pretty: true)
                 end
               end %></pre>
@@ -505,60 +371,15 @@
               <div class="mb-1 pb-1 border-b border-[#e0c69c]">
                 <span class="text-[#ae8c59] text-xs">11:08:15</span>
                 ► <span class="font-medium">CHANNEL_JOIN</span>
-                <div class="ml-4 text-xs">
-                  <span class="text-[#ae8c59]">encryption_status:</span>
-                  <span class="font-mono">
-                    {if @encryption_enabled, do: "enabled", else: "disabled"}
-                  </span>
-                </div>
               </div>
 
               <%= if !Enum.empty?(@messages) do %>
                 <div class="mb-1 pb-1 border-b border-[#e0c69c]">
                   <span class="text-[#ae8c59] text-xs">11:08:28</span>
                   ► <span class="font-medium">MESSAGE_SENT</span>
-                  <div class="ml-4 text-xs">
-                    <span class="text-[#ae8c59]">encryption_enabled:</span>
-                    <span class="font-mono">{@encryption_enabled}</span>
-                  </div>
-                  <%= if @encryption_enabled do %>
-                    <div class="ml-4 text-xs">
-                      <span class="text-[#ae8c59]">key_id:</span>
-                      <span class="font-mono">{@key_id}</span>
-                    </div>
-                  <% end %>
                 </div>
               <% end %>
             </div>
-          </div>
-        </div>
-        <!-- Test Actions -->
-        <div class="mb-md bg-[#f9e8b3] rounded-2xl border-2 border-[#cea569] p-md ac-card">
-          <h2 class="text-[#825d29] font-bold text-lg mb-3 flex items-center">
-            🧪 Test Actions
-          </h2>
-          <div class="flex flex-wrap gap-2">
-            <button
-              phx-click="test-invalid-key"
-              disabled={!@channel_joined}
-              class="bg-[#f1c97a] text-[#825d29] px-4 py-2 rounded-2xl border-2 border-[#cea569] hover:bg-[#f0c167] disabled:opacity-50 disabled:cursor-not-allowed font-medium ac-button"
-            >
-              🔑 Invalid Key
-            </button>
-            <button
-              phx-click="test-missing-version"
-              disabled={!@channel_joined}
-              class="bg-[#f1c97a] text-[#825d29] px-4 py-2 rounded-2xl border-2 border-[#cea569] hover:bg-[#f0c167] disabled:opacity-50 disabled:cursor-not-allowed font-medium ac-button"
-            >
-              📝 Missing Version
-            </button>
-            <button
-              phx-click="simulate-decryption-error"
-              disabled={!@channel_joined}
-              class="bg-[#f1c97a] text-[#825d29] px-4 py-2 rounded-2xl border-2 border-[#cea569] hover:bg-[#f0c167] disabled:opacity-50 disabled:cursor-not-allowed font-medium ac-button"
-            >
-              ⚠️ Decryption Error
-            </button>
           </div>
         </div>
       </div>
