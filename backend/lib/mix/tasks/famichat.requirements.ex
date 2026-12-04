@@ -1,4 +1,6 @@
 defmodule Mix.Tasks.Famichat.Requirements do
+  @shortdoc "Fails when a built requirement has no test, or a test names an unknown id"
+
   @moduledoc """
   Checks that the messaging requirements register and the tests agree.
 
@@ -20,8 +22,6 @@ defmodule Mix.Tasks.Famichat.Requirements do
 
   use Boundary, top_level?: true, deps: [], exports: []
   use Mix.Task
-
-  @shortdoc "Fails when a built requirement has no test, or a test names an unknown id"
 
   @statuses ~w(done partial missing later)
   @needs_test ~w(done partial)

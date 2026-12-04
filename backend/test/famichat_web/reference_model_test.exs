@@ -103,102 +103,28 @@ defmodule FamichatWeb.ReferenceModelTest do
         "participant_id" => person(world, b).id
       })
 
-    cond do
-      a == b ->
-        assert status == 403, "starting a conversation with myself: #{status}"
-        model
+    if a == b do
+      assert status == 403, "starting a conversation with myself: #{status}"
+      model
+    else
+      assert status == 201,
+             "start #{inspect({a, b})}: #{status} #{inspect(body)}"
 
-      true ->
-        assert status == 201,
-               "start #{inspect({a, b})}: #{status} #{inspect(body)}"
-
-        id = body["conversation_id"]
-
-        case model.conversations[pair(a, b)] do
-          nil ->
-            refute id in Map.values(model.conversations),
-                   "CNV-01: a new pair got another pair's conversation"
-
-            put_in(model, [:conversations, pair(a, b)], id)
-
-          existing ->
-            assert id == existing, "CNV-01: a second 1:1 for the same pair"
-            model
-        end
+      started(model, pair(a, b), body["conversation_id"])
     end
   end
 
   defp step(world, model, {:send, a, b, c}) do
     case model.conversations[pair(a, b)] do
-      id when is_binary(id) and a != b ->
-        cid = world.cids[{a, c}]
-        entries = Map.get(model.entries, id, [])
-
-        {status, body} =
-          api(world, a, :post, ~p"/api/v1/conversations/#{id}/messages", %{
-            "body" => "from #{a} cid #{c}",
-            "client_message_id" => cid
-          })
-
-        assert status in [200, 201],
-               "MSG-01: send failed: #{status} #{inspect(body)}"
-
-        seq = get_in(body, ["data", "payload", "message_seq"])
-
-        case Enum.find(entries, &(&1.sender == a and &1.cid == cid)) do
-          nil ->
-            assert seq == length(entries) + 1,
-                   "MSG-03: new message got seq #{inspect(seq)}, expected #{length(entries) + 1}"
-
-            entry = %{
-              seq: seq,
-              sender: a,
-              cid: cid,
-              content: "from #{a} cid #{c}"
-            }
-
-            put_in(model, [:entries, id], entries ++ [entry])
-
-          earlier ->
-            assert seq == earlier.seq,
-                   "MSG-02: a repeated client message id made a new message (seq #{inspect(seq)}, first was #{earlier.seq})"
-
-            model
-        end
-
-      _ ->
-        model
+      id when is_binary(id) and a != b -> send_message(world, model, id, a, c)
+      _ -> model
     end
   end
 
   defp step(world, model, {:read, a, b, after_seq}) do
     case model.conversations[pair(a, b)] do
       id when is_binary(id) and a != b ->
-        {status, body} =
-          api(
-            world,
-            a,
-            :get,
-            read_path(id, after_seq)
-          )
-
-        assert status == 200, "MSG-04: read failed: #{status}"
-
-        got =
-          Enum.map(
-            body["data"],
-            &{&1["message_seq"], &1["sender_id"], &1["content"]}
-          )
-
-        expected =
-          for e <- Map.get(model.entries, id, []), e.seq > after_seq do
-            {e.seq, person(world, e.sender).id, e.content}
-          end
-
-        assert got == expected,
-               "MSG-04: catch-up after #{after_seq} differs from the model"
-
-        model
+        read_after(world, model, id, a, after_seq)
 
       _ ->
         model
@@ -234,6 +160,73 @@ defmodule FamichatWeb.ReferenceModelTest do
 
     assert listed == expected,
            "CNV-05: my conversation list differs from the model"
+
+    model
+  end
+
+  defp started(model, pair, id) do
+    case model.conversations[pair] do
+      nil ->
+        refute id in Map.values(model.conversations),
+               "CNV-01: a new pair got another pair's conversation"
+
+        put_in(model, [:conversations, pair], id)
+
+      existing ->
+        assert id == existing, "CNV-01: a second 1:1 for the same pair"
+        model
+    end
+  end
+
+  defp send_message(world, model, id, a, c) do
+    cid = world.cids[{a, c}]
+    content = "from #{a} cid #{c}"
+    entries = Map.get(model.entries, id, [])
+
+    {status, body} =
+      api(world, a, :post, ~p"/api/v1/conversations/#{id}/messages", %{
+        "body" => content,
+        "client_message_id" => cid
+      })
+
+    assert status in [200, 201],
+           "MSG-01: send failed: #{status} #{inspect(body)}"
+
+    seq = get_in(body, ["data", "payload", "message_seq"])
+
+    case Enum.find(entries, &(&1.sender == a and &1.cid == cid)) do
+      nil ->
+        assert seq == length(entries) + 1,
+               "MSG-03: new message got seq #{inspect(seq)}, expected #{length(entries) + 1}"
+
+        entry = %{seq: seq, sender: a, cid: cid, content: content}
+        put_in(model, [:entries, id], entries ++ [entry])
+
+      earlier ->
+        assert seq == earlier.seq,
+               "MSG-02: a repeated client message id made a new message (seq #{inspect(seq)}, first was #{earlier.seq})"
+
+        model
+    end
+  end
+
+  defp read_after(world, model, id, a, after_seq) do
+    {status, body} = api(world, a, :get, read_path(id, after_seq))
+    assert status == 200, "MSG-04: read failed: #{status}"
+
+    got =
+      Enum.map(
+        body["data"],
+        &{&1["message_seq"], &1["sender_id"], &1["content"]}
+      )
+
+    expected =
+      for e <- Map.get(model.entries, id, []), e.seq > after_seq do
+        {e.seq, person(world, e.sender).id, e.content}
+      end
+
+    assert got == expected,
+           "MSG-04: catch-up after #{after_seq} differs from the model"
 
     model
   end

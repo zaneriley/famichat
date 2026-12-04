@@ -6,6 +6,8 @@ defmodule FamichatWeb.OpenApiParityTest do
   """
   use ExUnit.Case, async: true
 
+  alias Mix.Tasks.Famichat.Requirements
+
   @spec_path "../docs/api/openapi.json"
   @register "../docs/requirements.yml"
 
@@ -68,7 +70,7 @@ defmodule FamichatWeb.OpenApiParityTest do
 
   test "every x-requirements id is in the register" do
     known =
-      Mix.Tasks.Famichat.Requirements.load_register!(@register)
+      Requirements.load_register!(@register)
       |> MapSet.new(& &1.id)
 
     for {path, methods} <- spec()["paths"],

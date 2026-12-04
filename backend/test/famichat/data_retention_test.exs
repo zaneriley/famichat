@@ -41,35 +41,45 @@ defmodule Famichat.DataRetentionTest do
 
   @doc false
   def problems(inv, db_columns) do
-    classes = Map.keys(inv["classes"])
     tables = classified(inv)
 
-    unclassified =
-      for {table, column} <- db_columns,
-          not Map.has_key?(tables, table) or
-            column not in elem(tables[table], 2) do
-        "#{table}.#{column} has no retention class (add it to docs/data-retention.yml)"
-      end
+    Enum.uniq(
+      unclassified(tables, db_columns) ++
+        stale_columns(tables, db_columns) ++
+        stale_tables(tables, db_columns) ++
+        bad_classes(tables, Map.keys(inv["classes"]))
+    )
+  end
 
-    stale =
-      for {table, {_class, cols, all}} <- tables,
-          column <- Enum.uniq(Map.keys(cols) ++ all),
-          {table, column} not in db_columns do
-        "docs/data-retention.yml names #{table}.#{column}, which does not exist"
-      end ++
-        for {table, _} <- tables,
-            not Enum.any?(db_columns, &(elem(&1, 0) == table)) do
-          "docs/data-retention.yml names table #{table}, which does not exist"
-        end
+  defp unclassified(tables, db_columns) do
+    for {table, column} <- db_columns,
+        not Map.has_key?(tables, table) or
+          column not in elem(tables[table], 2) do
+      "#{table}.#{column} has no retention class (add it to docs/data-retention.yml)"
+    end
+  end
 
-    bad_class =
-      for {table, {class, cols, _all}} <- tables,
-          c <- [class | Map.values(cols)],
-          c not in classes do
-        "#{table} uses unknown class #{inspect(c)}"
-      end
+  defp stale_columns(tables, db_columns) do
+    for {table, {_class, cols, all}} <- tables,
+        column <- Enum.uniq(Map.keys(cols) ++ all),
+        {table, column} not in db_columns do
+      "docs/data-retention.yml names #{table}.#{column}, which does not exist"
+    end
+  end
 
-    Enum.uniq(unclassified ++ stale ++ bad_class)
+  defp stale_tables(tables, db_columns) do
+    for {table, _} <- tables,
+        not Enum.any?(db_columns, &(elem(&1, 0) == table)) do
+      "docs/data-retention.yml names table #{table}, which does not exist"
+    end
+  end
+
+  defp bad_classes(tables, classes) do
+    for {table, {class, cols, _all}} <- tables,
+        c <- [class | Map.values(cols)],
+        c not in classes do
+      "#{table} uses unknown class #{inspect(c)}"
+    end
   end
 
   defp db_columns do
