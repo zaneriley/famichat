@@ -5,8 +5,6 @@ defmodule FamichatWeb.MessagingDispatch do
   alias Famichat.Chat.{Message, MessageRateLimiter, MessageService}
   alias Famichat.Chat
 
-  @encryption_metadata_fields ~w(version_tag encryption_flag key_id)
-
   @spec send_message(map(), Ecto.UUID.t()) :: {:ok, map()} | {:error, any()}
   def send_message(message_params, device_id) do
     case send_message_once(message_params, device_id) do
@@ -41,12 +39,6 @@ defmodule FamichatWeb.MessagingDispatch do
 
   @spec build_broadcast_payload(Message.t(), Ecto.UUID.t()) :: map()
   def build_broadcast_payload(%Message{} = message, device_id) do
-    encryption_metadata =
-      message
-      |> Map.get(:metadata, %{})
-      |> Map.get("encryption", %{})
-      |> Map.take(@encryption_metadata_fields)
-
     sender_name =
       case message.sender do
         %User{username: username} when is_binary(username) -> username
@@ -63,7 +55,6 @@ defmodule FamichatWeb.MessagingDispatch do
       "inserted_at" => DateTime.to_iso8601(message.inserted_at),
       "client_message_id" => message.client_message_id
     }
-    |> Map.merge(encryption_metadata)
   end
 
   @doc """

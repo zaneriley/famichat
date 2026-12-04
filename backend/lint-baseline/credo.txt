@@ -105,9 +105,7 @@ lib/famichat/chat/family.ex|Readability.Specs|Famichat.Chat.Family.changeset|cha
 lib/famichat/chat/key_packages.ex|Custom.NoCrossContextRepo|Famichat.Chat.KeyPackages.enrol|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/membership.ex|Custom.NoCrossContextRepo|Famichat.Chat.Membership.members|Famichat.Accounts.User|1
 lib/famichat/chat/message_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.MessageService.validate_sender|Famichat.Accounts.User|1
-lib/famichat/chat/message_service.ex|Refactor.ABCSize|Famichat.Chat.MessageService.deserialize_message|deserialize_message|1
 lib/famichat/chat/message_service.ex|Refactor.NegatedIsNil|Famichat.Chat.MessageService.assign_next_cursor|not|1
-lib/famichat/chat/message_service.ex|Warning.UnsafeToAtom|Famichat.Chat.MessageService.deserialize_message|String.to_atom|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_key_package_body|read_key_package_body|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_private_message|read_private_message|1
 lib/famichat/chat/orphan_family_cleanup.ex|Custom.NoCrossContextRepo|Famichat.Chat.OrphanFamilyCleanup.run|Famichat.Accounts.HouseholdMembership|1

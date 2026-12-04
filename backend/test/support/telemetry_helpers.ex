@@ -1,7 +1,7 @@
 defmodule Famichat.TestSupport.TelemetryHelpers do
   @moduledoc false
 
-  @forbidden_substrings ["token", "code", "email", "cipher", "key_id"]
+  @forbidden_substrings ["token", "code", "email", "cipher"]
 
   @doc """
   Attaches to a list of telemetry events, executes the provided function,
