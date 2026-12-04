@@ -80,5 +80,4 @@ lib/famichat_web/live/auth/invite_live.ex|The pattern can never match the type {
 lib/famichat_web/plugs/ensure_trusted.ex|The pattern can never match the type true / {:error, :device_not_found / :expired / :invalid / :missing / :no_token / :trust_expired / :trust_required} .|1
 lib/famichat_web/plugs/put_remote_ip.ex|The pattern can never match the type {:error, :einval}.|1
 lib/mix/tasks/famichat.runbook_seed_matrix.ex|The function call changeset will not succeed.|1
-lib/mix/tasks/famichat.runbook_seed_matrix.ex|The function call create_changeset will not succeed.|1
 lib/mix/tasks/famichat.runbook_seed_matrix.ex|The pattern can never match the type :ok.|1
