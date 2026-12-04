@@ -104,6 +104,50 @@ defmodule Famichat.Chat.Membership do
       where: msg.conversation_id == ^conversation_id
   end
 
+  # --- live delivery (MEM-07) ---------------------------------------------
+  #
+  # A live channel asks `reads?/3` before it pushes a row, and closes when it
+  # gets `{:removed_from, conversation_id}` on `removal_topic/2`. The model
+  # is verification/membership/tla/Removal.tla.
+
+  @doc """
+  True when the person may read the row at `seq` now: they are a member, and
+  they joined at or before it (MEM-06). A channel asks this before each push,
+  so a row from after a removal never reaches the removed person, also when
+  the broadcast arrives before the removal notice.
+  """
+  @spec reads?(Ecto.UUID.t(), Ecto.UUID.t(), integer()) :: boolean()
+  def reads?(conversation_id, user_id, seq) when is_integer(seq) do
+    Repo.exists?(
+      from m in ConversationMember,
+        where:
+          m.conversation_id == ^conversation_id and m.user_id == ^user_id and
+            m.joined_seq <= ^seq
+    )
+  end
+
+  def reads?(_conversation_id, _user_id, _seq), do: false
+
+  @doc "The PubSub topic on which a person's channel hears of their removal."
+  @spec removal_topic(Ecto.UUID.t(), Ecto.UUID.t()) :: String.t()
+  def removal_topic(conversation_id, user_id),
+    do: "membership:removed:#{conversation_id}:#{user_id}"
+
+  defp notify_removed(:ok, conversation_id, user_id) do
+    {:ok, conversation_id} = Ecto.UUID.cast(conversation_id)
+    {:ok, user_id} = Ecto.UUID.cast(user_id)
+
+    Phoenix.PubSub.broadcast(
+      Famichat.PubSub,
+      removal_topic(conversation_id, user_id),
+      {:removed_from, conversation_id}
+    )
+
+    :ok
+  end
+
+  defp notify_removed(result, _conversation_id, _user_id), do: result
+
   # --- changes to a group's members (MEM-01 to MEM-04) -------------------
   #
   # Only an admin of the group adds, removes or changes a role; any member
@@ -141,6 +185,7 @@ defmodule Famichat.Chat.Membership do
            do: delete_member(conversation.id, user_id)
     end)
     |> done()
+    |> notify_removed(conversation_id, user_id)
   end
 
   @doc """
@@ -156,6 +201,7 @@ defmodule Famichat.Chat.Membership do
            do: delete_member(conversation.id, user_id)
     end)
     |> done()
+    |> notify_removed(conversation_id, user_id)
   end
 
   @doc """

@@ -191,7 +191,7 @@ defmodule FamichatWeb.MessageChannel do
         status: :success
       })
 
-      {:ok, assign(socket, :conversation_id, conversation.id)}
+      {:ok, listen_for_removal(socket, conversation.id, user_id)}
     else
       false ->
         emit_join_telemetry(measurements, %{
@@ -239,7 +239,7 @@ defmodule FamichatWeb.MessageChannel do
         status: :success
       })
 
-      {:ok, assign(socket, :conversation_id, id)}
+      {:ok, listen_for_removal(socket, conversation.id, user_id)}
     else
       {:error, reason} ->
         Logger.debug(
@@ -256,6 +256,30 @@ defmodule FamichatWeb.MessageChannel do
 
         {:error, %{reason: reason_to_string(reason)}}
     end
+  end
+
+  # MEM-07: the channel hears of the person's removal and closes, also when
+  # no row comes after it. The model is
+  # verification/membership/tla/Removal.tla.
+  defp listen_for_removal(socket, conversation_id, user_id) do
+    :ok =
+      Phoenix.PubSub.subscribe(
+        Famichat.PubSub,
+        Membership.removal_topic(conversation_id, user_id)
+      )
+
+    assign(socket, :conversation_id, conversation_id)
+  end
+
+  @impl true
+  def handle_info({:removed_from, conversation_id}, socket)
+      when conversation_id == socket.assigns.conversation_id do
+    removed(socket)
+  end
+
+  defp removed(socket) do
+    push(socket, "removed", %{conversation_id: socket.assigns.conversation_id})
+    {:stop, :normal, socket}
   end
 
   # Helper function to emit join telemetry
@@ -451,8 +475,7 @@ defmodule FamichatWeb.MessageChannel do
   def handle_out("new_msg", payload, socket) do
     case ensure_socket_device_active(socket) do
       :ok ->
-        push(socket, "new_msg", payload)
-        {:noreply, socket}
+        push_if_member(socket, payload)
 
       {:error, reason} ->
         push(socket, "security_state", %{
@@ -461,6 +484,20 @@ defmodule FamichatWeb.MessageChannel do
         })
 
         {:stop, :normal, socket}
+    end
+  end
+
+  # MEM-07: ask the database before each push. A broadcast can arrive before
+  # the removal notice, and a person added again must not get a row from
+  # the time they were out (the join check).
+  defp push_if_member(socket, payload) do
+    %{conversation_id: conversation_id, user_id: user_id} = socket.assigns
+
+    if Membership.reads?(conversation_id, user_id, payload["message_seq"]) do
+      push(socket, "new_msg", payload)
+      {:noreply, socket}
+    else
+      removed(socket)
     end
   end
 

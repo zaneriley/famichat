@@ -48,6 +48,10 @@ jobs:
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
 
+      # MEM-07: a removed person's live channel gets no later row and closes.
+      - name: Removal design model (TLA+)
+        run: verification/membership/tla/check.sh
+
   browser-history:
     name: Browser history check (real app, faults)
     runs-on: ubuntu-latest
