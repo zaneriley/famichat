@@ -316,14 +316,14 @@ defmodule FamichatWeb.Telemetry do
         description: "Tokens issued grouped by kind/class/audience"
       ),
       counter("famichat.auth.token.subject_id_present.total",
-        event_name: [:auth_tokens, :issue, :subject_id_present],
+        event_name: [:famichat, :auth, :tokens, :subject_id_present],
         measurement: :count,
         tags: [:kind],
         tag_values: &%{kind: (Map.get(&1, :kind) || :unknown) |> to_string()},
         description: "Issued tokens with subject_id populated"
       ),
       counter("famichat.auth.token.subject_id_missing.total",
-        event_name: [:auth_tokens, :issue, :missing_subject_id],
+        event_name: [:famichat, :auth, :tokens, :missing_subject_id],
         measurement: :count,
         tags: [:kind],
         tag_values: &%{kind: (Map.get(&1, :kind) || :unknown) |> to_string()},
@@ -443,24 +443,6 @@ defmodule FamichatWeb.Telemetry do
       summary("famichat.plug.set_locale.call.duration",
         unit: {:native, :millisecond},
         description: "SetLocale plug processing time"
-      ),
-      summary("famichat.plug.session_refresh.call.duration_ms",
-        event_name: [:famichat, :plug, :session_refresh, :call],
-        measurement: :duration_ms,
-        unit: :millisecond,
-        description: "SessionRefresh plug latency"
-      ),
-      counter("famichat.plug.session_refresh.call.total",
-        event_name: [:famichat, :plug, :session_refresh, :call],
-        measurement: :count,
-        tags: [:result, :cache_status],
-        tag_values:
-          &%{
-            result: (Map.get(&1, :result) || :unknown) |> to_string(),
-            cache_status:
-              (Map.get(&1, :cache_status) || :unknown) |> to_string()
-          },
-        description: "SessionRefresh results by cache status"
       ),
       summary("famichat.plug.set_locale.extract_locale.duration",
         unit: {:native, :millisecond},
