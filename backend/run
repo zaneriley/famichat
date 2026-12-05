@@ -1364,445 +1364,6 @@ function _qa_run_http_matrix_scenario {
     >> "${matrix_csv}"
 }
 
-function _qa_run_revoked_device_scenario {
-  local scenario_id="$1"
-  local owner_actor_label="$2"
-  local owner_actor_token="$3"
-  local revoked_actor_label="$4"
-  local revoked_actor_token="$5"
-  local revoked_device_id="$6"
-  local sender_actor_label="$7"
-  local sender_actor_token="$8"
-  local conversation_type="$9"
-  local conversation_id="${10}"
-  local ws_topic="${11}"
-  local message_body="${12}"
-  local history_token="${13}"
-  local history_conversation_id="${14}"
-  local base_url="${15}"
-  local ws_base_url="${16}"
-  local output_root="${17}"
-  local matrix_csv="${18}"
-
-  local scenario_dir="${output_root}/${scenario_id}"
-  local request_file="${scenario_dir}/request.json"
-  local response_file="${scenario_dir}/response.json"
-  local revoke_request_file="${scenario_dir}/revoke_request.json"
-  local revoke_response_file="${scenario_dir}/revoke_response.json"
-  local before_history_file="${scenario_dir}/history_before.json"
-  local after_history_file="${scenario_dir}/history_after.json"
-  local revoked_ws_log_file="${scenario_dir}/ws_revoked.log"
-  local revoked_ready_file="${scenario_dir}/ws_revoked.ready"
-  local healthy_ws_log_file="${scenario_dir}/ws_healthy.log"
-  local healthy_ready_file="${scenario_dir}/ws_healthy.ready"
-  local revoked_ws_pid=""
-  local healthy_ws_pid=""
-  local ws_wait_seconds="${QA_WS_WAIT_SECONDS_R1:-${QA_WS_WAIT_SECONDS:-12}}"
-  local ws_ready_timeout_seconds="${QA_WS_READY_TIMEOUT_SECONDS_R1:-${QA_WS_READY_TIMEOUT_SECONDS:-12}}"
-  local ws_ready_attempts="${QA_WS_READY_ATTEMPTS_R1:-${QA_WS_READY_ATTEMPTS:-5}}"
-  local ws_ready_retry_sleep_seconds="${QA_WS_READY_RETRY_SLEEP_SECONDS:-1}"
-  local ws_post_ready_delay_seconds="${QA_WS_POST_READY_DELAY_SECONDS_R1:-${QA_WS_POST_READY_DELAY_SECONDS:-1.5}}"
-  local listeners_ready="false"
-  local listener_attempt=1
-
-  mkdir -p "${scenario_dir}"
-
-  jq -n \
-    --arg conversation_type "${conversation_type}" \
-    --arg conversation_id "${conversation_id}" \
-    --arg body "${message_body}" \
-    --arg sender "${sender_actor_label}" \
-    '{
-      conversation_type: $conversation_type,
-      conversation_id: $conversation_id,
-      body: $body,
-      sender: $sender
-    }' > "${request_file}"
-
-  jq -n \
-    --arg actor "${owner_actor_label}" \
-    --arg revoked_actor "${revoked_actor_label}" \
-    --arg revoked_device_id "${revoked_device_id}" \
-    '{
-      actor: $actor,
-      revoked_actor: $revoked_actor,
-      revoked_device_id: $revoked_device_id
-    }' > "${revoke_request_file}"
-
-  local before_count
-  before_count="$(_qa_message_count \
-    "${base_url}" \
-    "${history_token}" \
-    "${history_conversation_id}" \
-    "${before_history_file}")"
-
-  rm -f "${revoked_ready_file}" "${healthy_ready_file}"
-
-  while ((listener_attempt <= ws_ready_attempts)); do
-    _qa_spawn_ws_listener \
-      "${ws_base_url}&token=${revoked_actor_token}" \
-      "${ws_topic}" \
-      "${revoked_ws_log_file}" \
-      "${ws_wait_seconds}" \
-      "${revoked_ready_file}"
-    revoked_ws_pid="${_qa_ws_listener_pid}"
-
-    _qa_spawn_ws_listener \
-      "${ws_base_url}&token=${sender_actor_token}" \
-      "${ws_topic}" \
-      "${healthy_ws_log_file}" \
-      "${ws_wait_seconds}" \
-      "${healthy_ready_file}"
-    healthy_ws_pid="${_qa_ws_listener_pid}"
-
-    if _qa_wait_for_files \
-      "${ws_ready_timeout_seconds}" \
-      "${revoked_ready_file}" \
-      "${healthy_ready_file}"; then
-      if [[ -n "${revoked_ws_pid}" ]] && ! kill -0 "${revoked_ws_pid}" 2>/dev/null; then
-        if [[ -n "${healthy_ws_pid}" ]]; then
-          kill "${healthy_ws_pid}" 2>/dev/null || true
-          wait "${healthy_ws_pid}" || true
-        fi
-
-        rm -f "${revoked_ready_file}" "${healthy_ready_file}"
-        revoked_ws_pid=""
-        healthy_ws_pid=""
-        listener_attempt=$((listener_attempt + 1))
-
-        if ((listener_attempt <= ws_ready_attempts)); then
-          sleep "${ws_ready_retry_sleep_seconds}"
-          continue
-        fi
-
-        break
-      fi
-
-      if [[ -n "${healthy_ws_pid}" ]] && ! kill -0 "${healthy_ws_pid}" 2>/dev/null; then
-        if [[ -n "${revoked_ws_pid}" ]]; then
-          kill "${revoked_ws_pid}" 2>/dev/null || true
-          wait "${revoked_ws_pid}" || true
-        fi
-
-        rm -f "${revoked_ready_file}" "${healthy_ready_file}"
-        revoked_ws_pid=""
-        healthy_ws_pid=""
-        listener_attempt=$((listener_attempt + 1))
-
-        if ((listener_attempt <= ws_ready_attempts)); then
-          sleep "${ws_ready_retry_sleep_seconds}"
-          continue
-        fi
-
-        break
-      fi
-
-      listeners_ready="true"
-      break
-    fi
-
-    if [[ -n "${revoked_ws_pid}" ]]; then
-      kill "${revoked_ws_pid}" 2>/dev/null || true
-      wait "${revoked_ws_pid}" || true
-      revoked_ws_pid=""
-    fi
-
-    if [[ -n "${healthy_ws_pid}" ]]; then
-      kill "${healthy_ws_pid}" 2>/dev/null || true
-      wait "${healthy_ws_pid}" || true
-      healthy_ws_pid=""
-    fi
-
-    rm -f "${revoked_ready_file}" "${healthy_ready_file}"
-    listener_attempt=$((listener_attempt + 1))
-
-    if ((listener_attempt <= ws_ready_attempts)); then
-      sleep "${ws_ready_retry_sleep_seconds}"
-    fi
-  done
-
-  if [[ "${listeners_ready}" != "true" ]]; then
-    local status="BLOCKED"
-    local severity="S2"
-    local notes="ws_listener_not_ready_after_${ws_ready_attempts}_attempts"
-    local ws_parity="blocked"
-
-    jq -n \
-      --arg scenario_id "${scenario_id}" \
-      --arg status "${status}" \
-      --arg severity "${severity}" \
-      --arg actor "${sender_actor_label}" \
-      --arg conversation_type "${conversation_type}" \
-      --arg conversation_id "${conversation_id}" \
-      --arg ws_parity "${ws_parity}" \
-      --arg notes "${notes}" \
-      --arg owner_actor "${owner_actor_label}" \
-      --arg revoked_actor "${revoked_actor_label}" \
-      --argjson send_status "-1" \
-      --argjson revoke_status "-1" \
-      --argjson before_count "${before_count}" \
-      --argjson after_count "${before_count}" \
-      --argjson healthy_has_new_msg "false" \
-      --argjson revoked_has_new_msg "false" \
-      --argjson revoked_has_security_state "false" \
-      '{
-        scenario_id: $scenario_id,
-        status: $status,
-        severity: $severity,
-        actor: $actor,
-        owner_actor: $owner_actor,
-        revoked_actor: $revoked_actor,
-        conversation_type: $conversation_type,
-        conversation_id: $conversation_id,
-        expected_statuses: ["revoke:204", "send:201"],
-        send_status: $send_status,
-        revoke_status: $revoke_status,
-        before_count: $before_count,
-        after_count: $after_count,
-        ws_parity: $ws_parity,
-        healthy_has_new_msg: $healthy_has_new_msg,
-        revoked_has_new_msg: $revoked_has_new_msg,
-        revoked_has_security_state: $revoked_has_security_state,
-        notes: $notes
-      }' > "${scenario_dir}/assert.json"
-
-    printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
-      "${scenario_id}" \
-      "${status}" \
-      "blocked" \
-      "${before_count}" \
-      "${before_count}" \
-      "${ws_parity}" \
-      "${severity}" \
-      "${notes}" \
-      >> "${matrix_csv}"
-
-    return
-  fi
-
-  sleep "${ws_post_ready_delay_seconds}"
-
-  local revoke_status
-  revoke_status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${revoke_response_file}" \
-      -w "%{http_code}" \
-      -X DELETE \
-      "${base_url}/api/v1/auth/devices/${revoked_device_id}" \
-      -H "Authorization: Bearer ${owner_actor_token}" \
-      -H "Content-Type: application/json" || true
-  )"
-  if [[ -z "${revoke_status}" || "${revoke_status}" == "000" ]]; then
-    revoke_status="-1"
-  fi
-
-  local send_status
-  send_status="$(
-    curl -sS \
-      --connect-timeout "${QA_CURL_CONNECT_TIMEOUT_SECONDS:-3}" \
-      --max-time "${QA_CURL_MAX_TIME_SECONDS:-12}" \
-      -o "${response_file}" \
-      -w "%{http_code}" \
-      -X POST \
-      "${base_url}/api/v1/conversations/${conversation_id}/messages" \
-      -H "Authorization: Bearer ${sender_actor_token}" \
-      -H "Content-Type: application/json" \
-      --data-binary "@${request_file}" || true
-  )"
-  if [[ -z "${send_status}" || "${send_status}" == "000" ]]; then
-    send_status="-1"
-  fi
-
-  local ws_match_token
-  ws_match_token="$(_qa_message_match_token "${response_file}")"
-
-  if [[ -n "${revoked_ws_pid}" ]]; then
-    wait "${revoked_ws_pid}" || true
-  fi
-
-  if [[ -n "${healthy_ws_pid}" ]]; then
-    wait "${healthy_ws_pid}" || true
-  fi
-
-  local after_count
-  after_count="$(_qa_message_count \
-    "${base_url}" \
-    "${history_token}" \
-    "${history_conversation_id}" \
-    "${after_history_file}")"
-
-  local status="PASS"
-  local severity="none"
-  local notes="ok"
-  local ws_parity="pass"
-
-  if [[ "${revoke_status}" != "204" ]]; then
-    status="FAIL"
-    severity="S1"
-    notes="unexpected_revoke_status"
-  fi
-
-  if [[ "${send_status}" != "201" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="unexpected_send_status"
-    else
-      notes="${notes};unexpected_send_status"
-    fi
-  fi
-
-  if [[ "${before_count}" == "-1" || "${after_count}" == "-1" ]]; then
-    status="FAIL"
-    if [[ "${severity}" == "none" ]]; then
-      severity="S2"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="history_count_unavailable"
-    else
-      notes="${notes};history_count_unavailable"
-    fi
-  else
-    local delta
-    delta=$((after_count - before_count))
-    if [[ "${delta}" -ne 1 ]]; then
-      status="FAIL"
-      if [[ "${severity}" == "none" || "${severity}" == "S2" ]]; then
-        severity="S1"
-      fi
-      if [[ "${notes}" == "ok" ]]; then
-        notes="persistence_delta_mismatch"
-      else
-        notes="${notes};persistence_delta_mismatch"
-      fi
-    fi
-  fi
-
-  local healthy_has_new_msg="false"
-  if [[ -n "${ws_match_token}" ]] &&
-    grep -Fq '"new_msg"' "${healthy_ws_log_file}" &&
-    grep -Fq "${ws_match_token}" "${healthy_ws_log_file}"; then
-    healthy_has_new_msg="true"
-  fi
-
-  local revoked_has_new_msg="false"
-  if [[ -n "${ws_match_token}" ]] &&
-    grep -Fq '"new_msg"' "${revoked_ws_log_file}" &&
-    grep -Fq "${ws_match_token}" "${revoked_ws_log_file}"; then
-    revoked_has_new_msg="true"
-  fi
-
-  local revoked_has_security_state="false"
-  if grep -Fq '"security_state"' "${revoked_ws_log_file}" &&
-    grep -Fq 'device_revoked' "${revoked_ws_log_file}"; then
-    revoked_has_security_state="true"
-  fi
-
-  if [[ "${healthy_has_new_msg}" != "true" ]]; then
-    status="FAIL"
-    ws_parity="fail"
-    if [[ "${severity}" == "none" || "${severity}" == "S2" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="healthy_ws_missing_new_msg"
-    else
-      notes="${notes};healthy_ws_missing_new_msg"
-    fi
-  fi
-
-  if [[ "${revoked_has_new_msg}" == "true" ]]; then
-    status="FAIL"
-    ws_parity="fail"
-    severity="S0"
-    if [[ "${notes}" == "ok" ]]; then
-      notes="revoked_received_new_msg"
-    else
-      notes="${notes};revoked_received_new_msg"
-    fi
-  fi
-
-  if [[ "${revoked_has_security_state}" != "true" ]]; then
-    status="FAIL"
-    ws_parity="fail"
-    if [[ "${severity}" == "none" || "${severity}" == "S2" ]]; then
-      severity="S1"
-    fi
-    if [[ "${notes}" == "ok" ]]; then
-      notes="revoked_missing_security_state"
-    else
-      notes="${notes};revoked_missing_security_state"
-    fi
-  fi
-
-  if [[ "${status}" == "FAIL" && "${severity}" == "none" ]]; then
-    severity="S1"
-  fi
-
-  local send_status_json=0
-  local revoke_status_json=0
-  if [[ "${send_status}" =~ ^[0-9]+$ ]]; then
-    send_status_json="${send_status}"
-  fi
-  if [[ "${revoke_status}" =~ ^[0-9]+$ ]]; then
-    revoke_status_json="${revoke_status}"
-  fi
-
-  jq -n \
-    --arg scenario_id "${scenario_id}" \
-    --arg status "${status}" \
-    --arg severity "${severity}" \
-    --arg actor "${sender_actor_label}" \
-    --arg conversation_type "${conversation_type}" \
-    --arg conversation_id "${conversation_id}" \
-    --arg ws_parity "${ws_parity}" \
-    --arg notes "${notes}" \
-    --arg owner_actor "${owner_actor_label}" \
-    --arg revoked_actor "${revoked_actor_label}" \
-    --argjson send_status "${send_status_json}" \
-    --argjson revoke_status "${revoke_status_json}" \
-    --argjson before_count "${before_count}" \
-    --argjson after_count "${after_count}" \
-    --argjson healthy_has_new_msg "$([[ "${healthy_has_new_msg}" == "true" ]] && echo "true" || echo "false")" \
-    --argjson revoked_has_new_msg "$([[ "${revoked_has_new_msg}" == "true" ]] && echo "true" || echo "false")" \
-    --argjson revoked_has_security_state "$([[ "${revoked_has_security_state}" == "true" ]] && echo "true" || echo "false")" \
-    '{
-      scenario_id: $scenario_id,
-      status: $status,
-      severity: $severity,
-      actor: $actor,
-      owner_actor: $owner_actor,
-      revoked_actor: $revoked_actor,
-      conversation_type: $conversation_type,
-      conversation_id: $conversation_id,
-      expected_statuses: ["revoke:204", "send:201"],
-      send_status: $send_status,
-      revoke_status: $revoke_status,
-      before_count: $before_count,
-      after_count: $after_count,
-      ws_parity: $ws_parity,
-      healthy_has_new_msg: $healthy_has_new_msg,
-      revoked_has_new_msg: $revoked_has_new_msg,
-      revoked_has_security_state: $revoked_has_security_state,
-      notes: $notes
-    }' > "${scenario_dir}/assert.json"
-
-  printf '%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
-    "${scenario_id}" \
-    "${status}" \
-    "${send_status}" \
-    "${before_count}" \
-    "${after_count}" \
-    "${ws_parity}" \
-    "${severity}" \
-    "${notes};revoke_status=${revoke_status}" \
-    >> "${matrix_csv}"
-}
-
 function _qa_array_to_json {
   if [[ "$#" -eq 0 ]]; then
     echo "[]"
@@ -2065,8 +1626,6 @@ function _qa_messaging_run {
 
   local a_tab1_token
   local a_tab2_token
-  local a_dev2_token
-  local a_dev2_device_id
   local b_token
   local c_token
   local outsider_token
@@ -2083,8 +1642,6 @@ function _qa_messaging_run {
 
   a_tab1_token="$(jq -r '.actors.a_tab1.access_token' "${seed_file}")"
   a_tab2_token="$(jq -r '.actors.a_tab2.access_token' "${seed_file}")"
-  a_dev2_token="$(jq -r '.actors.a_dev2.access_token' "${seed_file}")"
-  a_dev2_device_id="$(jq -r '.actors.a_dev2.device_id' "${seed_file}")"
   b_token="$(jq -r '.actors.b.access_token' "${seed_file}")"
   c_token="$(jq -r '.actors.c.access_token' "${seed_file}")"
   outsider_token="$(jq -r '.actors.outsider.access_token' "${seed_file}")"
@@ -2102,8 +1659,6 @@ function _qa_messaging_run {
   local -a required_fields=(
     "${a_tab1_token}"
     "${a_tab2_token}"
-    "${a_dev2_token}"
-    "${a_dev2_device_id}"
     "${b_token}"
     "${c_token}"
     "${outsider_token}"
@@ -2248,15 +1803,17 @@ function _qa_messaging_run {
     "self" \
     "${self_sender_id}" \
     "${body_prefix}-s1-self" \
-    "201" \
+    "422" \
     "${a_tab1_token}" \
     "${self_sender_id}" \
-    "${a_tab2_token}" \
-    "${self_sender_topic}" \
+    "" \
+    "" \
     "${base_url}" \
     "${ws_base_url}" \
     "${output_root}" \
-    "${matrix_csv}"
+    "${matrix_csv}" \
+    "${a_tab2_token}" \
+    "${self_sender_topic}"
 
   _qa_run_http_matrix_scenario \
     "S2" \
@@ -2265,7 +1822,7 @@ function _qa_messaging_run {
     "self" \
     "${self_receiver_id}" \
     "${body_prefix}-s2-spoof" \
-    "403,404" \
+    "403,404,422" \
     "${b_token}" \
     "${self_receiver_id}" \
     "" \
@@ -2284,15 +1841,17 @@ function _qa_messaging_run {
     "direct" \
     "${direct_id}" \
     "${body_prefix}-d1-direct" \
-    "201" \
+    "422" \
     "${a_tab1_token}" \
     "${direct_id}" \
-    "${b_token}" \
-    "${direct_topic}" \
+    "" \
+    "" \
     "${base_url}" \
     "${ws_base_url}" \
     "${output_root}" \
-    "${matrix_csv}"
+    "${matrix_csv}" \
+    "${b_token}" \
+    "${direct_topic}"
 
   _qa_run_http_matrix_scenario \
     "D2" \
@@ -2301,7 +1860,7 @@ function _qa_messaging_run {
     "direct" \
     "${direct_id}" \
     "${body_prefix}-d2-outsider" \
-    "404" \
+    "403,404,422" \
     "${a_tab1_token}" \
     "${direct_id}" \
     "" \
@@ -2320,15 +1879,17 @@ function _qa_messaging_run {
     "group" \
     "${group_id}" \
     "${body_prefix}-g1-group" \
-    "201" \
+    "422" \
     "${a_tab1_token}" \
     "${group_id}" \
-    "${c_token}" \
-    "${group_topic}" \
+    "" \
+    "" \
     "${base_url}" \
     "${ws_base_url}" \
     "${output_root}" \
-    "${matrix_csv}"
+    "${matrix_csv}" \
+    "${c_token}" \
+    "${group_topic}"
 
   _qa_run_http_matrix_scenario \
     "G2" \
@@ -2337,7 +1898,7 @@ function _qa_messaging_run {
     "group" \
     "${group_id}" \
     "${body_prefix}-g2-outsider" \
-    "404" \
+    "403,404,422" \
     "${a_tab1_token}" \
     "${group_id}" \
     "" \
@@ -2356,24 +1917,7 @@ function _qa_messaging_run {
     "family" \
     "${family_id}" \
     "${body_prefix}-f1-family" \
-    "201" \
-    "${a_tab1_token}" \
-    "${family_id}" \
-    "${b_token}" \
-    "${family_topic}" \
-    "${base_url}" \
-    "${ws_base_url}" \
-    "${output_root}" \
-    "${matrix_csv}"
-
-  _qa_run_http_matrix_scenario \
-    "F2" \
-    "O" \
-    "${outsider_token}" \
-    "family" \
-    "${family_id}" \
-    "${body_prefix}-f2-outsider" \
-    "404" \
+    "422" \
     "${a_tab1_token}" \
     "${family_id}" \
     "" \
@@ -2385,25 +1929,25 @@ function _qa_messaging_run {
     "${b_token}" \
     "${family_topic}"
 
-  _qa_run_revoked_device_scenario \
-    "R1" \
-    "A-tab1" \
+  _qa_run_http_matrix_scenario \
+    "F2" \
+    "O" \
+    "${outsider_token}" \
+    "family" \
+    "${family_id}" \
+    "${body_prefix}-f2-outsider" \
+    "403,404,422" \
     "${a_tab1_token}" \
-    "A-dev2" \
-    "${a_dev2_token}" \
-    "${a_dev2_device_id}" \
-    "B" \
-    "${b_token}" \
-    "direct" \
-    "${direct_id}" \
-    "${direct_topic}" \
-    "${body_prefix}-r1-revoked" \
-    "${a_tab1_token}" \
-    "${direct_id}" \
+    "${family_id}" \
+    "" \
+    "" \
     "${base_url}" \
     "${ws_base_url}" \
     "${output_root}" \
-    "${matrix_csv}"
+    "${matrix_csv}" \
+    "${b_token}" \
+    "${family_topic}"
+
 
   local -a scenario_files=(
     "${output_root}/S1/assert.json"
@@ -2414,7 +1958,6 @@ function _qa_messaging_run {
     "${output_root}/G2/assert.json"
     "${output_root}/F1/assert.json"
     "${output_root}/F2/assert.json"
-    "${output_root}/R1/assert.json"
   )
 
   local scenario_results
@@ -2604,7 +2147,7 @@ function _qa_messaging_run {
 }
 
 function qa:messaging:fast {
-  # Live probe matrix for S1..F2 + R1 (revocation).
+  # Live probe matrix S1..F2: the server refuses message text.
   _qa_messaging_run fast "${@}"
 }
 

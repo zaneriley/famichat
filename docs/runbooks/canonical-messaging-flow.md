@@ -105,7 +105,7 @@ Or use the first-class runbook command (writes timing to artifacts):
 cd backend && ./run qa:messaging:fast
 ```
 
-`qa:messaging:fast` now includes revoked-device and recovery/rejoin gates (`S1..F2 + R1 + R2`) in addition to canonical flow timing artifacts.
+`qa:messaging:fast` runs the live text-refusal probes (`S1..F2`) in addition to canonical flow timing artifacts. The revoked-device case is the ExUnit contract below.
 
 Artifacts:
 - `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_result.txt`
