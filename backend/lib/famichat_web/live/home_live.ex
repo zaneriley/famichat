@@ -403,6 +403,36 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
+  # A message was unsent (MSG-09). The list shows its tombstone in its place.
+  # Only a message that is in the list changes: the list reads only rows
+  # after the last seq it has seen, so it would not read the change again.
+  @impl true
+  def handle_event(
+        "entry_erased",
+        %{"message_id" => id, "inserted_at" => at},
+        socket
+      )
+      when is_binary(id) and is_binary(at) do
+    case DateTime.from_iso8601(at) do
+      {:ok, timestamp, _offset} ->
+        item =
+          %{kind: :tombstone, id: id, inserted_at: timestamp}
+          |> record_item(nil)
+          |> Map.merge(%{
+            local_time: local_time(timestamp, socket.assigns.time_zone),
+            new_day: false,
+            group_start: true
+          })
+
+        {:noreply, stream_insert(socket, :messages, item, update_only: true)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("entry_erased", _payload, socket), do: {:noreply, socket}
+
   @impl true
   def handle_event("message_error", %{"reason" => reason}, socket) do
     Logger.error("Message error: #{inspect(reason)}")
@@ -415,8 +445,7 @@ defmodule FamichatWeb.HomeLive do
        error_message: message_error_text(reason_text),
        security_reason: reason_text,
        security_action: security_action_for_reason(reason_text)
-     )
-     |> put_system_notice("Send blocked: #{reason_text}.")}
+     )}
   end
 
   @impl true
@@ -1004,6 +1033,12 @@ defmodule FamichatWeb.HomeLive do
 
   defp message_error_text("revoked"),
     do: gettext("This device has been removed. Please sign in again.")
+
+  defp message_error_text("conversation_closed"),
+    do: gettext("This group is closed. New messages cannot be sent.")
+
+  defp message_error_text("message_too_large"),
+    do: gettext("This message is too long to send.")
 
   defp message_error_text(_reason),
     do: gettext("Something went wrong. Try refreshing.")

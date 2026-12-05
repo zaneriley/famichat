@@ -76,7 +76,6 @@ backend/lib/famichat_web/controllers/api/chat_read_controller.ex|read cursor|1
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|ChatWriteController|1
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|MessagingDispatch|1
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|MessagingDispatch|2
-backend/lib/famichat_web/controllers/api/chat_write_controller.ex|MessagingDispatch|3
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|1
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|10
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|11

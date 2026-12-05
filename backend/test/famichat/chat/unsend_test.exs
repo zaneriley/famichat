@@ -70,7 +70,9 @@ defmodule Famichat.Chat.UnsendTest do
     message = send_plain(group, ben)
     later = send_plain(group, ann)
 
-    assert {:ok, seq} = MessageService.unsend(ben.id, group.id, message.id)
+    assert {:ok, %Message{kind: :tombstone, message_seq: seq}} =
+             MessageService.unsend(ben.id, group.id, message.id)
+
     assert seq == message.message_seq
 
     erased = entry(message)
@@ -88,10 +90,16 @@ defmodule Famichat.Chat.UnsendTest do
   @tag req: "MSG-09"
   test "a repeat is a no-op for any member", %{ann: ann, ben: ben, group: group} do
     message = send_plain(group, ben)
-    {:ok, seq} = MessageService.unsend(ben.id, group.id, message.id)
 
-    assert {:ok, ^seq} = MessageService.unsend(ben.id, group.id, message.id)
-    assert {:ok, ^seq} = MessageService.unsend(ann.id, group.id, message.id)
+    {:ok, %{message_seq: seq}} =
+      MessageService.unsend(ben.id, group.id, message.id)
+
+    assert {:ok, %{message_seq: ^seq}} =
+             MessageService.unsend(ben.id, group.id, message.id)
+
+    assert {:ok, %{message_seq: ^seq}} =
+             MessageService.unsend(ann.id, group.id, message.id)
+
     assert entry(message).kind == :tombstone
   end
 

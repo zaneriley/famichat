@@ -10,6 +10,7 @@ defmodule FamichatWeb.API.ChatWriteController do
   }
 
   alias Famichat.Chat
+  alias FamichatWeb.API.MessageController
   alias FamichatWeb.MessagingDispatch
 
   @doc """
@@ -51,7 +52,7 @@ defmodule FamichatWeb.API.ChatWriteController do
         conversation = Chat.get_conversation(row.conversation_id)
 
       topic = topic_for(conversation, user_id)
-      payload = MessagingDispatch.log_entry_payload(row)
+      payload = MessageController.log_entry_payload(row)
 
       if outcome == :appended do
         FamichatWeb.Endpoint.broadcast!(topic, "new_msg", payload)

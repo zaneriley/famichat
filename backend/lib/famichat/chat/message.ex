@@ -17,7 +17,8 @@ defmodule Famichat.Chat.Message do
       `:renamed` or `:closed` with no subject. `sender_id` is the person who
       made it. Only the database writes these rows (migrations
       20261208100000 and 20261209200000).
-    * `:tombstone` - an erased entry (ADR 014): its id, seq and time only.
+    * `:tombstone` - an erased entry (ADR 014): its id, seq, time and
+      client message id only.
       The database makes it from any other kind and never changes it again
       (migration 20261212100000).
 

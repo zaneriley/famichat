@@ -413,6 +413,45 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
         |> get(base <> "/welcomes")
 
       assert revoked.status in [401, 403]
+
+      # Alice unsends her last message (MSG-09). The tombstone keeps its
+      # client message id, so her device can end the outgoing message with
+      # that id (rule E3 of the client core).
+      last = "51113092-6562-559a-b980-04a7ef04b6ed"
+      %{"id" => last_id} = List.last(log)
+
+      assert %{"data" => %{"kind" => "tombstone", "client_message_id" => ^last}} =
+               alice.conn
+               |> delete(messages <> "/" <> last_id)
+               |> json_response(200)
+
+      assert %{"kind" => "tombstone", "client_message_id" => ^last} =
+               alice.conn
+               |> get(messages)
+               |> json_response(200)
+               |> Map.fetch!("data")
+               |> List.last()
+
+      # A retry of the erased message is a repeat: 200 and the tombstone.
+      assert %{
+               "data" => %{
+                 "payload" => %{
+                   "kind" => "tombstone",
+                   "message_seq" => 6,
+                   "client_message_id" => ^last
+                 }
+               }
+             } =
+               alice.conn
+               |> post(messages, %{
+                 "kind" => "application",
+                 "ciphertext" =>
+                   Base.encode64(
+                     message_bytes(conversation.id, alice.device_id)
+                   ),
+                 "client_message_id" => last
+               })
+               |> json_response(200)
     end
   end
 
