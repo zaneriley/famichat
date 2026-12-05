@@ -39,21 +39,24 @@ impl Device {
     }
 
     fn key_package(&self) -> KeyPackage {
+        self.key_package_of(CIPHERSUITE)
+    }
+
+    fn key_package_of(&self, suite: Ciphersuite) -> KeyPackage {
         KeyPackage::builder()
-            .build(
-                CIPHERSUITE,
-                &self.provider,
-                &self.signer,
-                self.credential.clone(),
-            )
+            .build(suite, &self.provider, &self.signer, self.credential.clone())
             .unwrap()
             .key_package()
             .clone()
     }
 
     fn group(&self, group_id: &[u8]) -> MlsGroup {
+        self.group_of(group_id, CIPHERSUITE)
+    }
+
+    fn group_of(&self, group_id: &[u8], suite: Ciphersuite) -> MlsGroup {
         let config = MlsGroupCreateConfig::builder()
-            .ciphersuite(CIPHERSUITE)
+            .ciphersuite(suite)
             .wire_format_policy(PURE_PLAINTEXT_WIRE_FORMAT_POLICY)
             .use_ratchet_tree_extension(true)
             .build();
@@ -160,6 +163,45 @@ fn a_key_package_with_a_changed_byte_is_refused() {
         }
     }
     assert_eq!(accepted, 0);
+}
+
+/// The classical suite of version 1 (0x0001, X25519 only). A real KeyPackage
+/// and a real GroupInfo of it, with valid signatures, are refused (SEC-05).
+const CLASSICAL: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+
+// req: SEC-05
+#[test]
+fn the_suite_is_the_hybrid_post_quantum_suite() {
+    assert_eq!(
+        CIPHERSUITE,
+        Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519
+    );
+    assert_eq!(
+        CIPHERSUITE.hpke_kem_algorithm(),
+        HpkeKemType::XWingKemDraft6
+    );
+}
+
+// req: SEC-05
+#[test]
+fn a_key_package_of_the_classical_suite_is_refused() {
+    let alice = Device::new("alice");
+    let classical = key_package_bytes(&alice.key_package_of(CLASSICAL));
+    assert!(matches!(
+        check::check_key_package(&classical),
+        Err(Error::WrongCiphersuite)
+    ));
+}
+
+// req: SEC-05
+#[test]
+fn a_group_info_of_the_classical_suite_is_refused() {
+    let alice = Device::new("alice");
+    let group = alice.group_of(&GROUP_ID, CLASSICAL);
+    assert!(matches!(
+        check::start_group(&alice.group_info(&group)),
+        Err(Error::WrongCiphersuite)
+    ));
 }
 
 #[test]

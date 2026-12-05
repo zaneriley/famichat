@@ -49,8 +49,17 @@ use crate::decide::{
     Membership, Report, Roster, RowKind, State,
 };
 
-/// The one ciphersuite of Famichat.
-pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The one cipher suite of Famichat: hybrid post-quantum key exchange
+/// (ML-KEM-768 + X25519, X-Wing), AES-128-GCM, SHA-256, Ed25519 signatures.
+/// Z chose it on 2026-12-03 (ADR 013 note). OpenMLS 0.10.0-rc.1 gives it the
+/// draft codepoint 0x004F; the IANA value will differ, so the published RFC
+/// means one move of every group to a new one.
+///
+/// The server checks the same suite (`famichat_mls_validator::check`), and
+/// the Elixir code reads it from there. A test proves that the two agree:
+/// the golden KeyPackage of `examples/golden_messages.rs` passes the server
+/// check (`key_packages_test.exs`).
+pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519;
 
 /// How long a KeyPackage or a leaf is valid after the device makes it:
 /// 84 days, the OpenMLS default.

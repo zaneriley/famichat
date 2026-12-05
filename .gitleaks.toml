@@ -9,3 +9,16 @@ useDefault = true
 description = "Public MLS signature keys"
 regexTarget = "line"
 regexes = ['''"signature_key": "[A-Za-z0-9+/]{43}="''']
+
+# Cargo.lock lists crate names. A crate named "libcrux-secrets" (used by
+# the post-quantum KEM) looks like a key to the generic rule. Only a
+# "secret" in Cargo.lock that has the shape of a crate name is allowed,
+# and only for that rule.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Crate names in Cargo.lock"
+condition = "AND"
+paths = ['''(^|/)Cargo\.lock$''']
+regexTarget = "secret"
+regexes = ['''^[a-z][a-z0-9_-]*$''']

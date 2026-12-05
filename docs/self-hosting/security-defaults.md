@@ -63,6 +63,24 @@ In Famichat, this plug is inside the `code_reloading?` compile-time guard, so it
 
 **What the operator controls:** Nothing. This is structurally absent in production.
 
+## TLS key exchange (post-quantum)
+
+Messages are end-to-end encrypted with a hybrid post-quantum MLS cipher suite (ML-KEM-768 + X25519). The connection from the browser to your server must be post-quantum too. If it is not, someone who records your traffic now can read the metadata, the sign-in traffic and the session cookies later, with a quantum computer.
+
+Famichat does not end TLS itself. Your reverse proxy does. Make sure it offers the hybrid key exchange `X25519MLKEM768` (RFC 10024):
+
+- **Cloudflare (including Cloudflare Tunnel):** on by default.
+- **Caddy 2.10 or later:** on by default.
+- **Nginx, HAProxy and others that use OpenSSL:** OpenSSL 3.5 or later offers it by default. Older OpenSSL does not have it.
+
+To check, from a machine with OpenSSL 3.5 or later:
+
+```bash
+openssl s_client -connect chat.example.com:443 -groups X25519MLKEM768 </dev/null 2>/dev/null | grep -i "negotiated group"
+```
+
+The output must name `X25519MLKEM768`. If the command fails to connect, your proxy does not offer it.
+
 ## Summary of operator-facing configuration
 
 | Setting | Required? | Default |

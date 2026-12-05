@@ -8,7 +8,7 @@ This document says what is true now and what to work on next. It changes often. 
 
 ## Current direction
 
-Famichat is getting real end-to-end encryption with MLS (RFC 9420, OpenMLS 0.9.2, cipher suite `0x0001`, one MLS member per device).
+Famichat is getting real end-to-end encryption with MLS (RFC 9420, OpenMLS 0.10.0-rc.1, the hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519`, one MLS member per device).
 
 - **Keys live on devices.** One Rust crate, the client core `famichat_mls_core`, holds all keys and all MLS state. It is `backend/infra/famichat_mls_core`. It builds as WASM for the browser and as native code for tests.
 - **The server is an MLS delivery service.** It stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text. The server work lives inside the existing `Famichat.Chat` context.

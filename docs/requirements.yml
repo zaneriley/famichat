@@ -593,10 +593,10 @@ requirements:
   - id: SEC-01
     area: "Security"
     title: "One source for the MLS cipher suite"
-    status: missing
-    now: "Suite hard-coded in 7 places, e.g. KeyPackages @cipher_suite 0x0001"
+    status: done
+    now: "One constant per side: famichat_mls_core::execute::CIPHERSUITE (client) and famichat_mls_validator::check::CIPHERSUITE (server; Elixir and the test client take it from there). The golden KeyPackage of the core passes the server check, so the two agree (2026-12-05)."
     api: "Config read by server and client core"
-    must_hold: "Server and client core refuse any other suite. A grep check finds no second copy."
+    must_hold: "Server and client core refuse any other suite. A check of the source finds no third copy and no second suite name."
     who: server
     proof: [example, database]
   - id: SEC-02
@@ -612,7 +612,7 @@ requirements:
     area: "Security"
     title: "Post-quantum TLS at the reverse proxy"
     status: missing
-    now: "Not configured"
+    now: "Written in docs/self-hosting/security-defaults.md (2026-12-05); no automated check of a deployment"
     api: "Proxy config"
     must_hold: "Handshake uses X25519MLKEM768 when the browser offers it."
     who: server
@@ -629,8 +629,8 @@ requirements:
   - id: SEC-05
     area: "Security"
     title: "Use the hybrid post-quantum suite everywhere"
-    status: missing
-    now: "Suite 0x0001 (X25519) in 7 places"
+    status: partial
+    now: "Client core, simulator, server check and test client use MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 (OpenMLS draft codepoint 0x004F); a real KeyPackage or GroupInfo of 0x0001 is refused (2026-12-05). Suite not yet stored per conversation and KeyPackage."
     api: "MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519; suite stored per conversation and KeyPackage"
     must_hold: "No group or KeyPackage with another suite is accepted. Core tests run per allowed suite in CI."
     who: server

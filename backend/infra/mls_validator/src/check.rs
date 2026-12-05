@@ -18,8 +18,9 @@ use openmls::prelude::{tls_codec::Deserialize as _, *};
 use openmls_memory_storage::MemoryStorage;
 use openmls_rust_crypto::RustCrypto;
 
-/// The one cipher suite of version 1 (ADR 013): 0x0001.
-pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The one cipher suite that the server accepts: the hybrid post-quantum
+/// suite of the client core (`famichat_mls_core::execute::CIPHERSUITE`).
+pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519;
 
 /// The largest state, in bytes, that `decode_state` accepts. A group of a few
 /// hundred devices is far below this.
@@ -34,7 +35,7 @@ pub enum Error {
     Malformed(String),
     /// An MLS message, but not of the kind this call takes.
     WrongKind,
-    /// Not cipher suite 0x0001.
+    /// Not the cipher suite of `CIPHERSUITE`.
     WrongCiphersuite,
     /// The commit is for another group.
     WrongGroup,

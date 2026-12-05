@@ -21,7 +21,8 @@ use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use rustler::{Binary, Encoder, Env, OwnedBinary, ResourceArc, Term};
 
-const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The test client uses the suite that the server checks.
+use famichat_mls_validator::check::CIPHERSUITE;
 
 mod atoms {
     rustler::atoms! { ok, error, commit, application }
