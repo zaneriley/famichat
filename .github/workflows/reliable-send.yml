@@ -14,7 +14,7 @@ jobs:
   model-checks:
     name: Design model and outbox model check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -55,6 +55,10 @@ jobs:
       # DEV-07, DEV-08: no hidden device under a hostile server and admin.
       - name: Device approval design model (TLA+)
         run: verification/device-approval/tla/check.sh
+
+      # ATT-01, ATT-02, ATT-04, RET-03: blobs live and die with their entry.
+      - name: Blobs design model (TLA+)
+        run: verification/blobs/tla/check.sh
 
   browser-history:
     name: Browser history check (real app, faults)

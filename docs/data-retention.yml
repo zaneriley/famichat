@@ -71,6 +71,12 @@ tables:
       content: mailbox
       ciphertext: mailbox
       welcome: mailbox
+  blobs:
+    all: [id, conversation_id, family_id, device_id, size, message_id, inserted_at]
+    class: mailbox_metadata
+  blob_segments:
+    all: [blob_id, n, bytes]
+    class: mailbox
   passkeys:
     class: account
     all: [id, user_id, credential_id, public_key, sign_count, aaguid, label, last_used_at, disabled_at, inserted_at, updated_at]

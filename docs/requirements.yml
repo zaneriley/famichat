@@ -108,7 +108,7 @@ requirements:
     area: "Conversations"
     title: "Close a group"
     status: done
-    now: "DELETE /conversations/:id; ConversationService.close_group sets closed_at one time; the database writes one closed row, erases every entry before it in the same transaction (migration 20261212100000), and then refuses every entry but a person leaving, under the conversation row lock (race test); the client core stops at the closed row (rule E2, Kani, exhaustive search). No blobs exist yet: attachments (ATT, RET-03) must erase theirs with the log"
+    now: "DELETE /conversations/:id; ConversationService.close_group sets closed_at one time; the database writes one closed row, erases every entry before it in the same transaction (migration 20261212100000), and then refuses every entry but a person leaving, under the conversation row lock (race test); the client core stops at the closed row (rule E2, Kani, exhaustive search). Erasing the entries erases their blobs (trigger messages_erase_blobs, RET-03)"
     api: "DELETE /conversations/:id"
     must_hold: "Admins only. After close: no new entry but a person leaving, history stays readable on devices, the server erases the log and blobs (ADR 014)."
     who: server
@@ -404,18 +404,18 @@ requirements:
   - id: ATT-01
     area: "Attachments"
     title: "Upload an encrypted file"
-    status: partial
-    now: "The client core seals a file (seal.rs): a new random key per file, Padme padding, AES-256-GCM in 1 MiB segments with the segment number as nonce and the file size as additional data (blob.rs, Kani), SHA-256 of the blob checked before opening. No server route yet"
-    api: "POST /conversations/:id/blobs (bytes, size, sha256)"
+    status: done
+    now: "POST /conversations/:id/blobs (sealed size; 404 for a non-member, 413 over the file limit) and PUT /blobs/:id/segments/:n (raw bytes, once, length fixed by the size; database trigger blob_segments_write). The device's next application message names the blob with blob_ids and the server ties it in the same transaction (trigger blobs_tie: same conversation, same device, complete, once). The client core seals the file (seal.rs, blob.rs, Kani). Model verification/blobs/tla"
+    api: "POST /conversations/:id/blobs {size}; PUT /blobs/:id/segments/:n (raw bytes); blob_ids in POST /conversations/:id/messages"
     must_hold: "Members only. Size limit. Hash must match."
     who: server
     proof: [example, property]
   - id: ATT-02
     area: "Attachments"
     title: "Download a file"
-    status: missing
-    now: "No code"
-    api: "GET /blobs/:id"
+    status: done
+    now: "GET /blobs/:id/segments/:n only for a person whose read of the log holds the entry that names the blob (Membership.messages, join cut-off); before the tie nobody reads it; everything else is 404 with one body. Property test against the model"
+    api: "GET /blobs/:id/segments/:n"
     must_hold: "Only members of its conversation. Non-member gets 404."
     who: server
     proof: [example, property]
@@ -431,8 +431,8 @@ requirements:
   - id: ATT-04
     area: "Attachments"
     title: "Storage quota and cleanup"
-    status: missing
-    now: "No code"
+    status: done
+    now: "Family limit (5 GB of sealed bytes kept, 413 family_limit), file limit (100 MB file), blob creation counts in the send rate limit; BlobSweeper deletes blobs no entry names after 24 hours"
     api: "413 over quota"
     must_hold: "Blobs not named in 24 h are erased. Family quota holds."
     who: server
@@ -557,8 +557,8 @@ requirements:
   - id: RET-03
     area: "Retention"
     title: "Same rules for photos and files"
-    status: missing
-    now: "No blobs yet"
+    status: done
+    now: "Trigger messages_erase_blobs deletes a blob and its segments in the transaction that erases its entry (unsend, close, later the cap); a deleted entry deletes them by foreign key. Audit query in the property test; TLA+ rule EraseBlob"
     api: "Blob store job"
     must_hold: "No blob outlives its log entry."
     who: server

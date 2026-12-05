@@ -17,6 +17,7 @@ defmodule Famichat.Chat do
       Self,
       UserReadCursor,
       # The MLS delivery service (ADR 013)
+      Blobs,
       ConversationLog,
       KeyPackages,
       MlsHeader,
@@ -26,6 +27,7 @@ defmodule Famichat.Chat do
       MessageRateLimiter,
       MessageService,
       # OTP processes referenced by Application supervisor
+      BlobSweeper,
       OrphanFamilyReaper
     ],
     deps: [

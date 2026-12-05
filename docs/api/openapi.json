@@ -869,6 +869,92 @@
         ]
       }
     },
+    "/api/v1/conversations/{id}/blobs": {
+      "post": {
+        "operationId": "post_conversations_id_blobs",
+        "summary": "Make a blob for an attachment: {\"size\": sealed bytes}; answers its id and segment count. 413 over the file or family limit",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requirements": [
+          "ATT-01",
+          "ATT-04"
+        ]
+      }
+    },
+    "/api/v1/blobs/{id}/segments/{n}": {
+      "put": {
+        "operationId": "put_blobs_id_segments_n",
+        "summary": "Upload one segment of my blob as raw bytes (application/octet-stream), once, before a message names the blob",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requirements": [
+          "ATT-01"
+        ]
+      },
+      "get": {
+        "operationId": "get_blobs_id_segments_n",
+        "summary": "Download one segment of a blob that a message I may read names; anything else is 404",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requirements": [
+          "ATT-02"
+        ]
+      }
+    },
     "/api/v1/me/key_packages": {
       "get": {
         "summary": "Read how many KeyPackages my device has",

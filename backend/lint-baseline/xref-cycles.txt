@@ -1,6 +1,7 @@
 lib/famichat_web/components/chat_components.ex
 lib/famichat_web/components/layouts.ex
 lib/famichat_web/components/navigation.ex
+lib/famichat_web/controllers/api/blob_controller.ex
 lib/famichat_web/controllers/api/chat_read_controller.ex
 lib/famichat_web/controllers/api/chat_write_controller.ex
 lib/famichat_web/controllers/api/conversation_controller.ex

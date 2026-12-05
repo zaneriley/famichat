@@ -23,6 +23,10 @@ defmodule FamichatWeb.API.ChatWriteController do
       `group_info` (base64), the GroupInfo of epoch 0 with the ratchet tree.
       So does the first commit of a group that starts again, which is
       allowed only while the group is orphaned (`group_orphaned`).
+    * for a message with an attachment: `blob_ids`, a list of one blob id
+      made by this device in this conversation, with every segment uploaded
+      (ATT-01). The message and the tie are one step; a blob that cannot be
+      tied gets 422 and stores no message.
 
   A message or commit for an old epoch gets 409 `stale`, with the current
   epoch, the roster, its `roster_version` and `group_orphaned`.
@@ -136,7 +140,8 @@ defmodule FamichatWeb.API.ChatWriteController do
          welcome: welcome,
          group_info: group_info,
          welcome_device_ids: params["welcome_device_ids"] || [],
-         removed_device_ids: params["removed_device_ids"] || []
+         removed_device_ids: params["removed_device_ids"] || [],
+         blob_ids: params["blob_ids"] || []
        }}
     end
   end
