@@ -75,8 +75,16 @@ fn people(list: &[PersonId]) -> BTreeSet<PersonId> {
 }
 
 fn checked(rows: &[Row]) -> Vec<Shown> {
-    let shown = fold(rows, member);
-    assert_eq!(shown, model::fold(rows, member), "fold and model differ");
+    checked_hiding(rows, &BTreeSet::new())
+}
+
+fn checked_hiding(rows: &[Row], hidden: &BTreeSet<ClientMessageId>) -> Vec<Shown> {
+    let shown = fold(rows, member, hidden);
+    assert_eq!(
+        shown,
+        model::fold(rows, member, hidden),
+        "fold and model differ"
+    );
     shown
 }
 
@@ -167,6 +175,30 @@ fn a_mention_keeps_only_members() {
     assert_eq!(shown[1].mentions, vec![ANN, BEN]);
 }
 
+// Hiding a text is for this person only: it is not shown, a reply to it
+// shows a stub, and its edits and reactions still count when it is shown
+// again.
+// req: MSG-08
+#[test]
+fn a_hidden_text_is_not_shown_and_a_reply_to_it_is_a_stub() {
+    let rows = [
+        row(1, 10, ANN, text("secret")),
+        row(2, 11, ANN, edit(10, "edited")),
+        row(3, 12, BEN, react(10, "+", true)),
+        row(4, 13, BEN, reply("re", 10, &[])),
+    ];
+    let hidden: BTreeSet<ClientMessageId> = [id(10)].into();
+    let shown = checked_hiding(&rows, &hidden);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].id, id(13));
+    assert_eq!(shown[0].reply, Some(Reply::Hidden));
+
+    let again = checked(&rows);
+    assert_eq!((again[0].text.as_str(), again[0].edited), ("edited", true));
+    assert_eq!(again[0].reactions["+"], people(&[BEN]));
+    assert_eq!(again[1].reply, Some(Reply::To(id(10))));
+}
+
 // The server gives each position and each id once. A row that breaks that
 // changes nothing.
 #[test]
@@ -251,12 +283,18 @@ fn every_row(positions: &[u64]) -> Vec<Row> {
     out
 }
 
-/// Checks one log: `fold` agrees with the model, and each prefix of the log
-/// shows the same texts, at the same places, as the start of the whole log.
+/// Checks one log, with nothing hidden and with text 1 hidden: `fold`
+/// agrees with the model, and each prefix of the log shows the same texts,
+/// at the same places, as the start of the whole log.
 fn check_log(rows: &[Row]) {
-    let whole = checked(rows);
+    check_log_hiding(rows, &BTreeSet::new());
+    check_log_hiding(rows, &[id(1)].into());
+}
+
+fn check_log_hiding(rows: &[Row], hidden: &BTreeSet<ClientMessageId>) {
+    let whole = checked_hiding(rows, hidden);
     for cut in 0..rows.len() {
-        let part = fold(&rows[..cut], member);
+        let part = fold(&rows[..cut], member, hidden);
         assert!(part.len() <= whole.len(), "{rows:?}");
         for (a, b) in part.iter().zip(&whole) {
             assert_eq!(
