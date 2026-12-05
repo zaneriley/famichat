@@ -228,6 +228,16 @@ defmodule FamichatWeb.API.ChatReadController do
     }
   end
 
+  # An erased entry: its seq and time only (ADR 014).
+  defp present_message(%{kind: :tombstone} = message) do
+    %{
+      "id" => message.id,
+      "kind" => "tombstone",
+      "message_seq" => message.message_seq,
+      "inserted_at" => DateTime.to_iso8601(message.inserted_at)
+    }
+  end
+
   defp present_message(message) do
     %{
       "id" => message.id,

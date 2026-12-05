@@ -345,11 +345,8 @@ defmodule FamichatWeb.API.ChatWriteController do
   defp map_send_error({:error, _reason}),
     do: {:error, :validation, %{"request" => "unable to send message"}}
 
-  defp topic_for(%Conversation{conversation_type: :self}, user_id),
-    do: "message:self:#{user_id}"
-
-  defp topic_for(%Conversation{} = conversation, _user_id),
-    do: "message:#{conversation.conversation_type}:#{conversation.id}"
+  defp topic_for(conversation, user_id),
+    do: FamichatWeb.MessageChannel.topic(conversation, user_id)
 
   defp message_too_large_changeset?(changeset) do
     Enum.any?(changeset.errors, fn

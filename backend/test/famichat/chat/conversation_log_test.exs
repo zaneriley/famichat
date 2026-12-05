@@ -393,18 +393,27 @@ defmodule Famichat.Chat.ConversationLogTest do
     end
 
     @tag req: ["MSG-02", "DEV-04"]
-    test "two devices may use the same client message id",
+    # The id stays on the tombstone of an erased entry, so it is unique per
+    # conversation, not per sender (migration 20261212100000).
+    test "a client message id is used once in a conversation, by one device",
          %{conversation: conversation, alice: alice, bob: bob} do
       {:ok, _, :appended} = append_commit(conversation.id, alice)
 
-      for sender <- [alice, bob] do
-        assert {:ok, _, :appended} =
-                 ConversationLog.append(conversation.id, sender, %{
-                   kind: :application,
-                   ciphertext: application_bytes(conversation.id, 1),
-                   client_message_id: "0e585f0f-95ca-51d7-b526-7f210fbfe1fc"
-                 })
+      entry = fn ->
+        %{
+          kind: :application,
+          ciphertext: application_bytes(conversation.id, 1),
+          client_message_id: "0e585f0f-95ca-51d7-b526-7f210fbfe1fc"
+        }
       end
+
+      assert {:ok, row, :appended} =
+               ConversationLog.append(conversation.id, alice, entry.())
+
+      assert {:error, _} =
+               ConversationLog.append(conversation.id, bob, entry.())
+
+      assert [_commit, ^row] = log(conversation)
     end
 
     test "a send without a UUID as client message id is refused",

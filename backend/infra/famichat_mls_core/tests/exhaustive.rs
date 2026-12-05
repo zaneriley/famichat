@@ -10,7 +10,9 @@
 //! of a client, one request that reaches the server two times, one lost
 //! request or response, one device enrolled, one device removed, one event
 //! row that the server writes (such as "a person joined"), an admin who
-//! closes the group (CNV-11), and a message that a person asks to send.
+//! closes the group (CNV-11), a message that a person asks to send, and a
+//! person who unsends a message in the log, which the server erases to a
+//! tombstone (MSG-09).
 //!
 //! Safety. The search checks the eight invariants of the protocol model in
 //! the verification strategy:
@@ -28,6 +30,10 @@
 //!    (C1, C2).
 //! 9. After the row that closes the group, the log has no message or commit,
 //!    and a client stops only at that row (CNV-11, E2).
+//! 10. An unsent message is erased for good: a retry of it is a repeat that
+//!     gives the tombstone, and every client reads past the tombstone with
+//!     the message no longer unsent (MSG-09, E3). Invariant 5 counts
+//!     tombstones, so a retry never makes a second row.
 //!
 //! It also fails if an honest client stops with any other report.
 //!
@@ -49,6 +55,9 @@
 //!   for most inputs, but the search does not model it as its own event.
 //! - The roster arrives as the server has it at that moment. An old roster
 //!   never arrives after a newer one.
+//! - A close that erases the log before the close row (the server does, CNV-11).
+//!   Here the rows stay. A client that reads past an erased commit reaches
+//!   only server rows and the close row, so the Kani proof of E3 covers it.
 
 mod support;
 
@@ -84,6 +93,8 @@ struct Bound {
     system_rows: u8,
     /// Closes of the group by an admin: 0 or 1 (CNV-11).
     closes: u8,
+    /// Unsends of the message in the log: 0 or 1 (MSG-09).
+    unsends: u8,
     /// Commits after the start. The search fails if a run needs more.
     commits: u64,
     /// One-time KeyPackages of each device.
@@ -105,17 +116,20 @@ const STRATEGY_BOUND: Bound = Bound {
     removable: &[2],
     system_rows: 0,
     closes: 0,
+    unsends: 0,
     commits: 3,
     key_packages: 2,
 };
 
-/// The default run: the strategy bound in four parts. The first has the
+/// The default run: the strategy bound in five parts. The first has the
 /// repeated request and no loss. The second has the loss and no repeated
 /// request. The third has a system row of the server, with neither. The
-/// fourth has a close of the group at any point, with neither.
+/// fourth has a close of the group at any point, with neither. The fifth
+/// has an unsend of the message at any point, with the loss: a lost answer
+/// leaves the message unsent on its device when the server erases it.
 /// Only runs with two of them in one run are left to `STRATEGY_BOUND`,
-/// `SYSTEM_ROW_BOUND` and `CLOSE_BOUND`.
-const DEFAULT_BOUNDS: [Bound; 4] = [
+/// `SYSTEM_ROW_BOUND`, `CLOSE_BOUND` and `UNSEND_BOUND`.
+const DEFAULT_BOUNDS: [Bound; 5] = [
     Bound {
         losses: 0,
         ..STRATEGY_BOUND
@@ -136,6 +150,11 @@ const DEFAULT_BOUNDS: [Bound; 4] = [
         closes: 1,
         ..STRATEGY_BOUND
     },
+    Bound {
+        duplicates: 0,
+        unsends: 1,
+        ..STRATEGY_BOUND
+    },
 ];
 
 /// The strategy bound with one system row of the server at any point.
@@ -147,6 +166,14 @@ const SYSTEM_ROW_BOUND: Bound = Bound {
 /// The strategy bound with a close of the group at any point.
 const CLOSE_BOUND: Bound = Bound {
     closes: 1,
+    ..STRATEGY_BOUND
+};
+
+/// The strategy bound with an unsend of the message at any point: before or
+/// after a client reads it, while its sender still retries it, and with the
+/// repeated request and the loss.
+const UNSEND_BOUND: Bound = Bound {
+    unsends: 1,
     ..STRATEGY_BOUND
 };
 
@@ -284,6 +311,7 @@ struct World {
     removes_left: u8,
     system_rows_left: u8,
     closes_left: u8,
+    unsends_left: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,6 +333,7 @@ enum Label {
     RemoveDevice(usize),
     SystemRow,
     Close,
+    Unsend,
 }
 
 impl Label {
@@ -344,6 +373,9 @@ struct Reach {
     system_row_read: u64,
     stopped_at_close: u64,
     post_after_close: u64,
+    message_erased: u64,
+    tombstone_read: u64,
+    erased_while_unsent: u64,
 }
 
 struct Run {
@@ -613,8 +645,8 @@ impl World {
                                 );
                                 run.reach.message_accepted += 1;
                             }
-                            (RowKind::System { .. }, true) => {
-                                run.fail("a client posted a system row".into())
+                            (RowKind::System { .. } | RowKind::Tombstone, true) => {
+                                run.fail("a client posted a server row".into())
                             }
                             (RowKind::Commit { adds, removes }, true) => {
                                 if !removes.is_empty() && removes.is_disjoint(&roster) {
@@ -699,6 +731,12 @@ impl World {
                 if let Some(row) = self.server.row_at(view.next()) {
                     if matches!(row.kind, RowKind::System { .. }) {
                         run.reach.system_row_read += 1;
+                    }
+                    if row.kind == RowKind::Tombstone {
+                        run.reach.tombstone_read += 1;
+                        if view.unsent().iter().any(|u| u.id == row.id) {
+                            run.reach.erased_while_unsent += 1;
+                        }
                     }
                     let mut next = self.clone();
                     next.input(run, client, Input::Row(row.clone()), &[]);
@@ -807,6 +845,18 @@ impl World {
             }
             push(run, Label::Close, next);
         }
+        if self.unsends_left > 0 {
+            let mut next = self.clone();
+            next.unsends_left -= 1;
+            if let Some(row) = next.server.unsend_first_message() {
+                run.reach.message_erased += 1;
+                next.check_log(run);
+                for index in 0..next.clients.len() {
+                    next.give_out_of_order(run, index, &row);
+                }
+                push(run, Label::Unsend, next);
+            }
+        }
         found
     }
 
@@ -828,8 +878,13 @@ impl World {
                 "CNV-11: a message or commit after the close row",
             );
         }
-        // A system row of the server has no epoch.
+        // A system row or a tombstone of the server has no epoch.
         let mls_rows = || {
+            log.iter()
+                .filter(|s| !matches!(s.row.kind, RowKind::System { .. } | RowKind::Tombstone))
+        };
+        // Rows that hold a client message id: tombstones keep it.
+        let id_rows = || {
             log.iter()
                 .filter(|s| !matches!(s.row.kind, RowKind::System { .. }))
         };
@@ -854,8 +909,8 @@ impl World {
         );
         // Invariant 5 (D8): one row for each client message id.
         // Invariant 7 (D3): a one-time KeyPackage is in at most one commit.
-        for (index, stored) in mls_rows().enumerate() {
-            let later = || mls_rows().skip(index + 1);
+        for (index, stored) in id_rows().enumerate() {
+            let later = || id_rows().skip(index + 1);
             run.check(
                 later().all(|other| other.row.id != stored.row.id),
                 "D8: two rows with one client message id",
@@ -972,6 +1027,7 @@ fn start(run: &mut Run) -> World {
         removes_left: 0,
         system_rows_left: 0,
         closes_left: 0,
+        unsends_left: 0,
     };
     world.input(run, 0, Input::NewConversation, &[]);
     // With no faults there is one way to the first settled state, but for the
@@ -990,6 +1046,7 @@ fn start(run: &mut Run) -> World {
     world.removes_left = 1;
     world.system_rows_left = run.bound.system_rows;
     world.closes_left = run.bound.closes;
+    world.unsends_left = run.bound.unsends;
     world
 }
 
@@ -1171,6 +1228,14 @@ fn assert_reach(reach: &Reach, bound: Bound) {
     if bound.system_rows > 0 {
         assert!(reach.system_row_read > 0, "never read a system row");
     }
+    if bound.unsends > 0 {
+        assert!(reach.message_erased > 0, "never erased a message");
+        assert!(reach.tombstone_read > 0, "never read a tombstone");
+        assert!(
+            reach.erased_while_unsent > 0,
+            "never read the tombstone of a message the client still had unsent"
+        );
+    }
     if bound.closes > 0 {
         assert!(reach.stopped_at_close > 0, "never stopped at a close row");
         assert!(
@@ -1209,9 +1274,15 @@ fn try_a_bound() {
 
 #[test]
 fn every_order_of_events_keeps_the_rules_and_settles() {
-    for (name, bound) in ["no loss", "no repeated request", "a system row", "a close"]
-        .into_iter()
-        .zip(DEFAULT_BOUNDS)
+    for (name, bound) in [
+        "no loss",
+        "no repeated request",
+        "a system row",
+        "a close",
+        "an unsend",
+    ]
+    .into_iter()
+    .zip(DEFAULT_BOUNDS)
     {
         let outcome = search(name, bound);
         assert_reach(&outcome.reach, bound);
@@ -1241,6 +1312,13 @@ fn every_order_of_events_with_a_system_row_at_the_strategy_bound() {
 fn every_order_of_events_with_a_close_at_the_strategy_bound() {
     let outcome = search("strategy bound with a close", CLOSE_BOUND);
     assert_reach(&outcome.reach, CLOSE_BOUND);
+}
+
+#[test]
+#[ignore = "1.9 million states, about 25 seconds with --release"]
+fn every_order_of_events_with_an_unsend_at_the_strategy_bound() {
+    let outcome = search("strategy bound with an unsend", UNSEND_BOUND);
+    assert_reach(&outcome.reach, UNSEND_BOUND);
 }
 
 #[test]

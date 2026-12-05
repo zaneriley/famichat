@@ -325,4 +325,53 @@ defmodule FamichatWeb.API.GroupApiTest do
     assert hd(list)["id"] == first
     assert Enum.all?(list, &is_map(&1["my_settings"]))
   end
+
+  @tag req: "MSG-09"
+  test "DELETE a message unsends it; the conversation hears entry_erased",
+       %{conn: conn, ann: ann, ben: ben, cat: cat} do
+    id = start_group(conn, ann, [ben])["id"]
+    FamichatWeb.Endpoint.subscribe("message:group:#{id}")
+
+    %{"data" => %{"payload" => %{"message_id" => message_id}}} =
+      conn
+      |> as(ben)
+      |> post(~p"/api/v1/conversations/#{id}/messages", %{body: "oops"})
+      |> json_response(201)
+
+    path = ~p"/api/v1/conversations/#{id}/messages/#{message_id}"
+
+    assert %{"error" => %{"code" => "not_sender"}} =
+             conn |> as(ann) |> delete(path) |> json_response(403)
+
+    assert %{"error" => %{"code" => "not_found"}} =
+             conn |> as(cat) |> delete(path) |> json_response(404)
+
+    assert %{"data" => %{"message_seq" => seq}} =
+             conn |> as(ben) |> delete(path) |> json_response(200)
+
+    assert_receive %Phoenix.Socket.Broadcast{
+      event: "entry_erased",
+      payload: %{"message_seq" => ^seq}
+    }
+
+    assert %{"data" => %{"message_seq" => ^seq}} =
+             conn |> as(ben) |> delete(path) |> json_response(200)
+
+    rows =
+      conn
+      |> as(ann)
+      |> get(~p"/api/v1/conversations/#{id}/messages")
+      |> json_response(200)
+      |> Map.fetch!("data")
+
+    assert %{"kind" => "tombstone"} =
+             row = Enum.find(rows, &(&1["message_seq"] == seq))
+
+    assert Map.keys(row) |> Enum.sort() == [
+             "id",
+             "inserted_at",
+             "kind",
+             "message_seq"
+           ]
+  end
 end

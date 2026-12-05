@@ -128,6 +128,14 @@ pub enum RowKind {
         /// True for the row that closes the group.
         closes: bool,
     },
+    /// An entry that the server erased (ADR 014): only its position and
+    /// its client message id are left. In an open group only a message is
+    /// erased (unsend); a close erases every row before the close row. The
+    /// client moves past it and opens nothing (rule E3). The server keeps
+    /// each client message id once per conversation, so a tombstone with
+    /// the id of an unsent message of this device is that message: it is no
+    /// longer unsent, also when it was erased before the client read it.
+    Tombstone,
 }
 
 impl LogRow {
@@ -139,6 +147,25 @@ impl LogRow {
     /// The system row that closes the group, at this position.
     pub fn close(position: LogPosition) -> Self {
         Self::server_row(position, true)
+    }
+
+    /// An erased entry at this position, with the client message id it kept.
+    pub fn tombstone(position: LogPosition, id: ClientMessageId) -> Self {
+        Self {
+            id,
+            kind: RowKind::Tombstone,
+            ..Self::server_row(position, false)
+        }
+    }
+
+    /// This row shows that the message `id` of `me` is in the log: a message
+    /// that `me` sent, or a tombstone that kept the id.
+    fn holds_message_of(&self, me: DeviceId) -> bool {
+        match self.kind {
+            RowKind::Message => self.sender == me,
+            RowKind::Tombstone => true,
+            RowKind::Commit { .. } | RowKind::System { .. } => false,
+        }
     }
 
     fn server_row(position: LogPosition, closes: bool) -> Self {
@@ -557,7 +584,7 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
     // message of this device in the log is no longer unsent. A repeated
     // request to send a message that is in the log ends here.
     if !view.reads_row(row.position) {
-        if row.position < view.next && row.sender == view.me && row.kind == RowKind::Message {
+        if row.position < view.next && row.holds_message_of(view.me) {
             view.unsent.retain(|u| u.id != row.id);
         }
         if view.membership == Membership::Member && row.position > view.next {
@@ -567,7 +594,8 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
     }
     // C6: rows are read strictly in position order (`reads_row`). A missing
     // position stops the read until the log gives it.
-    if !matches!(row.kind, RowKind::System { .. }) && row.epoch != view.epoch {
+    // A server row has no epoch.
+    if !matches!(row.kind, RowKind::System { .. } | RowKind::Tombstone) && row.epoch != view.epoch {
         return Err(Report::BadRow);
     }
     // E2: the client posts nothing after a closed group's last row.
@@ -588,6 +616,8 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
         RowKind::Commit { adds, removes } => {
             read_commit(view, effects, row.position, row.sender, adds, removes)?;
         }
+        // E3: a tombstone opens nothing. It may be this device's message.
+        RowKind::Tombstone => view.unsent.retain(|u| u.id != row.id),
         RowKind::System { .. } => {}
     }
     view.next = after;

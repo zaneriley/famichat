@@ -3,7 +3,8 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
   CNV-11 under real concurrency: a closed group takes no entry after its
   `closed` row. Rule 5 of `messages_accept_log_entry` reads `closed_at`
   under the conversation row lock, so an entry that races the close is
-  either before the `closed` row or refused.
+  either before the `closed` row or refused. Every entry before the
+  `closed` row is erased in the same transaction.
 
   The racing writes run outside the Ecto sandbox (`Famichat.Racing`).
   """
@@ -76,6 +77,9 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
       assert Enum.all?(entry_seqs(world), &(&1 < closed)),
              "an entry is after the closed row"
 
+      assert kinds_before(world, closed) == ["tombstone"],
+             "an entry before the closed row was not erased"
+
       reopen(world)
     end
   end
@@ -136,6 +140,19 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
             m.conversation_id == type(^world.group_id, Ecto.UUID) and
               m.kind != "system",
           select: m.message_seq
+      )
+    end)
+  end
+
+  defp kinds_before(world, seq) do
+    Sandbox.unboxed_run(Repo, fn ->
+      Repo.all(
+        from m in "messages",
+          where:
+            m.conversation_id == type(^world.group_id, Ecto.UUID) and
+              m.message_seq < ^seq,
+          distinct: true,
+          select: m.kind
       )
     end)
   end

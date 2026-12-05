@@ -81,6 +81,15 @@ pub enum Event {
         /// True for the row of event `closed`.
         closes: bool,
     },
+    /// A row that the server erased (log kind `tombstone`, MSG-09). It has
+    /// no MLS bytes. The client moves past it; the id is the client message
+    /// id that the row kept.
+    Tombstone {
+        /// The position of the row in the log.
+        position: LogPosition,
+        /// The client message id that the row kept.
+        id: ClientMessageId,
+    },
     /// The server answered `stale` to a post, with the roster.
     Stale {
         epoch: Epoch,
@@ -452,6 +461,7 @@ impl<P: OpenMlsProvider> Device<P> {
             } else {
                 LogRow::system(position)
             }),
+            Event::Tombstone { position, id } => Input::Row(LogRow::tombstone(position, id)),
             Event::Stale {
                 epoch,
                 roster,

@@ -17,7 +17,7 @@ fn commit_of(input: &Input) -> Option<(&LogRow, &DeviceSet, &DeviceSet)> {
     match input {
         Input::Row(row) => match &row.kind {
             RowKind::Commit { adds, removes } => Some((row, adds, removes)),
-            RowKind::Message | RowKind::System { .. } => None,
+            RowKind::Message | RowKind::System { .. } | RowKind::Tombstone => None,
         },
         _ => None,
     }
@@ -41,6 +41,9 @@ pub(super) enum Rule {
     /// The system row that closes the group stops the client, with nothing
     /// posted (CNV-11).
     E2,
+    /// A tombstone changes only the position, and an unsent message of this
+    /// device with its id (MSG-09).
+    E3,
 }
 
 /// The rules to check. A Kani proof takes one rule, so that the solver can
@@ -200,7 +203,7 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
             // A row out of order changes nothing, but a message of this
             // device in the log is no longer unsent.
             let mut expected = o.clone();
-            if row.position < o.next && row.sender == o.me && row.kind == RowKind::Message {
+            if row.position < o.next && row.holds_message_of(o.me) {
                 expected.unsent.retain(|u| u.id != row.id);
             }
             // A change to the view can fill a counter and stop the client.
@@ -264,6 +267,47 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
                     .iter()
                     .eq([Effect::StopAndReport(Report::Closed)].iter()),
                 "E2: the client reports the close and posts nothing"
+            );
+        }
+    }
+
+    if rules.has(Rule::E3) {
+        // E3: the client moves past the next tombstone, whatever its epoch
+        // and sender. It opens nothing and does not change the group. The
+        // unsent message with the tombstone's id is in the log; every other
+        // unsent message stays.
+        let tombstone =
+            row.filter(|r| r.kind == RowKind::Tombstone && was_member && r.position == o.next);
+        let room = o.next.next().is_some() && old.version.next().is_some();
+        if let Some(r) = tombstone.filter(|_| room) {
+            assert!(!stopped, "E3: a tombstone does not stop the client");
+            assert!(
+                Some(n.next) == o.next.next(),
+                "E3: the position moves by one"
+            );
+            assert!(
+                n.epoch == o.epoch && n.members == o.members && n.membership == o.membership,
+                "E3: a tombstone does not change the group"
+            );
+            let opens = |e: &Effect| {
+                matches!(
+                    e,
+                    Effect::Decrypt { .. }
+                        | Effect::ApplyCommit { .. }
+                        | Effect::JoinFromWelcome { .. }
+                )
+            };
+            assert!(count(opens) == 0, "E3: the client opens no tombstone");
+            assert!(
+                n.unsent.iter().all(|u| u.id != r.id),
+                "E3: the message of the tombstone is not unsent"
+            );
+            assert!(
+                o.unsent
+                    .iter()
+                    .filter(|u| u.id != r.id)
+                    .all(|u| n.unsent.iter().any(|k| k.id == u.id)),
+                "E3: every other unsent message stays"
             );
         }
     }
@@ -392,10 +436,20 @@ mod proofs {
     fn any_row() -> LogRow {
         let mut row = any_row_of(kani::any());
         if kani::any() {
-            row.kind = RowKind::System {
-                closes: kani::any(),
+            row.kind = if kani::any() {
+                RowKind::Tombstone
+            } else {
+                RowKind::System {
+                    closes: kani::any(),
+                }
             };
         }
+        row
+    }
+
+    fn any_tombstone() -> LogRow {
+        let mut row = any_row_of(false);
+        row.kind = RowKind::Tombstone;
         row
     }
 
@@ -493,6 +547,9 @@ mod proofs {
         // E2, for the close row with any epoch, sender and id, and up to two
         // unsent messages that must not leave.
         e2_close_row: E2, 2, Input::Row(any_system_row(true));
+        // E3, for a tombstone with any epoch, sender and id, and up to two
+        // unsent messages: the one it names leaves the list, the other stays.
+        e3_tombstone_row: E3, 2, Input::Row(any_tombstone());
         // The shape of the state.
         shape_log_row: Shape, 0, Input::Row(any_row());
         shape_welcome: Shape, 0, any_welcome();
@@ -606,6 +663,7 @@ mod tests {
             RowKind::Message,
             RowKind::System { closes: false },
             RowKind::System { closes: true },
+            RowKind::Tombstone,
         ];
         for adds in sets() {
             for removes in sets() {

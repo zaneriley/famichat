@@ -107,8 +107,8 @@ requirements:
   - id: CNV-11
     area: "Conversations"
     title: "Close a group"
-    status: partial
-    now: "DELETE /conversations/:id; ConversationService.close_group sets closed_at one time; the database writes one closed row and then refuses every entry but a person leaving, under the conversation row lock (race test); the client core stops at the closed row (rule E2, Kani, exhaustive search). Missing: the server erasing the log and blobs, which comes with erase (PR 2) and attachments"
+    status: done
+    now: "DELETE /conversations/:id; ConversationService.close_group sets closed_at one time; the database writes one closed row, erases every entry before it in the same transaction (migration 20261212100000), and then refuses every entry but a person leaving, under the conversation row lock (race test); the client core stops at the closed row (rule E2, Kani, exhaustive search). No blobs exist yet: attachments (ATT, RET-03) must erase theirs with the log"
     api: "DELETE /conversations/:id"
     must_hold: "Admins only. After close: no new entry but a person leaving, history stays readable on devices, the server erases the log and blobs (ADR 014)."
     who: server
@@ -216,7 +216,7 @@ requirements:
     area: "Messages"
     title: "A retry never makes a second message"
     status: done
-    now: "client_message_id unique per conversation and sender (PR 31). The REST plain path ignored it until PR 0; the reference model found this."
+    now: "client_message_id unique per conversation (PR 31 made it per sender; migration 20261212100000 made it per conversation so that a tombstone keeps it). A retry of an unsent message gives the tombstone. The REST plain path ignored it until PR 0; the reference model found this."
     api: "Same route, same client_message_id"
     must_hold: "Same id returns the same row and no broadcast."
     who: server
@@ -278,9 +278,9 @@ requirements:
   - id: MSG-09
     area: "Messages"
     title: "Unsend a message (for everyone)"
-    status: missing
-    now: "No code"
-    api: "DELETE /conversations/:id/messages/:id + message event"
+    status: done
+    now: "DELETE /conversations/:id/messages/:message_id; MessageService.unsend; the database erases the row to a tombstone (seq, time, client message id) and lets only the sender erase a message of an open group (messages_only_erase); entry_erased is pushed to members who read that seq; the client core reads past a tombstone and ends the unsent message it names (rule E3, Kani, exhaustive search with an unsend). The encrypted unsend message event comes with the message events slice"
+    api: "DELETE /conversations/:id/messages/:message_id + message event"
     must_hold: "Sender only. Server erases the bytes, keeps seq, sends a tombstone. Repeat is a no-op."
     who: server
     proof: [example, property, database, rust]

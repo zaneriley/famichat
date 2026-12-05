@@ -1,12 +1,14 @@
 defmodule Famichat.Chat.GroupMembershipTest do
   @moduledoc """
   Changes to a group: add, remove, leave and role (MEM-01 to MEM-04),
-  rename (CNV-07) and close (CNV-11), and sends. The property runs random
-  operations by random actors against a model of the rules and compares the
+  rename (CNV-07) and close (CNV-11), sends and unsends (MSG-09). The
+  property runs random operations by random actors against a model of the
+  rules and compares the
   answer and the members after each. It also compares the group's log with
   the model's list of entries (MEM-05): one system row for each change that
   happened, in order, none for a refusal or a change of role, and nothing
-  after the close but a person leaving.
+  after the close but a person leaving. A close erases every entry before
+  it.
   """
   use Famichat.DataCase, async: true
   use ExUnitProperties
@@ -129,6 +131,8 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
   # --- random changes by random actors -----------------------------------
 
+  @tombstone {:tombstone, nil, nil, nil}
+
   # People 0..2 are in the family; 3 is not.
   @people 0..3
 
@@ -142,7 +146,8 @@ defmodule Famichat.Chat.GroupMembershipTest do
       tuple({constant(:role), p, p, member_of([:admin, :member])}),
       tuple({constant(:rename), p, member_of(["G", "H"])}),
       tuple({constant(:close), p}),
-      tuple({constant(:send), p})
+      tuple({constant(:send), p}),
+      tuple({constant(:unsend), p, integer(0..40)})
     ])
   end
 
@@ -163,6 +168,19 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
   defp run(world, {:close, a}),
     do: ConversationService.close_group(id(world, a), world.group.id)
+
+  defp run(world, {:unsend, a, k}) do
+    seq = rem(k, length(log(world.group))) + 1
+
+    message_id =
+      Repo.one!(
+        from m in Famichat.Chat.Message,
+          where: m.conversation_id == ^world.group.id and m.message_seq == ^seq,
+          select: m.id
+      )
+
+    MessageService.unsend(id(world, a), world.group.id, message_id)
+  end
 
   # A refused insert ends the statement with an error; a savepoint keeps
   # the test's transaction.
@@ -193,6 +211,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
     cond do
       elem(op, 0) == :send -> expect_send(model, actor)
       not Map.has_key?(model.members, actor) -> {{:error, :not_found}, model}
+      elem(op, 0) == :unsend -> expect_unsend(model, op)
       elem(op, 0) == :leave -> {:ok, drop(model, actor)}
       role(model, actor) != :admin -> {{:error, :not_admin}, model}
       model.closed -> {{:error, :closed}, model}
@@ -205,6 +224,33 @@ defmodule Famichat.Chat.GroupMembershipTest do
       not Map.has_key?(model.members, p) -> {{:error, :not_member}, model}
       model.closed -> {{:error, :closed}, model}
       true -> {:ok, model}
+    end
+  end
+
+  # MSG-09: the sender erases their own message; a tombstone is a no-op;
+  # a member does not see entries from before they joined (MEM-06).
+  defp expect_unsend(model, {:unsend, a, k}) do
+    seq = rem(k, length(model.entries)) + 1
+
+    if seq < model.joined[a],
+      do: {{:error, :not_found}, model},
+      else: unsend_entry(model, a, seq)
+  end
+
+  defp unsend_entry(model, a, seq) do
+    case Enum.at(model.entries, seq - 1) do
+      {:tombstone, _, _, _} ->
+        {:ok, model}
+
+      {:plain, _, ^a, _} ->
+        {:ok,
+         %{model | entries: List.replace_at(model.entries, seq - 1, @tombstone)}}
+
+      {:plain, _, _, _} ->
+        {{:error, :not_sender}, model}
+
+      _ ->
+        {{:error, :not_a_message}, model}
     end
   end
 
@@ -240,10 +286,12 @@ defmodule Famichat.Chat.GroupMembershipTest do
     end
   end
 
+  # A person joins at the seq of their `added` row, the next entry.
   defp join(model, p),
     do: %{
       model
       | members: Map.put(model.members, p, {:member, model.next}),
+        joined: Map.put(model.joined, p, length(model.entries) + 1),
         next: model.next + 1
     }
 
@@ -269,6 +317,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp entry(op, name) do
     case op do
       {:send, p} -> {:plain, nil, p, nil}
+      {:unsend, _a, _k} -> nil
       {:rename, _a, ^name} -> nil
       {:rename, a, _new} -> {:system, :renamed, a, nil}
       {:close, a} -> {:system, :closed, a, nil}
@@ -285,11 +334,15 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp record(model, :ok, op, name_before) do
     case entry(op, name_before) do
       nil -> model
+      {_, :closed, _, _} = entry -> %{model | entries: erased(model) ++ [entry]}
       entry -> %{model | entries: model.entries ++ [entry]}
     end
   end
 
   defp record(model, _refused, _op, _name_before), do: model
+
+  # A close erases every entry before it (CNV-11): each keeps its seq only.
+  defp erased(model), do: Enum.map(model.entries, fn _ -> @tombstone end)
 
   defp log(group) do
     Repo.all(
@@ -311,7 +364,8 @@ defmodule Famichat.Chat.GroupMembershipTest do
          "MEM-04",
          "MEM-05",
          "CNV-07",
-         "CNV-11"
+         "CNV-11",
+         "MSG-09"
        ]
   property "changes to a group follow the rules, whoever makes them" do
     check all(ops <- list_of(operation(), max_length: 30), max_runs: 50) do
@@ -337,6 +391,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
         next: 2,
         name: "G",
         closed: false,
+        joined: %{0 => 1, 1 => 2},
         entries: [{:system, :added, 0, 0}, {:system, :added, 0, 1}]
       }
 

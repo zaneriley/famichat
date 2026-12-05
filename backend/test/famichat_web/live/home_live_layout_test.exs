@@ -74,10 +74,16 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
 
     {:ok, time, 0} = DateTime.from_iso8601(iso_time)
 
+    # A log entry never changes (`messages_only_erase`), so the test turns
+    # the triggers off for this one statement.
+    Famichat.Repo.query!("SET LOCAL session_replication_role = replica")
+
     Famichat.Repo.update_all(
       from(m in Message, where: m.id == ^message.id),
       set: [inserted_at: time]
     )
+
+    Famichat.Repo.query!("SET LOCAL session_replication_role = origin")
 
     %{message | inserted_at: time}
   end

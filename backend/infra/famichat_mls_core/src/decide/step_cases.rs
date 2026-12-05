@@ -514,3 +514,31 @@ fn a_system_row_moves_the_client_and_the_close_row_stops_it() {
         }]
     );
 }
+
+#[test]
+fn a_tombstone_moves_the_client_and_ends_the_unsent_message_it_names() {
+    // MSG-09: two messages wait to be sent. The server erased message 7
+    // before this device read its row.
+    let (member, _) = run(
+        &pair(),
+        vec![
+            Input::Send(ClientMessageId(7)),
+            Input::Send(ClientMessageId(8)),
+        ],
+    );
+    let tombstone = LogRow::tombstone(LogPosition(1), ClientMessageId(7));
+    let (after, effects) = decide(&member, Input::Row(tombstone.clone()));
+    assert_eq!(effects, vec![]);
+    assert_eq!(after.view.next, LogPosition(2));
+    assert_eq!(after.view.epoch, member.view.epoch);
+    let ids: Vec<_> = after.view.unsent.iter().map(|u| u.id).collect();
+    assert_eq!(ids, vec![ClientMessageId(8)]);
+    // Read again, or out of order, it changes nothing more. A tombstone of
+    // a message read before still ends the unsent message it names.
+    let (same, effects) = decide(&after, Input::Row(tombstone));
+    assert_eq!((same.view, effects), (after.view.clone(), vec![]));
+    let late = LogRow::tombstone(LogPosition(0), ClientMessageId(8));
+    let (done, _) = decide(&after, Input::Row(late));
+    assert!(done.view.unsent.is_empty());
+    assert_eq!(done.view.next, LogPosition(2));
+}

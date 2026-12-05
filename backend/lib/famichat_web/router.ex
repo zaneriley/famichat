@@ -127,6 +127,10 @@ defmodule FamichatWeb.Router do
     get "/conversations/:id/messages", ChatReadController, :index_messages
     post "/conversations/:id/messages", ChatWriteController, :create_message
 
+    delete "/conversations/:id/messages/:message_id",
+           MessageController,
+           :delete
+
     # MLS delivery service (ADR 013): KeyPackages, the roster and Welcomes.
     get "/me/key_packages", KeyPackageController, :show
     post "/me/key_packages", KeyPackageController, :create

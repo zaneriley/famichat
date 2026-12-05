@@ -208,6 +208,49 @@ fn an_old_row_of_an_own_message_ends_a_repeated_send() {
 }
 
 #[test]
+fn a_tombstone_ends_an_unsent_message_and_the_client_reads_on() {
+    let mut net = pair();
+    let next = net.server.log().len() as u64;
+    // A message waits for its row. The server stored it and erased it
+    // before A read the row (MSG-09): the row is a tombstone with its id.
+    net.server.write_tombstone(ClientMessageId(9));
+    let node = net.nodes.get_mut(&A).expect("A");
+    let send = Event::Send {
+        id: ClientMessageId(9),
+        text: b"m9".to_vec(),
+    };
+    node.device.step(&mut node.conversation, 0, send);
+    assert_eq!(node.conversation.state().view().unsent().len(), 1);
+    let tombstone = Event::Tombstone {
+        position: LogPosition::new(next),
+        id: ClientMessageId(9),
+    };
+    let outputs = node.device.step(&mut node.conversation, 0, tombstone);
+    assert!(!outputs.iter().any(|o| matches!(o, Output::Stopped(_))));
+    let view = node.conversation.state().view();
+    assert!(view.unsent().is_empty());
+    assert_eq!(view.next(), LogPosition::new(next + 1));
+    // The next real message, from B, opens as usual for A after the
+    // tombstone. B reads the tombstone from the log and then its own row.
+    net.send(B, ClientMessageId(10), b"m10");
+    net.settle(20);
+    for device in [A, B] {
+        let node = &net.nodes[&device];
+        assert!(
+            node.stops.is_empty(),
+            "{device:?} stopped: {:?}",
+            node.stops
+        );
+        assert_eq!(
+            node.conversation.state().view().next(),
+            LogPosition::new(next + 2)
+        );
+    }
+    let a = &net.nodes[&A];
+    assert_eq!(a.shown.last().map(|s| s.text.as_slice()), Some(&b"m10"[..]));
+}
+
+#[test]
 fn a_row_that_does_not_open_stops_the_client_with_its_kind() {
     let net = pair();
     let next = net.server.log().len() as u64;
