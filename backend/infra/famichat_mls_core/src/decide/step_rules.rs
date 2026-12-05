@@ -44,6 +44,15 @@ pub(super) enum Rule {
     /// A tombstone changes only the position, and an unsent message of this
     /// device with its id (MSG-09).
     E3,
+    /// A client whose group has not started moves past each row but a
+    /// commit for epoch 0, and opens none.
+    R1,
+    /// A commit for epoch 0 of another device: the client leaves its group
+    /// and waits for a Welcome from that row.
+    R2,
+    /// A group is made only for a new conversation, or by a roster device
+    /// outside an orphaned group.
+    R3,
 }
 
 /// The rules to check. A Kani proof takes one rule, so that the solver can
@@ -67,6 +76,27 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
     let next_commit = commit_of(input).filter(|(row, ..)| was_member && row.position == o.next);
     let own_row = next_commit.is_some_and(|(row, ..)| row.sender == o.me);
     let other_row = next_commit.is_some_and(|(row, ..)| row.sender != o.me);
+    // R1, R2: a commit for epoch 0 of another device starts a new group.
+    let new_group_row = next_commit.is_some_and(|(row, ..)| {
+        row.sender != o.me
+            && row.starts_group()
+            && (o.epoch == Epoch(0) || !o.roster.contains(o.me))
+    });
+    // R2: a member in the roster cannot see a new first commit: it stops.
+    let replayed_start = next_commit.is_some_and(|(row, ..)| {
+        row.sender != o.me && row.starts_group() && o.epoch != Epoch(0) && o.roster.contains(o.me)
+    });
+    // R1: a commit before the start of this client's group is moved past.
+    let before_start =
+        next_commit.is_some_and(|(row, ..)| o.epoch == Epoch(0) && !row.starts_group());
+    // R3: a roster device outside an orphaned group makes a new group.
+    let restart_from = match input {
+        Input::Roster(roster) | Input::Stale { roster, .. } => roster
+            .orphaned
+            .filter(|_| o.membership == Membership::Outside && roster.devices.contains(o.me)),
+        _ => None,
+    };
+    let restarts = restart_from.is_some();
 
     if rules.has(Rule::Shape) {
         assert!(n.well_formed(), "the new state is well formed");
@@ -113,7 +143,7 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
             "C3: own commit dropped only for a different commit"
         );
         assert!(merges + clears <= 1, "a pending commit is used one time");
-        if had_pending && other_row && !stopped {
+        if had_pending && other_row && !new_group_row && !before_start && !stopped {
             let at = |wanted: fn(&Effect) -> bool| effects.iter().position(wanted);
             let dropped = at(|e| matches!(e, Effect::ClearPendingCommit));
             let applied = at(|e| matches!(e, Effect::ApplyCommit { .. }));
@@ -171,18 +201,19 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
         if n.next != o.next {
             let read_next = row.is_some_and(|r| was_member && r.position == o.next);
             assert!(
-                joins || (read_next && Some(n.next) == o.next.next()),
+                joins || restarts || (read_next && Some(n.next) == o.next.next()),
                 "C6: one row at a time"
             );
         }
         if n.epoch != o.epoch {
+            let leaves = (new_group_row || restarts) && n.epoch == Epoch(0);
             assert!(
-                joins || (next_commit.is_some() && Some(n.epoch) == o.epoch.next()),
+                joins || leaves || (next_commit.is_some() && Some(n.epoch) == o.epoch.next()),
                 "a commit row moves the epoch by one"
             );
         }
         if n.members != o.members {
-            assert!(joins || next_commit.is_some() || *input == Input::NewConversation);
+            assert!(joins || restarts || next_commit.is_some() || *input == Input::NewConversation);
         }
     }
 
@@ -312,10 +343,114 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
         }
     }
 
+    let opens = |e: &Effect| {
+        matches!(
+            e,
+            Effect::Decrypt { .. } | Effect::ApplyCommit { .. } | Effect::JoinFromWelcome { .. }
+        )
+    };
+
+    if rules.has(Rule::R1) {
+        // R1: before its group starts in the log, a client moves past each
+        // row but a commit for epoch 0 and the close row. It opens none.
+        let before_start = row.filter(|r| {
+            was_member
+                && o.epoch == Epoch(0)
+                && r.position == o.next
+                && !r.starts_group()
+                && r.kind != (RowKind::System { closes: true })
+        });
+        let room = o.next.next().is_some() && old.version.next().is_some();
+        if before_start.is_some() && room {
+            assert!(
+                !stopped,
+                "R1: a row before the start does not stop the client"
+            );
+            assert!(
+                Some(n.next) == o.next.next(),
+                "R1: the position moves by one"
+            );
+            assert!(
+                n.epoch == o.epoch && n.members == o.members && n.membership == o.membership,
+                "R1: a row before the start does not change the group"
+            );
+            assert!(
+                count(opens) == 0,
+                "R1: the client opens no row before the start"
+            );
+        }
+    }
+
+    if rules.has(Rule::R2) {
+        // R2: a commit for epoch 0 of another device: the client leaves its
+        // group, drops its pending commit, and waits at that row for the
+        // Welcome of the new group. Nothing leaves.
+        if new_group_row && old.version.next().is_some() {
+            let had_pending = matches!(o.work, Work::Pending(_));
+            assert!(!stopped, "R2: a new group does not stop the client");
+            assert!(
+                n.membership == Membership::Outside && n.members.is_empty(),
+                "R2: the client leaves its group"
+            );
+            assert!(n.next == o.next, "R2: the Welcome of this row stays usable");
+            assert!(n.work == Work::Idle && n.epoch == Epoch(0));
+            let clears = count(|e| matches!(e, Effect::ClearPendingCommit));
+            assert!(
+                clears == usize::from(had_pending),
+                "R2: a pending commit is dropped"
+            );
+            assert!(count(|e| matches!(e, Effect::FetchWelcome)) == 1);
+            assert!(
+                effects.len() == clears + 1,
+                "R2: nothing else is done, nothing is posted"
+            );
+        }
+        if replayed_start {
+            assert!(
+                stopped
+                    && effects
+                        .iter()
+                        .eq([Effect::StopAndReport(Report::BadCommit)].iter()),
+                "R2: an old first commit given again stops a member in the roster"
+            );
+        }
+    }
+
+    if rules.has(Rule::R3) {
+        // R3: a group is made for a new conversation, or by a roster device
+        // outside an orphaned group, and nowhere else. The new group holds
+        // only this device, at epoch 0.
+        let creates = count(|e| matches!(e, Effect::CreateGroup));
+        assert!(creates <= 1, "R3: one group at a time");
+        if creates == 1 {
+            assert!(
+                restarts || *input == Input::NewConversation,
+                "R3: no group is made from any other input"
+            );
+            assert!(n.membership == Membership::Member && n.epoch == Epoch(0));
+            assert!(n.members.contains(n.me) && !n.has_others());
+            assert!(
+                effects.first() == Some(&Effect::CreateGroup),
+                "R3: the group is made before any other effect"
+            );
+        }
+        if let Some(log_end) = restart_from.filter(|_| !stopped) {
+            assert!(creates == 1, "R3: an orphaned group starts again");
+            assert!(
+                n.next >= log_end,
+                "R3: the rows of the old group are not read"
+            );
+        }
+    }
+
     if rules.has(Rule::C9) {
         // C9: a commit that does not fit the roster makes the client read the
         // roster again before it closes a gap.
-        if let Some((_, adds, removes)) = next_commit.filter(|_| other_row && !stopped) {
+        // A commit for epoch 0 is not applied (R2): the Welcome of the new
+        // group is checked instead.
+        if let Some((_, adds, removes)) =
+            next_commit.filter(|_| other_row && !new_group_row && !before_start && !stopped)
+        {
             if !adds.is_subset(&o.roster) || !removes.is_disjoint(&o.roster) {
                 assert!(!n.roster_fresh, "C9");
             }
@@ -370,6 +505,7 @@ mod proofs {
         Roster {
             devices: any_set(),
             own_person: any_set(),
+            orphaned: kani::any::<bool>().then(|| LogPosition(kani::any())),
         }
     }
 
@@ -503,7 +639,13 @@ mod proofs {
     proofs! {
         // C1, and no panic or overflow, for each kind of input.
         c1_new_conversation: C1, 1, Input::NewConversation;
-        c1_log_row: C1, 1, Input::Row(any_row());
+        // C1 for a log row is in four proofs, one for each kind of row,
+        // because one proof for all kinds needs more memory than a CI
+        // machine has.
+        c1_commit_row: C1, 1, Input::Row(any_row_of(true));
+        c1_message_row: C1, 1, Input::Row(any_row_of(false));
+        c1_tombstone_row: C1, 1, Input::Row(any_tombstone());
+        c1_system_row: C1, 1, Input::Row(any_system_row(kani::any()));
         c1_stale: C1, 1, any_stale();
         c1_roster: C1, 1, Input::Roster(any_roster());
         c1_send: C1, 0, Input::Send(any_message_id());
@@ -550,8 +692,23 @@ mod proofs {
         // E3, for a tombstone with any epoch, sender and id, and up to two
         // unsent messages: the one it names leaves the list, the other stays.
         e3_tombstone_row: E3, 2, Input::Row(any_tombstone());
+        // R1, R2: rows before the start of a group, and a new group. R1
+        // says nothing about unsent messages; with one unsent message the
+        // proof needs more than 15 GB (C1 checks that case for a row).
+        r1_log_row: R1, 0, Input::Row(any_row());
+        r2_log_row: R2, 1, Input::Row(any_row_of(true));
+        // R3, for each input; a group is made only where the rule says.
+        r3_new_conversation: R3, 0, Input::NewConversation;
+        r3_log_row: R3, 0, Input::Row(any_row());
+        r3_stale: R3, 0, any_stale();
+        r3_roster: R3, 0, Input::Roster(any_roster());
+        r3_welcome: R3, 0, any_welcome();
+        r3_retry: R3, 0, Input::Retry;
+        r3_key_packages: R3, 0, Input::KeyPackages(any_set());
+        r3_wait_elapsed: R3, 0, Input::WaitElapsed;
         // The shape of the state.
         shape_log_row: Shape, 0, Input::Row(any_row());
+        shape_roster: Shape, 0, Input::Roster(any_roster());
         shape_welcome: Shape, 0, any_welcome();
         shape_refused: Shape, 1, Input::Refused(any_report());
     }
@@ -675,8 +832,13 @@ mod tests {
                 }
             }
         }
-        let epochs = [epoch, epoch.saturating_add(1), epoch.saturating_sub(1)];
-        let epochs = &epochs[..if full { 2 } else { 1 }];
+        // Epoch 0 is the start of a group (R1, R2), so it is always there.
+        let mut epochs = vec![epoch, 0];
+        if full {
+            epochs.push(epoch.saturating_add(1));
+        }
+        epochs.dedup();
+        let epochs = &epochs[..];
         for position in near(next) {
             for row_epoch in epochs.iter().copied() {
                 for sender in 1..=3 {
@@ -702,16 +864,23 @@ mod tests {
         for devices in sets() {
             found.push(Input::KeyPackages(devices.clone()));
             for own_person in [sets()[1].clone(), sets()[5].clone()] {
-                let roster = Roster {
-                    devices: devices.clone(),
-                    own_person,
-                };
-                found.push(Input::Roster(roster.clone()));
-                for stale_epoch in near(epoch) {
-                    found.push(Input::Stale {
-                        epoch: Epoch(stale_epoch),
-                        roster: roster.clone(),
-                    });
+                for orphaned in [
+                    None,
+                    Some(LogPosition(next)),
+                    Some(LogPosition(next.saturating_add(2))),
+                ] {
+                    let roster = Roster {
+                        devices: devices.clone(),
+                        own_person: own_person.clone(),
+                        orphaned,
+                    };
+                    found.push(Input::Roster(roster.clone()));
+                    for stale_epoch in near(epoch) {
+                        found.push(Input::Stale {
+                            epoch: Epoch(stale_epoch),
+                            roster: roster.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -743,6 +912,14 @@ mod tests {
         assert!(steps > 1_000_000);
     }
 
+    /// The same, for a client whose group has not started in the log (R1).
+    #[test]
+    fn step_rules_hold_before_the_start_of_a_group() {
+        let steps = check_all(3, 0, 1, true);
+        println!("step rules: {steps} steps checked");
+        assert!(steps > 1_000_000);
+    }
+
     /// No panic and no overflow at the ends of the counters. Kani checks
     /// every counter value. This test checks the ends, with fewer inputs.
     #[test]
@@ -769,6 +946,7 @@ mod tests {
         Input::Roster(Roster {
             devices: set(ids),
             own_person: set(&[1]),
+            orphaned: None,
         })
     }
 
@@ -855,6 +1033,7 @@ mod tests {
             roster: Roster {
                 devices: set(&[1, 2]),
                 own_person: set(&[1]),
+                orphaned: None,
             },
         };
         let (state, effects) = run(&state, vec![stale]);

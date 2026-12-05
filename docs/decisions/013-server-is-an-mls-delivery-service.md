@@ -73,6 +73,11 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 - While a group is orphaned, and only then, a roster device may start it again (2026-12-02). It sends a new first commit, for epoch 0, with the GroupInfo of the new group. The server checks this under the conversation's row lock, so when two devices try at once, one wins and the other gets `stale`.
 - In the log, a commit for epoch 0 is the start of a group. A client that reads one after other commits starts over with the Welcome that the new group gives it.
 - The messages of the old group stay in the log. The new group cannot read them.
+- The client core follows these rules (2026-12-05, rules R1, R2, R3 in `famichat_mls_core/src/decide.rs`, each with a Kani proof and the exhaustive search):
+  - A roster device outside the group that reads `group_orphaned` makes a new group. It moves past every row that is in the log at that time, so it never reads the old group's first commit as a new start.
+  - A device whose group has not started in the log moves past every row until a first commit.
+  - A device that is not in the roster and reads another device's first commit leaves its group and waits for the Welcome.
+  - A device in the roster that reads another device's first commit stops. The server does not take a new first commit while a device of the group is in the roster, so that commit is an old one given again.
 
 ### Plain text path
 

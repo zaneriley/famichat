@@ -44,6 +44,7 @@ fn stale(epoch: u64, roster: &[DeviceId]) -> Answer {
     Answer::Stale {
         epoch: Epoch::new(epoch),
         roster: set(roster),
+        orphaned: None,
     }
 }
 

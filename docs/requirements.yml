@@ -198,7 +198,7 @@ requirements:
     area: "Membership"
     title: "Group devices follow members under MLS"
     status: partial
-    now: "roster_version and gap closing exist; core cannot start a group (no group_info)"
+    now: "roster_version and gap closing exist; the client core sends group_info with a first commit and starts an orphaned group again (rules R1-R3, 2026-12-05); no host drives the core against the real server yet"
     api: "Roster, welcomes, key packages (existing)"
     must_hold: "Roster devices equal member active devices after gap is closed."
     who: server
@@ -504,7 +504,7 @@ requirements:
     area: "Devices"
     title: "A new device joins its groups"
     status: partial
-    now: "Welcomes API; core never sends group_info"
+    now: "Welcomes API; the client core sends group_info with each first commit (2026-12-05); no host drives it against the real server yet"
     api: "GET welcomes (existing)"
     must_hold: "Gets Welcome, sees only new messages (MEM-06)."
     who: server

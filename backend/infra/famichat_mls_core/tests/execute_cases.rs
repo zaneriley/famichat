@@ -17,7 +17,7 @@ mod net;
 mod sim;
 
 use famichat_mls_core::decide::{
-    ClientMessageId, DeviceId, DeviceSet, LogPosition, Report, Roster,
+    ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Membership, Report, Roster,
 };
 use famichat_mls_core::execute::{
     Device, Event, Output, RosterVersion, ServerRow, LIFETIME_MARGIN_SECS, LIFETIME_SECS,
@@ -103,6 +103,7 @@ fn only_what_the_person_sees_is_saved_with_the_state() {
             epoch,
             bytes: Vec::new(),
             welcome: None,
+            group_info: None,
             adds: DeviceSet::new(),
             removes: DeviceSet::new(),
         },
@@ -291,6 +292,7 @@ fn a_key_package_must_name_the_device_it_was_claimed_for() {
         roster: Roster {
             devices: set(&[A, B]),
             own_person: set(&[A, B]),
+            orphaned: None,
         },
         version: RosterVersion(1),
     };
@@ -315,5 +317,104 @@ fn a_key_package_must_name_the_device_it_was_claimed_for() {
     assert!(
         matches!(&outputs[..], [Output::PostCommit { adds, .. }] if *adds == set(&[B])),
         "{outputs:?}"
+    );
+}
+
+/// ADR 013, "A group with no device left": A and B leave, so no device of
+/// the group is in the roster. C and D come later. A roster device makes a
+/// new group (R3) with a first commit for epoch 0 that carries the GroupInfo
+/// (the net checks this). If both try, one wins and the other joins from its
+/// Welcome (R1). The new group reads none of the old messages.
+// req: MEM-09
+#[test]
+fn an_orphaned_group_starts_again() {
+    let d = DeviceId(0xD);
+    let mut net = pair();
+    net.remove(A);
+    net.remove(B);
+    net.enrol(C, UserId(3), 1);
+    net.send(C, ClientMessageId(20), b"after the restart");
+    net.settle(30);
+    assert!(net.server.orphaned(), "a group of one makes no commit yet");
+    net.enrol(d, UserId(4), 1);
+    net.settle(30);
+
+    assert!(!net.server.orphaned());
+    assert_eq!(net.server.group(), set(&[C, d]));
+    let starts: Vec<_> = net
+        .server
+        .log()
+        .iter()
+        .filter(|s| s.row.starts_group())
+        .map(|s| s.row.sender)
+        .collect();
+    assert_eq!(
+        starts.len(),
+        2,
+        "the first group and the new one: {starts:?}"
+    );
+    for device in [C, d] {
+        let node = &net.nodes[&device];
+        assert!(
+            node.stops.is_empty(),
+            "{device:?} stopped: {:?}",
+            node.stops
+        );
+        assert_eq!(
+            node.conversation.state().view().membership(),
+            Membership::Member
+        );
+        assert!(node.shown.iter().all(|s| s.text != b"m1"), "no old message");
+    }
+    let shown_by_d: Vec<&[u8]> = net.nodes[&d]
+        .shown
+        .iter()
+        .map(|s| s.text.as_slice())
+        .collect();
+    let sent_by_c = net.nodes[&C]
+        .sent
+        .iter()
+        .any(|(_, id)| *id == ClientMessageId(20));
+    assert!(sent_by_c, "C's message is in the log");
+    assert_eq!(shown_by_d, vec![&b"after the restart"[..]]);
+}
+
+/// The server gives A's old first commit again, at a new position, to B:
+/// B is a member in the roster, so the server cannot have taken it. B stops
+/// (R2), and does not leave its group.
+// req: MEM-09
+#[test]
+fn an_old_first_commit_given_again_stops_a_member() {
+    let net = pair();
+    let node = &net.nodes[&B];
+    let mut conversation = node.conversation.clone();
+    let row = ServerRow {
+        position: LogPosition::new(net.server.log().len() as u64),
+        epoch: Epoch::new(0),
+        sender: A,
+        id: ClientMessageId(98),
+        bytes: net.bytes[&0].clone(),
+    };
+    let outputs = node.device.step(&mut conversation, 0, Event::Row(row));
+    assert_eq!(outputs, vec![Output::Stopped(Report::BadCommit)]);
+}
+
+#[test]
+fn the_size_of_a_message_tells_only_a_range_of_text_lengths() {
+    use famichat_mls_core::execute::PADDING_BYTES;
+    let mut net = pair();
+    let mut size_of = |id: u128, text: &[u8]| {
+        net.send(A, ClientMessageId(id), text);
+        net.settle(20);
+        let position = net.server.log().len() as u64 - 1;
+        net.bytes[&position].len()
+    };
+    let short = size_of(2, b"hi");
+    let longer = size_of(3, &[b'x'; 150]);
+    let past_one_block = size_of(4, &[b'x'; PADDING_BYTES + 10]);
+    assert_eq!(short, longer, "texts of 2 and 150 bytes look the same");
+    assert!(
+        past_one_block >= short + PADDING_BYTES,
+        "a text past one block takes one more block"
     );
 }

@@ -69,6 +69,11 @@ pub const LIFETIME_SECS: u64 = 60 * 60 * 24 * 28 * 3;
 /// whose clock is a little behind accepts it. This is the OpenMLS default.
 pub const LIFETIME_MARGIN_SECS: u64 = 60 * 60;
 
+/// Each application message is padded to a multiple of this many bytes, so
+/// that its size tells the server only a range of text lengths. A short text
+/// message fits in one block.
+pub const PADDING_BYTES: usize = 256;
+
 /// Commits are public MLS messages, so that the server can check them later.
 /// Application messages are always private MLS messages.
 const WIRE_FORMAT_POLICY: WireFormatPolicy = MIXED_PLAINTEXT_WIRE_FORMAT_POLICY;
@@ -153,12 +158,16 @@ pub enum Output {
         epoch: Epoch,
         bytes: Vec<u8>,
     },
-    /// Post a commit row. The Welcome is for the added devices.
+    /// Post a commit row. The Welcome is for the added devices. The first
+    /// commit of a group (epoch 0) also carries the GroupInfo of epoch 0,
+    /// with the ratchet tree, from which the server starts its public state.
     PostCommit {
         id: ClientMessageId,
         epoch: Epoch,
         bytes: Vec<u8>,
         welcome: Option<Vec<u8>>,
+        /// The GroupInfo of epoch 0, for the first commit only.
+        group_info: Option<Vec<u8>>,
         adds: DeviceSet,
         removes: DeviceSet,
     },
@@ -220,6 +229,7 @@ struct PostedCommit {
     id: ClientMessageId,
     bytes: Vec<u8>,
     welcome: Option<Vec<u8>>,
+    group_info: Option<Vec<u8>>,
     adds: DeviceSet,
     removes: DeviceSet,
 }
@@ -285,6 +295,7 @@ fn capabilities() -> Capabilities {
 fn join_config() -> MlsGroupJoinConfig {
     MlsGroupJoinConfig::builder()
         .wire_format_policy(WIRE_FORMAT_POLICY)
+        .padding_size(PADDING_BYTES)
         .use_ratchet_tree_extension(true)
         .build()
 }
@@ -432,6 +443,14 @@ impl<P: OpenMlsProvider> Device<P> {
         LeafNodeLifetimePolicy::VerifyAt(now)
     }
 
+    /// Deletes the stored group of this conversation, if there is one.
+    fn delete_group(&self, conversation: &Conversation) -> Result<(), Report> {
+        if let Some(mut old) = self.load_group(conversation)? {
+            old.delete(self.provider.storage()).map_err(local)?;
+        }
+        Ok(())
+    }
+
     fn load_group(&self, conversation: &Conversation) -> Result<Option<MlsGroup>, Report> {
         MlsGroup::load(
             self.provider.storage(),
@@ -480,9 +499,12 @@ impl<P: OpenMlsProvider> Device<P> {
                     Some(roster) => roster,
                     None => {
                         let view = conversation.state.view();
+                        // An older roster: keep the newest one. Whether
+                        // the group is orphaned is not known from it.
                         Roster {
                             devices: view.roster().clone(),
                             own_person: view.own_person().clone(),
+                            orphaned: None,
                         }
                     }
                 };
@@ -580,6 +602,32 @@ impl<P: OpenMlsProvider> Device<P> {
             ContentType::Commit => Report::BadCommit,
             _ => Report::BadRow,
         };
+        // A commit for epoch 0 that this device did not post starts a new
+        // group (R1, R2). This group cannot open it: it is signed in the
+        // new group. `decide` reads only that it is a commit for epoch 0 of
+        // another device; the Welcome of the new group is checked by MLS.
+        let own_post = conversation
+            .posted_commit
+            .as_ref()
+            .is_some_and(|posted| posted.bytes == row.bytes);
+        if message.content_type() == ContentType::Commit
+            && message.epoch().as_u64() == 0
+            && !own_post
+        {
+            if row.sender == self.me {
+                return Err(Report::BadCommit);
+            }
+            return Ok(Input::Row(LogRow {
+                position: row.position,
+                epoch: Epoch::new(0),
+                sender: row.sender,
+                id: row.id,
+                kind: RowKind::Commit {
+                    adds: DeviceSet::new(),
+                    removes: DeviceSet::new(),
+                },
+            }));
+        }
         let group = self.group(conversation, held)?;
         let processed = group
             .process_message_with_lifetime_policy(
@@ -668,8 +716,11 @@ impl<P: OpenMlsProvider> Device<P> {
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
             return None;
         };
+        // The Welcome of a new group (R1, R2) has the group id of the old
+        // one; the old group is deleted when the client joins.
         let staged = StagedWelcome::build_from_welcome(&self.provider, &join_config(), welcome)
             .ok()?
+            .replace_old_group()
             .leaf_node_lifetime_policy(Self::lifetime_policy(now))
             .build()
             .ok()?;
@@ -694,9 +745,13 @@ impl<P: OpenMlsProvider> Device<P> {
     ) -> Result<(), Report> {
         match effect {
             Effect::CreateGroup => {
+                // R3: a group that starts again has the same group id. The
+                // state of the old group goes first.
+                self.delete_group(conversation)?;
                 let config = MlsGroupCreateConfig::builder()
                     .ciphersuite(CIPHERSUITE)
                     .wire_format_policy(WIRE_FORMAT_POLICY)
+                    .padding_size(PADDING_BYTES)
                     .use_ratchet_tree_extension(true)
                     .lifetime(lifetime(now))
                     .capabilities(capabilities())
@@ -725,6 +780,7 @@ impl<P: OpenMlsProvider> Device<P> {
                     epoch,
                     bytes: posted.bytes.clone(),
                     welcome: posted.welcome.clone(),
+                    group_info: posted.group_info.clone(),
                     adds: posted.adds.clone(),
                     removes: posted.removes.clone(),
                 });
@@ -774,6 +830,8 @@ impl<P: OpenMlsProvider> Device<P> {
             }
             Effect::JoinFromWelcome { .. } => {
                 let welcome = held.welcome.take().ok_or(Report::LocalError)?;
+                // R1, R2: the Welcome of a new group replaces the old group.
+                self.delete_group(conversation)?;
                 held.group = Some(welcome.into_group(&self.provider).map_err(local)?);
             }
             Effect::StartWait => outputs.push(Output::StartWait),
@@ -805,6 +863,15 @@ impl<P: OpenMlsProvider> Device<P> {
             );
         }
         let group = self.group(conversation, held)?;
+        // The first commit of a group carries the GroupInfo of epoch 0.
+        let group_info = if group.epoch().as_u64() == 0 {
+            let info = group
+                .export_group_info(self.provider.crypto(), &self.signer, true)
+                .map_err(local)?;
+            Some(serialize(&info)?)
+        } else {
+            None
+        };
         let mut leaves = Vec::new();
         for device in removes.iter() {
             let leaf = group
@@ -840,6 +907,7 @@ impl<P: OpenMlsProvider> Device<P> {
             id,
             bytes,
             welcome,
+            group_info,
             adds: adds.clone(),
             removes: removes.clone(),
         })

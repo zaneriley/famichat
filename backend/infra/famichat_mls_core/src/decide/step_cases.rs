@@ -15,6 +15,7 @@ fn roster_of(devices: &[u128], own_person: &[u128]) -> Roster {
     Roster {
         devices: set(devices),
         own_person: set(own_person),
+        orphaned: None,
     }
 }
 
