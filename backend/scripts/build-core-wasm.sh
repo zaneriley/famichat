@@ -36,6 +36,9 @@ wasm-bindgen --target web --no-typescript --out-dir "${out}" "${built}"
 if [ "${1:-}" = "--check" ]; then
   if ! diff -r "${out}" "${target_dir}" >/dev/null 2>&1; then
     echo "assets/wasm/core/ does not match infra/famichat_mls_core." >&2
+    diff -rq "${out}" "${target_dir}" >&2 || true
+    sha256sum "${out}"/* "${target_dir}"/* >&2
+    rustc --version >&2
     echo "Run scripts/build-core-wasm.sh and commit the files." >&2
     exit 1
   fi
