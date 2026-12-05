@@ -21,6 +21,8 @@ fresh_copy() {
   rm -rf "${copy_rel:?}"/*
   cp infra/famichat_mls_core/src/decide.rs "${copy_rel}/decide.rs"
   cp -R infra/famichat_mls_core/src/decide "${copy_rel}/decide"
+  cp infra/famichat_mls_core/src/content.rs "${copy_rel}/content.rs"
+  cp -R infra/famichat_mls_core/src/content "${copy_rel}/content"
 }
 
 fresh_copy
@@ -45,5 +47,12 @@ for entry in "${cases[@]}"; do
   expect_fail "rust:decide:purity fails on: ${line}" ./run rust:decide:purity "${copy_rel}"
   expect_output "${expected}"
 done
+
+# content is held to the same rules as decide.
+fresh_copy
+printf '\n%s\n' 'pub use crate::execute::Output;' >>"${copy_rel}/content.rs"
+expect_fail "rust:decide:purity fails on execute in content" ./run rust:decide:purity "${copy_rel}"
+# shellcheck disable=SC2016 # the backticks are literal text
+expect_output '`crate::execute`'
 
 printf 'rust decide purity tooling test passed\n'

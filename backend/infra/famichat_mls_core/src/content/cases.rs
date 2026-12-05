@@ -1,0 +1,361 @@
+//! Cases with a known answer for each rule of `fold` and the codec, and the
+//! search over every small log: `fold` and the model agree, and a later row
+//! never moves or drops a text that a person already saw.
+
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests"
+)]
+
+use super::*;
+
+const ANN: PersonId = PersonId(1);
+const BEN: PersonId = PersonId(2);
+/// A person who is not a member.
+const EVE: PersonId = PersonId(9);
+
+fn member(person: PersonId) -> bool {
+    person != EVE
+}
+
+fn id(n: u128) -> ClientMessageId {
+    ClientMessageId(n)
+}
+
+fn row(position: u64, n: u128, author: PersonId, event: Option<MessageEvent>) -> Row {
+    let mut at = LogPosition::new(0);
+    for _ in 0..position {
+        at = at.next().unwrap();
+    }
+    Row {
+        position: at,
+        id: id(n),
+        author,
+        event,
+    }
+}
+
+fn text(words: &str) -> Option<MessageEvent> {
+    Some(MessageEvent::Text {
+        text: words.into(),
+        reply_to: None,
+        mentions: vec![],
+    })
+}
+
+fn reply(words: &str, to: u128, mentions: &[PersonId]) -> Option<MessageEvent> {
+    Some(MessageEvent::Text {
+        text: words.into(),
+        reply_to: Some(id(to)),
+        mentions: mentions.to_vec(),
+    })
+}
+
+fn edit(target: u128, words: &str) -> Option<MessageEvent> {
+    Some(MessageEvent::Edit {
+        target: id(target),
+        text: words.into(),
+    })
+}
+
+fn react(target: u128, emoji: &str, on: bool) -> Option<MessageEvent> {
+    Some(MessageEvent::Reaction {
+        target: id(target),
+        emoji: emoji.into(),
+        on,
+    })
+}
+
+fn people(list: &[PersonId]) -> BTreeSet<PersonId> {
+    list.iter().copied().collect()
+}
+
+fn checked(rows: &[Row]) -> Vec<Shown> {
+    let shown = fold(rows, member);
+    assert_eq!(shown, model::fold(rows, member), "fold and model differ");
+    shown
+}
+
+// Only the author's edits count, and the last one wins.
+// req: MSG-07
+#[test]
+fn the_last_edit_of_the_author_wins() {
+    let shown = checked(&[
+        row(1, 10, ANN, text("helo")),
+        row(2, 11, BEN, edit(10, "ben was here")),
+        row(3, 12, ANN, edit(10, "hello")),
+        row(4, 13, ANN, edit(10, "hello!")),
+    ]);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].text, "hello!");
+    assert!(shown[0].edited);
+}
+
+// An erased text takes no edit, and an erased edit
+// counts for nothing.
+// req: MSG-07, MSG-09
+#[test]
+fn an_edit_of_an_erased_text_does_nothing() {
+    let shown = checked(&[
+        row(1, 10, ANN, None),
+        row(2, 11, ANN, edit(10, "too late")),
+        row(3, 12, ANN, text("kept")),
+        row(4, 13, ANN, None),
+    ]);
+    assert_eq!(shown.len(), 1);
+    assert_eq!((shown[0].text.as_str(), shown[0].edited), ("kept", false));
+}
+
+// A reply names an earlier text; a reply to a text that is gone is
+// a stub; an edit is not a text to reply to.
+// req: MSG-06
+#[test]
+fn a_reply_shows_its_text_or_a_stub() {
+    let shown = checked(&[
+        row(1, 10, ANN, text("lunch?")),
+        row(2, 11, ANN, None),
+        row(3, 12, BEN, edit(10, "x")),
+        row(4, 13, BEN, reply("yes", 10, &[])),
+        row(5, 14, BEN, reply("what?", 11, &[])),
+        row(6, 15, BEN, reply("eh", 12, &[])),
+        row(7, 16, BEN, reply("later", 99, &[])),
+    ]);
+    let replies: Vec<_> = shown.iter().map(|s| s.reply).collect();
+    assert_eq!(
+        replies,
+        vec![
+            None,
+            Some(Reply::To(id(10))),
+            Some(Reply::Gone),
+            Some(Reply::Gone),
+            Some(Reply::Gone)
+        ]
+    );
+}
+
+// One per person per emoji per text; the last event wins.
+// req: MSG-10
+#[test]
+fn the_last_reaction_event_of_each_person_wins() {
+    let shown = checked(&[
+        row(1, 10, ANN, text("cake")),
+        row(2, 11, ANN, react(10, "+", true)),
+        row(3, 12, BEN, react(10, "+", true)),
+        row(4, 13, BEN, react(10, "+", true)),
+        row(5, 14, ANN, react(10, "+", false)),
+        row(6, 15, ANN, react(10, "*", true)),
+        row(7, 16, BEN, react(10, "*", false)),
+        row(8, 17, BEN, react(99, "+", true)),
+    ]);
+    let expected: BTreeMap<String, BTreeSet<PersonId>> =
+        [("+".into(), people(&[BEN])), ("*".into(), people(&[ANN]))].into();
+    assert_eq!(shown[0].reactions, expected);
+}
+
+// Only members are mentioned, in the order written.
+// req: MSG-11
+#[test]
+fn a_mention_keeps_only_members() {
+    let shown = checked(&[
+        row(1, 10, ANN, text("hi")),
+        row(2, 11, BEN, reply("@all", 10, &[EVE, ANN, BEN])),
+    ]);
+    assert_eq!(shown[1].mentions, vec![ANN, BEN]);
+}
+
+// The server gives each position and each id once. A row that breaks that
+// changes nothing.
+#[test]
+fn a_repeated_position_or_id_changes_nothing() {
+    let shown = checked(&[
+        row(2, 10, ANN, text("first")),
+        row(2, 11, ANN, text("same position")),
+        row(1, 12, ANN, text("earlier position")),
+        row(3, 10, BEN, text("same id")),
+        row(4, 13, ANN, edit(10, "edited")),
+    ]);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].text, "edited");
+}
+
+#[test]
+fn each_event_has_one_encoding() {
+    let events = [
+        text("hi").unwrap(),
+        reply("ok", 7, &[ANN, BEN]).unwrap(),
+        edit(7, "new").unwrap(),
+        react(7, "+", true).unwrap(),
+        react(7, "+", false).unwrap(),
+    ];
+    for event in events {
+        let bytes = encode(&event).unwrap();
+        assert_eq!(decode(&bytes), Some(event));
+    }
+}
+
+#[test]
+fn an_event_that_breaks_a_rule_has_no_bytes() {
+    let long = "x".repeat(MAX_EMOJI_BYTES + 1);
+    let many: Vec<PersonId> = (0..=MAX_MENTIONS as u128).map(PersonId).collect();
+    for event in [
+        text("").unwrap(),
+        edit(7, "").unwrap(),
+        react(7, "", true).unwrap(),
+        react(7, &long, true).unwrap(),
+        reply("x", 7, &[ANN, ANN]).unwrap(),
+        reply("x", 7, &many).unwrap(),
+    ] {
+        assert_eq!(encode(&event), None, "{event:?}");
+    }
+    // Bytes with a flag that is not 0 or 1, or a version or kind that does
+    // not exist, are not an event.
+    let mut flag = encode(&react(7, "+", true).unwrap()).unwrap();
+    flag[18] = 2;
+    for bytes in [flag, vec![2, 1, 0, 0, b'x'], vec![1, 4, b'x'], vec![0xff]] {
+        assert_eq!(decode(&bytes), None, "{bytes:?}");
+    }
+}
+
+/// The events that the search uses: each rule has an event that keeps it and
+/// one that tests it.
+fn small_events() -> Vec<Option<MessageEvent>> {
+    vec![
+        None,
+        text("a"),
+        reply("b", 1, &[ANN, EVE]),
+        edit(1, "x"),
+        edit(1, "y"),
+        edit(2, "x"),
+        react(1, "+", true),
+        react(1, "+", false),
+        react(2, "+", true),
+        react(1, "*", true),
+    ]
+}
+
+fn every_row(positions: &[u64]) -> Vec<Row> {
+    let mut out = Vec::new();
+    for &position in positions {
+        for n in [1, 2] {
+            for author in [ANN, BEN] {
+                for event in small_events() {
+                    out.push(row(position, n, author, event));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Checks one log: `fold` agrees with the model, and each prefix of the log
+/// shows the same texts, at the same places, as the start of the whole log.
+fn check_log(rows: &[Row]) {
+    let whole = checked(rows);
+    for cut in 0..rows.len() {
+        let part = fold(&rows[..cut], member);
+        assert!(part.len() <= whole.len(), "{rows:?}");
+        for (a, b) in part.iter().zip(&whole) {
+            assert_eq!(
+                (a.position, a.id, a.author),
+                (b.position, b.id, b.author),
+                "{rows:?}"
+            );
+        }
+    }
+}
+
+/// Every log of up to 4 rows in position order, over the small events: 2
+/// ids, 2 people, 10 events (40 rows, about 2.6 million logs).
+#[test]
+fn every_log_of_four_rows_agrees_with_the_model() {
+    let choices: Vec<Vec<Row>> = (1..=4).map(|p| every_row(&[p])).collect();
+    let mut logs = 0u64;
+    let mut log = Vec::new();
+    search(&choices, &mut log, &mut logs);
+    println!("logs: {logs}");
+    assert!(logs > 2_000_000, "{logs}");
+}
+
+fn search(choices: &[Vec<Row>], log: &mut Vec<Row>, logs: &mut u64) {
+    check_log(log);
+    *logs += 1;
+    let Some(next) = choices.get(log.len()) else {
+        return;
+    };
+    for row in next {
+        log.push(row.clone());
+        search(choices, log, logs);
+        log.pop();
+    }
+}
+
+/// Every log of up to 3 rows where any row can have any of 3 positions, so
+/// rows come late, twice or out of order.
+#[test]
+fn every_log_with_rows_out_of_order_agrees_with_the_model() {
+    let rows = every_row(&[1, 2, 3]);
+    let choices = vec![rows.clone(), rows.clone(), rows];
+    let mut logs = 0u64;
+    search(&choices, &mut Vec::new(), &mut logs);
+    assert!(logs > 1_000_000, "{logs}");
+}
+
+fn one_meaning(bytes: &[u8]) {
+    if let Some(event) = decode(bytes) {
+        assert_eq!(encode(&event).as_deref(), Some(bytes), "{bytes:?}");
+    }
+}
+
+/// Every byte string of up to 3 bytes (about 16.8 million): every version,
+/// kind and flag byte, and each header cut short. No panic, and an event
+/// that decodes encodes back to the same bytes.
+#[test]
+fn every_short_byte_string_has_at_most_one_meaning() {
+    one_meaning(&[]);
+    for a in 0..=255u8 {
+        one_meaning(&[a]);
+        for b in 0..=255u8 {
+            one_meaning(&[a, b]);
+            for c in 0..=255u8 {
+                one_meaning(&[a, b, c]);
+            }
+        }
+    }
+}
+
+/// Each header of a real event, with every tail of up to 2 bytes. The tail
+/// is the words, the flag of a reaction, or a mention count, so this covers
+/// bad UTF-8, empty words and counts that do not match.
+#[test]
+fn every_header_with_every_short_tail_has_at_most_one_meaning() {
+    let id = [7u8; 16];
+    let mut heads: Vec<Vec<u8>> = Vec::new();
+    for kind in [1u8, 2, 3] {
+        heads.push([&[1, kind][..], &id].concat());
+    }
+    for flag in [0u8, 1, 2] {
+        heads.push(vec![1, 1, flag]);
+        heads.push([&[1, 1, flag][..], &id].concat());
+        for count in [0u8, 1, 2, 33] {
+            heads.push([&[1, 1, flag][..], &id, &[count]].concat());
+            heads.push([&[1, 1, flag][..], &id, &[count], &id].concat());
+            heads.push([&[1, 1, flag][..], &id, &[count], &id, &id].concat());
+            heads.push([&[1, 1, flag][..], &id, &[count], &id, &[8u8; 16]].concat());
+        }
+    }
+    let mut decoded = 0u32;
+    for head in &heads {
+        for len in 0..=2 {
+            for tail in 0..(1u32 << (8 * len)) {
+                let bytes = [&head[..], &tail.to_be_bytes()[4 - len..]].concat();
+                decoded += u32::from(decode(&bytes).is_some());
+                one_meaning(&bytes);
+            }
+        }
+    }
+    assert!(decoded > 10_000, "{decoded}");
+}
