@@ -28,10 +28,7 @@ use std::{
 };
 
 use hpke_rs::{Context, Hpke, Mode};
-use hpke_rs_crypto::{
-    types::{AeadAlgorithm, KdfAlgorithm, KemAlgorithm, TwoStageKdfAlgorithm},
-    HpkeCrypto,
-};
+use hpke_rs_crypto::types::{AeadAlgorithm, KdfAlgorithm, KemAlgorithm};
 use hpke_rs_rust_crypto::HpkeRustCrypto;
 use openmls::prelude::tls_codec::SecretVLBytes;
 use openmls_memory_storage::MemoryStorage;
@@ -52,8 +49,8 @@ use rand_chacha::{
 
 use super::hash_parts;
 
-/// The one ciphersuite of the simulator: 0x0001.
-pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The one cipher suite of the simulator: the suite of the client core.
+pub use famichat_mls_core::execute::CIPHERSUITE;
 
 // ---------------------------------------------------------------------------
 // Recorder
@@ -227,66 +224,54 @@ impl SimCrypto {
     }
 }
 
-/// Sets up an HPKE base-mode sender (RFC 9180) with a given ephemeral key
-/// seed. hpke-rs 0.8 takes a caller PRNG (`Hpke::new_with_rng`), but the PRNG type of
-/// its RustCrypto backend cannot be built from a seed. Only the libcrux backend
-/// takes any RNG, and the simulator keeps the backend of production. So the
-/// DHKEM step (section 4.1, `Encap`) is done here with the hpke-rs primitives.
-/// The key schedule and the AEAD are those of hpke-rs.
+/// Sets up an HPKE base-mode sender (RFC 9180) with a given seed for the
+/// encapsulation. hpke-rs 0.8 takes a caller PRNG (`Hpke::new_with_rng`), but
+/// the PRNG type of its RustCrypto backend cannot be built from a seed. So the
+/// `Encap` step is done here, and the key schedule and the AEAD are those of
+/// hpke-rs.
+///
+/// The KEM is X-Wing (ML-KEM-768 + X25519), the KEM of the suite. Its
+/// encapsulation takes 64 random bytes: 32 for ML-KEM, 32 for X25519. Both
+/// halves come from the seed, each under its own label. X-Wing is a KEM in
+/// HPKE terms, so its shared secret goes to the key schedule as it is.
 fn hpke_sender(
     config: HpkeConfig,
     pk_r: &[u8],
     info: &[u8],
     ikm_e: &[u8; 32],
 ) -> Result<(Vec<u8>, Context<HpkeRustCrypto>), CryptoError> {
-    let HpkeConfig(HpkeKemType::DhKem25519, HpkeKdfType::HkdfSha256, aead) = config else {
+    let HpkeConfig(HpkeKemType::XWingKemDraft6, HpkeKdfType::HkdfSha256, aead) = config else {
         return Err(CryptoError::UnsupportedCiphersuite);
     };
     let aead = match aead {
         HpkeAeadType::AesGcm128 => AeadAlgorithm::Aes128Gcm,
         _ => return Err(CryptoError::UnsupportedAeadAlgorithm),
     };
-    let kem = KemAlgorithm::DhKem25519;
-    let kdf = KdfAlgorithm::HkdfSha256;
     // `Hpke::new` seeds a PRNG from the system. No call below reads it.
-    let hpke = Hpke::<HpkeRustCrypto>::new(Mode::Base, kem, kdf, aead);
+    let hpke = Hpke::<HpkeRustCrypto>::new(
+        Mode::Base,
+        KemAlgorithm::XWingDraft06,
+        KdfAlgorithm::HkdfSha256,
+        aead,
+    );
 
-    // skE, pkE = DeriveKeyPair(ikm_e)
-    let (sk_e, pk_e) = hpke
-        .derive_key_pair(ikm_e)
-        .map_err(|_| CryptoError::SenderSetupError)?
-        .into_keys();
-    let enc = pk_e.as_slice().to_vec();
-
-    // dh = DH(skE, pkR); shared_secret = ExtractAndExpand(dh, enc || pkR)
-    let dh = HpkeRustCrypto::dh(kem, pk_r, sk_e.as_slice())
-        .map_err(|_| CryptoError::InvalidPublicKey)?;
-    let suite_id = [b"KEM".as_slice(), &(kem as u16).to_be_bytes()].concat();
-    let labeled_ikm = [b"HPKE-v1".as_slice(), &suite_id, b"eae_prk", &dh].concat();
-    let prk = HpkeRustCrypto::kdf_extract(TwoStageKdfAlgorithm::HkdfSha256, &[], &labeled_ikm)
-        .map_err(|_| CryptoError::SenderSetupError)?;
-    let secret_len = kem.shared_secret_len();
-    let labeled_info = [
-        (secret_len as u16).to_be_bytes().as_slice(),
-        b"HPKE-v1",
-        &suite_id,
-        b"shared_secret",
-        &enc,
-        pk_r,
+    let randomness = [
+        hash_parts("famichat-sim/x-wing-ml-kem", &[ikm_e]),
+        hash_parts("famichat-sim/x-wing-x25519", &[ikm_e]),
     ]
     .concat();
-    let shared_secret = HpkeRustCrypto::kdf_expand(
-        TwoStageKdfAlgorithm::HkdfSha256,
-        &prk,
-        &labeled_info,
-        secret_len,
-    )
-    .map_err(|_| CryptoError::SenderSetupError)?;
+    let randomness = randomness
+        .as_slice()
+        .try_into()
+        .map_err(|_| CryptoError::SenderSetupError)?;
+    let pk_r =
+        x_wing::EncapsulationKey::try_from(pk_r).map_err(|_| CryptoError::InvalidPublicKey)?;
+    let (enc, shared_secret) = pk_r.encapsulate_deterministic(&randomness);
 
     let context = hpke
-        .key_schedule(&shared_secret, info, &[], &[])
+        .key_schedule(shared_secret.as_slice(), info, &[], &[])
         .map_err(|_| CryptoError::SenderSetupError)?;
-    Ok((enc, context))
+    Ok((enc.as_slice().to_vec(), context))
 }
 
 impl OpenMlsCrypto for SimCrypto {

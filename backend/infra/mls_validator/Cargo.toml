@@ -10,12 +10,12 @@ description = "Famichat server: checks MLS commits and KeyPackages against the p
 name = "famichat_mls_validator"
 
 [dependencies]
-openmls = "=0.10.0-rc.1"
-openmls_rust_crypto = "=0.7.0-rc.1"
-openmls_memory_storage = "=0.7.0-rc.1"
+openmls = { version = "=0.10.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_rust_crypto = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_memory_storage = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 
 [dev-dependencies]
-openmls_basic_credential = "=0.7.0-rc.1"
+openmls_basic_credential = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 
 [lints]
 workspace = true

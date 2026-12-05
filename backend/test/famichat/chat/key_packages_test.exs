@@ -170,8 +170,11 @@ defmodule Famichat.Chat.KeyPackagesTest do
                  binary_part(key_package_bytes(key), 0, 40)
                ])
 
-      assert {:error, {:invalid, :key_packages, :cipher_suite}} =
-               KeyPackages.publish(bob, [start <> <<3::16>> <> rest])
+      # Another suite: the signature covers the suite, so the change is
+      # refused. A real KeyPackage of the classical suite is refused with
+      # `wrong_ciphersuite` (mls_validator/tests/check.rs, SEC-05).
+      assert {:error, {:invalid, :key_packages, :invalid}} =
+               KeyPackages.publish(bob, [start <> <<0x0001::16>> <> rest])
 
       assert {:error, {:invalid, :key_packages, :expired}} =
                KeyPackages.publish(bob, [

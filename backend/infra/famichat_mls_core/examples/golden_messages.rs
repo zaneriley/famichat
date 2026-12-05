@@ -26,12 +26,11 @@
 use std::{env, fs, path::PathBuf};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use famichat_mls_core::execute::CIPHERSUITE;
 use openmls::prelude::{tls_codec::Serialize as _, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use serde_json::{json, Value};
-
-const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 
 /// The conversation id of the fixture, as text and as the 16 bytes that are
 /// the MLS group id.
@@ -239,7 +238,7 @@ fn run() -> Result<Value, String> {
     Ok(json!({
         "generator": "backend/infra/famichat_mls_core/examples/golden_messages.rs",
         "openmls": "0.10.0-rc.1",
-        "cipher_suite": 1,
+        "cipher_suite": u16::from(CIPHERSUITE),
         "conversation_id": CONVERSATION_ID,
         "group_id_hex": hex(&GROUP_ID),
         "plain_text_marker": "golden plain text marker",

@@ -31,10 +31,6 @@ defmodule Famichat.Chat.KeyPackages do
 
   alias Famichat.Repo
 
-  # MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519, the one cipher suite of
-  # version 1.
-  @cipher_suite 0x0001
-
   @max_bytes 16_384
   @max_per_upload 100
   @max_per_claim 100
@@ -209,9 +205,6 @@ defmodule Famichat.Chat.KeyPackages do
 
   defp read_one(bytes, field, now) do
     case MlsHeader.read_key_package(bytes) do
-      {:ok, %{cipher_suite: suite}} when suite != @cipher_suite ->
-        {:error, {:invalid, field, :cipher_suite}}
-
       {:ok, %{not_after: not_after}} when not_after <= now ->
         {:error, {:invalid, field, :expired}}
 

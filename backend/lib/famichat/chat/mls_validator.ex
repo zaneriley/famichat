@@ -16,7 +16,8 @@ defmodule Famichat.Chat.MlsValidator do
 
     * `:malformed` - the bytes are not the expected MLS structure;
     * `:wrong_kind` - another MLS message type;
-    * `:wrong_ciphersuite` - not cipher suite 0x0001;
+    * `:wrong_ciphersuite` - not the one cipher suite (the hybrid
+      post-quantum suite, `famichat_mls_validator::check::CIPHERSUITE`);
     * `:wrong_group` - another group id;
     * `:wrong_epoch` - the commit is not for the current epoch;
     * `:unsupported_proposal` - a proposal other than Add, Remove or Update;

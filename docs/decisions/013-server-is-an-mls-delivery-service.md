@@ -27,6 +27,7 @@ Famichat gets real end-to-end encryption with MLS. Keys live on devices. The ser
 - MLS, RFC 9420, with OpenMLS 0.9.2.
 - Cipher suite `0x0001` (`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`).
   - **Note (2026-12-03):** Z chose the hybrid post-quantum suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (KEM only; Ed25519 signatures kept; ML-DSA later), before any real family data. See ADR 014 and `/mnt/project-files/literature/2026-12-03-post-quantum-messaging/brief.md`.
+  - **Done (2026-12-05):** the code uses the hybrid suite. OpenMLS 0.10.0-rc.1 has it behind the feature `draft-ietf-mls-pq-ciphersuites`, with the draft codepoint `0x004F`. The IANA value will differ, so the published RFC means one move of every group. The suite is named once for the client (`famichat_mls_core::execute::CIPHERSUITE`) and once for the server (`famichat_mls_validator::check::CIPHERSUITE`).
 - One MLS member per device. A person with two devices is two members.
 - A device is one browser profile for one person, and its device id is stable. Sign-out ends the session and keeps the device, so the same person signing in again in the same browser gets the same device id. Only removing a device revokes it. A revoked device id is never used again; the next sign-in in that browser gets a new id.
 
