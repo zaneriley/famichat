@@ -14,6 +14,10 @@
 //! - A reaction is one per person, per emoji, per text. The last reaction
 //!   event in the log for that person and emoji wins.
 //! - A mention names a person. Only members are kept.
+//! - Hide (MSG-08) is for this person only and lives on the device: the
+//!   server stores nothing. A hidden text is not shown, a reply to it shows
+//!   `Reply::Hidden`, and its edits and reactions still count, so showing it
+//!   again shows it as everyone else sees it.
 //!
 //! Unsend has no event here: the server erases the entry (ADR 014), and the
 //! erased row comes to `fold` as a row with no event.
@@ -222,6 +226,8 @@ pub enum Reply {
     To(ClientMessageId),
     /// A stub: the text is not in the log, or was erased.
     Gone,
+    /// A stub: this person hid the text.
+    Hidden,
 }
 
 /// One text, as a person sees it.
@@ -250,7 +256,14 @@ pub struct Shown {
 /// `rows` is the log in position order. A row whose position is not after
 /// the row before it, or whose id came before, changes nothing: the server
 /// gives each position and each client message id once.
-pub fn fold(rows: &[Row], is_member: impl Fn(PersonId) -> bool) -> Vec<Shown> {
+///
+/// `hidden` holds the client message ids that this person hid, on this
+/// device.
+pub fn fold(
+    rows: &[Row],
+    is_member: impl Fn(PersonId) -> bool,
+    hidden: &BTreeSet<ClientMessageId>,
+) -> Vec<Shown> {
     let mut shown: Vec<Shown> = Vec::new();
     let mut texts: BTreeMap<ClientMessageId, usize> = BTreeMap::new();
     let mut seen: BTreeSet<ClientMessageId> = BTreeSet::new();
@@ -269,8 +282,9 @@ pub fn fold(rows: &[Row], is_member: impl Fn(PersonId) -> bool) -> Vec<Shown> {
                 mentions,
             }) => {
                 let reply = reply_to.map(|target| match text_of(&target) {
-                    Some(_) => Reply::To(target),
                     None => Reply::Gone,
+                    Some(_) if hidden.contains(&target) => Reply::Hidden,
+                    Some(_) => Reply::To(target),
                 });
                 texts.insert(row.id, shown.len());
                 shown.push(Shown {
@@ -307,6 +321,7 @@ pub fn fold(rows: &[Row], is_member: impl Fn(PersonId) -> bool) -> Vec<Shown> {
             }
         }
     }
+    shown.retain(|item| !hidden.contains(&item.id));
     shown
 }
 

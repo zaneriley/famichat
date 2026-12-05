@@ -139,7 +139,7 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `system event` | A log entry the server writes for a member change (`added`, `removed`, `left`), a rename (`renamed`) or a close (`closed`). |
 | `seq` | The position of an entry in its log (column `message_seq`). |
 | `unsend` | A person removes their own message for everyone. |
-| `hide` | A person removes a message from their own view only. |
+| `hide` | A person removes a message from their own view only. It lives on the device; the server never learns it (MSG-08). |
 | `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. |
 | `tombstone` | What remains of an erased entry: its seq, its time, and the random client message id that the device chose, so that a retry stays a repeat. No content, size, sender or device. |
 

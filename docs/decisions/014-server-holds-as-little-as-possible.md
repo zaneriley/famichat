@@ -120,6 +120,14 @@ Work this adds (register ids SEC-01..05):
 - SEC-04 size limits written per suite, with a test for each suite.
 - SEC-05 core tests run for every allowed suite in CI; the server records the suite per conversation and per KeyPackage.
 
+## Personal choices (decided 2026-12-05)
+
+Data falls in three groups:
+
+1. **The server needs it to work**: membership, the log order, and who gets a push, including mute (a web push on iPhone must show a notice, so the server must know not to send one). It stays on the server, as little as possible.
+2. **Personal choices that nobody else needs**: hide, pin, archive, drafts and read position. Hide lives on the device and the server never learns it (MSG-08). Pin and archive are on the server in plain form for now (CNV-06). They move to an encrypted personal store that only the person's own devices can open (DEV-06).
+3. **Content** is always encrypted.
+
 ## Open
 
 - **Encrypted backup.** Needs its own decision (key source: passkey, recovery phrase, or family members).
