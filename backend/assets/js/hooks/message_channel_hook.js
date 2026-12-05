@@ -1,4 +1,5 @@
 import { Socket } from "phoenix";
+import { render, renderWaiting } from "../attachments";
 import { startEncryptedChat } from "../encrypted_chat";
 import { initialState, isReady, ready, step } from "../outbox";
 
@@ -103,6 +104,14 @@ const MessageChannelHook = {
     };
     this.el.addEventListener("submit", this.onSubmit, true);
 
+    this.onFile = (event) => {
+      if (event.target.id !== "attach-input") return;
+      const [file] = event.target.files ?? [];
+      event.target.value = "";
+      this.sendFile(file);
+    };
+    this.el.addEventListener("change", this.onFile);
+
     this.onClick = (event) => {
       const button = event.target.closest("[data-outbox-action]");
       if (!button) return;
@@ -182,24 +191,69 @@ const MessageChannelHook = {
     }, TICK_MS);
   },
 
-  fillText(seq, text) {
+  // A text, or `{ text, attachment }` for a file.
+  fillText(seq, value) {
     const slot = this.el.querySelector(`[data-encrypted-seq="${Number(seq)}"]`);
-    if (slot && slot.textContent === "") slot.textContent = text;
+    if (slot) this.fillSlot(slot, value);
   },
 
-  // The LiveView added rows: fill each empty text from this device's store.
+  fillSlot(slot, value) {
+    if (slot.dataset.filled || value === null) return;
+    slot.dataset.filled = "1";
+    if (typeof value === "string") {
+      slot.textContent = value;
+      return;
+    }
+    const { attachment } = value;
+    renderWaiting(slot, attachment, this.objectUrl);
+    this.secure
+      .then((chat) => chat.file(attachment))
+      .then((bytes) => render(slot, attachment, bytes, this.objectUrl))
+      .catch((error) => {
+        console.error("[MessageChannel] File did not open:", error);
+        slot.dataset.fileFailed = "1";
+      });
+  },
+
+  // Object URLs live while the page lives; the page has few files.
+  objectUrl(bytes, type) {
+    return URL.createObjectURL(new Blob([bytes], { type }));
+  },
+
+  // The LiveView added rows: fill each empty slot from this device's store.
   fillAll() {
     if (!this.secure) return;
     const slots = this.el.querySelectorAll("[data-encrypted-seq]");
     this.secure
       .then(async (chat) => {
         for (const slot of slots) {
-          if (slot.textContent !== "") continue;
-          const text = await chat.text(Number(slot.dataset.encryptedSeq));
-          if (text !== null && slot.textContent === "") slot.textContent = text;
+          if (slot.dataset.filled) continue;
+          const value = await chat.text(Number(slot.dataset.encryptedSeq));
+          this.fillSlot(slot, value);
         }
       })
       .catch(() => {});
+  },
+
+  // The person picked a file. The words in the box go with it as its
+  // caption. The status line says while it is on its way, or if it failed.
+  sendFile(file) {
+    if (!file || !this.secure) return;
+    const input = this.el.querySelector("#message-input");
+    const caption = input ? input.value.trim() : "";
+    if (input) input.value = "";
+    const status = this.el.querySelector("#attach-status");
+    if (status) status.dataset.state = "sending";
+    this.secure
+      .then((chat) => chat.sendFile(newClientMessageId(), file, caption))
+      .then(() => {
+        if (status) status.dataset.state = "";
+      })
+      .catch((error) => {
+        console.error("[MessageChannel] File not sent:", error);
+        if (status) status.dataset.state = "failed";
+        if (input && caption && input.value === "") input.value = caption;
+      });
   },
 
   showStorageNotice() {
@@ -548,6 +602,7 @@ const MessageChannelHook = {
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.el.removeEventListener("submit", this.onSubmit, true);
+    this.el.removeEventListener("change", this.onFile);
     this.el.removeEventListener("click", this.onClick);
     if (this.listObserver) this.listObserver.disconnect();
     this.teardown();

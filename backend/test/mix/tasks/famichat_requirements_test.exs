@@ -50,6 +50,38 @@ defmodule Mix.Tasks.Famichat.RequirementsTest do
     end
   end
 
+  describe "js_claimed_ids/1" do
+    test "a req line right above an it() that expects claims its ids" do
+      source = """
+      describe("d", () => {
+        // req: ATT-05, ATT-06
+        it("shows", () => {
+          expect(1).toBe(1);
+        });
+      });
+      """
+
+      assert Requirements.js_claimed_ids(source) == ~w(ATT-05 ATT-06)
+    end
+
+    test "an it() that expects nothing, or a req line apart from it(), claims nothing" do
+      source = """
+      // req: ATT-01
+      it("empty", () => {
+        const a = 1;
+      });
+
+      // req: ATT-02
+
+      it("apart", () => {
+        expect(1).toBe(1);
+      });
+      """
+
+      assert Requirements.js_claimed_ids(source) == []
+    end
+  end
+
   describe "claimed_ids/1" do
     test "reads tag, moduletag and describetag, one id or a list" do
       source = """

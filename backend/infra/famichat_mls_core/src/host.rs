@@ -10,6 +10,11 @@
 //!   data of `POST .../key_packages/claim`.
 //! - An output to post carries the body of `POST .../messages` as it is.
 //!
+//! A message is one message event (`content`): the host sends a `text` or
+//! an `attachment`, and a shown message has the same fields. An application
+//! post that carries an attachment names its blob in `blob_ids`, so that the
+//! server ties the blob to the message (ATT-01).
+//!
 //! Ids are UUID strings, bytes are base64, and a row is named by its
 //! `message_seq`. The core counts rows from 0, the server from 1: this
 //! module is the one place that converts between them.
@@ -22,6 +27,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};
 
+use crate::content::{self, Attachment, BlobId, MessageEvent};
 use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
 use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use crate::store::DeviceProvider;
@@ -80,7 +86,17 @@ impl<P: OpenMlsProvider> Client<P> {
             .entry(id)
             .or_insert_with(|| device.open(&id.to_be_bytes()));
         let outputs = device.step(conversation, now, event);
-        Ok(Value::Array(outputs.iter().map(output).collect()).to_string())
+        // A post of an attachment names its blob. The core keeps each
+        // unsent message until its row is read, so the bytes are there.
+        let blob_of = |id: &ClientMessageId| match conversation
+            .texts
+            .get(id)
+            .and_then(|b| content::decode(b))
+        {
+            Some(MessageEvent::Attachment(attachment)) => Some(attachment.blob),
+            _ => None,
+        };
+        Ok(Value::Array(outputs.iter().map(|o| output(o, &blob_of)).collect()).to_string())
     }
 
     fn event(&self, event: &Value) -> Result<Event, String> {
@@ -99,10 +115,21 @@ impl<P: OpenMlsProvider> Client<P> {
                     version,
                 }
             }
-            "send" => Event::Send {
-                id: ClientMessageId(uuid(text(event, "client_message_id")?)?),
-                text: text(event, "text")?.as_bytes().to_vec(),
-            },
+            "send" => {
+                let message = match (event.get("text"), event.get("attachment")) {
+                    (Some(_), None) => MessageEvent::Text {
+                        text: text(event, "text")?.to_owned(),
+                        reply_to: None,
+                        mentions: Vec::new(),
+                    },
+                    (None, Some(given)) => MessageEvent::Attachment(attachment(given)?),
+                    _ => return Err("send: one of text or attachment".to_owned()),
+                };
+                Event::Send {
+                    id: ClientMessageId(uuid(text(event, "client_message_id")?)?),
+                    text: content::encode(&message).ok_or("send: breaks a message rule")?,
+                }
+            }
             "wait_elapsed" => Event::WaitElapsed,
             "retry" => Event::Retry,
             "key_packages" => {
@@ -185,16 +212,20 @@ fn row(row: &Value) -> Result<Event, String> {
     })
 }
 
-fn output(output: &Output) -> Value {
+fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Option<BlobId>) -> Value {
     match output {
-        Output::PostMessage { id, bytes, .. } => json!({
-            "type": "post",
-            "body": {
-                "kind": "application",
-                "ciphertext": BASE64.encode(bytes),
-                "client_message_id": uuid_text(id.0),
-            },
-        }),
+        Output::PostMessage { id, bytes, .. } => {
+            let blob_ids: Vec<String> = blob_of(id).map(|b| uuid_text(b.0)).into_iter().collect();
+            json!({
+                "type": "post",
+                "body": {
+                    "kind": "application",
+                    "ciphertext": BASE64.encode(bytes),
+                    "client_message_id": uuid_text(id.0),
+                    "blob_ids": blob_ids,
+                },
+            })
+        }
         Output::PostCommit {
             id,
             bytes,
@@ -231,12 +262,25 @@ fn output(output: &Output) -> Value {
             position,
             sender,
             text,
-        } => json!({
-            "type": "show",
-            "message_seq": seq(*position),
-            "sender_device_id": uuid_text(sender.0),
-            "text": String::from_utf8_lossy(text),
-        }),
+        } => {
+            let mut shown = serde_json::Map::new();
+            shown.insert("type".into(), "show".into());
+            shown.insert("message_seq".into(), seq(*position).into());
+            shown.insert("sender_device_id".into(), uuid_text(sender.0).into());
+            // Edits and reactions are not shown yet; bytes that are no
+            // message event show nothing.
+            match content::decode(text) {
+                Some(MessageEvent::Text { text, .. }) => {
+                    shown.insert("text".into(), text.into());
+                }
+                Some(MessageEvent::Attachment(attachment)) => {
+                    shown.insert("text".into(), attachment.caption.clone().into());
+                    shown.insert("attachment".into(), attachment_json(&attachment));
+                }
+                _ => {}
+            }
+            Value::Object(shown)
+        }
         Output::Sent { position, id } => json!({
             "type": "sent",
             "message_seq": seq(*position),
@@ -295,6 +339,48 @@ fn list<'v>(value: &'v Value, name: &str) -> Result<&'v Vec<Value>, String> {
     field(value, name)?
         .as_array()
         .ok_or_else(|| format!("{name}: not a list"))
+}
+
+/// An attachment as the host gives it in `send`. `content::encode` checks
+/// the rules of each field.
+fn attachment(given: &Value) -> Result<Attachment, String> {
+    let bytes32 = |name: &str| -> Result<[u8; 32], String> {
+        base64(text(given, name)?)?
+            .try_into()
+            .map_err(|_| format!("{name}: not 32 bytes"))
+    };
+    let small = |name: &str| -> Result<u32, String> {
+        u32::try_from(number(given, name)?).map_err(|_| format!("{name}: too large"))
+    };
+    Ok(Attachment {
+        blob: BlobId(uuid(text(given, "blob")?)?),
+        key: bytes32("key")?,
+        sha256: bytes32("sha256")?,
+        size: number(given, "size")?,
+        mime: text(given, "mime")?.to_owned(),
+        name: text(given, "name")?.to_owned(),
+        width: small("width")?,
+        height: small("height")?,
+        duration_ms: small("duration_ms")?,
+        preview: base64(text(given, "preview")?)?,
+        caption: text(given, "caption")?.to_owned(),
+    })
+}
+
+fn attachment_json(attachment: &Attachment) -> Value {
+    json!({
+        "blob": uuid_text(attachment.blob.0),
+        "key": BASE64.encode(attachment.key),
+        "sha256": BASE64.encode(attachment.sha256),
+        "size": attachment.size,
+        "mime": attachment.mime,
+        "name": attachment.name,
+        "width": attachment.width,
+        "height": attachment.height,
+        "duration_ms": attachment.duration_ms,
+        "preview": BASE64.encode(&attachment.preview),
+        "caption": attachment.caption,
+    })
 }
 
 fn base64(text: &str) -> Result<Vec<u8>, String> {

@@ -94,7 +94,10 @@ defmodule FamichatWeb.Plugs.CSPHeader do
       default_src: "'self' #{all_hosts}",
       script_src: @env_module.script_src(all_hosts),
       style_src: "'self' #{all_hosts} 'unsafe-inline'",
-      img_src: "'self' #{all_hosts} data:",
+      # blob: shows a photo that the page opened from an encrypted message
+      # (attachments.js makes the URL only for a checked JPEG, PNG, GIF or
+      # WebP; never SVG).
+      img_src: "'self' #{all_hosts} data: blob:",
       font_src: "'self' #{all_hosts} data:",
       connect_src:
         "'self' #{all_hosts} #{ws_url}" <>

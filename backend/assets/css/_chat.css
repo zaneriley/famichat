@@ -336,6 +336,59 @@ body:has(.ac-chat) nav[role="banner"] {
   cursor: pointer;
 }
 
+.ac-attach-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--ac-control-size);
+  height: var(--ac-control-size);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.ac-attach-button:hover {
+  filter: brightness(1.08);
+}
+
+/* Hidden from sight, not from the keyboard: the label shows the focus. */
+.ac-attach-input {
+  position: absolute;
+  width: 0.0625rem;
+  height: 0.0625rem;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ac-attach-button:focus-within {
+  outline: 0.125rem solid var(--signal-primary);
+  outline-offset: 0.125rem;
+}
+
+/* "Sending" or "failed": the hook sets data-state. */
+.ac-attach-status [data-when] {
+  display: none;
+}
+
+.ac-attach-status[data-state="sending"] [data-when="sending"],
+.ac-attach-status[data-state="failed"] [data-when="failed"] {
+  display: inline;
+}
+
+/* A received picture fits the bubble; it keeps its shape. */
+.ac-attachment-picture,
+.ac-attachment-preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+}
+
+.ac-attachment-preview {
+  width: 12rem;
+  filter: blur(0.5rem);
+}
+
 .ac-send-button:hover {
   filter: brightness(1.08);
 }

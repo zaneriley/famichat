@@ -124,6 +124,20 @@ pub fn seal_file(file: &[u8]) -> Result<SealedFile, JsError> {
 pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Vec<u8>, JsError> {
     let key: &[u8; 32] = key.try_into().map_err(|_| JsError::new("key"))?;
     let sha256: &[u8; 32] = sha256.try_into().map_err(|_| JsError::new("sha256"))?;
+    crate::seal::open(key, sha256, whole(size)?, blob).ok_or_else(|| JsError::new("open"))
+}
+
+/// How many segments the blob of a file of `size` bytes has: a device
+/// downloads segments 0 to this number less one.
+#[wasm_bindgen(js_name = blobSegments)]
+pub fn blob_segments(size: f64) -> Result<u32, JsError> {
+    crate::blob::layout(whole(size)?)
+        .map(|layout| layout.count)
+        .ok_or_else(|| JsError::new("size"))
+}
+
+/// A JavaScript number that is a whole number of bytes.
+fn whole(size: f64) -> Result<u64, JsError> {
     if !(size.is_finite() && size >= 0.0 && size.fract() == 0.0 && size < 9_007_199_254_740_992.0) {
         return Err(JsError::new("size"));
     }
@@ -133,5 +147,5 @@ pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Ve
         reason = "a whole number from 0 to 2^53, checked above"
     )]
     let size = size as u64;
-    crate::seal::open(key, sha256, size, blob).ok_or_else(|| JsError::new("open"))
+    Ok(size)
 }

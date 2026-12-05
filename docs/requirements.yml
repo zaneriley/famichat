@@ -423,7 +423,7 @@ requirements:
     area: "Attachments"
     title: "Images, voice notes, video, files"
     status: partial
-    now: "Message event attachment in content.rs (blob, key, sha256, size, mime, name, width, height, duration, preview, caption); fold shows it as a text whose words are the caption. No browser binding yet"
+    now: "Message event attachment in content.rs (blob, key, sha256, size, mime, name, width, height, duration, preview, caption); fold shows it as a text whose words are the caption. The chat page sends and shows photos and files (host send/show of an attachment, attachments.js); voice notes and video are sent and kept as files, not played in the page yet"
     api: "Message event attachment {blob, key, sha256, size, mime, name, width, height, duration_ms, preview, caption}"
     must_hold: "Key and thumbnail stay inside the message."
     who: encrypted
@@ -440,8 +440,8 @@ requirements:
   - id: ATT-05
     area: "Attachments"
     title: "Show a received file safely"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "attachments.js: a picture only when the sender's type and the first bytes agree on JPEG, PNG, GIF or WebP (never SVG); any other file is a download link of type application/octet-stream; names and captions as text only; pictures above 50 megapixels are a download; CSP img-src allows blob:. Browser check verification/blobs/browser/photo.js. Video is a download, not played inline yet"
     api: "Chat page"
     must_hold: "Inline only for JPEG, PNG, WebP, GIF, MP4, WebM after the real type is read from the bytes; any other file is a download; no script from a file runs; pictures above 50 megapixels are refused."
     who: encrypted
@@ -449,8 +449,8 @@ requirements:
   - id: ATT-06
     area: "Attachments"
     title: "Prepare a photo on the device"
-    status: missing
-    now: "No code"
+    status: done
+    now: "attachments.js prepare: a JPEG, PNG or WebP photo is drawn again at most 2560 pixels long (Z's choice), which drops every metadata field and the place; a 24-pixel JPEG preview of at most 2 KB; GIF and other files go as they are. Browser check: the photo the other person opens is 2560 x 1920 and holds no Exif or place"
     api: "Chat page"
     must_hold: "The device makes a photo smaller and removes location data before it seals it, and makes a preview of at most 2 KB."
     who: encrypted

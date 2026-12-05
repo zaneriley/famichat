@@ -254,6 +254,28 @@ export class SealedFile {
 if (Symbol.dispose) SealedFile.prototype[Symbol.dispose] = SealedFile.prototype.free;
 
 /**
+ * How many segments the blob of a file of `size` bytes has: a device
+ * downloads segments 0 to this number less one.
+ * @param {number} size
+ * @returns {number}
+ */
+export function blobSegments(size) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        wasm.blobSegments(retptr, size);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeFromExternrefTable0(r1);
+        }
+        return r0 >>> 0;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * The file in a downloaded blob, or an error when the blob is not the one
  * the message names.
  * @param {Uint8Array | number[]} key

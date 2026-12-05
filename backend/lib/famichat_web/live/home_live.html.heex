@@ -464,6 +464,21 @@
           from the input at submit. Do not add phx-submit or phx-change, and
           do not disable the button from a server copy of the text. --%>
           <form id="message-form" class="ac-composer">
+            <%!-- A file goes in a message of its own; the words in the box
+            are its caption. The hook seals and sends it. --%>
+            <label
+              class="ac-attach-button"
+              phx-update="ignore"
+              id="attach-button"
+            >
+              <Heroicons.paper_clip class="ac-icon" />
+              <input
+                type="file"
+                id="attach-input"
+                class="ac-attach-input"
+                aria-label={gettext("Send a photo or file")}
+              />
+            </label>
             <input
               type="text"
               id="message-input"
@@ -488,6 +503,14 @@
               <Heroicons.paper_airplane solid class="ac-icon" />
             </button>
           </form>
+          <div id="attach-status" class="ac-attach-status" phx-update="ignore">
+            <.typography tag="span" size="2xs" color="deemphasized">
+              <span data-when="sending">{gettext("Sending the file…")}</span>
+              <span data-when="failed">
+                {gettext("The file did not send. Try again.")}
+              </span>
+            </.typography>
+          </div>
         </div>
       </div>
     <% end %>

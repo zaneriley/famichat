@@ -32,6 +32,7 @@ defmodule Famichat.CoreHost do
           read_to: non_neg_integer(),
           welcomes_to: non_neg_integer(),
           shown: [{pos_integer(), Ecto.UUID.t(), String.t()}],
+          attachments: [{pos_integer(), Ecto.UUID.t(), map()}],
           sent: [{pos_integer(), Ecto.UUID.t()}],
           stopped: String.t() | nil,
           welcome_refused: non_neg_integer()
@@ -87,6 +88,7 @@ defmodule Famichat.CoreHost do
       read_to: 0,
       welcomes_to: 0,
       shown: [],
+      attachments: [],
       sent: [],
       stopped: nil,
       welcome_refused: 0
@@ -126,15 +128,26 @@ defmodule Famichat.CoreHost do
 
   @doc "The person on `device_id` sends `text`."
   @spec send_text(t(), Ecto.UUID.t(), String.t()) :: {t(), Ecto.UUID.t()}
-  def send_text(host, device_id, text) do
+  def send_text(host, device_id, text),
+    do: send_message(host, device_id, %{"text" => text})
+
+  @doc """
+  The person on `device_id` sends a file: `attachment` has the fields of
+  the core's `send` event (blob id, key, hash, size, type, name, ...).
+  """
+  @spec send_attachment(t(), Ecto.UUID.t(), map()) :: {t(), Ecto.UUID.t()}
+  def send_attachment(host, device_id, attachment),
+    do: send_message(host, device_id, %{"attachment" => attachment})
+
+  defp send_message(host, device_id, message) do
     id = Ecto.UUID.generate()
 
     host =
-      step(host, device_id, %{
-        "type" => "send",
-        "client_message_id" => id,
-        "text" => text
-      })
+      step(
+        host,
+        device_id,
+        Map.merge(message, %{"type" => "send", "client_message_id" => id})
+      )
 
     {host, id}
   end
@@ -208,6 +221,13 @@ defmodule Famichat.CoreHost do
       end
     end)
   end
+
+  @doc "The files a device showed, in log order: `{seq, sender device, attachment}`."
+  @spec attachments(t(), Ecto.UUID.t()) :: [
+          {pos_integer(), Ecto.UUID.t(), map()}
+        ]
+  def attachments(host, device_id),
+    do: Enum.reverse(host.devices[device_id].attachments)
 
   @doc "What a device showed, in log order: `{seq, sender device, text}`."
   @spec shown(t(), Ecto.UUID.t()) :: [
@@ -299,7 +319,16 @@ defmodule Famichat.CoreHost do
     |> moved()
     |> update(device_id, fn d ->
       entry = {shown["message_seq"], shown["sender_device_id"], shown["text"]}
-      %{d | shown: [entry | d.shown]}
+      d = %{d | shown: [entry | d.shown]}
+
+      case shown["attachment"] do
+        nil ->
+          d
+
+        attachment ->
+          file = {shown["message_seq"], shown["sender_device_id"], attachment}
+          %{d | attachments: [file | d.attachments]}
+      end
     end)
   end
 

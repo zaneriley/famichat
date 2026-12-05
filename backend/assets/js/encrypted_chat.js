@@ -8,12 +8,16 @@
  * shows them again from there. The server and the LiveView never get them.
  */
 
+import { base64, download, prepare, upload } from "./attachments";
 import { openDevice } from "./core_client";
 
 const DB_NAME = "famichat-device";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const SAVES = "saves";
 const TEXTS = "texts";
+// The files this device opened, by blob id: the server erases a blob with
+// its message (30 days at most), the device keeps the file.
+const FILES = "files";
 
 /** A small promise wrapper around one IndexedDB database. */
 export function openStore(indexedDB = globalThis.indexedDB) {
@@ -23,6 +27,7 @@ export function openStore(indexedDB = globalThis.indexedDB) {
       const db = request.result;
       if (!db.objectStoreNames.contains(SAVES)) db.createObjectStore(SAVES);
       if (!db.objectStoreNames.contains(TEXTS)) db.createObjectStore(TEXTS);
+      if (!db.objectStoreNames.contains(FILES)) db.createObjectStore(FILES);
     };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -42,6 +47,10 @@ export function openStore(indexedDB = globalThis.indexedDB) {
           run(TEXTS, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         putText: (key, value) =>
           run(TEXTS, "readwrite", (s) => s.put(value, key)),
+        getFile: (key) =>
+          run(FILES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
+        putFile: (key, value) =>
+          run(FILES, "readwrite", (s) => s.put(value, key)),
       });
     };
   });
@@ -57,26 +66,40 @@ export function deviceApi(
   fetchFn = globalThis.fetch.bind(globalThis),
 ) {
   let token = null;
-  const call = async (method, path, body) => {
+  // A body of bytes goes as it is; `{ bytes: true }` reads the answer as
+  // bytes (a blob segment). Everything else is JSON.
+  const call = async (method, path, body, { bytes = false } = {}) => {
     if (!token) token = await askToken();
+    const raw = body instanceof Uint8Array;
     const response = await fetchFn(path, {
       method,
       headers: {
-        accept: "application/json",
+        accept: bytes ? "application/octet-stream" : "application/json",
         authorization: `Bearer ${token}`,
-        ...(body ? { "content-type": "application/json" } : {}),
+        ...(body
+          ? {
+              "content-type": raw
+                ? "application/octet-stream"
+                : "application/json",
+            }
+          : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? (raw ? body : JSON.stringify(body)) : undefined,
       credentials: "omit",
     });
+    if (bytes && response.status === 200)
+      return {
+        status: 200,
+        body: new Uint8Array(await response.arrayBuffer()),
+      };
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
-  return async (method, path, body) => {
-    const reply = await call(method, path, body);
+  return async (method, path, body, options) => {
+    const reply = await call(method, path, body, options);
     if (reply.status !== 401) return reply;
     token = null;
-    return call(method, path, body);
+    return call(method, path, body, options);
   };
 }
 
@@ -102,16 +125,23 @@ const ownKey = (conversationId, cid) => `${conversationId}:own:${cid}`;
 export function memoryStore() {
   const saves = new Map();
   const texts = new Map();
+  const files = new Map();
   return {
     get: async (key) => saves.get(key) ?? null,
     put: async (key, value) => void saves.set(key, value),
     getText: async (key) => texts.get(key) ?? null,
     putText: async (key, value) => void texts.set(key, value),
+    getFile: async (key) => files.get(key) ?? null,
+    putFile: async (key, value) => void files.set(key, value),
   };
 }
 
 export async function startEncryptedChat(page) {
   const store = await openStore().catch(() => memoryStore());
+  // Uploads and downloads run in the tab that asks: only the core's steps
+  // go to the tab that leads.
+  let api = null;
+  const tabApi = () => (api ??= deviceApi(page.askToken));
   const id = page.conversationId;
   const name = `famichat-core:${page.deviceId}`;
   const bus = new BroadcastChannel(name);
@@ -145,16 +175,20 @@ export async function startEncryptedChat(page) {
       deviceId: page.deviceId,
       userId: page.userId,
       on: {
+        // What a message shows: its text, or `{ text, attachment }` for a
+        // file (the text is the caption). Edits and reactions show nothing
+        // yet.
         show: async (conversationId, shown) => {
-          await store.putText(
-            seqKey(conversationId, shown.message_seq),
-            shown.text,
-          );
+          if (typeof shown.text !== "string") return;
+          const value = shown.attachment
+            ? { text: shown.text, attachment: shown.attachment }
+            : shown.text;
+          await store.putText(seqKey(conversationId, shown.message_seq), value);
           tell({
             type: "fill",
             conversationId,
             seq: shown.message_seq,
-            text: shown.text,
+            text: value,
           });
         },
         // A sender cannot open its own message: it kept the text when it sent.
@@ -185,10 +219,18 @@ export async function startEncryptedChat(page) {
         await device.start(conversationId);
       }
     };
-    const handle = async ({ type, conversationId, clientMessageId, text }) => {
+    const handle = async ({
+      type,
+      conversationId,
+      clientMessageId,
+      text,
+      attachment,
+    }) => {
       await open(conversationId);
       if (type === "send")
         await device.send(conversationId, clientMessageId, text);
+      if (type === "send_file")
+        await device.sendFile(conversationId, clientMessageId, attachment);
       if (type === "pull") await device.pull(conversationId);
       if (type === "tick") await device.tick(conversationId);
     };
@@ -216,10 +258,65 @@ export async function startEncryptedChat(page) {
       await store.putText(ownKey(id, clientMessageId), text);
       ask({ type: "send", clientMessageId, text });
     },
+    /**
+     * Sends a file with an optional caption: prepares it (a photo is drawn
+     * again, smaller, with no place in it), seals it with a new key in the
+     * core, uploads the sealed bytes, then sends the message that holds the
+     * key. The server never gets the key or the file.
+     */
+    sendFile: async (clientMessageId, file, caption = "") => {
+      const core = await loadCore();
+      const ready = await prepare(file);
+      const sealed = core.sealFile(ready.bytes);
+      const blob = await upload(tabApi(), id, sealed.blob);
+      const attachment = {
+        blob,
+        key: base64.encode(sealed.key),
+        sha256: base64.encode(sealed.sha256),
+        size: sealed.size,
+        mime: ready.mime,
+        name: ready.name,
+        width: ready.width,
+        height: ready.height,
+        duration_ms: 0,
+        preview: base64.encode(ready.preview),
+        caption,
+      };
+      sealed.free?.();
+      // The sender cannot open its own message: it keeps the file now.
+      await store.putFile(blob, ready.bytes);
+      await store.putText(ownKey(id, clientMessageId), {
+        text: caption,
+        attachment,
+      });
+      ask({ type: "send_file", clientMessageId, attachment });
+    },
     pull: () => ask({ type: "pull" }),
     tick: () => ask({ type: "tick" }),
-    /** The text this device has for the message at `seq`, or null. */
+    /**
+     * What this device has for the message at `seq`: its text, or
+     * `{ text, attachment }` for a file, or null.
+     */
     text: (seq) => store.getText(seqKey(id, seq)),
+    /** The bytes of a file: from this device, or downloaded and opened. */
+    file: async (attachment) => {
+      const kept = await store.getFile(attachment.blob);
+      if (kept) return kept;
+      const core = await loadCore();
+      const blob = await download(
+        tabApi(),
+        attachment.blob,
+        core.blobSegments(attachment.size),
+      );
+      const bytes = core.openFile(
+        base64.decode(attachment.key),
+        base64.decode(attachment.sha256),
+        attachment.size,
+        blob,
+      );
+      await store.putFile(attachment.blob, bytes);
+      return bytes;
+    },
   };
 }
 
@@ -227,8 +324,13 @@ export async function startEncryptedChat(page) {
 // server only on the chat page (see esbuild.config.mjs).
 const CORE_WASM = "/js/core/famichat_mls_core_bg.wasm";
 
-async function loadCore() {
-  const core = await import("../wasm/core/famichat_mls_core.js");
-  await core.default({ module_or_path: CORE_WASM });
-  return core;
+let loading = null;
+
+function loadCore() {
+  loading ??= (async () => {
+    const core = await import("../wasm/core/famichat_mls_core.js");
+    await core.default({ module_or_path: CORE_WASM });
+    return core;
+  })();
+  return loading;
 }
