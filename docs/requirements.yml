@@ -207,7 +207,7 @@ requirements:
     area: "Messages"
     title: "Send a text message"
     status: done
-    now: "Channel new_msg and POST messages"
+    now: "The client core encrypts and posts kind application to POST messages (E2E slices 4 and 5); the channel takes no text"
     api: "POST /conversations/:id/messages"
     must_hold: "Only members send. Stored before ok reply."
     who: server
@@ -333,8 +333,8 @@ requirements:
     area: "Receipts and signals"
     title: "Sender learns the message is stored"
     status: done
-    now: "ok reply with message_id, seq, client id"
-    api: "Reply to send"
+    now: "POST messages answers 201 (200 for a repeat) with message_id, seq and client id after the row commits; the client core reports sent"
+    api: "Answer to POST /conversations/:id/messages"
     must_hold: "Reply comes only after the row commits."
     who: server
     proof: [example, browser]
@@ -662,6 +662,15 @@ requirements:
     must_hold: "A restart after any step gives the same state. Stored bytes that were changed never give a state the step rules do not cover."
     who: client
     proof: [rust, property]
+  - id: SEC-07
+    area: "Security"
+    title: "The server takes no message text"
+    status: done
+    now: "E2E slice 5 (2026-12-05): the channel refuses new_msg (plain_text_refused); POST messages takes only kind application or commit; constraint messages_no_plain_text (NOT VALID, migration 20261213100000) refuses any new plain row, so plain rows from before stay readable until erased. The send pipeline, MessagingDispatch and the dev message page are deleted. The chat page sends only through the client core (welcome text too)."
+    api: "POST /conversations/:id/messages (application, commit); channel new_msg refused"
+    must_hold: "No route, channel event or database write stores message text. A plain row from before stays readable and erasable."
+    who: server
+    proof: [example, database, browser]
   - id: API-01
     area: "Agent API"
     title: "Every action has a REST route"

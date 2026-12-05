@@ -11,26 +11,28 @@ defmodule FamichatWeb.AdminAuthTest do
     )
   end
 
-  describe "GET /admin/message" do
+  describe "GET /admin/dashboard" do
     test "returns 401 without credentials", %{conn: conn} do
-      conn = get(conn, "/admin/message")
+      conn = get(conn, "/admin/dashboard")
       assert conn.status == 401
     end
 
-    test "returns 200 with correct credentials", %{conn: conn} do
+    # The dashboard sends its root to its home page: past basic auth.
+    test "lets the right credentials through", %{conn: conn} do
       conn =
         conn
         |> with_credentials("test-admin", "test-secret")
-        |> get("/admin/message")
+        |> get("/admin/dashboard")
 
-      assert conn.status == 200
+      assert conn.status == 302
+      assert redirected_to(conn) =~ "/admin/dashboard/"
     end
 
     test "returns 401 with wrong password", %{conn: conn} do
       conn =
         conn
         |> with_credentials("test-admin", "wrong")
-        |> get("/admin/message")
+        |> get("/admin/dashboard")
 
       assert conn.status == 401
     end

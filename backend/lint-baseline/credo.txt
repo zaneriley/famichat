@@ -82,7 +82,6 @@ lib/famichat/chat/conversation_service.ex|Refactor.ABCSize|Famichat.Chat.Convers
 lib/famichat/chat/family.ex|Readability.Specs|Famichat.Chat.Family.changeset|changeset|1
 lib/famichat/chat/key_packages.ex|Custom.NoCrossContextRepo|Famichat.Chat.KeyPackages.enrol|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/membership.ex|Custom.NoCrossContextRepo|Famichat.Chat.Membership.members|Famichat.Accounts.User|1
-lib/famichat/chat/message_service.ex|Custom.NoCrossContextRepo|Famichat.Chat.MessageService.validate_sender|Famichat.Accounts.User|1
 lib/famichat/chat/message_service.ex|Refactor.NegatedIsNil|Famichat.Chat.MessageService.assign_next_cursor|not|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_key_package_body|read_key_package_body|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_private_message|read_private_message|1
@@ -98,7 +97,6 @@ lib/famichat/logger_formatter.ex|Readability.Specs|Famichat.LoggerFormatter.form
 lib/famichat/release.ex|Readability.Specs|Famichat.Release.migrate|migrate|1
 lib/famichat/release.ex|Readability.Specs|Famichat.Release.rollback|rollback|1
 lib/famichat_web/channels/message_channel.ex|Readability.StrictModuleLayout|FamichatWeb.MessageChannel|FamichatWeb.MessageChannel|1
-lib/famichat_web/channels/message_channel.ex|Refactor.ABCSize|FamichatWeb.MessageChannel.handle_in|handle_in|1
 lib/famichat_web/channels/message_channel.ex|Refactor.NegatedIsNil|FamichatWeb.MessageChannel.extract_acked_seq|not|1
 lib/famichat_web/channels/message_channel.ex|Refactor.NegatedIsNil|FamichatWeb.MessageChannel.extract_acked_seq|not|2
 lib/famichat_web/channels/user_socket.ex|Readability.StrictModuleLayout|FamichatWeb.UserSocket|FamichatWeb.UserSocket|1
@@ -107,7 +105,6 @@ lib/famichat_web/components/core_components.ex|Readability.StrictModuleLayout|Fa
 lib/famichat_web/components/layouts.ex|Readability.StrictModuleLayout|FamichatWeb.Layouts|FamichatWeb.Layouts|1
 lib/famichat_web/components/navigation.ex|Readability.StrictModuleLayout|FamichatWeb.Navigation|FamichatWeb.Navigation|1
 lib/famichat_web/controllers/api/chat_write_controller.ex|Refactor.ABCSize|FamichatWeb.API.ChatWriteController.create_message|create_message|1
-lib/famichat_web/controllers/api/chat_write_controller.ex|Refactor.ABCSize|FamichatWeb.API.ChatWriteController.create_message|create_message|2
 lib/famichat_web/controllers/api/conversation_log_controller.ex|Refactor.ABCSize|FamichatWeb.API.ConversationLogController.welcomes|welcomes|1
 lib/famichat_web/controllers/auth_controller.ex|Design.AliasUsage|FamichatWeb.AuthController.bootstrap_admin|Famichat.Accounts.FirstRun|1
 lib/famichat_web/controllers/auth_controller.ex|Readability.StrictModuleLayout|FamichatWeb.AuthController|FamichatWeb.AuthController|1
@@ -119,8 +116,6 @@ lib/famichat_web/controllers/auth_controller.ex|Refactor.ABCSize|FamichatWeb.Aut
 lib/famichat_web/controllers/fallback_controller.ex|Design.AliasUsage|FamichatWeb.FallbackController.fallback_locale|FamichatWeb.Plugs.SetLocale|1
 lib/famichat_web/controllers/fallback_controller.ex|Design.AliasUsage|FamichatWeb.FallbackController.infer_locale|FamichatWeb.Plugs.LocaleRedirection|1
 lib/famichat_web/controllers/family_context_controller.ex|Refactor.ABCSize|FamichatWeb.FamilyContextController.switch|switch|1
-lib/famichat_web/controllers/message_test_controller.ex|Refactor.ABCSize|FamichatWeb.MessageTestController.canonicalize_params|canonicalize_params|1
-lib/famichat_web/controllers/message_test_controller.ex|Refactor.ABCSize|FamichatWeb.MessageTestController.handle_broadcast|handle_broadcast|1
 lib/famichat_web/controllers/root_redirect_controller.ex|Design.AliasUsage|FamichatWeb.RootRedirectController.resolve_locale_from_token|FamichatWeb.Plugs.SetLocale|1
 lib/famichat_web/controllers/root_redirect_controller.ex|Design.AliasUsage|FamichatWeb.RootRedirectController.resolve_locale_from_token|FamichatWeb.Plugs.SetLocale|2
 lib/famichat_web/controllers/session_controller.ex|Readability.StrictModuleLayout|FamichatWeb.SessionController|FamichatWeb.SessionController|1
@@ -135,19 +130,15 @@ lib/famichat_web/live/auth/family_setup_live.ex|Readability.StrictModuleLayout|F
 lib/famichat_web/live/auth/invite_live.ex|Readability.StrictModuleLayout|FamichatWeb.AuthLive.InviteLive|FamichatWeb.AuthLive.InviteLive|1
 lib/famichat_web/live/auth/login_live.ex|Readability.StrictModuleLayout|FamichatWeb.AuthLive.LoginLive|FamichatWeb.AuthLive.LoginLive|1
 lib/famichat_web/live/home_live.ex|Design.AliasUsage|FamichatWeb.HomeLive.load_messages|Famichat.Chat.MessageService|1
-lib/famichat_web/live/home_live.ex|Design.AliasUsage|FamichatWeb.HomeLive.maybe_inject_welcome_message|Famichat.Chat.MessageService|1
 lib/famichat_web/live/home_live.ex|Design.AliasUsage|FamichatWeb.HomeLive.sync_incremental_messages|Famichat.Chat.MessageService|1
 lib/famichat_web/live/home_live.ex|Readability.AliasOrder|FamichatWeb.HomeLive|Famichat.Auth.Onboarding|1
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|1
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|2
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount_with_family|mount_with_family|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount|mount|1
-lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.show_received|show_received|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.sync_incremental_messages|sync_incremental_messages|1
 lib/famichat_web/live/live_helpers.ex|Design.AliasUsage|FamichatWeb.LiveHelpers.on_mount|Famichat.Auth.Sessions|1
 lib/famichat_web/live/live_helpers.ex|Readability.StrictModuleLayout|FamichatWeb.LiveHelpers|FamichatWeb.LiveHelpers|1
-lib/famichat_web/live/message_test_live.ex|Readability.StrictModuleLayout|FamichatWeb.MessageTestLive|FamichatWeb.MessageTestLive|1
-lib/famichat_web/messaging_dispatch.ex|Readability.AliasOrder|FamichatWeb.MessagingDispatch||1
 lib/famichat_web/plugs/bearer_auth.ex|Readability.StrictModuleLayout|FamichatWeb.Plugs.BearerAuth|FamichatWeb.Plugs.BearerAuth|1
 lib/famichat_web/plugs/ensure_trusted.ex|Readability.StrictModuleLayout|FamichatWeb.Plugs.EnsureTrusted|FamichatWeb.Plugs.EnsureTrusted|1
 lib/famichat_web/plugs/ensure_trusted.ex|Refactor.ABCSize|FamichatWeb.Plugs.EnsureTrusted.call|call|1
@@ -178,7 +169,6 @@ test/famichat/chat/conversation_changeset_test.exs|Readability.StrictModuleLayou
 test/famichat/chat/conversation_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationServiceTest|Famichat.Chat.ConversationServiceTest|1
 test/famichat/chat/conversation_test.exs|Readability.StrictModuleLayout|Famichat.Chat.ConversationTest|Famichat.Chat.ConversationTest|1
 test/famichat/chat/conversation_test.exs|Readability.UnnecessaryAliasExpansion|Famichat.Chat.ConversationTest|Conversation|1
-test/famichat/chat/message_service_test.exs|Readability.AliasOrder|Famichat.Chat.MessageServiceTest|MessageService|1
 test/famichat/chat/message_service_test.exs|Readability.StrictModuleLayout|Famichat.Chat.MessageServiceTest|Famichat.Chat.MessageServiceTest|1
 test/famichat/chat_test.exs|Readability.StrictModuleLayout|Famichat.ChatTest|Famichat.ChatTest|1
 test/famichat/ecto/pagination_test.exs|Design.AliasUsage|Famichat.Ecto.PaginationTest|Ecto.Adapters.SQL|1
@@ -188,7 +178,6 @@ test/famichat/ecto/pagination_test.exs|Design.AliasUsage|Famichat.Ecto.Paginatio
 test/famichat_web/channels/message_channel_test.exs|Design.AliasUsage|FamichatWeb.MessageChannelTest|Famichat.Auth.Sessions|1
 test/famichat_web/channels/message_channel_test.exs|Readability.StrictModuleLayout|FamichatWeb.MessageChannelTest|FamichatWeb.MessageChannelTest|1
 test/famichat_web/channels/message_channel_test.exs|Refactor.ABCSize|FamichatWeb.MessageChannelTest.issue_access_token|issue_access_token|1
-test/famichat_web/channels/message_channel_test.exs|Refactor.ABCSize|FamichatWeb.MessageChannelTest.push_and_assert_broadcast|push_and_assert_broadcast|1
 test/famichat_web/controllers/stable_device_id_test.exs|Refactor.ABCSize|FamichatWeb.StableDeviceIdTest.passkey_register|passkey_register|1
 test/famichat_web/live/auth/family_setup_live_test.exs|Design.AliasUsage|FamichatWeb.AuthLive.FamilySetupLiveTest|Famichat.Accounts.FirstRun|1
 test/famichat_web/live/auth/family_setup_live_test.exs|Design.AliasUsage|FamichatWeb.AuthLive.FamilySetupLiveTest|Famichat.Accounts.FirstRun|2

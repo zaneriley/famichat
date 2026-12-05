@@ -8,7 +8,7 @@ defmodule FamichatWeb.API.GroupApiTest do
   use FamichatWeb.ConnCase, async: true
 
   alias Famichat.Auth.Sessions
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   setup %{conn: conn} do
     family = ChatFixtures.family_fixture()
@@ -27,6 +27,26 @@ defmodule FamichatWeb.API.GroupApiTest do
         %{id: Ecto.UUID.generate(), user_agent: "test-agent", ip: "127.0.0.1"},
         remember_device?: true
       )
+
+    conn
+    |> recycle()
+    |> put_req_header("accept", "application/json")
+    |> put_req_header("authorization", "Bearer #{session.access_token}")
+  end
+
+  # A signed-in device of `user` with a real MLS client: a conn with its
+  # token, and the body of an encrypted message at the group's epoch.
+  defp as_enrolled_device(conn, user) do
+    device_id = Ecto.UUID.generate()
+
+    {:ok, session} =
+      Sessions.start_session(
+        user,
+        %{id: device_id, user_agent: "test-agent", ip: "127.0.0.1"},
+        remember_device?: true
+      )
+
+    MlsFixtures.enrol_device(device_id)
 
     conn
     |> recycle()
@@ -242,6 +262,8 @@ defmodule FamichatWeb.API.GroupApiTest do
        %{conn: conn, ann: ann, ben: ben} do
     id = start_group(conn, ann, [ben])["id"]
     path = ~p"/api/v1/conversations/#{id}"
+    # Ben's first message starts the group's MLS group.
+    MlsFixtures.send_encrypted!(id, ben)
 
     assert %{"error" => %{"code" => "not_admin"}} =
              conn |> as(ben) |> delete(path) |> json_response(403)
@@ -256,8 +278,11 @@ defmodule FamichatWeb.API.GroupApiTest do
 
     assert %{"error" => %{"code" => "conversation_closed"}} =
              conn
-             |> as(ben)
-             |> post(~p"/api/v1/conversations/#{id}/messages", %{body: "hi"})
+             |> as_enrolled_device(ben)
+             |> post(
+               ~p"/api/v1/conversations/#{id}/messages",
+               MlsFixtures.application_body(id)
+             )
              |> json_response(409)
 
     assert %{"closed_at" => ^closed_at} =
@@ -348,10 +373,15 @@ defmodule FamichatWeb.API.GroupApiTest do
     id = start_group(conn, ann, [ben])["id"]
     FamichatWeb.Endpoint.subscribe("message:group:#{id}")
 
+    MlsFixtures.send_encrypted!(id, ben)
+
     %{"data" => %{"payload" => %{"message_seq" => message_seq}}} =
       conn
-      |> as(ben)
-      |> post(~p"/api/v1/conversations/#{id}/messages", %{body: "oops"})
+      |> as_enrolled_device(ben)
+      |> post(
+        ~p"/api/v1/conversations/#{id}/messages",
+        MlsFixtures.application_body(id)
+      )
       |> json_response(201)
 
     path = ~p"/api/v1/conversations/#{id}/messages/#{message_seq}"

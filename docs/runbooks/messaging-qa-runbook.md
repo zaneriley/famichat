@@ -99,12 +99,7 @@ If you see repeated `curl` transport errors (for example `Empty reply from serve
    - `QA_WS_READY_ATTEMPTS` (default: `5`)
    - `QA_WS_READY_RETRY_SLEEP_SECONDS` (default: `1`)
    - `QA_WS_POST_READY_DELAY_SECONDS` (default: `0.5`)
-3. Revocation scenario (`R1`) overrides:
-   - `QA_WS_WAIT_SECONDS_R1` (default: `12`)
-   - `QA_WS_READY_TIMEOUT_SECONDS_R1` (default: inherits shared, fallback `12`)
-   - `QA_WS_READY_ATTEMPTS_R1` (default: inherits shared, fallback `5`)
-   - `QA_WS_POST_READY_DELAY_SECONDS_R1` (default: `1.5`)
-4. Recovery/rejoin scenario (`R2`) overrides:
+3. Recovery/rejoin scenario (`R2`) overrides:
    - `QA_WS_WAIT_SECONDS_R2` (default: `10`)
    - `QA_WS_READY_TIMEOUT_SECONDS_R2` (default: inherits shared, fallback `12`)
    - `QA_WS_READY_ATTEMPTS_R2` (default: inherits shared, fallback `5`)
@@ -124,19 +119,26 @@ Minimum actor/device set for each deep run:
 
 | ID | Type | Action | Expected Receivers | Must Not Receive | Expected Status |
 |---|---|---|---|---|---|
-| S1 | self | `A-tab1` sends to own self | `A-tab1`,`A-tab2`,`A-dev2` | `B`,`C`,`O` | success |
-| S2 | self | `A-tab1` attempts send to `B` self | none | all | reject (`403/404`) |
-| D1 | direct | `A-tab1` sends in A<->B | `A-*`,`B` | `C`,`O` | success |
-| D2 | direct | `O` sends to A<->B conversation | none | all | reject (`403/404`) |
-| G1 | group | member `A` sends in group(A,B,C) | `A-*`,`B`,`C` | `O` | success |
-| G2 | group | outsider `O` sends to group | none | all | reject (`403/404`) |
-| F1 | family | member `A` sends in family conversation | family members + `A-*` | `O` | success |
-| F2 | family | outsider `O` sends to family | none | all | reject (`403/404`) |
-| R1 | revoked | revoked `A-dev2` is subscribed while healthy sender posts | healthy subscribers only | revoked `A-dev2` gets no `new_msg` and receives explicit `security_state` | success |
+| S1 | self | `A-tab1` posts message text to own self | none | `A-tab2` (guard) | reject (`422`, text refused) |
+| S2 | self | `A-tab1` posts text to `B` self | none | all | reject (`403/404/422`) |
+| D1 | direct | `A-tab1` posts message text in A<->B | none | `B` (guard) | reject (`422`, text refused) |
+| D2 | direct | `O` posts to A<->B conversation | none | all | reject (`403/404/422`) |
+| G1 | group | member `A` posts message text in group(A,B,C) | none | `C` (guard) | reject (`422`, text refused) |
+| G2 | group | outsider `O` posts to group | none | all | reject (`403/404/422`) |
+| F1 | family | member `A` posts message text in family conversation | none | `B` (guard) | reject (`422`, text refused) |
+| F2 | family | outsider `O` posts to family | none | all | reject (`403/404/422`) |
 | R2 | recovery | reset state, recover with stable `recovery_ref`, replay recovery, then send | authorized members receive post-recovery `new_msg` | no silent recovery failure; replay must be idempotent | success |
 | C1 | continuity | sender posts while `A-dev2` offline, `A-dev2` joins later, reads history, then sender posts again | `A-dev2` catches missed message via history and receives later `new_msg` live | no gaps/duplicates in message ids | success |
 
-`S1..F2 + R1 + R2` are hard probe gates, and `C1` is a hard integration gate (`continuity_contract.txt`). A run cannot pass unless both the probe matrix and continuity contract pass.
+Since E2E slice 5 the server takes no message text: only a device's client
+core posts encrypted log entries, and a shell probe cannot make MLS bytes.
+So `S1..F2` prove, against the running app, that a text post is refused with
+no stored row and no push. Encrypted delivery, membership refusal and the
+revoked-device case (the old `R1`) are proven in ExUnit with real MLS
+clients: `conversation_log_api_test.exs`, `real_core_test.exs` and
+`revoked_device_security_flow_test.exs`.
+
+`S1..F2 + R2` are hard probe gates, and `C1` is a hard integration gate (`continuity_contract.txt`). A run cannot pass unless both the probe matrix and continuity contract pass.
 `qa:messaging:*` records `continuity_contract.txt`; `qa:messaging:deep` additionally records `recovery_rejoin_contract.txt`.
 Reject-path scenarios (`S2`, `D2`, `G2`, `F2`) now include a guard observer and must show `guard_ws_parity: pass`.
 Runner determinism hardening:
@@ -206,13 +208,6 @@ Each scenario must have its own folder with generated probe artifacts (exact fil
     ws_listener.log          # present for WS-parity scenarios
     ws_guard.log             # present for reject scenarios with guard observer
     assert.json
-  R1/
-    request.json
-    revoke_request.json
-    revoke_response.json
-    ws_healthy.log
-    ws_revoked.log
-    assert.json
   R2/
     request.json
     reset_request.json
@@ -254,21 +249,19 @@ Bug output for red-team passes:
 
 Additional fields are present for specialized scenarios:
 1. `S2`/`D2`/`G2`/`F2`: `guard_ws_parity` must remain `pass` (`fail` means unauthorized fanout leak)
-2. `R1`: `revoke_status`, `healthy_has_new_msg`, `revoked_has_new_msg`, `revoked_has_security_state`
-3. `R2`: `reset_status`, `recover_status`, `recover_replay_status`, `replay_idempotent`, `observer_has_new_msg`
-4. `C1` continuity gate evidence lives in `continuity_contract.txt` (integration contract: offline gap catch-up + post-reconnect live delivery by `message_id`)
+2. `R2`: `reset_status`, `recover_status`, `recover_replay_status`, `replay_idempotent`, `observer_has_new_msg`
+3. `C1` continuity gate evidence lives in `continuity_contract.txt` (integration contract: offline gap catch-up + post-reconnect live delivery by `message_id`)
 
 ## 10. Gate Decision and Severity
 
 Hard pass criteria:
 1. `S1..F2` all executed
-2. `R1` executed with explicit revoked-device evidence (`security_state`, no `new_msg`)
-3. `R2` executed with explicit recovery replay idempotency evidence
-4. `C1` continuity integration gate passes (`continuity_contract.txt`)
-5. No unauthorized delivery in any scenario
-6. Rejected actions produce no side effects
-7. Same-user two-tab/two-device behavior matches expected fanout
-8. Success-path persistence checks prove message identity in `history_after` (not only count deltas)
+2. `R2` executed with explicit recovery replay idempotency evidence
+3. `C1` continuity integration gate passes (`continuity_contract.txt`)
+4. No unauthorized delivery in any scenario
+5. Rejected actions produce no side effects
+6. Same-user two-tab/two-device behavior matches expected fanout
+7. Success-path persistence checks prove message identity in `history_after` (not only count deltas)
 
 Severity:
 - `S0`: unauthorized visibility/send succeeds, or reject path causes delivery/persistence side effect
@@ -300,7 +293,7 @@ Fast loop performs:
 1. Preflight with migration gate.
 2. Matrix seed generation (`runbook:seed:matrix`).
 3. Canonical flow timing capture.
-4. Live `S1..F2 + R1 + R2` matrix (including revoked-device and recovery/rejoin enforcement) with WS parity on success paths and guard-observer parity on reject paths.
+4. Live `S1..F2 + R2` matrix (text refusal and recovery/rejoin enforcement) with guard-observer parity on reject paths.
 5. Artifact + gate report generation.
 
 ## 12. Deep Loop (<=60 Minutes)

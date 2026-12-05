@@ -65,6 +65,3 @@ docs/brand-positioning.md|letter|2
 docs/runbooks/auth-flow.md|account|1
 docs/runbooks/canonical-messaging-flow.md|security_state|1
 docs/runbooks/canonical-messaging-flow.md|security_state|2
-docs/runbooks/messaging-qa-runbook.md|security_state|1
-docs/runbooks/messaging-qa-runbook.md|security_state|2
-docs/runbooks/messaging-qa-runbook.md|security_state|3

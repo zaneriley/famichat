@@ -16,7 +16,7 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
     MessageService
   }
 
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   setup do
     family = ChatFixtures.family_fixture()
@@ -41,13 +41,10 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
 
   defp new_events(conversation), do: Enum.drop(events(conversation), 2)
 
-  defp send_plain(conversation, sender) do
-    MessageService.send_message(%{
-      conversation_id: conversation.id,
-      sender_id: sender.id,
-      content: "hi"
-    })
-  end
+  # An encrypted message; the first one in the group also makes its first
+  # commit.
+  defp send_message(conversation, sender),
+    do: MlsFixtures.send_encrypted(conversation.id, sender)
 
   defp reload(conversation), do: Repo.get!(Conversation, conversation.id)
 
@@ -63,15 +60,10 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
     end)
   end
 
-  # A refused send ends the statement with an error; run it in a savepoint.
-  defp refused_send(conversation, sender) do
-    {:error, result} =
-      Repo.transaction(fn ->
-        Repo.rollback(send_plain(conversation, sender))
-      end)
-
-    result
-  end
+  # The log append puts its insert in a savepoint, so a refused send leaves
+  # the test's transaction open.
+  defp refused_send(conversation, sender),
+    do: send_message(conversation, sender)
 
   describe "rename (CNV-07)" do
     @tag req: ["CNV-07", "MEM-05"]
@@ -180,7 +172,7 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
     @tag req: "CNV-11"
     test "after close: no message, member change or rename",
          %{ann: ann, ben: ben, cat: cat, group: group} do
-      {:ok, _} = send_plain(group, ben)
+      {:ok, _} = send_message(group, ben)
       {:ok, _} = ConversationService.close_group(ann.id, group.id)
 
       assert {:error, :closed} = refused_send(group, ben)
@@ -200,19 +192,20 @@ defmodule Famichat.Chat.GroupRenameCloseTest do
     @tag req: ["CNV-11", "MEM-05"]
     test "close erases every entry before the closed row; members may leave",
          %{ann: ann, ben: ben, group: group} do
-      {:ok, _} = send_plain(group, ben)
+      {:ok, _} = send_message(group, ben)
       {:ok, _} = ConversationService.close_group(ann.id, group.id)
 
       {:ok, messages} =
         MessageService.get_conversation_messages(group.id, ann.id)
 
-      assert [:tombstone, :tombstone, :tombstone, :system] ==
+      # Two `added` rows, the first commit and the message, then `closed`.
+      assert [:tombstone, :tombstone, :tombstone, :tombstone, :system] ==
                Enum.map(messages, & &1.kind)
 
-      assert Enum.map(messages, & &1.message_seq) == [1, 2, 3, 4]
+      assert Enum.map(messages, & &1.message_seq) == [1, 2, 3, 4, 5]
 
-      for m <- Enum.take(messages, 3) do
-        assert {m.content, m.sender_id, m.event, m.subject_id} ==
+      for m <- Enum.take(messages, 4) do
+        assert {m.ciphertext, m.sender_id, m.event, m.subject_id} ==
                  {nil, nil, nil, nil}
       end
 

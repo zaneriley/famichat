@@ -14,7 +14,8 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
   import Famichat.Racing
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias Famichat.Repo
+  alias Famichat.Chat.ConversationLog
+  alias Famichat.{MlsFixtures, Repo}
 
   @closed "CLS01"
 
@@ -29,7 +30,7 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
 
     held = hold_open(closer, &close(&1, world))
 
-    racing = Task.async(fn -> send_plain(sender, world, world.ben_id) end)
+    racing = Task.async(fn -> send_message(sender, world, world.ben_id) end)
     refute Task.yield(racing, 300), "the send did not wait for the row lock"
 
     release(held, :commit)
@@ -42,7 +43,7 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
     closer = connect()
     sender = connect()
 
-    held = hold_open(sender, &send_plain(&1, world, world.ben_id))
+    held = hold_open(sender, &send_message(&1, world, world.ben_id))
     assert {:ok, message_seq} = held.result
 
     racing = Task.async(fn -> close(closer, world) end)
@@ -62,7 +63,7 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
         race(connections, fn connection, index ->
           if index == 3 + rem(round, 3),
             do: {:close, close(connection, world)},
-            else: {:send, send_plain(connection, world, world.ann_id)}
+            else: {:send, send_message(connection, world, world.ann_id)}
         end)
 
       assert [{:close, {:ok, _}}] =
@@ -83,6 +84,28 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
 
       reopen(world)
     end
+  end
+
+  # The app appends outside any transaction (the sandbox always has one).
+  # A refused append must answer, not raise.
+  @tag req: ["CNV-11", "SEC-07"]
+  test "an append outside a transaction is stored, and refused after a close",
+       world do
+    sender = %{user_id: world.ben_id, device_id: world.devices[world.ben_id]}
+
+    append = fn ->
+      Sandbox.unboxed_run(Repo, fn ->
+        ConversationLog.append(world.group_id, sender, %{
+          kind: :application,
+          ciphertext: MlsFixtures.application_bytes(world.group_id, 1),
+          client_message_id: Ecto.UUID.generate()
+        })
+      end)
+    end
+
+    assert {:ok, _row, :appended} = append.()
+    assert {:ok, :closed} = close(connect(), world)
+    assert {:error, :closed} = append.()
   end
 
   # -- Writes on one connection ----------------------------------------------

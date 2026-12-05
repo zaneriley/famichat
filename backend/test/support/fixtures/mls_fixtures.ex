@@ -302,6 +302,122 @@ defmodule Famichat.MlsFixtures do
   def message_bytes(conversation_id, sender, plaintext \\ "hello"),
     do: Client.send!(client(sender), conversation_id, plaintext)
 
+  @doc """
+  Sends an encrypted message to the conversation as the person `user`
+  (a `%User{}` or an id), as the client core does: an application entry
+  through `ConversationLog.append/3`. The server takes no text, so this is
+  the one way a test writes a message.
+
+  The person gets one enrolled device per test (`sender_device/1`). A
+  conversation with no MLS group yet first gets one: the sender's device
+  makes the first commit. The bytes have a correct clear header and random
+  content (`application_bytes/2`), at the current epoch.
+
+  Gives `{:ok, row}` or `{:error, reason}`, as the send did. Options:
+  `:client_message_id`; `:fields`, more fields for the entry (for example
+  a field that the server must ignore).
+  """
+  def send_encrypted(conversation_id, user, opts \\ []) do
+    user_id = user_id(user)
+    sender = %{user_id: user_id, device_id: sender_device(user_id)}
+
+    with {:ok, epoch} <- current_epoch(conversation_id, sender) do
+      entry =
+        Map.merge(
+          %{
+            kind: :application,
+            ciphertext: application_bytes(conversation_id, epoch),
+            client_message_id:
+              Keyword.get(opts, :client_message_id, Ecto.UUID.generate())
+          },
+          Map.new(Keyword.get(opts, :fields, []))
+        )
+
+      case ConversationLog.append(conversation_id, sender, entry) do
+        {:ok, row, _outcome} -> {:ok, row}
+        {:error, reason, _state} -> {:error, reason}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  @doc "Like `send_encrypted/3`, and raises if the send is refused."
+  def send_encrypted!(conversation_id, user, opts \\ []) do
+    {:ok, row} = send_encrypted(conversation_id, user, opts)
+    row
+  end
+
+  @doc """
+  Starts the MLS group of a conversation that has none: the person's device
+  (`sender_device/1`) makes the first commit. Gives the new epoch.
+  """
+  def start_group!(conversation_id, user) do
+    user_id = user_id(user)
+
+    {:ok, epoch} =
+      current_epoch(conversation_id, %{
+        user_id: user_id,
+        device_id: sender_device(user_id)
+      })
+
+    epoch
+  end
+
+  @doc """
+  The JSON body of `POST /api/v1/conversations/:id/messages` for an
+  encrypted message at the conversation's current epoch (the group must
+  exist, see `start_group!/2`). Option: `:client_message_id`.
+  """
+  def application_body(conversation_id, opts \\ []) do
+    %{security_epoch: epoch} =
+      Repo.get!(Famichat.Chat.Conversation, conversation_id)
+
+    %{
+      "kind" => "application",
+      "ciphertext" => Base.encode64(application_bytes(conversation_id, epoch)),
+      "client_message_id" =>
+        Keyword.get(opts, :client_message_id, Ecto.UUID.generate())
+    }
+  end
+
+  @doc """
+  The enrolled device that `send_encrypted/3` uses for the person, made on
+  first use in this test.
+  """
+  def sender_device(user_id) do
+    case Process.get({:sender_device, user_id}) do
+      nil ->
+        device_id = device_fixture(Repo.get!(User, user_id))
+        Process.put({:sender_device, user_id}, device_id)
+        device_id
+
+      device_id ->
+        device_id
+    end
+  end
+
+  # The epoch of the conversation's group. A conversation the sender is in
+  # but that has no group yet gets its first commit from the sender.
+  defp current_epoch(conversation_id, sender) do
+    case Repo.get(Famichat.Chat.Conversation, conversation_id) do
+      %{security_epoch: nil} ->
+        case append_commit(conversation_id, sender) do
+          {:ok, row, _outcome} -> {:ok, row.epoch + 1}
+          {:error, reason, _state} -> {:error, reason}
+          {:error, reason} -> {:error, reason}
+        end
+
+      %{security_epoch: epoch} ->
+        {:ok, epoch}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  defp user_id(%User{id: id}), do: id
+  defp user_id(id) when is_binary(id), do: id
+
   @doc "Revokes a device, as `Famichat.Auth.Sessions.revoke_device/2` does."
   def revoke_device(device_id) do
     UserDevice

@@ -2,8 +2,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
   use FamichatWeb.ConnCase, async: false
 
   alias Famichat.Auth.Sessions
-  alias Famichat.Chat.MessageService
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   setup %{conn: conn} do
     family = ChatFixtures.family_fixture()
@@ -28,14 +27,9 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
         user2: partner
       })
 
-    long_body = String.duplicate("hello world ", 12)
-
-    {:ok, _message} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: long_body
-      })
+    # The partner's first message also starts the group: the log holds a
+    # commit (seq 1) and the message (seq 2).
+    first = MlsFixtures.send_encrypted!(conversation.id, partner)
 
     partner_self_conversation =
       ChatFixtures.conversation_fixture(%{
@@ -63,7 +57,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
       partner: partner,
       conversation: conversation,
       partner_self_conversation: partner_self_conversation,
-      long_body: long_body
+      first: first
     }
   end
 
@@ -158,14 +152,8 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     conversation: conversation,
     partner: partner
   } do
-    for content <- ["msg-1", "msg-2", "msg-3"] do
-      {:ok, _} =
-        MessageService.send_message(%{
-          conversation_id: conversation.id,
-          sender_id: partner.id,
-          content: content
-        })
-    end
+    sent =
+      for _ <- 1..3, do: MlsFixtures.send_encrypted!(conversation.id, partner)
 
     response =
       authed_conn
@@ -178,7 +166,9 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert %{"data" => data} = response
     assert response["meta"]["has_more"] == true
     assert is_integer(response["meta"]["next_cursor"])
-    assert Enum.map(data, & &1["content"]) == ["msg-1", "msg-2"]
+    # Offset 1 skips the commit; the rows are the setup message and the
+    # first of these three.
+    assert Enum.map(data, & &1["message_seq"]) == [2, hd(sent).message_seq]
 
     error_response =
       authed_conn
@@ -198,32 +188,16 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     partner: partner
   } do
     {:ok, m1} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "msg-1"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     {:ok, m2} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "msg-2"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     {:ok, m3} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "msg-3"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     {:ok, m4} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "msg-4"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     page_1 =
       authed_conn
@@ -271,11 +245,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     partner: partner
   } do
     {:ok, first_message} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "msg-1"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     response =
       authed_conn
@@ -401,18 +371,16 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     authed_conn: authed_conn,
     user: user,
     partner: partner,
-    conversation: conversation
+    conversation: conversation,
+    first: first
   } do
-    assert unread_count(authed_conn, conversation.id) == 1
+    # Every row counts today, the commit too (SIG-05 is PR 3).
+    assert unread_count(authed_conn, conversation.id) == first.message_seq
 
     {:ok, second} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "second"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
-    assert unread_count(authed_conn, conversation.id) == 2
+    assert unread_count(authed_conn, conversation.id) == second.message_seq
 
     # lexicon:allow read_cursor the function name today; renamed in PR 3
     advance = &Famichat.Chat.advance_read_cursor/3
@@ -429,11 +397,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     conversation: conversation
   } do
     {:ok, second} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "second"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     # lexicon:allow read_cursor the function name today; renamed in PR 3
     advance = &Famichat.Chat.advance_read_cursor/3
@@ -457,11 +421,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert unread_count(authed_conn, conversation.id) == 0
 
     {:ok, _later} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: partner.id,
-        content: "later"
-      })
+      MlsFixtures.send_encrypted(conversation.id, partner)
 
     assert unread_count(authed_conn, conversation.id) == 1
   end
@@ -480,11 +440,7 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1)
 
     {:ok, _mine} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: user.id,
-        content: "mine"
-      })
+      MlsFixtures.send_encrypted(conversation.id, user)
 
     assert unread_count(authed_conn, conversation.id) == 0
   end
@@ -498,12 +454,9 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     before = DateTime.utc_now()
 
     {:ok, message} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: user.id,
-        content: "what time is it",
-        inserted_at: claimed
-      })
+      MlsFixtures.send_encrypted(conversation.id, user,
+        fields: [inserted_at: claimed]
+      )
 
     stored = Famichat.Repo.get!(Famichat.Chat.Message, message.id)
     assert DateTime.compare(stored.inserted_at, before) != :lt

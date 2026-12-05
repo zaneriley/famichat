@@ -8,15 +8,10 @@ defmodule FamichatWeb.MessageChannelTest do
   alias Famichat.Auth.Sessions
   alias Famichat.Auth.Sessions.SessionBinding
 
-  alias Famichat.Chat.{
-    Conversation,
-    ConversationMember,
-    Message,
-    MessageRateLimiter
-  }
-
-  alias Famichat.ChatFixtures
+  alias Famichat.Chat.{Conversation, ConversationMember, Message}
+  alias Famichat.{ChatFixtures, MlsFixtures}
   alias Famichat.Repo
+  alias FamichatWeb.API.MessageController
   alias FamichatWeb.MessageChannel
   alias FamichatWeb.UserSocket
 
@@ -56,33 +51,9 @@ defmodule FamichatWeb.MessageChannelTest do
         nil
       )
 
-    # Handler for broadcast events
-    broadcast_handler_id = "#{handler_id}-broadcast"
-
-    :ok =
-      :telemetry.attach(
-        broadcast_handler_id,
-        [:famichat, :message_channel, :broadcast],
-        fn event_name, measurements, metadata, _ ->
-          Logger.debug("""
-          Broadcast telemetry event received in test:
-          - event_name: #{inspect(event_name)}
-          - measurements: #{inspect(measurements)}
-          - metadata: #{inspect(metadata)}
-          """)
-
-          send(
-            test_pid,
-            {:broadcast_telemetry_event, event_name, measurements, metadata}
-          )
-        end,
-        nil
-      )
-
     on_exit(fn ->
       Logger.debug("Detaching telemetry handlers")
       :telemetry.detach(handler_id)
-      :telemetry.detach(broadcast_handler_id)
     end)
 
     family = ChatFixtures.family_fixture()
@@ -224,10 +195,6 @@ defmodule FamichatWeb.MessageChannelTest do
                  MessageChannel,
                  "message:group:#{@group_conversation_id}"
                )
-
-      ref = push(channel_socket, "new_msg", %{"body" => "should not send"})
-      assert_reply ref, :error, %{reason: "device_revoked"}
-      refute_broadcast "new_msg", _
 
       ack_ref = push(channel_socket, "message_ack", %{"message_id" => "msg-1"})
       assert_reply ack_ref, :error, %{reason: "device_revoked"}
@@ -511,326 +478,42 @@ defmodule FamichatWeb.MessageChannelTest do
     end
   end
 
-  describe "message broadcasting - type-aware format" do
-    setup %{user_session: user_session} do
-      {:ok, socket} =
-        connect_with_access_token(user_session.access_token)
+  describe "the channel takes no text" do
+    @tag req: "SEC-07"
+    test "a text pushed on the channel is refused, stored nowhere and sent to nobody",
+         %{user_session: user_session} do
+      {:ok, socket} = connect_with_access_token(user_session.access_token)
 
-      {:ok, _, socket} =
-        subscribe_and_join(
-          socket,
-          MessageChannel,
-          "message:direct:#{@direct_conversation_id}"
-        )
+      for type <- [:self, :direct, :group, :family] do
+        {:ok, _, channel} =
+          subscribe_and_join(socket, MessageChannel, conversation_topic(type))
 
-      {:ok, %{socket: socket}}
+        for payload <- [
+              %{"body" => "hello #{type}"},
+              %{"body" => "hi", "client_message_id" => Ecto.UUID.generate()},
+              %{}
+            ] do
+          ref = push(channel, "new_msg", payload)
+          assert_reply ref, :error, %{reason: "plain_text_refused"}
+        end
+
+        refute_broadcast "new_msg", _
+
+        assert Repo.aggregate(
+                 from(m in Message,
+                   where:
+                     m.conversation_id == ^conversation_id(type) and
+                       m.kind != :system
+                 ),
+                 :count
+               ) == 0
+      end
     end
 
-    test "broadcasts messages on direct conversation channel", %{socket: socket} do
-      payload = %{"body" => "Hello from direct conversation!"}
-      push_and_assert_broadcast(socket, :direct, payload)
-    end
-
-    test "persists messages before broadcast", %{socket: socket} do
-      payload = %{"body" => "persisted direct message"}
-      push_and_assert_broadcast(socket, :direct, payload)
-
-      persisted =
-        Repo.get_by(Message,
-          conversation_id: @direct_conversation_id,
-          sender_id: @valid_user_id,
-          content: "persisted direct message"
-        )
-
-      assert persisted
-    end
-  end
-
-  # New test blocks for different conversation types
-  describe "message broadcasting - self conversation" do
-    setup %{user_session: user_session} do
-      {:ok, socket} =
-        connect_with_access_token(user_session.access_token)
-
-      {:ok, _, socket} =
-        subscribe_and_join(socket, MessageChannel, conversation_topic(:self))
-
-      {:ok, %{socket: socket}}
-    end
-
-    @doc """
-    Tests broadcasting a plain text message in a self conversation.
-
-    This test verifies:
-    1. The message is correctly broadcast with the expected payload
-    2. Telemetry events are emitted with the correct metadata
-    3. The conversation type is properly identified as "self"
-    """
-
-    test "broadcasts plain text messages in self conversation", %{
-      socket: socket
-    } do
-      payload = %{"body" => "Note to self: Remember to buy milk"}
-      push_and_assert_broadcast(socket, :self, payload)
-    end
-  end
-
-  describe "message broadcasting - group conversation" do
-    setup %{user_session: user_session} do
-      {:ok, socket} =
-        connect_with_access_token(user_session.access_token)
-
-      {:ok, _, socket} =
-        subscribe_and_join(socket, MessageChannel, conversation_topic(:group))
-
-      {:ok, %{socket: socket}}
-    end
-
-    @doc """
-    Tests broadcasting a plain text message in a group conversation.
-
-    This test verifies:
-    1. The message is correctly broadcast with the expected payload
-    2. Telemetry events are emitted with the correct metadata
-    3. The conversation type is properly identified as "group"
-    """
-
-    test "broadcasts plain text messages in group conversation", %{
-      socket: socket
-    } do
-      payload = %{"body" => "Hello group members!"}
-      push_and_assert_broadcast(socket, :group, payload)
-    end
-  end
-
-  describe "message broadcasting - family conversation" do
-    setup %{user_session: user_session} do
-      {:ok, socket} =
-        connect_with_access_token(user_session.access_token)
-
-      {:ok, _, socket} =
-        subscribe_and_join(socket, MessageChannel, conversation_topic(:family))
-
-      {:ok, %{socket: socket}}
-    end
-
-    @doc """
-    Tests broadcasting a plain text message in a family conversation.
-
-    This test verifies:
-    1. The message is correctly broadcast with the expected payload
-    2. Telemetry events are emitted with the correct metadata
-    3. The conversation type is properly identified as "family"
-    """
-
-    test "broadcasts plain text messages in family conversation", %{
-      socket: socket
-    } do
-      payload = %{"body" => "Family announcement: Dinner at 7pm"}
-      push_and_assert_broadcast(socket, :family, payload)
-    end
-  end
-
-  describe "message broadcasting - error cases and edge cases" do
-    setup %{user_session: user_session} do
-      {:ok, socket} =
-        connect_with_access_token(user_session.access_token)
-
-      topic = "message:direct:#{@direct_conversation_id}"
-      {:ok, _, socket} = subscribe_and_join(socket, MessageChannel, topic)
-      {:ok, %{socket: socket, topic: topic}}
-    end
-
-    test "rejects messages with empty body", %{socket: socket} do
-      ref = push(socket, "new_msg", %{"body" => ""})
-
-      assert_reply ref, :error, %{reason: "invalid_message"}
-      refute_broadcast "new_msg", _
-    end
-
-    # -- Reliable send: the reply and the client message id ------------------
-
-    test "a good send replies after the message is stored", %{socket: socket} do
-      client_message_id = Ecto.UUID.generate()
-
-      ref =
-        push(socket, "new_msg", %{
-          "body" => "with reply",
-          "client_message_id" => client_message_id
-        })
-
-      assert_reply ref, :ok, %{
-        message_id: message_id,
-        message_seq: message_seq,
-        client_message_id: ^client_message_id
-      }
-
-      stored = Repo.get!(Message, message_id)
-      assert stored.content == "with reply"
-      assert stored.message_seq == message_seq
-      assert stored.client_message_id == client_message_id
-
-      assert_broadcast "new_msg", %{
-        "message_id" => ^message_id,
-        "message_seq" => ^message_seq,
-        "client_message_id" => ^client_message_id
-      }
-    end
-
-    @tag req: ["SIG-01", "MSG-01"]
-    test "a stored message gets an ok reply also when the broadcast fails", %{
-      socket: socket
-    } do
-      Application.put_env(:famichat, :chat_broadcast_fun, fn _pubsub,
-                                                             _topic,
-                                                             _broadcast ->
-        {:error, :test_failure}
-      end)
-
-      on_exit(fn -> Application.delete_env(:famichat, :chat_broadcast_fun) end)
-
-      client_message_id = Ecto.UUID.generate()
-
-      ref =
-        push(socket, "new_msg", %{
-          "body" => "stored, not broadcast",
-          "client_message_id" => client_message_id
-        })
-
-      # Before this rule the reply was {:error, "broadcast_failed"}, and the
-      # sender saw "This didn't send" for a message that the log holds.
-      assert_reply ref, :ok, %{
-        message_id: message_id,
-        client_message_id: ^client_message_id
-      }
-
-      assert Repo.get!(Message, message_id).content == "stored, not broadcast"
-      refute_broadcast "new_msg", _
-    end
-
-    test "a send without a client message id also gets a reply", %{
-      socket: socket
-    } do
-      ref = push(socket, "new_msg", %{"body" => "old client"})
-
-      assert_reply ref, :ok, %{message_id: message_id, client_message_id: nil}
-      assert Repo.get!(Message, message_id).content == "old client"
-    end
-
-    @tag req: ["MSG-02", "API-04"]
-    test "a retry with the same client message id stores one message", %{
-      socket: socket
-    } do
-      client_message_id = Ecto.UUID.generate()
-      payload = %{"body" => "once", "client_message_id" => client_message_id}
-
-      first = push(socket, "new_msg", payload)
-      assert_reply first, :ok, %{message_id: message_id, message_seq: seq}
-      assert_broadcast "new_msg", %{"message_id" => ^message_id}
-
-      retry = push(socket, "new_msg", payload)
-      assert_reply retry, :ok, %{message_id: ^message_id, message_seq: ^seq}
-      refute_broadcast "new_msg", _
-
-      assert [%Message{id: ^message_id}] =
-               Repo.all(
-                 from m in Message,
-                   where: m.client_message_id == ^client_message_id
-               )
-    end
-
-    @tag req: ["MSG-02", "MSG-03"]
-    test "a retry does not use up the conversation's sequence numbers", %{
-      socket: socket
-    } do
-      client_message_id = Ecto.UUID.generate()
-      payload = %{"body" => "once", "client_message_id" => client_message_id}
-
-      first = push(socket, "new_msg", payload)
-      assert_reply first, :ok, %{message_seq: seq}
-      retry = push(socket, "new_msg", payload)
-      assert_reply retry, :ok, %{message_seq: ^seq}
-
-      next = push(socket, "new_msg", %{"body" => "next"})
-      assert_reply next, :ok, %{message_seq: next_seq}
-      assert next_seq == seq + 1
-    end
-
-    test "rejects a client message id that is not a UUID", %{socket: socket} do
-      ref =
-        push(socket, "new_msg", %{
-          "body" => "bad id",
-          "client_message_id" => "not-a-uuid"
-        })
-
-      assert_reply ref, :error, %{reason: "invalid_message"}
-      refute_broadcast "new_msg", _
-      refute Repo.exists?(from m in Message, where: m.content == "bad id")
-    end
-
-    @tag req: "MSG-05"
-    test "rejects oversized messages", %{socket: socket} do
-      oversized_body = String.duplicate("a", Message.max_content_bytes() + 1)
-      ref = push(socket, "new_msg", %{"body" => oversized_body})
-
-      assert_reply ref, :error, %{reason: "message_too_large"}
-      refute_broadcast "new_msg", _
-    end
-
-    @tag req: "MSG-05"
-    test "rate limits burst message sends", %{socket: socket} do
-      burst_limit = MessageRateLimiter.window_limit(:msg_device_burst) || 20
-
-      Enum.each(1..burst_limit, fn index ->
-        body = "burst-message-#{index}"
-        push(socket, "new_msg", %{"body" => body})
-
-        assert_broadcast "new_msg", %{
-          "body" => ^body,
-          "user_id" => @valid_user_id
-        }
-      end)
-
-      ref = push(socket, "new_msg", %{"body" => "burst-over-limit"})
-
-      assert_reply ref, :error, %{reason: "rate_limited", retry_in: retry_in}
-      assert is_integer(retry_in)
-      assert retry_in > 0
-      refute_broadcast "new_msg", _
-    end
-
-    @doc """
-    Tests handling of messages with missing body field.
-
-    This test verifies:
-    1. Messages without a body field are rejected
-    2. The appropriate error response is returned
-    3. No broadcast occurs
-    """
-    test "rejects messages with missing body field", %{socket: socket} do
-      # Send message without body field
-      ref = push(socket, "new_msg", %{})
-
-      # Verify error response
-      assert_reply ref, :error, %{reason: "invalid_message"}
-
-      # Verify no broadcast occurred
-      refute_broadcast "new_msg", _
-    end
-
-    @doc """
-    Tests handling of messages with invalid topic format.
-
-    This test verifies:
-    1. Messages sent to invalid topics are rejected
-    2. The appropriate error response is returned
-    """
-    test "rejects messages with invalid topic format", %{user: user} do
-      # Create a socket with an invalid topic format
+    test "rejects a join with an invalid topic format", %{user: user} do
       token = token_for_user(user)
       {:ok, socket} = connect_with_access_token(token)
 
-      # Try to join an invalid topic - this should return an error
       assert {:error, %{reason: "invalid_topic_format"}} =
                subscribe_and_join(
                  socket,
@@ -847,8 +530,8 @@ defmodule FamichatWeb.MessageChannelTest do
     This integration test verifies:
     1. A client can successfully connect to the socket with a valid token
     2. The client can subscribe to a channel with a valid topic
-    3. The client receives broadcast messages sent to that channel
-    4. The client can send messages that are broadcast to all subscribers
+    3. The client hears of each new log row on that channel
+    4. The push carries no text
     """
     @tag req: ["MSG-01", "API-05"]
     test "client can subscribe to channel and receive messages", %{
@@ -870,25 +553,22 @@ defmodule FamichatWeb.MessageChannelTest do
       {:ok, _, socket1} = subscribe_and_join(socket1, MessageChannel, topic)
       {:ok, _, socket2} = subscribe_and_join(socket2, MessageChannel, topic)
 
-      # First client sends a message
-      message_body = "Hello from client 1!"
-      push(socket1, "new_msg", %{"body" => message_body})
+      _ = {socket1, socket2}
 
-      # Verify second client receives the message
-      assert_push "new_msg", %{
-        "body" => ^message_body,
-        "user_id" => @valid_user_id
-      }
+      # Each person's device posts an encrypted message to the log; both
+      # clients hear of each row, with its seq and no text.
+      for sender <- [@valid_user_id, @second_user_id] do
+        row = store_and_announce(@direct_conversation_id, topic, sender)
 
-      # Second client sends a message
-      response_body = "Hello back from client 2!"
-      push(socket2, "new_msg", %{"body" => response_body})
+        for _client <- 1..2 do
+          assert_push "new_msg",
+                      %{"message_seq" => seq, "kind" => "application"} =
+                        pushed
 
-      # Verify first client receives the message
-      assert_push "new_msg", %{
-        "body" => ^response_body,
-        "user_id" => @second_user_id
-      }
+          assert seq == row.message_seq
+          refute Map.has_key?(pushed, "body")
+        end
+      end
     end
 
     @doc """
@@ -961,7 +641,7 @@ defmodule FamichatWeb.MessageChannelTest do
 
     This integration test verifies:
     1. A client can successfully connect, disconnect, and reconnect
-    2. After reconnecting, the client can still send and receive messages
+    2. After reconnecting, the client still hears of new rows
     """
     test "client can disconnect and reconnect to channel", %{
       user_session: user_session
@@ -976,14 +656,11 @@ defmodule FamichatWeb.MessageChannelTest do
       topic = "message:direct:#{@direct_conversation_id}"
       {:ok, _, socket} = subscribe_and_join(socket, MessageChannel, topic)
 
-      # Send a message
-      push(socket, "new_msg", %{"body" => "Hello before disconnect"})
+      before =
+        store_and_announce(@direct_conversation_id, topic, @valid_user_id)
 
-      # Verify message was broadcast
-      assert_broadcast "new_msg", %{
-        "body" => "Hello before disconnect",
-        "user_id" => @valid_user_id
-      }
+      assert_push "new_msg", %{"message_seq" => seq}
+      assert seq == before.message_seq
 
       # Disconnect by leaving the channel
       Process.unlink(socket.channel_pid)
@@ -996,14 +673,10 @@ defmodule FamichatWeb.MessageChannelTest do
       {:ok, _, new_socket} =
         subscribe_and_join(new_socket, MessageChannel, topic)
 
-      # Send a message after reconnecting
-      push(new_socket, "new_msg", %{"body" => "Hello after reconnect"})
-
-      # Verify message was broadcast
-      assert_broadcast "new_msg", %{
-        "body" => "Hello after reconnect",
-        "user_id" => @valid_user_id
-      }
+      _ = new_socket
+      later = store_and_announce(@direct_conversation_id, topic, @valid_user_id)
+      assert_push "new_msg", %{"message_seq" => seq}
+      assert seq == later.message_seq
     end
   end
 
@@ -1049,48 +722,6 @@ defmodule FamichatWeb.MessageChannelTest do
       end)
 
       {:ok, %{socket: socket, handler_id: handler_id}}
-    end
-
-    @doc """
-    Tests the enhanced broadcast logging functionality.
-
-    This test verifies that:
-    1. The logging is enhanced with detailed information
-    2. Telemetry events include message size
-    3. Log messages can be captured and verified
-    """
-    test "broadcasts include enhanced logging with message size and metadata",
-         %{
-           socket: socket
-         } do
-      import ExUnit.CaptureLog
-
-      # Capture logs to verify the enhanced logging
-      logs =
-        capture_log(fn ->
-          # Send a message with a known size
-          # 100 byte message
-          message_body = String.duplicate("a", 100)
-          push(socket, "new_msg", %{"body" => message_body})
-
-          # Wait for telemetry to be emitted
-          assert_receive {:broadcast_telemetry_event,
-                          [:famichat, :message_channel, :broadcast],
-                          measurements, metadata},
-                         @telemetry_timeout
-
-          # Verify message size in telemetry
-          assert metadata.message_size == 100
-          assert Map.has_key?(measurements, :duration_ms)
-        end)
-
-      # Verify that the enhanced log contains all required fields
-      assert logs =~ "[MessageChannel] Broadcast event:"
-      assert logs =~ "conversation_type=direct"
-      assert logs =~ "conversation_id=#{@direct_conversation_id}"
-      assert logs =~ "user_id=#{@valid_user_id}"
-      assert logs =~ "message_size=100"
-      assert logs =~ "duration_ms="
     end
 
     @doc """
@@ -1181,19 +812,15 @@ defmodule FamichatWeb.MessageChannelTest do
       topic = "message:direct:#{@direct_conversation_id}"
       {:ok, _, socket2} = subscribe_and_join(socket2, MessageChannel, topic)
 
-      # First client sends a message
-      push(socket, "new_msg", %{
-        "body" => "Message requiring acknowledgment"
-      })
+      _ = socket
+      row = store_and_announce(@direct_conversation_id, topic, @valid_user_id)
 
-      # Capture the broadcast payload to get the persisted message_id (UUID)
       assert_receive %Phoenix.Socket.Broadcast{
         event: "new_msg",
-        payload: %{"message_id" => persisted_message_id} = broadcast_payload
+        payload: %{"message_id" => persisted_message_id}
       }
 
-      assert broadcast_payload["body"] == "Message requiring acknowledgment"
-      assert broadcast_payload["user_id"] == @valid_user_id
+      assert persisted_message_id == row.id
 
       # Send ack using the real message_id so extract_acked_seq can resolve the seq
       push(socket2, "message_ack", %{"message_id" => persisted_message_id})
@@ -1212,73 +839,18 @@ defmodule FamichatWeb.MessageChannelTest do
     end
   end
 
-  defp push_and_assert_broadcast(socket, type, payload, opts \\ []) do
-    user_id = Keyword.get(opts, :user_id, @valid_user_id)
-    device_id = Keyword.get(opts, :device_id, socket.assigns.device_id)
+  # A device of `user_id` posts an encrypted message to the log, and the
+  # server announces it on `topic`, as the log controller does.
+  defp store_and_announce(conversation_id, topic, user_id) do
+    row = MlsFixtures.send_encrypted!(conversation_id, user_id)
 
-    expected_subset =
-      payload
-      |> Map.take(["body"])
-      |> Map.put("user_id", user_id)
-      |> Map.put("device_id", device_id)
+    @endpoint.broadcast!(
+      topic,
+      "new_msg",
+      MessageController.log_entry_payload(row)
+    )
 
-    push(socket, "new_msg", payload)
-
-    # Use assert_receive with a binding (not a pin) so extra keys are tolerated,
-    # then verify the expected subset is present.
-    assert_receive %Phoenix.Socket.Broadcast{
-                     event: "new_msg",
-                     payload: broadcast_payload
-                   },
-                   ExUnit.configuration()[:assert_receive_timeout] || 100
-
-    for {k, v} <- expected_subset do
-      assert Map.get(broadcast_payload, k) == v,
-             "Expected broadcast key #{inspect(k)} to be #{inspect(v)}, got #{inspect(Map.get(broadcast_payload, k))}"
-    end
-
-    assert Map.has_key?(broadcast_payload, "message_id"),
-           "Broadcast payload missing \"message_id\""
-
-    assert Map.has_key?(broadcast_payload, "sender_name"),
-           "Broadcast payload missing \"sender_name\""
-
-    message_size =
-      case Map.get(payload, "body") do
-        body when is_binary(body) -> byte_size(body)
-        _ -> 0
-      end
-
-    {measurements, metadata} =
-      assert_broadcast_telemetry(
-        type,
-        conversation_id(type),
-        user_id: user_id,
-        message_size: message_size
-      )
-
-    {measurements, metadata}
-  end
-
-  defp assert_broadcast_telemetry(type, conversation_id, opts) do
-    user_id = Keyword.get(opts, :user_id, @valid_user_id)
-    message_size = Keyword.get(opts, :message_size, 0)
-
-    assert_receive {:broadcast_telemetry_event,
-                    [:famichat, :message_channel, :broadcast], measurements,
-                    metadata},
-                   @telemetry_timeout
-
-    assert Map.has_key?(measurements, :duration_ms)
-    assert Map.has_key?(measurements, :start_time)
-
-    assert metadata.user_id == user_id
-    assert metadata.conversation_type == type_to_string(type)
-    assert metadata.conversation_id == conversation_id
-    assert metadata.message_size == message_size
-    assert Map.has_key?(metadata, :timestamp)
-
-    {measurements, metadata}
+    row
   end
 
   defp conversation_topic(type) do
@@ -1294,8 +866,6 @@ defmodule FamichatWeb.MessageChannelTest do
   defp conversation_id(:direct), do: @direct_conversation_id
   defp conversation_id(:group), do: @group_conversation_id
   defp conversation_id(:family), do: @family_conversation_id
-
-  defp type_to_string(type) when is_atom(type), do: Atom.to_string(type)
 
   defp socket_without_user_id do
     socket(UserSocket, nil, %{})

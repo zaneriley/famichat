@@ -14,8 +14,6 @@ if Code.ensure_loaded?(Credo.Check) do
         Exemptions:
 
           * `UpController` (health check probe).
-          * `MessageTestLive` (a dev and test harness that seeds data in one
-            transaction; the router mounts it only in dev and test).
           * Test files. Tests set up and read rows through the Repo.
         """
       ]
@@ -36,7 +34,7 @@ if Code.ensure_loaded?(Credo.Check) do
       String.contains?(filename, "lib/famichat_web")
     end
 
-    @exempted_files ["up_controller.ex", "live/message_test_live.ex"]
+    @exempted_files ["up_controller.ex"]
 
     defp exempted?(filename) do
       Enum.any?(@exempted_files, &String.ends_with?(filename, &1))

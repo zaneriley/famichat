@@ -144,20 +144,9 @@ defmodule FamichatWeb.Router do
   # Conditional block for development-only routes
   # We're defining these first as to not trigger the :locale redirection pipeline.
   if Application.compile_env(:famichat, :environment) in [:dev, :test] do
-    scope "/api/test", FamichatWeb do
-      pipe_through [:api, :api_authenticated]
-
-      post "/broadcast", MessageTestController, :broadcast
-    end
-
     scope "/admin", FamichatWeb do
       pipe_through [:admin]
 
-      live_session :admin, on_mount: {FamichatWeb.LiveHelpers, :admin} do
-        live "/message", MessageTestLive, :index
-      end
-
-      # Keep non-LiveView routes outside the live_session
       live_dashboard "/dashboard", metrics: FamichatWeb.Telemetry
     end
   end

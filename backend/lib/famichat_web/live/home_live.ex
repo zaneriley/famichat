@@ -402,19 +402,11 @@ defmodule FamichatWeb.HomeLive do
     {:noreply, assign(socket, channel_joined: false, topic: nil)}
   end
 
+  # A page that still runs an old script (loaded before a deploy) pushes the
+  # text of a channel push. The channel pushes no text any more and the page
+  # reads the log, so the event shows nothing.
   @impl true
-  def handle_event("message_received", payload, socket) do
-    message_id = payload["message_id"]
-
-    if not is_binary(message_id) or String.trim(message_id) == "" do
-      {:noreply,
-       socket
-       |> assign(error_message: nil)
-       |> put_system_notice("A message could not be displayed.")}
-    else
-      {:noreply, show_received(socket, payload, message_id)}
-    end
-  end
+  def handle_event("message_received", _payload, socket), do: {:noreply, socket}
 
   # A message was unsent (MSG-09). The list shows its tombstone in its place.
   # Only a message that is in the list changes: the list reads only rows
@@ -618,44 +610,10 @@ defmodule FamichatWeb.HomeLive do
   ## -- Order of shown messages -------------------------------------------------
   #
   # The page shows messages in `message_seq` order, which is the order of the
-  # conversation log. Broadcasts can arrive out of order (two people send at
-  # the same moment) or not at all (the connection dropped). So a broadcast is
-  # shown directly only when it is the next one in the log. In all other cases
-  # the page reads the missing part from the log.
-
-  defp show_received(socket, payload, message_id) do
-    last = last_seen_seq(socket)
-
-    case payload["message_seq"] do
-      seq when is_integer(seq) and seq == last + 1 ->
-        socket
-        |> assign(last_seen_message_id: seq)
-        |> show_message(%{
-          id: "msg-#{message_id}",
-          seq: nil,
-          body: Map.get(payload, "body", ""),
-          timestamp: payload_timestamp(payload),
-          outgoing: payload["user_id"] == socket.assigns.user_id,
-          system_message: false,
-          sender_id: payload["user_id"],
-          sender_name: sender_name_for_payload(payload, socket.assigns),
-          client_message_id: payload["client_message_id"]
-        })
-
-      seq when is_integer(seq) and seq <= last ->
-        socket
-
-      seq when is_integer(seq) ->
-        catch_up_to(socket, seq)
-
-      _no_seq ->
-        sync_incremental_messages(
-          socket,
-          socket.assigns.conversation_id,
-          socket.assigns.user_id
-        )
-    end
-  end
+  # conversation log. A broadcast carries no text (the text is encrypted), so
+  # the page never shows one directly: the hook says which seq is stored
+  # (`message_stored`) and the page reads the missing part from the log.
+  # Broadcasts that arrive out of order or not at all change nothing.
 
   defp schedule_catch_up do
     interval =
@@ -695,15 +653,6 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
-  defp payload_timestamp(payload) do
-    with timestamp when is_binary(timestamp) <- payload["timestamp"],
-         {:ok, datetime, _offset} <- DateTime.from_iso8601(timestamp) do
-      datetime
-    else
-      _ -> DateTime.utc_now()
-    end
-  end
-
   ## -- Welcome message injection ---------------------------------------------
 
   # Opens the user's first conversation when a new member makes one available.
@@ -726,7 +675,7 @@ defmodule FamichatWeb.HomeLive do
             show_welcome_prompt: false,
             family_members: family_members
           )
-          |> maybe_inject_welcome_message(conversation.id, user_id)
+          |> maybe_send_welcome_message()
           |> load_messages(conversation.id, user_id)
           |> assign_page_metadata(page_title)
 
@@ -739,32 +688,17 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
-  defp maybe_inject_welcome_message(socket, conversation_id, user_id) do
+  # The welcome text goes to the page's client core, which encrypts it like
+  # any message the person types. The server never sends text for anyone.
+  defp maybe_send_welcome_message(socket) do
     case socket.assigns[:pending_welcome_message] do
-      nil ->
+      message when is_binary(message) and message != "" ->
         socket
+        |> assign(pending_welcome_message: nil)
+        |> push_event("send_message", %{"body" => message})
 
-      "" ->
+      _ ->
         socket
-
-      message when is_binary(message) ->
-        case Famichat.Chat.MessageService.send_message(%{
-               conversation_id: conversation_id,
-               sender_id: user_id,
-               content: message
-             }) do
-          {:ok, _msg} ->
-            socket
-            |> assign(pending_welcome_message: nil)
-            |> load_messages(conversation_id, user_id)
-
-          {:error, reason} ->
-            Logger.warning(
-              "[HomeLive] Failed to inject welcome message: #{inspect(reason)}"
-            )
-
-            assign(socket, pending_welcome_message: nil)
-        end
     end
   end
 
@@ -1040,19 +974,6 @@ defmodule FamichatWeb.HomeLive do
 
       is_map(msg.sender) and is_binary(msg.sender.username) ->
         msg.sender.username
-
-      true ->
-        "Family Member"
-    end
-  end
-
-  defp sender_name_for_payload(payload, assigns) do
-    cond do
-      payload["user_id"] == assigns.user_id ->
-        "Me"
-
-      is_binary(payload["sender_name"]) and payload["sender_name"] != "" ->
-        payload["sender_name"]
 
       true ->
         "Family Member"

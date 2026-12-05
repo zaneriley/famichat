@@ -6,13 +6,15 @@ import { initialState, isReady, ready, step } from "../outbox";
  * MessageChannelHook - connects the chat page to the Phoenix MessageChannel.
  *
  * Send path: the hook reads the text from the input when the form is
- * submitted, puts it in the outbox (`../outbox.js`), and pushes it on the
- * channel with a client message id. The server replies after it has stored
- * the message. No reply means the hook sends the same id again, so a message
- * is never lost and never stored twice. The LiveView is not in the send path.
+ * submitted, puts it in the outbox (`../outbox.js`), and gives it to the
+ * client core with a client message id. The core encrypts it and posts it to
+ * the log. No "sent" in time means the hook gives the same id again, so a
+ * message is never lost and never stored twice. The LiveView and the channel
+ * are not in the send path: the channel takes no text.
  *
- * Receive path: the channel pushes `new_msg`; the hook hands it to the
- * LiveView, which shows messages in `message_seq` order.
+ * Receive path: the channel pushes `new_msg` with the seq of a new log row
+ * and no text; the hook tells the LiveView, which reads the log and shows
+ * messages in `message_seq` order.
  *
  * Encryption: the text goes to the client core of this device
  * (`../encrypted_chat.js`), never to the channel. The LiveView shows each
@@ -250,50 +252,19 @@ const MessageChannelHook = {
     this.settleShown();
   },
 
+  // The core keeps the text until the log has it; a repeat is safe. No
+  // "sent" in time: the outbox asks again. Without a core nothing is sent:
+  // there is no plain path, so the text waits in the outbox.
   sendEntry({ cid, body }) {
-    if (this.secure) {
-      // The core keeps the text until the log has it; a repeat is safe. No
-      // "sent" in time: the outbox asks again.
-      const secure = this.secure;
-      secure.then((chat) => chat.send(cid, body)).catch(() => {});
-      setTimeout(() => {
-        if (this.secure === secure) this.dispatch({ type: "timeout", cid });
-      }, SEND_TIMEOUT_MS);
-      return;
-    }
-    const channel = this.channel;
-    if (!channel || !this.connected) {
+    const secure = this.secure;
+    if (!secure) {
       this.dispatch({ type: "offline" });
       return;
     }
-
-    // A reply that comes after the channel was replaced is not for us.
-    const current = () => this.channel === channel;
-
-    channel
-      .push("new_msg", { body, client_message_id: cid }, SEND_TIMEOUT_MS)
-      .receive("ok", (reply) => {
-        if (!current()) return;
-        this.dispatch({ type: "ack", cid });
-        // The LiveView fetches the message if the broadcast did not reach it.
-        this.tell("message_stored", { message_seq: reply.message_seq });
-      })
-      .receive("error", (reply) => {
-        if (!current()) return;
-        if (reply.reason === "rate_limited") {
-          // The server said when to try again. Keep the place in the queue.
-          const waitMs = Math.max(1, Number(reply.retry_in) || 1) * 1000;
-          setTimeout(() => {
-            if (current()) this.dispatch({ type: "timeout", cid });
-          }, waitMs);
-          return;
-        }
-        this.dispatch({ type: "reject", cid, reason: reply.reason });
-        this.tell("message_error", { reason: reply.reason });
-      })
-      .receive("timeout", () => {
-        if (current()) this.dispatch({ type: "timeout", cid });
-      });
+    secure.then((chat) => chat.send(cid, body)).catch(() => {});
+    setTimeout(() => {
+      if (this.secure === secure) this.dispatch({ type: "timeout", cid });
+    }, SEND_TIMEOUT_MS);
   },
 
   // The server list marks each message with its client message id.
@@ -492,31 +463,14 @@ const MessageChannelHook = {
     if (this.seenMessageIds.has(messageId)) return;
     this.seenMessageIds.add(messageId);
 
-    // An encrypted row: the core reads it from the log, and the LiveView
-    // reads its frame (sender, time) from the log too.
-    if (payload.kind === "application" || payload.kind === "commit") {
-      if (this.secure) this.secure.then((chat) => chat.pull()).catch(() => {});
-      if (Number.isInteger(payload.message_seq)) {
-        this.tell("message_stored", { message_seq: payload.message_seq });
-      }
-      if (payload.kind === "application") this.notify(messageId, payload);
-      this.sendAcknowledgment(messageId, payload.message_seq);
-      return;
+    // Every row is encrypted or a change to the group: the core reads it
+    // from the log, and the LiveView reads its frame (sender, time) from the
+    // log too. The server sends no text.
+    if (this.secure) this.secure.then((chat) => chat.pull()).catch(() => {});
+    if (Number.isInteger(payload.message_seq)) {
+      this.tell("message_stored", { message_seq: payload.message_seq });
     }
-
-    this.tell("message_received", {
-      body: payload.body || "",
-      timestamp: payload.inserted_at || new Date().toISOString(),
-      user_id: payload.user_id || "unknown",
-      device_id: payload.device_id || null,
-      message_id: messageId,
-      message_seq: payload.message_seq ?? null,
-      client_message_id: payload.client_message_id || null,
-      sender_name: payload.sender_name || null,
-    });
-
-    this.notify(messageId, payload);
-
+    if (payload.kind === "application") this.notify(messageId, payload);
     this.sendAcknowledgment(messageId, payload.message_seq);
   },
 

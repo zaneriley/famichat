@@ -93,7 +93,7 @@ These run on the device only. The server never gets search terms or link preview
 - SIG-02 delivered receipts become required.
 - History paging and "jump to a message" (MSG-04, MSG-14) read from the device, not the server. The server only serves catch-up.
 
-**Before other families join:** the plain text path stores readable text. It stays test-only until phase 3 of ADR 013 removes it.
+**Before other families join:** the plain text path stored readable text. Phase 3 of ADR 013 removed it (2026-12-05, SEC-07): the server takes no text, and the database refuses a new plain row. Rows from before stay until they are erased.
 
 ## Verification
 

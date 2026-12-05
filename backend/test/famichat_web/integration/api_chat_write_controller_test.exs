@@ -7,8 +7,8 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
   import Plug.Conn, only: [put_req_header: 3]
 
   alias Famichat.Auth.Sessions
-  alias Famichat.ChatFixtures
-  alias FamichatWeb.{MessageChannel, UserSocket}
+  alias Famichat.{ChatFixtures, MlsFixtures}
+  alias FamichatWeb.MessageChannel
 
   @endpoint FamichatWeb.Endpoint
 
@@ -37,6 +37,8 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
 
     {:ok, sender_session} = start_session(sender, "sender")
     {:ok, receiver_session} = start_session(receiver, "receiver")
+    MlsFixtures.enrol_device(sender_session.device_id)
+    MlsFixtures.start_group!(conversation.id, sender)
 
     {:ok,
      %{
@@ -49,7 +51,7 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
      }}
   end
 
-  @tag req: "MSG-01"
+  @tag req: ["MSG-01", "SIG-01"]
   test "POST /api/v1/conversations/:id/messages broadcasts + persists", %{
     sender_conn: sender_conn,
     receiver_conn: receiver_conn,
@@ -62,18 +64,30 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
     {:ok, _reply, _channel} =
       subscribe_and_join(receiver_socket, MessageChannel, topic)
 
+    body = MlsFixtures.application_body(conversation.id)
+
     conn =
-      post(sender_conn, "/api/v1/conversations/#{conversation.id}/messages", %{
-        "body" => "hello from production endpoint"
-      })
+      post(
+        sender_conn,
+        "/api/v1/conversations/#{conversation.id}/messages",
+        body
+      )
 
     response = json_response(conn, 201)
     assert response["data"]["topic"] == topic
     assert response["data"]["event_name"] == "new_msg"
+    assert response["data"]["payload"]["kind"] == "application"
 
-    assert response["data"]["payload"]["body"] ==
-             "hello from production endpoint"
+    # SIG-01: the answer names the stored row; the row is committed.
+    %{"message_id" => id, "message_seq" => seq, "client_message_id" => cid} =
+      response["data"]["payload"]
 
+    assert cid == body["client_message_id"]
+
+    assert %{message_seq: ^seq, client_message_id: ^cid} =
+             Famichat.Repo.get!(Famichat.Chat.Message, id)
+
+    refute Map.has_key?(response["data"]["payload"], "body")
     assert is_binary(response["data"]["payload"]["message_id"])
 
     expected_payload = response["data"]["payload"]
@@ -85,24 +99,25 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
       |> json_response(200)
       |> Map.fetch!("data")
 
-    assert Enum.any?(
-             history,
-             &(&1["content"] == "hello from production endpoint")
-           )
+    assert Enum.any?(history, &(&1["ciphertext"] == body["ciphertext"]))
   end
 
-  test "POST /api/v1/conversations/:id/messages returns 422 on invalid body", %{
-    sender_conn: sender_conn,
-    conversation: conversation
-  } do
+  test "POST /api/v1/conversations/:id/messages returns 422 on bytes that are not base64",
+       %{sender_conn: sender_conn, conversation: conversation} do
+    body = %{
+      MlsFixtures.application_body(conversation.id)
+      | "ciphertext" => "not base64!"
+    }
+
     conn =
-      post(sender_conn, "/api/v1/conversations/#{conversation.id}/messages", %{
-        "body" => " "
-      })
+      post(
+        sender_conn,
+        "/api/v1/conversations/#{conversation.id}/messages",
+        body
+      )
 
     response = json_response(conn, 422)
     assert response["error"]["code"] == "invalid_request"
-    assert response["error"]["details"]["body"] == "must be a non-empty string"
   end
 
   defp authed_conn(access_token) do
@@ -110,12 +125,12 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
     |> put_req_header("authorization", "Bearer #{access_token}")
   end
 
-  defp start_session(user, suffix) do
+  # A device id is a UUID: the MLS credential holds its 16 bytes.
+  defp start_session(user, _suffix) do
     Sessions.start_session(
       user,
       %{
-        id:
-          "api-write-#{suffix}-#{System.unique_integer([:positive])}-#{Ecto.UUID.generate()}",
+        id: Ecto.UUID.generate(),
         user_agent: "api-chat-write-controller-test",
         ip: "127.0.0.1"
       },
@@ -130,8 +145,7 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
     topic: topic
   } do
     @endpoint.subscribe(topic)
-    cid = Ecto.UUID.generate()
-    body = %{"body" => "only once", "client_message_id" => cid}
+    body = MlsFixtures.application_body(conversation.id)
     path = "/api/v1/conversations/#{conversation.id}/messages"
 
     first = sender_conn |> post(path, body) |> json_response(201)
@@ -143,14 +157,15 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
     assert again["data"]["payload"]["message_seq"] ==
              first["data"]["payload"]["message_seq"]
 
-    contents =
+    kinds =
       sender_conn
       |> get(path)
       |> json_response(200)
       |> Map.fetch!("data")
-      |> Enum.map(& &1["content"])
+      |> Enum.map(& &1["kind"])
 
-    assert contents == ["only once"]
+    # The commit that started the group, and the message once.
+    assert kinds == ["commit", "application"]
   end
 
   test "a REST send refuses a client message id that is not a UUID", %{
@@ -158,10 +173,12 @@ defmodule FamichatWeb.APIChatWriteControllerTest do
     conversation: conversation
   } do
     sender_conn
-    |> post("/api/v1/conversations/#{conversation.id}/messages", %{
-      "body" => "x",
-      "client_message_id" => "not-a-uuid"
-    })
+    |> post(
+      "/api/v1/conversations/#{conversation.id}/messages",
+      MlsFixtures.application_body(conversation.id,
+        client_message_id: "not-a-uuid"
+      )
+    )
     |> json_response(422)
   end
 end

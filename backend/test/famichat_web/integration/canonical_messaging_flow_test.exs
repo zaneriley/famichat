@@ -8,9 +8,9 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
 
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.{Message, MessageRateLimiter}
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
   alias Famichat.Repo
-  alias FamichatWeb.{MessageChannel, UserSocket}
+  alias FamichatWeb.MessageChannel
 
   @endpoint FamichatWeb.Endpoint
 
@@ -71,6 +71,11 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     {:ok, receiver_session} = start_session(receiver, "receiver")
     {:ok, outsider_session} = start_session(outsider, "outsider")
 
+    for session <- [sender_session, outsider_session],
+        do: MlsFixtures.enrol_device(session.device_id)
+
+    MlsFixtures.start_group!(conversation.id, sender)
+
     {:ok, receiver_socket} =
       connect_with_access_token(receiver_session.access_token)
 
@@ -95,16 +100,22 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     conversation: conversation,
     topic: topic
   } do
+    body =
+      conversation.id
+      |> MlsFixtures.application_body()
+      |> Map.put("topic", "message:group:spoof-attempt")
+
     conn =
-      post(sender_conn, "/api/v1/conversations/#{conversation.id}/messages", %{
-        "body" => "runbook canonical message",
-        "topic" => "message:group:spoof-attempt"
-      })
+      post(
+        sender_conn,
+        "/api/v1/conversations/#{conversation.id}/messages",
+        body
+      )
 
     response = json_response(conn, 201)
     assert response["data"]["topic"] == topic
     assert response["data"]["event_name"] == "new_msg"
-    assert response["data"]["payload"]["body"] == "runbook canonical message"
+    assert response["data"]["payload"]["kind"] == "application"
 
     expected_payload = response["data"]["payload"]
     assert_push "new_msg", ^expected_payload
@@ -116,7 +127,7 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     history = json_response(history_conn, 200)
 
     assert Enum.any?(history["data"], fn message ->
-             message["content"] == "runbook canonical message"
+             message["ciphertext"] == body["ciphertext"]
            end)
   end
 
@@ -151,10 +162,14 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
         "Bearer #{timing_session.access_token}"
       )
 
+    MlsFixtures.enrol_device(timing_session.device_id)
+
     conn =
-      post(timing_conn, "/api/v1/conversations/#{conversation.id}/messages", %{
-        "body" => "timing-probe-#{System.unique_integer([:positive])}"
-      })
+      post(
+        timing_conn,
+        "/api/v1/conversations/#{conversation.id}/messages",
+        MlsFixtures.application_body(conversation.id)
+      )
 
     assert json_response(conn, 201)["data"]["event_name"] == "new_msg"
     t3 = System.monotonic_time(:millisecond)
@@ -193,9 +208,10 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
   } do
     conn =
       build_conn()
-      |> post("/api/v1/conversations/#{conversation.id}/messages", %{
-        "body" => "should not emit"
-      })
+      |> post(
+        "/api/v1/conversations/#{conversation.id}/messages",
+        MlsFixtures.application_body(conversation.id)
+      )
 
     assert json_response(conn, 401) == %{"error" => %{"code" => "unauthorized"}}
     refute_receive %Phoenix.Socket.Message{event: "new_msg"}, 100
@@ -209,9 +225,7 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
       post(
         outsider_conn,
         "/api/v1/conversations/#{conversation.id}/messages",
-        %{
-          "body" => "should not emit"
-        }
+        MlsFixtures.application_body(conversation.id)
       )
 
     assert json_response(conn, 404)["error"]["code"] == "not_found"
@@ -223,58 +237,49 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     sender_conn: sender_conn,
     conversation: conversation
   } do
+    body =
+      Map.delete(MlsFixtures.application_body(conversation.id), "ciphertext")
+
     conn =
-      post(sender_conn, "/api/v1/conversations/#{conversation.id}/messages", %{
-        "body" => " "
-      })
+      post(
+        sender_conn,
+        "/api/v1/conversations/#{conversation.id}/messages",
+        body
+      )
 
     response = json_response(conn, 422)
     assert response["error"]["code"] == "invalid_request"
-    assert response["error"]["details"]["body"] == "must be a non-empty string"
 
     refute_receive %Phoenix.Socket.Message{event: "new_msg"}, 100
   end
 
-  test "HTTP and WS sends share a single message limiter", %{
-    sender: sender,
+  @tag req: "MSG-05"
+  test "the send route has a burst limit per device", %{
     sender_session: sender_session,
     sender_conn: sender_conn,
     conversation: conversation
   } do
-    {:ok, sender_socket} =
-      connect_with_access_token(sender_session.access_token)
-
-    topic = "message:direct:#{conversation.id}"
-
-    {:ok, _reply, sender_channel} =
-      subscribe_and_join(sender_socket, MessageChannel, topic)
-
+    path = "/api/v1/conversations/#{conversation.id}/messages"
     burst_limit = MessageRateLimiter.window_limit(:msg_device_burst) || 20
 
-    Enum.each(1..burst_limit, fn index ->
+    for _ <- 1..burst_limit do
       conn =
-        post(
-          sender_conn,
-          "/api/v1/conversations/#{conversation.id}/messages",
-          %{
-            "body" => "mixed-http-#{index}"
-          }
-        )
+        post(sender_conn, path, MlsFixtures.application_body(conversation.id))
 
       assert json_response(conn, 201)["data"]["event_name"] == "new_msg"
-    end)
+    end
 
-    blocked_body = "mixed-ws-over-limit"
-    ref = push(sender_channel, "new_msg", %{"body" => blocked_body})
+    blocked = MlsFixtures.application_body(conversation.id)
+    conn = post(sender_conn, path, blocked)
 
-    assert_reply ref, :error, %{reason: "rate_limited", retry_in: retry_in}
-    assert is_integer(retry_in)
-    assert retry_in > 0
+    assert %{"error" => %{"code" => "rate_limited"}} = json_response(conn, 429)
+    assert [retry_in] = Plug.Conn.get_resp_header(conn, "retry-after")
+    assert String.to_integer(retry_in) > 0
 
     refute Repo.get_by(Message,
              conversation_id: conversation.id,
-             sender_id: sender.id,
-             content: blocked_body
+             sender_device_id: sender_session.device_id,
+             client_message_id: blocked["client_message_id"]
            )
   end
 
@@ -283,12 +288,12 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
     |> put_req_header("authorization", "Bearer #{access_token}")
   end
 
-  defp start_session(user, suffix) do
+  defp start_session(user, _suffix) do
     Sessions.start_session(
       user,
+      # A device id is a UUID: the MLS credential holds its 16 bytes.
       %{
-        id:
-          "runbook-flow-#{suffix}-#{System.unique_integer([:positive])}-#{Ecto.UUID.generate()}",
+        id: Ecto.UUID.generate(),
         user_agent: "canonical-messaging-flow-test",
         ip: "127.0.0.1"
       },
