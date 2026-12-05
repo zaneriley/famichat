@@ -251,8 +251,8 @@ requirements:
   - id: MSG-06
     area: "Messages"
     title: "Reply to a message"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "Client core: a Text body with reply_to; fold shows the earlier text or a stub (content.rs). Not wired to a screen yet."
     api: "Message event reply_to (client id)"
     must_hold: "Target must be in the same conversation; if gone, show a stub."
     who: encrypted
@@ -260,8 +260,8 @@ requirements:
   - id: MSG-07
     area: "Messages"
     title: "Edit my message"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "Client core: Edit body; fold keeps the last edit of the author and ignores an edit of an erased text (content.rs). Not wired to a screen yet."
     api: "Message event edit {target, text}"
     must_hold: "Only the sender's edits count. Highest seq wins. Edit after delete is ignored."
     who: encrypted
@@ -287,8 +287,8 @@ requirements:
   - id: MSG-10
     area: "Messages"
     title: "React with an emoji, and take it back"
-    status: missing
-    now: "message_type :reaction exists, never written"
+    status: partial
+    now: "Client core: React body with on or off; fold keeps the last event per person and emoji (content.rs). Not wired to a screen yet."
     api: "Message event react {target, emoji, on|off}"
     must_hold: "One per person per emoji per message. Last event by seq wins."
     who: encrypted
@@ -296,8 +296,8 @@ requirements:
   - id: MSG-11
     area: "Messages"
     title: "Mention a person"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "Client core: Text body mentions; fold keeps members only (content.rs). Not wired to a screen or to push yet."
     api: "Message event field mentions"
     must_hold: "Only members can be named. Push rules use it on the device."
     who: encrypted

@@ -135,7 +135,7 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `conversation log` | The ordered entries of one conversation. Kept only until every member device has them, and at most 30 days (ADR 014). "Mailbox" describes this rule; it is not a second name for the log. |
 | `log entry` | One row in the log. Kinds: `message`, `commit`, `system event`, `tombstone`. MLS entries are sent to `POST /conversations/:id/log`. |
 | `message` | What a person sends and sees. |
-| `message event` | The one item inside an encrypted message: `text`, `edit`, `reaction`, `unsend`, `attachment`, with optional `reply_to` and `mentions`. The client core folds message events into what each message shows. The server never reads them. |
+| `message event` | The one item inside an encrypted message: `text` (with optional `reply_to` and `mentions`), `edit`, `reaction`, and later `attachment`. Unsend is not a message event: the server erases the entry. The client core (`content.rs`) folds message events into what each message shows. The server never reads them. |
 | `system event` | A log entry the server writes for a member change (`added`, `removed`, `left`), a rename (`renamed`) or a close (`closed`). |
 | `seq` | The position of an entry in its log (column `message_seq`). |
 | `unsend` | A person removes their own message for everyone. |
