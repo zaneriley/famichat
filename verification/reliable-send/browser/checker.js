@@ -55,6 +55,18 @@ function check(ev) {
       if (e.client_id) o.client_id = e.client_id;
     }
   }
+  // The client id of a submit, from the sender's own views (the outbox and
+  // its own rows carry it). An encrypted log entry is tied to a submit only
+  // by this id.
+  for (const e of ev) {
+    if (e.f !== 'read-view' || !Array.isArray(e.items)) continue;
+    for (const it of e.items) {
+      if (!it.client_id) continue;
+      for (const o of ops.values()) {
+        if (!o.client_id && o.user === it.sender && o.text !== '' && norm(it.text) === o.text) o.client_id = it.client_id;
+      }
+    }
+  }
   const byText = new Map(), byCid = new Map(), textClash = new Set();
   for (const o of ops.values()) {
     if (o.client_id) byCid.set(o.client_id, o);
@@ -73,6 +85,15 @@ function check(ev) {
   const hits = new Map(); // op -> [log entry]
   for (const m of log) {
     let o = m.client_id ? byCid.get(m.client_id) : undefined;
+    // An encrypted entry has no text on the server (`text` is null). Only its
+    // client id ties it to a submit; the text is the one the user typed.
+    if (m.text === null || m.text === undefined) {
+      if (o) m.text = o.raw;
+      else {
+        add('phantom', `log seq ${m.seq} (encrypted, from ${m.sender}) matches no submit in the history`, { seq: m.seq });
+        continue;
+      }
+    }
     if (o && norm(m.text) !== o.text)
       add('wrong-text-sent', `log seq ${m.seq} carries client id of submit ${o.op} but text "${m.text}"; the user typed "${o.raw}"`, { op: o.op, seq: m.seq });
     if (!o) o = byText.get(norm(m.text));

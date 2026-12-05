@@ -235,6 +235,7 @@
         data-conversation-type={@conversation_type}
         data-conversation-id={@conversation_id}
         data-user-id={@user_id}
+        data-device-id={@device_id}
         data-channel-state={
           if @channel_joined, do: "joined", else: "connecting"
         }
@@ -387,7 +388,16 @@
                 client_id={message.client_message_id}
                 sender={sender_label(message, @family_members)}
               >
-                {message.body}
+                <%= if is_nil(message.body) do %>
+                  <%!-- Encrypted: the hook fills the text this device opened. --%>
+                  <span
+                    id={"text-#{message.id}"}
+                    phx-update="ignore"
+                    data-encrypted-seq={message.seq}
+                  ></span>
+                <% else %>
+                  {message.body}
+                <% end %>
                 <:meta :if={message.local_time && !message.system_message}>
                   <.typography tag="span" size="2xs" color="deemphasized">
                     <time datetime={DateTime.to_iso8601(message.timestamp)}>

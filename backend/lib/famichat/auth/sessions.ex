@@ -301,18 +301,37 @@ defmodule Famichat.Auth.Sessions do
           {:ok, String.t()} | {:error, term()}
   def issue_channel_token(user_id, device_id, socket_id)
       when is_binary(user_id) and is_binary(device_id) and is_binary(socket_id) do
+    issue_for_session(@channel_bootstrap_kind, user_id, device_id, %{
+      "socket_id" => socket_id
+    })
+  end
+
+  @doc """
+  Issues an access token for the device of a signed-in page, bound to its
+  session like the token of a sign-in. The client core in the page uses it
+  for the device API (the same API as a native device). The page keeps it in
+  memory only and asks again when it expires.
+  """
+  @spec issue_access_token(Ecto.UUID.t(), String.t()) ::
+          {:ok, String.t()} | {:error, term()}
+  def issue_access_token(user_id, device_id)
+      when is_binary(user_id) and is_binary(device_id) do
+    issue_for_session(@access_kind, user_id, device_id, %{})
+  end
+
+  defp issue_for_session(kind, user_id, device_id, extra) do
     with :ok <- device_access_state(user_id, device_id),
          {:ok, %UserDevice{refresh_token_hash: session_hash}} <-
            DeviceStore.fetch(device_id),
          :ok <- ensure_session_active(session_hash) do
-      payload = %{
-        "user_id" => user_id,
-        "device_id" => device_id,
-        "socket_id" => socket_id,
-        "sid" => SessionBinding.from_refresh_hash(session_hash)
-      }
+      payload =
+        Map.merge(extra, %{
+          "user_id" => user_id,
+          "device_id" => device_id,
+          "sid" => SessionBinding.from_refresh_hash(session_hash)
+        })
 
-      case Tokens.issue(@channel_bootstrap_kind, payload) do
+      case Tokens.issue(kind, payload) do
         {:ok, %IssuedToken{raw: raw}} -> {:ok, raw}
         error -> error
       end

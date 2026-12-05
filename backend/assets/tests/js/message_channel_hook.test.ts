@@ -19,6 +19,7 @@ type HookContext = {
   disconnect: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;
   tell: ReturnType<typeof vi.fn>;
+  startEncryption: ReturnType<typeof vi.fn>;
   seenMessageIds: Set<string>;
   topicFor: typeof MessageChannelHook.topicFor;
 };
@@ -42,6 +43,7 @@ function buildContext(
     disconnect: vi.fn(),
     connect: vi.fn(),
     tell: vi.fn(),
+    startEncryption: vi.fn(),
     seenMessageIds: new Set(),
     topicFor: MessageChannelHook.topicFor,
     ...overrides,
@@ -86,6 +88,8 @@ describe("MessageChannelHook", () => {
     expect(context.tell).toHaveBeenCalledWith("connect-channel", {});
     expect(context.connect).not.toHaveBeenCalled();
     expect(context.conversationId).toBe("conv-2");
+    // A new client core session for the new conversation.
+    expect(context.startEncryption).toHaveBeenCalledTimes(1);
   });
 });
 

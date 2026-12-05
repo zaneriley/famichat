@@ -302,6 +302,19 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
+  # The client core in the page asks for an access token for the device API.
+  # The reply goes over the signed-in LiveView socket, never into the DOM.
+  @impl true
+  def handle_event("api-token", _params, socket) do
+    case Sessions.issue_access_token(
+           socket.assigns.user_id,
+           socket.assigns.device_id
+         ) do
+      {:ok, access_token} -> {:reply, %{access_token: access_token}, socket}
+      {:error, _reason} -> {:reply, %{}, socket}
+    end
+  end
+
   # The hook got the server's reply for a message this person sent. Fetch it
   # from the log if the broadcast did not bring it.
   @impl true
@@ -619,6 +632,7 @@ defmodule FamichatWeb.HomeLive do
         |> assign(last_seen_message_id: seq)
         |> show_message(%{
           id: "msg-#{message_id}",
+          seq: nil,
           body: Map.get(payload, "body", ""),
           timestamp: payload_timestamp(payload),
           outgoing: payload["user_id"] == socket.assigns.user_id,
@@ -782,6 +796,7 @@ defmodule FamichatWeb.HomeLive do
       {:ok, %{messages: messages, next_cursor: next_cursor}} ->
         {shown, last_shown} =
           messages
+          |> Enum.reject(&(&1.kind == :commit))
           |> Enum.map(&record_item(&1, user_id))
           |> Enum.map_reduce(nil, &place(&1, &2, socket.assigns.time_zone))
 
@@ -816,7 +831,9 @@ defmodule FamichatWeb.HomeLive do
 
       {:ok, %{messages: messages, next_cursor: next_cursor} = page} ->
         updated_socket =
-          Enum.reduce(messages, socket, fn msg, acc ->
+          messages
+          |> Enum.reject(&(&1.kind == :commit))
+          |> Enum.reduce(socket, fn msg, acc ->
             show_message(acc, record_item(msg, user_id))
           end)
 
@@ -843,6 +860,7 @@ defmodule FamichatWeb.HomeLive do
   defp put_system_notice(socket, body) do
     show_message(socket, %{
       id: "sys-#{System.unique_integer([:positive])}",
+      seq: nil,
       body: body,
       timestamp: DateTime.utc_now(),
       outgoing: false,
@@ -857,6 +875,7 @@ defmodule FamichatWeb.HomeLive do
   defp record_item(%{kind: :system} = msg, user_id) do
     %{
       id: "msg-#{msg.id}",
+      seq: nil,
       body: member_event_text(msg, user_id),
       timestamp: msg.inserted_at,
       outgoing: false,
@@ -871,6 +890,7 @@ defmodule FamichatWeb.HomeLive do
   defp record_item(%{kind: :tombstone} = msg, _user_id) do
     %{
       id: "msg-#{msg.id}",
+      seq: nil,
       body: gettext("Message removed"),
       timestamp: msg.inserted_at,
       outgoing: false,
@@ -881,9 +901,20 @@ defmodule FamichatWeb.HomeLive do
     }
   end
 
+  # An encrypted message: the server has no text. The page's client core
+  # fills the text from what this device opened (see `encrypted_chat.js`).
+  defp record_item(%{kind: :application} = msg, user_id) do
+    %{
+      record_item(%{msg | kind: :plain}, user_id)
+      | body: nil,
+        seq: msg.message_seq
+    }
+  end
+
   defp record_item(msg, user_id) do
     %{
       id: "msg-#{msg.id}",
+      seq: nil,
       body: msg.content,
       timestamp: msg.inserted_at,
       outgoing: msg.sender_id == user_id,

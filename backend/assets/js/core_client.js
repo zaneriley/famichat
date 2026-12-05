@@ -1,0 +1,223 @@
+/**
+ * The client core of this browser's device, and the work around it: the
+ * page's side of the JSON interface of `famichat_mls_core::host`.
+ *
+ * The core decides; this module only carries out what it asks for, with the
+ * same device API that a native device uses (and that
+ * `Famichat.CoreHost` drives in ExUnit). It gives the core the time and
+ * keeps the device's saved form: after each step the save is written before
+ * any output is carried out, so a page that closes in the middle starts
+ * again from a state the core knows.
+ *
+ * Everything outside is passed in, so that tests can give stand-ins:
+ *   core     { Core } from the WebAssembly binding
+ *   api      async (method, path, body) => { status, body }
+ *   store    { get(key) => Promise<string|null>, put(key, value) => Promise }
+ *   now      () => seconds since 1970
+ *   wait     (fn) => calls fn later: the core's short wait before it closes
+ *            a gap in the group (default: two seconds)
+ *   on       { show(conversationId, shown), sent(conversationId, sent),
+ *              stopped(conversationId, report) }
+ */
+
+const KEY_PACKAGES = 5;
+const PAGE = 100;
+
+/**
+ * Opens the device: loads its save, or makes a new core and uploads its
+ * KeyPackages. Tops up KeyPackages when few are left.
+ */
+export async function openDevice({
+  core,
+  api,
+  store,
+  now,
+  on,
+  deviceId,
+  userId,
+  wait = (fn) => setTimeout(fn, 2000),
+}) {
+  const saveKey = `famichat:core:${deviceId}`;
+  const saved = await store.get(saveKey);
+  const device = saved
+    ? core.Core.load(saved)
+    : new core.Core(deviceId, userId);
+  if (!saved) await store.put(saveKey, device.save());
+
+  const read = new Map(); // conversation id -> last seq given to the core
+  const welcomesRead = new Map();
+  let queue = Promise.resolve();
+
+  const base = (id) => `/api/v1/conversations/${id}`;
+
+  async function uploadKeyPackages(count, lastResort) {
+    const time = now();
+    const body = {
+      key_packages: Array.from({ length: count }, () =>
+        device.keyPackage(time, false),
+      ),
+    };
+    if (lastResort)
+      body.last_resort_key_package = device.keyPackage(time, true);
+    await store.put(saveKey, device.save());
+    const reply = await api("POST", "/api/v1/me/key_packages", body);
+    if (reply.status !== 201) throw new Error(`key packages: ${reply.status}`);
+  }
+
+  // One step of the core. The save comes first, then the outputs.
+  async function step(conversationId, event) {
+    const outputs = JSON.parse(
+      device.step(conversationId, now(), JSON.stringify(event)),
+    );
+    await store.put(saveKey, device.save());
+    for (const output of outputs) await carryOut(conversationId, output);
+  }
+
+  async function readRows(conversationId, after) {
+    for (;;) {
+      const query =
+        after > 0 ? `after=${after}&limit=${PAGE}` : `limit=${PAGE}`;
+      const reply = await api(
+        "GET",
+        `${base(conversationId)}/messages?${query}`,
+      );
+      if (reply.status !== 200) return;
+      const rows = reply.body.data;
+      for (const row of rows) await giveRow(conversationId, row);
+      if (rows.length < PAGE) return;
+      after = rows[rows.length - 1].message_seq;
+    }
+  }
+
+  async function giveRow(conversationId, row) {
+    const last = read.get(conversationId) ?? 0;
+    if (row.message_seq > last) read.set(conversationId, row.message_seq);
+    await step(conversationId, { type: "row", row });
+  }
+
+  async function carryOut(conversationId, output) {
+    switch (output.type) {
+      case "post": {
+        const reply = await api(
+          "POST",
+          `${base(conversationId)}/messages`,
+          output.body,
+        );
+        const code = reply.body?.error?.code;
+        if (reply.status === 409 && code === "stale") {
+          await step(conversationId, {
+            type: "stale",
+            state: reply.body.error.details,
+          });
+        }
+        // The core reads the close row in the log and stops there. Any
+        // other refusal: the core tries again on its own timer.
+        return;
+      }
+      case "claim_key_packages": {
+        const reply = await api(
+          "POST",
+          `${base(conversationId)}/key_packages/claim`,
+          output.body,
+        );
+        if (reply.status === 200) {
+          await step(conversationId, {
+            type: "key_packages",
+            claimed: reply.body.data,
+          });
+        }
+        return;
+      }
+      case "start_wait":
+        wait(() =>
+          enqueue(conversationId, { type: "wait_elapsed" }).catch(() => {}),
+        );
+        return;
+      case "fetch_log":
+        return readRows(conversationId, output.after);
+      case "fetch_roster":
+        return fetchRoster(conversationId);
+      case "fetch_welcome": {
+        const after = welcomesRead.get(conversationId) ?? 0;
+        const reply = await api(
+          "GET",
+          `${base(conversationId)}/welcomes?after=${after}`,
+        );
+        if (reply.status !== 200) return;
+        for (const welcome of reply.body.data) {
+          welcomesRead.set(conversationId, welcome.message_seq);
+          await step(conversationId, { type: "welcome", welcome });
+        }
+        return;
+      }
+      case "show":
+        return on.show(conversationId, output);
+      case "sent":
+        return on.sent(conversationId, output);
+      case "stopped":
+        return on.stopped(conversationId, output.report);
+      case "welcome_refused":
+        return;
+      default:
+        throw new Error(`unknown output ${output.type}`);
+    }
+  }
+
+  async function fetchRoster(conversationId) {
+    const reply = await api("GET", `${base(conversationId)}/roster`);
+    if (reply.status === 200) {
+      await step(conversationId, { type: "roster", state: reply.body.data });
+    }
+  }
+
+  // Work runs one piece at a time, in the order it came. A piece that fails
+  // (the network is down) fails for its caller only; the next one still runs,
+  // and the core asks again on its own timer.
+  function run(work) {
+    const done = queue.then(work);
+    queue = done.catch(() => {});
+    return done;
+  }
+
+  function enqueue(conversationId, event) {
+    return run(() => step(conversationId, event));
+  }
+
+  const supply = await api("GET", "/api/v1/me/key_packages");
+  if (supply.status === 200) {
+    const { available, last_resort } = supply.body.data;
+    if (available < 2 || !last_resort) {
+      await uploadKeyPackages(KEY_PACKAGES, !last_resort);
+    }
+  }
+
+  return {
+    /** Starts the group of a conversation that has none. */
+    start: (conversationId) =>
+      enqueue(conversationId, { type: "new_conversation" }),
+    /** Sends `text`; `clientMessageId` makes a repeat safe. */
+    send: (conversationId, clientMessageId, text) =>
+      enqueue(conversationId, {
+        type: "send",
+        client_message_id: clientMessageId,
+        text,
+      }),
+    /** A log row that the channel pushed. */
+    row: (conversationId, row) => run(() => giveRow(conversationId, row)),
+    /**
+     * The timer tick: rows not read yet, a retry, and the roster (the server
+     * does not push roster changes yet).
+     */
+    tick: (conversationId) =>
+      run(async () => {
+        await readRows(conversationId, read.get(conversationId) ?? 0);
+        await step(conversationId, { type: "retry" });
+        await fetchRoster(conversationId);
+      }),
+    /** Reads the rows after the last one read (the channel said there are more). */
+    pull: (conversationId) =>
+      run(() => readRows(conversationId, read.get(conversationId) ?? 0)),
+    /** Waits until every step asked for so far is done. */
+    idle: () => queue,
+  };
+}

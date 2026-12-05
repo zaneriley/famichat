@@ -198,7 +198,7 @@ requirements:
     area: "Membership"
     title: "Group devices follow members under MLS"
     status: partial
-    now: "roster_version and gap closing exist; the client core sends group_info with a first commit and starts an orphaned group again (rules R1-R3, 2026-12-05); real cores close gaps and start a group again against the real server in ExUnit (Famichat.CoreHost); no browser yet"
+    now: "roster_version and gap closing exist; the client core sends group_info with a first commit and starts an orphaned group again (rules R1-R3, 2026-12-05); real cores close gaps and start a group again against the real server in ExUnit (Famichat.CoreHost); the chat page runs the same core (assets/js/core_client.js, 2026-12-05)"
     api: "Roster, welcomes, key packages (existing)"
     must_hold: "Roster devices equal member active devices after gap is closed."
     who: server
@@ -504,7 +504,7 @@ requirements:
     area: "Devices"
     title: "A new device joins its groups"
     status: partial
-    now: "Welcomes API; the client core sends group_info with each first commit (2026-12-05); a real core joins from its Welcome against the real server in ExUnit (Famichat.CoreHost); no browser yet"
+    now: "Welcomes API; the client core sends group_info with each first commit (2026-12-05); a real core joins from its Welcome against the real server in ExUnit (Famichat.CoreHost); the chat page joins from its Welcome too (browser history check, 2026-12-05)"
     api: "GET welcomes (existing)"
     must_hold: "Gets Welcome, sees only new messages (MEM-06)."
     who: server
@@ -657,7 +657,7 @@ requirements:
     area: "Security"
     title: "A device keeps its group state across a restart"
     status: partial
-    now: "The step state, the conversation and the OpenMLS store each have one saved form that reads back to the same value; a changed form gives no state or a well-formed one. Real cores pass every real-server test when they restart from their save after each step (2026-12-05). The browser save (IndexedDB) is not done."
+    now: "The step state, the conversation and the OpenMLS store each have one saved form that reads back to the same value; a changed form gives no state or a well-formed one. Real cores pass every real-server test when they restart from their save after each step (2026-12-05). The chat page saves to IndexedDB after each step, before it carries out any output; one tab per device runs the core (Web Lock). A browser that keeps no site data keeps the device only while the page is open."
     api: "Client core saved form, kept by the host after each step"
     must_hold: "A restart after any step gives the same state. Stored bytes that were changed never give a state the step rules do not cover."
     who: client

@@ -1,0 +1,282 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { openDevice } from "../../js/core_client.js";
+import * as core from "../../wasm/core/famichat_mls_core.js";
+import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
+
+/**
+ * The page's host of the client core (`js/core_client.js`) against a small
+ * stand-in for the device API. The real API is the one `Famichat.CoreHost`
+ * drives in ExUnit with the same JSON.
+ */
+
+beforeAll(() => {
+  core.initSync({ module: wasmBytes });
+});
+
+const CONVERSATION = "6f0e1c4a-2b9d-4e57-8a31-0c5d7e9f1a23";
+const ALICE = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9";
+const BOB = "1c2d3e4f-5061-4728-93a4-b5c6d7e8f9a0";
+const PHONE = "2d3e4f50-6172-4839-a4b5-c6d7e8f9a0b1";
+const LAPTOP = "3e4f5061-7283-494a-b5c6-d7e8f9a0b1c2";
+const now = () => Math.floor(Date.now() / 1000);
+
+/** The device API, as far as two devices in order need it. */
+function standInServer(devices) {
+  const log = [];
+  const keyPackages = {};
+  const lastResort = {};
+  let epoch = null;
+  const base = `/api/v1/conversations/${CONVERSATION}`;
+  const state = () => ({
+    security_epoch: epoch,
+    roster_version: 1,
+    roster: devices.map(([device_id, user_id]) => ({ device_id, user_id })),
+    group_orphaned: false,
+    latest_message_seq: log.length,
+  });
+  const ok = (body, status = 200) => ({ status, body: { data: body } });
+
+  const api = (device) => async (method, path, body) => {
+    const [route, query] = path.split("?");
+    const params = new URLSearchParams(query ?? "");
+    if (method === "GET" && route === "/api/v1/me/key_packages") {
+      return ok({
+        available: (keyPackages[device] ?? []).length,
+        last_resort: Boolean(lastResort[device]),
+      });
+    }
+    if (method === "POST" && route === "/api/v1/me/key_packages") {
+      keyPackages[device] = [
+        ...(keyPackages[device] ?? []),
+        ...body.key_packages,
+      ];
+      if (body.last_resort_key_package)
+        lastResort[device] = body.last_resort_key_package;
+      return ok({}, 201);
+    }
+    if (method === "GET" && route === `${base}/roster`) return ok(state());
+    if (method === "GET" && route === `${base}/messages`) {
+      const after = Number(params.get("after") ?? 0);
+      return ok(log.filter((row) => row.message_seq > after));
+    }
+    if (method === "POST" && route === `${base}/messages`) {
+      const isCommit = body.kind === "commit";
+      const rowEpoch = isCommit ? (epoch ?? 0) : epoch;
+      log.push({
+        ...body,
+        message_seq: log.length + 1,
+        epoch: rowEpoch,
+        sender_device_id: device,
+      });
+      if (isCommit) epoch = rowEpoch + 1;
+      return ok({}, 201);
+    }
+    if (method === "POST" && route === `${base}/key_packages/claim`) {
+      return ok(
+        body.device_ids.map((device_id) => ({
+          device_id,
+          key_package: keyPackages[device_id].shift() ?? lastResort[device_id],
+        })),
+      );
+    }
+    if (method === "GET" && route === `${base}/welcomes`) {
+      const after = Number(params.get("after") ?? 0);
+      return ok(
+        log
+          .filter(
+            (row) =>
+              row.welcome &&
+              row.welcome_device_ids.includes(device) &&
+              row.message_seq > after,
+          )
+          .map(({ message_seq, welcome }) => ({ message_seq, welcome })),
+      );
+    }
+    throw new Error(`stand-in server: no route ${method} ${path}`);
+  };
+  return { api, log };
+}
+
+function memoryStore() {
+  const items = new Map();
+  return {
+    items,
+    get: async (key) => items.get(key) ?? null,
+    put: async (key, value) => {
+      items.set(key, value);
+    },
+  };
+}
+
+function recorder() {
+  const shown = [];
+  const sent = [];
+  const stopped = [];
+  return {
+    shown,
+    sent,
+    stopped,
+    on: {
+      show: (_c, s) => shown.push(s.text),
+      sent: (_c, output) => sent.push(output.client_message_id),
+      stopped: (_c, report) => stopped.push(report),
+    },
+  };
+}
+
+async function open(srv, store, rec, deviceId, userId) {
+  return openDevice({
+    core,
+    api: srv.api(deviceId),
+    store,
+    now,
+    on: rec.on,
+    deviceId,
+    userId,
+    wait: (fn) => fn(),
+  });
+}
+
+async function settle(devices) {
+  for (let round = 0; round < 10; round++) {
+    for (const device of devices) {
+      await device.tick(CONVERSATION);
+      await device.idle();
+    }
+  }
+}
+
+describe("the page's host of the client core", () => {
+  it("two devices exchange messages; the log holds no text", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const [phoneRec, laptopRec] = [recorder(), recorder()];
+    const phone = await open(srv, memoryStore(), phoneRec, PHONE, ALICE);
+    const laptop = await open(srv, memoryStore(), laptopRec, LAPTOP, BOB);
+
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+    await phone.send(
+      CONVERSATION,
+      "4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d",
+      "hello from the phone",
+    );
+    await settle([phone, laptop]);
+    await laptop.send(
+      CONVERSATION,
+      "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
+      "hello from the laptop",
+    );
+    await settle([phone, laptop]);
+
+    expect(laptopRec.shown).toEqual(["hello from the phone"]);
+    expect(phoneRec.shown).toEqual(["hello from the laptop"]);
+    expect(phoneRec.sent).toEqual(["4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d"]);
+    expect(JSON.stringify(srv.log)).not.toContain("hello");
+  });
+
+  it("a page that opens again goes on from its save", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const laptopStore = memoryStore();
+    const [phoneRec, laptopRec] = [recorder(), recorder()];
+    const phone = await open(srv, memoryStore(), phoneRec, PHONE, ALICE);
+    let laptop = await open(srv, laptopStore, laptopRec, LAPTOP, BOB);
+
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+
+    // The page closes and opens again: a new core from the save only.
+    laptop = await open(srv, laptopStore, laptopRec, LAPTOP, BOB);
+    await phone.send(
+      CONVERSATION,
+      "6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f",
+      "after the reload",
+    );
+    await settle([phone, laptop]);
+
+    expect(laptopRec.shown).toEqual(["after the reload"]);
+    expect(laptopRec.stopped).toEqual([]);
+  });
+
+  it("uploads KeyPackages only when few are left", async () => {
+    const srv = standInServer([[PHONE, ALICE]]);
+    const store = memoryStore();
+    const calls = [];
+    const api = srv.api(PHONE);
+    const counting = async (method, path, body) => {
+      calls.push(`${method} ${path}`);
+      return api(method, path, body);
+    };
+    const rec = recorder();
+    await openDevice({
+      core,
+      api: counting,
+      store,
+      now,
+      on: rec.on,
+      deviceId: PHONE,
+      userId: ALICE,
+    });
+    await openDevice({
+      core,
+      api: counting,
+      store,
+      now,
+      on: rec.on,
+      deviceId: PHONE,
+      userId: ALICE,
+    });
+    expect(
+      calls.filter((c) => c === "POST /api/v1/me/key_packages"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("the page's host when the network fails", () => {
+  it("takes more work after a request fails", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    let down = false;
+    const flaky = (device) => {
+      const api = srv.api(device);
+      return async (method, path, body) => {
+        if (down) throw new TypeError("Failed to fetch");
+        return api(method, path, body);
+      };
+    };
+    const [phoneRec, laptopRec] = [recorder(), recorder()];
+    const options = (deviceId, userId, rec) => ({
+      core,
+      api: flaky(deviceId),
+      store: memoryStore(),
+      now,
+      on: rec.on,
+      deviceId,
+      userId,
+      wait: (fn) => fn(),
+    });
+    const phone = await openDevice(options(PHONE, ALICE, phoneRec));
+    const laptop = await openDevice(options(LAPTOP, BOB, laptopRec));
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+
+    down = true;
+    await expect(phone.tick(CONVERSATION)).rejects.toThrow("Failed to fetch");
+    down = false;
+    await phone.send(
+      CONVERSATION,
+      "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a",
+      "after the outage",
+    );
+    await settle([phone, laptop]);
+
+    expect(laptopRec.shown).toEqual(["after the outage"]);
+  });
+});

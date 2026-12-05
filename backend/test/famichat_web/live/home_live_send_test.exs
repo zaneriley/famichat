@@ -13,6 +13,7 @@ defmodule FamichatWeb.HomeLiveSendTest do
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.MessageService
   alias Famichat.ChatFixtures
+  alias Famichat.CoreHost
   alias FamichatWeb.API.MessageController
   alias FamichatWeb.SessionKeys
 
@@ -232,5 +233,53 @@ defmodule FamichatWeb.HomeLiveSendTest do
       assert_reply(view, %{channel_token: token})
       assert is_binary(token)
     end
+  end
+
+  describe "encrypted messages" do
+    test "the client core of the page gets an access token of this device",
+         %{view: view, user: user} do
+      render_hook(view, "api-token", %{})
+      assert_reply(view, %{access_token: token})
+
+      assert {:ok, %{user_id: user_id, device_id: device_id}} =
+               Sessions.verify_access_token(token)
+
+      assert user_id == user.id
+      assert device_id == view |> render() |> device_id_on_page()
+    end
+
+    test "the page shows an encrypted message with no text and no commit",
+         %{view: view, user: user, other: other, conversation: conversation} do
+      host = CoreHost.new(conversation.id)
+      {host, phone} = CoreHost.add_device(host, user)
+      {host, _laptop} = CoreHost.add_device(host, other)
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+      {host, _id} = CoreHost.send_text(host, phone, "a secret for the family")
+      _host = CoreHost.settle(host)
+
+      render_hook(view, "catch_up", %{})
+      html = render(view)
+
+      refute html =~ "a secret for the family"
+
+      slots =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-encrypted-seq]")
+
+      # The commit (seq 1) is not shown; the message (seq 2) has an empty slot.
+      assert LazyHTML.attribute(slots, "data-encrypted-seq") == ["2"]
+      assert slots |> LazyHTML.text() |> String.trim() == ""
+    end
+  end
+
+  defp device_id_on_page(html) do
+    [id] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-device-id]")
+      |> LazyHTML.attribute("data-device-id")
+
+    id
   end
 end
