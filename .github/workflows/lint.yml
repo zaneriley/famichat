@@ -50,6 +50,13 @@ jobs:
         with:
           tool: cargo-machete@0.10.1
 
+      # The version must be the wasm-bindgen of Cargo.lock
+      # (scripts/build-core-wasm.sh checks it).
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:

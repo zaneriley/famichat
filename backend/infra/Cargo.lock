@@ -476,6 +476,7 @@ dependencies = [
  "rand_chacha",
  "serde_json",
  "sha2",
+ "wasm-bindgen",
  "x-wing",
 ]
 

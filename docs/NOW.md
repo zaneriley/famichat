@@ -28,9 +28,9 @@ Two old plans are dropped:
 | Phase | Work | Gate | Status |
 |---|---|---|---|
 | 0. Clear the ground | Delete the fake server MLS path. Fix known auth defects. Correct the documents. | The repository no longer describes or contains the old plan. | In progress |
-| 1. Client core | Build `famichat_mls_core`. | Three native test devices create a group, add, send, remove, and commit at the same time. A device crashes between save and send and recovers. | Not started |
-| 2. Server | Build the delivery service inside `Famichat.Chat`. | Test devices exchange messages through Phoenix. A marker search finds no plain text in the database. | Not started |
-| 3. Browser message pane | Build the TypeScript pane. Then delete the plain text path. | Two browsers on two machines exchange messages that the server cannot read. | Not started |
+| 1. Client core | Build `famichat_mls_core`. | Three native test devices create a group, add, send, remove, and commit at the same time. A device crashes between save and send and recovers. | Done (2026-12-05): exhaustive search with stops; real cores restart from their save after every step (`real_core_test.exs`) |
+| 2. Server | Build the delivery service inside `Famichat.Chat`. | Test devices exchange messages through Phoenix. A marker search finds no plain text in the database. | Done (2026-12-05): `Famichat.CoreHost` drives real cores through the HTTP API; each test searches every row for the texts |
+| 3. Browser message pane | Build the TypeScript pane. Then delete the plain text path. | Two browsers on two machines exchange messages that the server cannot read. | In progress: the core runs as WebAssembly (`assets/wasm/core/`, `scripts/build-core-wasm.sh`); no pane yet |
 
 Do the phases in order. Each gate must pass before the next phase starts.
 

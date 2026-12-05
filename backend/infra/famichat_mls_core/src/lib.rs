@@ -7,9 +7,8 @@
 //! - `store`: what a device keeps between steps, and its provider.
 //! - `content`: what a message says, and the fold that turns the log into
 //!   what a person sees. Pure, like `decide`.
-//!
-//! The browser binding is not built yet. Until then the crate is checked for
-//! `wasm32-unknown-unknown` (`./run wasm:check`) and tested with `cargo test`.
+//! - `wasm`: the browser binding (wasm32 only), built by
+//!   `scripts/build-core-wasm.sh`.
 
 pub mod content;
 pub mod decide;
@@ -19,3 +18,5 @@ pub mod execute;
 pub mod host;
 #[cfg(not(kani))]
 pub mod store;
+#[cfg(all(target_arch = "wasm32", not(kani)))]
+pub mod wasm;

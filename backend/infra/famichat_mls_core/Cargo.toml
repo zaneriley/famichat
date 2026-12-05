@@ -25,8 +25,16 @@ openmls_memory_storage = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-
 
 # getrandom is only there to turn on its `wasm_js` feature (see above), so no
 # code names it. cargo-machete (`./run rust:deps:unused`) cannot see that.
+# The browser binding (`wasm`). It is already in Cargo.lock through OpenMLS.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+
 [package.metadata.cargo-machete]
 ignored = ["getrandom"]
+
+[lib]
+# rlib for the tests and the test-only NIF; cdylib for the browser.
+crate-type = ["rlib", "cdylib"]
 
 [features]
 # Turns on the Kani proofs that need more memory than a usual CI machine has

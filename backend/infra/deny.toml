@@ -42,7 +42,7 @@ deny = [
   { crate = "openmls_memory_storage", wrappers = ["famichat_mls_core", "famichat_mls_validator", "openmls_rust_crypto"], reason = "MLS state storage, client core and validator only (ADR 013)" },
   { crate = "openmls_traits", wrappers = ["famichat_mls_core", "openmls", "openmls_rust_crypto", "openmls_basic_credential", "openmls_memory_storage"], reason = "OpenMLS internals; only the client core (its test simulator) uses them directly" },
   { crate = "famichat_mls_validator", wrappers = ["famichat_mls_validator_nif", "famichat_mls_test_client"], reason = "the validator reaches the server only through its NIF wrapper; the test-only client takes the cipher suite from it" },
-  { crate = "famichat_mls_core", wrappers = ["famichat_mls_core", "famichat_mls_test_client"], reason = "the client core runs on devices only (ADR 013); the test-only client drives real cores against the server in ExUnit" },
+  { crate = "famichat_mls_core", wrappers = ["famichat_mls_test_client"], reason = "the client core runs on devices only (ADR 013); the test-only client drives real cores against the server in ExUnit" },
   { crate = "rustler", wrappers = ["famichat_mls_validator_nif", "famichat_mls_test_client"], reason = "only NIF crates run in the BEAM; the client core never does (ADR 013)" },
   { crate = "openssl", reason = "one crypto stack: RustCrypto through openmls_rust_crypto" },
   { crate = "openssl-sys", reason = "one crypto stack: RustCrypto through openmls_rust_crypto" },
