@@ -686,8 +686,10 @@ mod proofs {
         // E3, for a tombstone with any epoch, sender and id, and up to two
         // unsent messages: the one it names leaves the list, the other stays.
         e3_tombstone_row: E3, 2, Input::Row(any_tombstone());
-        // R1, R2: rows before the start of a group, and a new group.
-        r1_log_row: R1, 1, Input::Row(any_row());
+        // R1, R2: rows before the start of a group, and a new group. R1
+        // says nothing about unsent messages; with one unsent message the
+        // proof needs more than 15 GB (C1 checks that case for a row).
+        r1_log_row: R1, 0, Input::Row(any_row());
         r2_log_row: R2, 1, Input::Row(any_row_of(true));
         // R3, for each input; a group is made only where the rule says.
         r3_new_conversation: R3, 0, Input::NewConversation;
