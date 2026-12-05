@@ -8,6 +8,8 @@
 // It fails (exit 1) when:
 //   - B does not see the photo, or sees it larger than 2560 pixels;
 //   - the bytes B opened still hold the photo's place (the GPS field);
+//   - a HEIC photo the browser cannot draw is sent (with its place);
+//   - the movie B opened still holds its place;
 //   - the SVG is drawn as a picture;
 //   - the server holds the caption, the file name or the photo bytes in
 //     the clear, or a blob that no message names.
@@ -24,6 +26,25 @@ const sql = (q) => execSync(`${PSQL} -At -c "${q}"`, { encoding: "utf8" }).trim(
 
 const CAPTION = "grandma at the lake";
 const PLACE = "GPSLatitude=35.6586N";
+const PLACE_TEXT = "+35.6586+139.7454";
+
+// A phone movie's boxes, with the place as an Android "\u00A9xyz" box and as an
+// iPhone "com.apple.quicktime.location.ISO6709" item.
+function phoneMovie() {
+  const be32 = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const box = (name, ...parts) => {
+    const body = parts.flatMap((p) => (typeof p === "string" ? [...Buffer.from(p, "latin1")] : [...p]));
+    return [...be32(8 + body.length), ...Buffer.from(name, "latin1"), ...body];
+  };
+  const place = `${PLACE_TEXT}+012.000/`;
+  const keys = box("keys", [0, 0, 0, 0], be32(2), box("mdta", "com.apple.quicktime.location.ISO6709"), box("mdta", "com.apple.quicktime.make"));
+  const item = (n, text) => [...be32(24 + text.length), ...be32(n), ...box("data", [0, 0, 0, 1, 0, 0, 0, 0], text)];
+  return Buffer.from([
+    ...box("ftyp", "qt  ", [0, 0, 0, 0], "qt  "),
+    ...box("moov", box("mvhd", new Uint8Array(100)), box("udta", box("\u00A9xyz", [0, 17, 0x15, 0xc7], `${PLACE_TEXT}/`)), box("meta", box("hdlr", new Uint8Array(24)), keys, box("ilst", item(1, place), item(2, "Apple")))),
+    ...box("mdat", new Uint8Array(64)),
+  ]);
+}
 const failures = [];
 const check = (ok, what) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
@@ -133,8 +154,35 @@ async function photoWithPlace(page) {
   const href = await b.evaluate(() => document.querySelector("a.ac-attachment-file")?.href);
   check(href?.startsWith("blob:"), "the download is a local blob: link (attachments.js gives it the type application/octet-stream)");
 
+  // An iPhone HEIC photo: Chromium cannot draw it, so it cannot take the
+  // place out. The page refuses it and nothing goes to the server.
+  const heic = Buffer.from([0, 0, 0, 24, ...Buffer.from("ftypheic"), 0, 0, 0, 0, ...Buffer.from("mif1heic"), ...Buffer.from(PLACE)]);
+  await a.locator("#attach-input").setInputFiles({ name: "IMG_2042.HEIC", mimeType: "image/heic", buffer: heic });
+  const refused = await a.waitForSelector('#attach-status[data-state="cannot_prepare"]', { timeout: 30000 }).then(() => true, () => false);
+  check(refused, "a HEIC photo the browser cannot draw is refused with a message");
+  check(sql("select count(*) from blobs") === "2", "the refused HEIC sent nothing to the server");
+
+  // A phone movie with its place: it goes, and the copy Ben opens has none.
+  await a.locator("#attach-input").setInputFiles({ name: "IMG_2043.MOV", mimeType: "video/quicktime", buffer: phoneMovie() });
+  await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 2, null, { timeout: 60000 }).catch(() => {});
+  const movieSeen = await b.evaluate(async (place) => {
+    const files = await new Promise((done, fail) => {
+      const open = indexedDB.open("famichat-device");
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const all = open.result.transaction("files").objectStore("files").getAll();
+        all.onsuccess = () => done(all.result);
+        all.onerror = () => fail(all.error);
+      };
+    });
+    const movies = files.filter((f) => new TextDecoder("latin1").decode(f.subarray(4, 12)) === "ftypqt  ");
+    return movies.map((f) => new TextDecoder("latin1").decode(f).includes(place));
+  }, PLACE_TEXT);
+  check(movieSeen.length === 1, "Ben gets the movie");
+  check(movieSeen.length === 1 && movieSeen[0] === false, "the movie Ben opened holds no place");
+
   // The server's side.
-  check(sql("select count(*) from blobs") === "2", "the server keeps 2 blobs");
+  check(sql("select count(*) from blobs") === "3", "the server keeps 3 blobs (photo, SVG, movie)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", PLACE], ["SVG", "onload"]]) {

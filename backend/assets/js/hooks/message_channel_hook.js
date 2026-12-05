@@ -251,7 +251,9 @@ const MessageChannelHook = {
       })
       .catch((error) => {
         console.error("[MessageChannel] File not sent:", error);
-        if (status) status.dataset.state = "failed";
+        // too_large and cannot_prepare have their own words on the page.
+        const known = ["too_large", "cannot_prepare"].includes(error?.code);
+        if (status) status.dataset.state = known ? error.code : "failed";
         if (input && caption && input.value === "") input.value = caption;
       });
   },

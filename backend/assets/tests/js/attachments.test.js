@@ -3,6 +3,7 @@ import {
   base64,
   displayOf,
   download,
+  MAX_FILE_BYTES,
   MAX_PREVIEW_BYTES,
   MAX_SIDE,
   pictureSize,
@@ -11,6 +12,7 @@ import {
   renderWaiting,
   safeName,
   sniff,
+  stripPlace,
   upload,
 } from "../../js/attachments.js";
 import {
@@ -228,10 +230,14 @@ describe("safe display (ATT-05)", () => {
 });
 
 describe("prepare a photo (ATT-06)", () => {
-  const file = (type, name, bytes = JPEG) => ({
+  // A File stand-in: `size`, `slice` and `arrayBuffer` as the browser gives.
+  const file = (type, name, bytes = JPEG, size = bytes.length) => ({
     type,
     name,
-    arrayBuffer: async () => bytes.buffer.slice(0),
+    size,
+    slice: (from, to) => file(type, name, bytes.slice(from, to)),
+    arrayBuffer: async () =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
   });
   const draws = [];
   const draw = {
@@ -270,22 +276,162 @@ describe("prepare a photo (ATT-06)", () => {
 
   it("sends a GIF or another file as it is", async () => {
     draws.length = 0;
-    const gif = await prepare(file("image/gif", "x.gif"), draw);
-    const pdf = await prepare(file("application/pdf", "x.pdf"), draw);
+    const moving = gif(4, 3);
+    const pdfBytes = Uint8Array.from(ascii("%PDF-1.7 ..."));
+    const sent = await prepare(file("image/gif", "x.gif", moving), draw);
+    const pdf = await prepare(file("application/pdf", "x.pdf", pdfBytes), draw);
     expect(draws).toEqual([]);
-    expect(gif.bytes).toEqual(JPEG);
+    expect(sent.bytes).toEqual(moving);
+    expect(pdf.bytes).toEqual(pdfBytes);
     expect(pdf).toMatchObject({ mime: "application/pdf", width: 0 });
   });
 
-  it("a picture the browser cannot read goes as a plain file", async () => {
+  // req: ATT-06
+  it("a picture the browser cannot draw (HEIC) is refused, never sent with its place", async () => {
     const broken = {
       ...draw,
       bitmap: async () => {
         throw new Error("no");
       },
     };
-    const ready = await prepare(file("image/png", "x.png"), broken);
-    expect(ready.mime).toBe("application/octet-stream");
+    const heic = Uint8Array.from([
+      0,
+      0,
+      0,
+      24,
+      ...ascii("ftypheic"),
+      0,
+      0,
+      0,
+      0,
+      ...ascii("mif1heic"),
+    ]);
+    // With the browser's type, with no type (Chrome), and by the first bytes.
+    for (const f of [
+      file("image/heic", "IMG_1.HEIC", heic),
+      file("", "IMG_2.HEIC", heic),
+      file("application/octet-stream", "photo", heic),
+      file("image/png", "x.png"),
+    ]) {
+      await expect(prepare(f, broken)).rejects.toMatchObject({
+        code: "cannot_prepare",
+      });
+    }
+    // A browser that can draw HEIC (Safari) sends a new JPEG.
+    const ready = await prepare(file("image/heic", "IMG_1.HEIC", heic), draw);
+    expect(ready).toMatchObject({ mime: "image/jpeg", name: "IMG_1.jpg" });
+  });
+
+  // req: ATT-04
+  it("a file over 100 MB is refused before a byte of it is read", async () => {
+    const huge = {
+      ...file("video/mp4", "big.mp4"),
+      size: MAX_FILE_BYTES + 1,
+      slice: () => {
+        throw new Error("read");
+      },
+      arrayBuffer: async () => {
+        throw new Error("read");
+      },
+    };
+    await expect(prepare(huge, draw)).rejects.toMatchObject({
+      code: "too_large",
+    });
+  });
+});
+
+const ascii = (text) => Array.from(text, (c) => c.charCodeAt(0));
+const box = (name, ...parts) => {
+  const body = parts.flatMap((p) =>
+    typeof p === "string" ? ascii(p) : Array.from(p),
+  );
+  return [...be32(8 + body.length), ...ascii(name), ...body];
+};
+const PLACE = "+35.6586+139.7454+012.000/";
+
+// A phone movie: an Android-style "\u00A9xyz" and an iPhone-style meta item.
+function movie({ extra = [] } = {}) {
+  const keys = box(
+    "keys",
+    [0, 0, 0, 0],
+    be32(2),
+    box("mdta", "com.apple.quicktime.location.ISO6709"),
+    box("mdta", "com.apple.quicktime.make"),
+  );
+  const ilst = box(
+    "ilst",
+    [
+      ...be32(8 + 8 + 8 + PLACE.length),
+      ...be32(1),
+      ...box("data", [0, 0, 0, 1, 0, 0, 0, 0], PLACE),
+    ],
+    [
+      ...be32(8 + 8 + 8 + 5),
+      ...be32(2),
+      ...box("data", [0, 0, 0, 1, 0, 0, 0, 0], "Apple"),
+    ],
+  );
+  return Uint8Array.from([
+    ...box("ftyp", "qt  ", [0, 0, 0, 0], "qt  "),
+    ...box(
+      "moov",
+      box("mvhd", new Uint8Array(100)),
+      box("udta", box("\u00A9xyz", [0, 17, 0x15, 0xc7], "+35.6586+139.7454/")),
+      box("meta", box("hdlr", new Uint8Array(24)), keys, ilst),
+    ),
+    ...extra,
+    ...box("mdat", new Uint8Array(64)),
+  ]);
+}
+
+describe("a movie leaves without its place (ATT-06)", () => {
+  const text = (bytes) => new TextDecoder("latin1").decode(bytes);
+
+  // req: ATT-06
+  it("blanks the Android and iPhone place boxes and keeps everything else", () => {
+    const bytes = movie();
+    const length = bytes.length;
+    expect(text(bytes)).toContain("+35.6586");
+    expect(stripPlace(bytes)).toBe(true);
+    expect(bytes.length).toBe(length);
+    expect(text(bytes)).not.toContain("+35.6586");
+    expect(text(bytes)).toContain("Apple");
+    expect(text(bytes)).toContain("com.apple.quicktime.make");
+  });
+
+  // req: ATT-06
+  it("refuses a movie with a place it does not know, or boxes it cannot read", () => {
+    const xmp = box(
+      "uuid",
+      new Uint8Array(16),
+      "<exif:GPSLatitude>35,39.5N</exif:GPSLatitude>",
+    );
+    expect(stripPlace(movie({ extra: xmp }))).toBe(false);
+    const broken = movie();
+    broken[3] = 0xff; // the ftyp box now says it is longer than the file
+    expect(stripPlace(broken)).toBe(false);
+  });
+
+  // req: ATT-06
+  it("prepare sends a phone movie with no place, by its type or its first bytes", async () => {
+    for (const [type, name] of [
+      ["video/quicktime", "IMG_0001.MOV"],
+      ["", "clip"],
+    ]) {
+      const bytes = movie();
+      const f = {
+        type,
+        name,
+        size: bytes.length,
+        slice: (a, b) => ({
+          arrayBuffer: async () => bytes.slice(a, b).buffer,
+        }),
+        arrayBuffer: async () => bytes.slice().buffer,
+      };
+      const ready = await prepare(f);
+      expect(text(ready.bytes)).not.toContain("+35.6586");
+      expect(ready.bytes.length).toBe(bytes.length);
+    }
   });
 });
 

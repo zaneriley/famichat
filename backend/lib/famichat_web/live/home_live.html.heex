@@ -509,6 +509,14 @@
               <span data-when="failed">
                 {gettext("The file did not send. Try again.")}
               </span>
+              <span data-when="too_large">
+                {gettext("That file is too big to send. The limit is 100 MB.")}
+              </span>
+              <span data-when="cannot_prepare">
+                {gettext(
+                  "This photo or video can't be sent yet: its location could not be removed."
+                )}
+              </span>
             </.typography>
           </div>
         </div>
