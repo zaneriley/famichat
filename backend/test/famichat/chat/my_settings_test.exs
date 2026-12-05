@@ -15,11 +15,10 @@ defmodule Famichat.Chat.MySettingsTest do
   alias Famichat.Chat.{
     ConversationMember,
     ConversationService,
-    Membership,
-    MessageService
+    Membership
   }
 
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   setup do
     family = ChatFixtures.family_fixture()
@@ -43,13 +42,10 @@ defmodule Famichat.Chat.MySettingsTest do
     |> ConversationMember.settings()
   end
 
-  defp send_plain(group, sender) do
-    {:ok, _} =
-      MessageService.send_message(%{
-        conversation_id: group.id,
-        sender_id: sender.id,
-        content: "hi"
-      })
+  # An encrypted message; the first one in the group also makes its first
+  # commit.
+  defp send_message(group, sender) do
+    {:ok, _} = MlsFixtures.send_encrypted(group.id, sender)
   end
 
   # Runs one statement as `actor` in a savepoint and rolls it back, so that a
@@ -205,7 +201,7 @@ defmodule Famichat.Chat.MySettingsTest do
 
       {:ok, _} = expire_mute(group, cat)
 
-      send_plain(group, ann)
+      send_message(group, ann)
 
       assert settings(group, ann).archived == false
       assert settings(group, ben).archived == true
@@ -411,7 +407,7 @@ defmodule Famichat.Chat.MySettingsTest do
   end
 
   defp run(world, {:send, p}) do
-    send_plain(world.group, person(world, p))
+    send_message(world.group, person(world, p))
     :ok
   end
 

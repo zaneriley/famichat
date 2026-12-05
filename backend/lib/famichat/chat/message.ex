@@ -5,9 +5,9 @@ defmodule Famichat.Chat.Message do
   A row is one entry of the conversation log (ADR 013). Its `kind` says what
   it holds:
 
-    * `:plain` - plain text in `content`. TEMPORARY: the plain text path. The
-      kind `:plain` and the field `content` are removed when the browser
-      client lands (ADR 013, phase 3).
+    * `:plain` - plain text in `content`, from before encryption. The
+      database refuses a new plain row (constraint `messages_no_plain_text`,
+      migration 20261213100000); the old rows stay until they are erased.
     * `:application` - an MLS PrivateMessage in `ciphertext`. The server
       cannot read it.
     * `:commit` - an MLS PublicMessage that holds a commit, in `ciphertext`,
@@ -22,18 +22,15 @@ defmodule Famichat.Chat.Message do
       The database makes it from any other kind and never changes it again
       (migration 20261212100000).
 
-  `changeset/2` builds plain rows only. `log_entry_changeset/1` builds
-  application and commit rows; `Famichat.Chat.ConversationLog` is its one
-  caller.
+  Only `log_entry_changeset/1` builds rows: application and commit rows,
+  for `Famichat.Chat.ConversationLog`. The database writes system rows and
+  tombstones.
   """
   use Ecto.Schema
   import Ecto.Changeset
-  import Famichat.Schema.Validations
 
   @type kind :: :plain | :application | :commit | :system | :tombstone
   @type event :: :added | :removed | :left | :renamed | :closed
-  # Hard cap for inline text body payloads to prevent oversized echo/broadcast amplification.
-  @max_content_bytes 8_192
 
   @type t :: %__MODULE__{
           id: Ecto.UUID.t() | nil,
@@ -61,19 +58,17 @@ defmodule Famichat.Chat.Message do
   # Explicit primary key type if needed - defaults to UUID
   @primary_key {:id, :binary_id, autogenerate: true}
   schema "messages" do
-    # The plain text of a `:plain` row.
+    # The plain text of a `:plain` row written before encryption.
     field :content, :string
     field :message_seq, :integer, read_after_writes: true
     # Chosen by the sending client, once per message. A retry carries the same
-    # id, and the unique index makes the retry a no-op. Optional on a plain
-    # row, required on an application or commit row.
+    # id, and the unique index makes the retry a no-op. Required on an
+    # application or commit row.
     field :client_message_id, Ecto.UUID
 
-    # TEMPORARY: `:plain` (and `content` above) is the plain text path. It is
-    # removed when the browser client lands (ADR 013, phase 3).
+    # `:plain` (and `content` above) is only for rows from before encryption.
     field :kind, Ecto.Enum,
-      values: [:plain, :application, :commit, :system, :tombstone],
-      default: :plain
+      values: [:plain, :application, :commit, :system, :tombstone]
 
     # The MLS message bytes of an application or commit row. Null for plain.
     field :ciphertext, :binary
@@ -106,28 +101,6 @@ defmodule Famichat.Chat.Message do
       type: :binary_id
 
     timestamps(type: :utc_datetime_usec)
-  end
-
-  @doc false
-  @spec changeset(%__MODULE__{} | Ecto.Changeset.t(), map()) ::
-          Ecto.Changeset.t()
-  def changeset(message, attrs) do
-    message
-    |> cast(attrs, [
-      :sender_id,
-      :conversation_id,
-      :content,
-      :client_message_id
-    ])
-    |> validate_required([:sender_id, :conversation_id])
-    |> validate_string_field(:content,
-      required: true,
-      max: @max_content_bytes,
-      count: :bytes
-    )
-    |> unique_constraint(:client_message_id,
-      name: :messages_client_message_id_index
-    )
   end
 
   @doc """
@@ -169,7 +142,4 @@ defmodule Famichat.Chat.Message do
       name: :messages_client_message_id_index
     )
   end
-
-  @spec max_content_bytes() :: pos_integer()
-  def max_content_bytes, do: @max_content_bytes
 end

@@ -7,8 +7,8 @@ defmodule FamichatWeb.MessagingGapContractTest do
   import Plug.Conn, only: [put_req_header: 3]
 
   alias Famichat.Auth.Sessions
-  alias Famichat.ChatFixtures
-  alias FamichatWeb.{MessageChannel, UserSocket}
+  alias Famichat.{ChatFixtures, MlsFixtures}
+  alias FamichatWeb.MessageChannel
 
   @endpoint FamichatWeb.Endpoint
 
@@ -43,6 +43,8 @@ defmodule FamichatWeb.MessagingGapContractTest do
 
     {:ok, sender_session} = start_session(sender, "sender")
     {:ok, receiver_session} = start_session(receiver, "receiver")
+    MlsFixtures.enrol_device(sender_session.device_id)
+    MlsFixtures.start_group!(conversation.id, sender)
 
     {:ok,
      %{
@@ -62,10 +64,7 @@ defmodule FamichatWeb.MessagingGapContractTest do
          conversation: conversation,
          topic: topic
        } do
-    first = "message-before-join"
-    second = "message-after-join"
-
-    first_response = send_broadcast(sender_conn, conversation.id, first)
+    first_response = send_broadcast(sender_conn, conversation.id)
     first_id = first_response["data"]["payload"]["message_id"]
     assert is_binary(first_id)
 
@@ -74,17 +73,14 @@ defmodule FamichatWeb.MessagingGapContractTest do
     {:ok, _reply, _channel} =
       subscribe_and_join(receiver_socket, MessageChannel, topic)
 
-    history_after_join = fetch_history(receiver_conn, conversation.id)
-    assert Enum.any?(history_after_join, &(&1["id"] == first_id))
-    assert Enum.any?(history_after_join, &(&1["content"] == first))
+    assert fetch_history(receiver_conn, conversation.id) == [first_id]
 
-    second_response = send_broadcast(sender_conn, conversation.id, second)
+    second_response = send_broadcast(sender_conn, conversation.id)
     expected_payload = second_response["data"]["payload"]
     assert_push "new_msg", ^expected_payload
 
-    history_after_second = fetch_history(receiver_conn, conversation.id)
-    bodies = Enum.map(history_after_second, & &1["content"])
-    assert bodies == [first, second]
+    assert fetch_history(receiver_conn, conversation.id) ==
+             [first_id, expected_payload["message_id"]]
   end
 
   @tag req: ["MSG-04", "DEV-04"]
@@ -96,23 +92,19 @@ defmodule FamichatWeb.MessagingGapContractTest do
          conversation: conversation,
          topic: topic
        } do
-    online = "online-first"
-    offline_gap = "sent-while-offline"
-    resumed = "after-reconnect"
-
     {:ok, receiver_socket_1} = connect_with_access_token(receiver_token)
 
     {:ok, _reply, channel_1} =
       subscribe_and_join(receiver_socket_1, MessageChannel, topic)
 
-    online_response = send_broadcast(sender_conn, conversation.id, online)
+    online_response = send_broadcast(sender_conn, conversation.id)
     online_payload = online_response["data"]["payload"]
     assert_push "new_msg", ^online_payload
 
     ref = leave(channel_1)
     assert_reply ref, :ok
 
-    gap_response = send_broadcast(sender_conn, conversation.id, offline_gap)
+    gap_response = send_broadcast(sender_conn, conversation.id)
     gap_id = gap_response["data"]["payload"]["message_id"]
     assert is_binary(gap_id)
 
@@ -121,36 +113,44 @@ defmodule FamichatWeb.MessagingGapContractTest do
     {:ok, _reply, _channel_2} =
       subscribe_and_join(receiver_socket_2, MessageChannel, topic)
 
-    history_after_reconnect = fetch_history(receiver_conn, conversation.id)
-    assert Enum.any?(history_after_reconnect, &(&1["content"] == online))
-    assert Enum.any?(history_after_reconnect, &(&1["id"] == gap_id))
-    assert Enum.any?(history_after_reconnect, &(&1["content"] == offline_gap))
+    assert fetch_history(receiver_conn, conversation.id) ==
+             [online_payload["message_id"], gap_id]
 
-    resumed_response = send_broadcast(sender_conn, conversation.id, resumed)
+    resumed_response = send_broadcast(sender_conn, conversation.id)
     resumed_payload = resumed_response["data"]["payload"]
     assert_push "new_msg", ^resumed_payload
 
-    final_history = fetch_history(receiver_conn, conversation.id)
-    final_bodies = Enum.map(final_history, & &1["content"])
-    assert final_bodies == [online, offline_gap, resumed]
+    assert fetch_history(receiver_conn, conversation.id) ==
+             [
+               online_payload["message_id"],
+               gap_id,
+               resumed_payload["message_id"]
+             ]
   end
 
-  defp send_broadcast(conn, conversation_id, body) do
+  # Posts an encrypted message, as the client core does.
+  defp send_broadcast(conn, conversation_id) do
     conn =
-      post(conn, "/api/v1/conversations/#{conversation_id}/messages", %{
-        "body" => body
-      })
+      post(
+        conn,
+        "/api/v1/conversations/#{conversation_id}/messages",
+        MlsFixtures.application_body(conversation_id)
+      )
 
     response = json_response(conn, 201)
-    assert response["data"]["payload"]["body"] == body
+    assert response["data"]["payload"]["kind"] == "application"
     response
   end
 
+  # The ids of the messages in the log, in order (the commit that started
+  # the group is left out).
   defp fetch_history(conn, conversation_id) do
     conn
     |> get("/api/v1/conversations/#{conversation_id}/messages")
     |> json_response(200)
     |> Map.fetch!("data")
+    |> Enum.filter(&(&1["kind"] == "application"))
+    |> Enum.map(& &1["id"])
   end
 
   defp authed_conn(access_token) do
@@ -158,12 +158,12 @@ defmodule FamichatWeb.MessagingGapContractTest do
     |> put_req_header("authorization", "Bearer #{access_token}")
   end
 
-  defp start_session(user, suffix) do
+  defp start_session(user, _suffix) do
     Sessions.start_session(
       user,
+      # A device id is a UUID: the MLS credential holds its 16 bytes.
       %{
-        id:
-          "gap-contract-#{suffix}-#{System.unique_integer([:positive])}-#{Ecto.UUID.generate()}",
+        id: Ecto.UUID.generate(),
         user_agent: "messaging-gap-contract-test",
         ip: "127.0.0.1"
       },

@@ -170,58 +170,37 @@ socket connection is rejected.
 
 ### Broadcast Payloads and Telemetry
 
-Each `new_msg` push is rebroadcast with the payload:
+The server takes no message text. A device's client core encrypts each
+message and posts it to the log (`POST /api/v1/conversations/:id/messages`,
+kind `application` or `commit`). The server then pushes `new_msg` with the
+log entry and no text:
 
 ```json
 {
   "message_id": "<uuid>",
-  "body": "...",
+  "kind": "application",
   "user_id": "<sender-id>",
   "device_id": "<sender-device-id>",
-  "sender_name": "...",
   "message_seq": 42,
-  "inserted_at": "<iso8601>",
-  "client_message_id": "<uuid or null>"
+  "epoch": 3,
+  "ciphertext": "<base64 MLS message>",
+  "client_message_id": "<uuid>"
 }
 ```
 
-This is the plain-text path: the server stores and relays `body` as it is and does not
-encrypt it. End-to-end encryption belongs to the client core on each device; the server is
-only the MLS delivery service (ADR 013).
-
-Telemetry accompanies every broadcast and acknowledgment:
+A `new_msg` that a client pushes on the channel gets `plain_text_refused`.
+Telemetry accompanies each acknowledgment:
 
 | Event                                         | Metadata highlights                                                  |
 |-----------------------------------------------|----------------------------------------------------------------------|
-| `[:famichat, :message_channel, :broadcast]`   | `:user_id`, `:conversation_type`, `:conversation_id`, `:message_size` |
-| `[:famichat, :message_channel, :ack]`         | `:user_id`, `:conversation_type`, `:conversation_id`, `:message_id`  |
+| `[:famichat, :message_channel, :ack]`         | `:user_id`, `:conversation_type`, `:conversation_id`, `:message_seq` |
 
 ### Manual Smoke Tests
 
-Use the ChannelCase helpers or IEx to send ad-hoc broadcasts:
-
-```elixir
-topic = "message:direct:#{conversation_id}"
-payload = %{"body" => "hello world"}
-
-FamichatWeb.Endpoint.broadcast!(topic, "new_msg", payload)
-```
-
-Attach a temporary telemetry handler to inspect metadata during debugging:
-
-```elixir
-handler_id = "debug-broadcast-#{System.unique_integer()}"
-
-:telemetry.attach(handler_id, [:famichat, :message_channel, :broadcast],
-  fn _event, measurements, metadata, _ ->
-    IO.inspect({measurements, metadata}, label: "broadcast")
-  end,
-  nil
-)
-```
-
-See `test/famichat_web/channels/message_channel_test.exs` for comprehensive examples that assert
-payload content and telemetry for self, direct, group, and family conversations.
+In tests, `Famichat.MlsFixtures.send_encrypted/3` writes an encrypted
+message the way a device does; `test/famichat_web/channels/message_channel_test.exs`
+shows the pushes and the refusal of text for self, direct, group, and family
+conversations.
 
 > Note: Mobile platforms aggressively limit background WebSocket activity. Expect iOS to suspend
 > connections after roughly 30 seconds and Android Doze mode to delay background delivery. Clients

@@ -7,8 +7,8 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
   import Plug.Conn, only: [put_req_header: 3]
 
   alias Famichat.Auth.Sessions
-  alias Famichat.ChatFixtures
-  alias FamichatWeb.{MessageChannel, UserSocket}
+  alias Famichat.{ChatFixtures, MlsFixtures}
+  alias FamichatWeb.MessageChannel
 
   @endpoint FamichatWeb.Endpoint
 
@@ -37,6 +37,8 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
 
     {:ok, sender_session} = start_session(sender, "sender")
     {:ok, receiver_session} = start_session(receiver, "receiver")
+    MlsFixtures.enrol_device(receiver_session.device_id)
+    MlsFixtures.start_group!(conversation.id, receiver)
 
     {:ok, sender_socket} =
       connect_with_access_token(sender_session.access_token)
@@ -59,9 +61,7 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
       post(
         authed_conn(receiver_session.access_token),
         "/api/v1/conversations/#{conversation.id}/messages",
-        %{
-          "body" => "revoked-visibility-check"
-        }
+        MlsFixtures.application_body(conversation.id)
       )
 
     response = json_response(conn, 201)
@@ -75,7 +75,7 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
     assert (payload[:action] || payload["action"]) == "reauth_required"
 
     assert_push "new_msg", delivered_payload, 2_000
-    assert delivered_payload["body"] == "revoked-visibility-check"
+    assert delivered_payload == response["data"]["payload"]
     assert delivered_payload["user_id"] == receiver.id
   end
 
@@ -84,11 +84,12 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
     |> put_req_header("authorization", "Bearer #{access_token}")
   end
 
-  defp start_session(user, suffix) do
+  defp start_session(user, _suffix) do
     Sessions.start_session(
       user,
       %{
-        id: "revoked-flow-#{suffix}-#{System.unique_integer([:positive])}",
+        # A device id is a UUID: the MLS credential holds its 16 bytes.
+        id: Ecto.UUID.generate(),
         user_agent: "revoked-device-security-flow-test",
         ip: "127.0.0.1"
       },

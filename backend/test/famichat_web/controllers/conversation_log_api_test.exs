@@ -380,92 +380,38 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
     end
   end
 
-  describe "plain text messaging is unchanged" do
-    test "a plain message has the same request, answer, event and row as before",
-         %{path: path, topic: topic, alice: alice} do
-      response =
-        alice.conn |> post(path, %{"body" => "  hello  "}) |> json_response(201)
+  describe "the server takes no text" do
+    @tag req: "SEC-07"
+    test "a post with text and no encrypted kind is refused, before and after a group",
+         %{conversation: conversation, path: path, topic: topic, alice: alice} do
+      bodies = [
+        %{"body" => "hello"},
+        %{"kind" => "plain", "body" => "hello"},
+        %{"kind" => "plain", "content" => "hello"},
+        %{"body" => String.duplicate("a", 8_193)}
+      ]
 
-      assert %{
-               "data" => %{
-                 "topic" => ^topic,
-                 "event_name" => "new_msg",
-                 "payload" => payload
-               }
-             } = response
+      for body <- bodies do
+        assert %{
+                 "error" => %{
+                   "code" => "invalid_request",
+                   "details" => %{"kind" => "unknown"}
+                 }
+               } = alice.conn |> post(path, body) |> json_response(422)
+      end
 
-      assert Map.keys(response["data"]) |> Enum.sort() ==
-               ["event_name", "payload", "topic"]
-
-      assert payload == %{
-               "message_id" => payload["message_id"],
-               "message_seq" => 1,
-               "client_message_id" => nil,
-               "inserted_at" => payload["inserted_at"],
-               "body" => "hello",
-               "user_id" => alice.user_id,
-               "device_id" => alice.device_id,
-               "sender_name" => alice.username
-             }
-
-      assert_receive %Phoenix.Socket.Broadcast{
-        topic: ^topic,
-        event: "new_msg",
-        payload: ^payload
-      }
-
-      assert %{"data" => [row]} = alice.conn |> get(path) |> json_response(200)
-
-      assert row == %{
-               "id" => payload["message_id"],
-               "kind" => "plain",
-               "sender_id" => alice.user_id,
-               "content" => "hello",
-               "message_seq" => 1,
-               "inserted_at" => row["inserted_at"]
-             }
-
-      assert %Message{kind: :plain, ciphertext: nil, epoch: nil} =
-               Repo.get!(Message, payload["message_id"])
-    end
-
-    test "a plain message with kind plain is the same request",
-         %{path: path, alice: alice} do
-      assert %{"data" => %{"payload" => %{"body" => "hello"}}} =
-               alice.conn
-               |> post(path, %{"kind" => "plain", "body" => "hello"})
-               |> json_response(201)
-    end
-
-    test "the errors of a plain message are the same as before",
-         %{path: path, alice: alice} do
-      assert %{
-               "error" => %{
-                 "code" => "invalid_request",
-                 "details" => %{"body" => "must be a non-empty string"}
-               }
-             } =
-               alice.conn |> post(path, %{"body" => "  "}) |> json_response(422)
-
-      assert %{"error" => %{"code" => "message_too_large"}} =
-               alice.conn
-               |> post(path, %{"body" => String.duplicate("a", 8_193)})
-               |> json_response(413)
-    end
-
-    test "a conversation that has a group takes no plain text: stale",
-         %{conversation: conversation, path: path, alice: alice} do
       post_commit(alice, path, conversation)
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^topic, event: "new_msg"}
 
-      assert %{
-               "error" => %{
-                 "code" => "stale",
-                 "details" => %{"security_epoch" => 1, "roster" => [_, _]}
-               }
-             } =
-               alice.conn
-               |> post(path, %{"body" => "hello"})
-               |> json_response(409)
+      for body <- bodies do
+        assert alice.conn |> post(path, body) |> json_response(422)
+      end
+
+      refute_receive %Phoenix.Socket.Broadcast{event: "new_msg"}, 50
+
+      # The log holds the commit only.
+      assert %{"data" => [%{"kind" => "commit"}]} =
+               alice.conn |> get(path) |> json_response(200)
     end
   end
 

@@ -697,36 +697,90 @@ defmodule Famichat.Chat.ConversationLogTest do
     end
   end
 
-  describe "plain text messaging is unchanged" do
-    test "a conversation without a group takes plain text as before",
-         %{conversation: conversation, alice: alice} do
-      assert {:ok, %Message{} = message} =
-               MessageService.send_message(%{
-                 conversation_id: conversation.id,
-                 sender_id: alice.user_id,
-                 content: "hello"
-               })
+  describe "the server takes no text" do
+    @plain """
+    INSERT INTO messages (id, conversation_id, sender_id, kind, content,
+      inserted_at, updated_at)
+    VALUES ($1, $2, $3, 'plain', 'hello', now(), now())
+    """
 
-      assert message.kind == :plain
-      assert message.content == "hello"
-      assert message.ciphertext == nil
-      assert message.epoch == nil
-      assert message.sender_device_id == nil
-      assert message.client_message_id == nil
-      assert message.welcome_device_ids == []
-      assert security_epoch(conversation) == nil
+    defp insert_plain(conversation, user_id) do
+      Repo.query(@plain, [
+        Ecto.UUID.bingenerate(),
+        Ecto.UUID.dump!(conversation.id),
+        Ecto.UUID.dump!(user_id)
+      ])
     end
 
-    test "a conversation with a group takes no plain text",
+    @tag req: "SEC-07"
+    test "the database refuses a plain row, with or without a group",
          %{conversation: conversation, alice: alice} do
+      assert {:error, %Postgrex.Error{postgres: no_group}} =
+               insert_plain(conversation, alice.user_id)
+
       {:ok, _, :appended} = append_commit(conversation.id, alice)
 
-      assert {:error, :stale} =
-               MessageService.send_message(%{
-                 conversation_id: conversation.id,
-                 sender_id: alice.user_id,
-                 content: "hello"
+      assert {:error, %Postgrex.Error{postgres: in_group}} =
+               insert_plain(conversation, alice.user_id)
+
+      assert no_group.code == :check_violation
+      assert no_group.constraint == "messages_no_plain_text"
+
+      # In a group, rule 4 of `messages_accept_log_entry` (a trigger, which
+      # runs before the check) refuses it first.
+      assert in_group.pg_code == "MLS01"
+      assert in_group.detail == "plain_text_in_mls_conversation"
+    end
+
+    @tag req: "SEC-07"
+    test "the log append takes no plain kind and no text field",
+         %{conversation: conversation, alice: alice} do
+      assert {:error, {:invalid, :kind, _}} =
+               ConversationLog.append(conversation.id, alice, %{
+                 kind: :plain,
+                 content: "hello",
+                 client_message_id: Ecto.UUID.generate()
                })
+
+      {:ok, _, :appended} = append_commit(conversation.id, alice)
+
+      # A `content` field next to real bytes is not stored.
+      {:ok, row, :appended} =
+        ConversationLog.append(conversation.id, alice, %{
+          kind: :application,
+          ciphertext: application_bytes(conversation.id, 1),
+          client_message_id: Ecto.UUID.generate(),
+          content: "hello"
+        })
+
+      assert Repo.get!(Message, row.id).content == nil
+    end
+
+    # A row written before the constraint (migration 20261213100000) stays:
+    # the constraint is NOT VALID, so it binds new rows only. This test puts
+    # such a row in by taking the constraint off inside its own transaction.
+    @tag req: "SEC-07"
+    test "a plain row from before stays readable and can be erased",
+         %{conversation: conversation, alice: alice} do
+      Repo.query!("ALTER TABLE messages DROP CONSTRAINT messages_no_plain_text")
+      {:ok, _} = insert_plain(conversation, alice.user_id)
+
+      Repo.query!("""
+      ALTER TABLE messages
+        ADD CONSTRAINT messages_no_plain_text CHECK (kind <> 'plain') NOT VALID
+      """)
+
+      assert [%Message{kind: :plain, content: "hello"} = old] =
+               log(conversation)
+
+      assert {:ok, %Message{kind: :tombstone}} =
+               MessageService.unsend(
+                 alice.user_id,
+                 conversation.id,
+                 old.message_seq
+               )
+
+      assert [%Message{kind: :tombstone, content: nil}] = log(conversation)
     end
   end
 

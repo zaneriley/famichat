@@ -22,7 +22,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
     MessageService
   }
 
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   setup do
     family = ChatFixtures.family_fixture()
@@ -174,24 +174,10 @@ defmodule Famichat.Chat.GroupMembershipTest do
     MessageService.unsend(id(world, a), world.group.id, seq)
   end
 
-  # A refused insert ends the statement with an error; a savepoint keeps
-  # the test's transaction.
-  defp run(world, {:send, p}) do
-    Repo.transaction(fn ->
-      case MessageService.send_message(%{
-             conversation_id: world.group.id,
-             sender_id: id(world, p),
-             content: "hi"
-           }) do
-        {:ok, message} -> message
-        refused -> Repo.rollback(refused)
-      end
-    end)
-    |> case do
-      {:ok, message} -> {:ok, message}
-      {:error, refused} -> refused
-    end
-  end
+  # An encrypted message. The first one also makes the group's first
+  # commit, from the sender's device.
+  defp run(world, {:send, p}),
+    do: MlsFixtures.send_encrypted(world.group.id, id(world, p))
 
   defp id(_world, nil), do: nil
   defp id(world, p), do: elem(world.people, p).id
@@ -234,11 +220,11 @@ defmodule Famichat.Chat.GroupMembershipTest do
       {:tombstone, _, _, _} ->
         {:ok, model}
 
-      {:plain, _, ^a, _} ->
+      {:application, _, ^a, _} ->
         {:ok,
          %{model | entries: List.replace_at(model.entries, seq - 1, @tombstone)}}
 
-      {:plain, _, _, _} ->
+      {:application, _, _, _} ->
         {{:error, :not_sender}, model}
 
       _ ->
@@ -308,7 +294,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
   # subject}, for a model whose name was `name` before the change.
   defp entry(op, name) do
     case op do
-      {:send, p} -> {:plain, nil, p, nil}
+      {:send, p} -> {:application, nil, p, nil}
       {:unsend, _a, _k} -> nil
       {:rename, _a, ^name} -> nil
       {:rename, a, _new} -> {:system, :renamed, a, nil}
@@ -322,6 +308,13 @@ defmodule Famichat.Chat.GroupMembershipTest do
   defp event({:remove, a, t}), do: {:removed, a, t}
   defp event({:leave, p}), do: {:left, p, p}
   defp event({:role, _a, _t, _role}), do: nil
+
+  # The first send also writes the group's first commit, before it.
+  defp record(model, :ok, {:send, p} = op, name_before)
+       when not model.started do
+    model = %{model | entries: model.entries ++ [{:commit, nil, p, nil}]}
+    record(%{model | started: true}, :ok, op, name_before)
+  end
 
   defp record(model, :ok, op, name_before) do
     case entry(op, name_before) do
@@ -383,6 +376,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
         next: 2,
         name: "G",
         closed: false,
+        started: false,
         joined: %{0 => 1, 1 => 2},
         entries: [{:system, :added, 0, 0}, {:system, :added, 0, 1}]
       }

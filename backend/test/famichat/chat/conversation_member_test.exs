@@ -14,8 +14,7 @@ defmodule Famichat.Chat.ConversationMemberTest do
   # lexicon:allow FamilyMember the schema's name today
   alias Famichat.Accounts.FamilyMember, as: FamilyMember
   alias Famichat.Chat.{Conversation, ConversationMember, ConversationService}
-  alias Famichat.Chat.MessageService
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   setup do
     family = ChatFixtures.family_fixture()
@@ -71,18 +70,12 @@ defmodule Famichat.Chat.ConversationMemberTest do
   @tag req: "MEM-06"
   test "joined_seq is the seq of the next log entry when the person joined",
        %{ann: ann, ben: ben, group: group} do
-    for text <- ["one", "two"] do
-      {:ok, _} =
-        MessageService.send_message(%{
-          conversation_id: group.id,
-          sender_id: ann.id,
-          content: text
-        })
-    end
+    for _ <- 1..2, do: MlsFixtures.send_encrypted!(group.id, ann)
 
-    # 1: Ann joined (MEM-05 row). 2, 3: the messages. Ben's join row is 4.
+    # 1: Ann joined (MEM-05 row). 2: the first commit. 3, 4: the messages.
+    # Ben's join row is 5.
     assert {:ok, _} = add(group, ben)
-    assert member(group, ben).joined_seq == 4
+    assert member(group, ben).joined_seq == 5
     assert member(group, ann).joined_seq == 1
   end
 

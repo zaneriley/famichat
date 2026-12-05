@@ -83,40 +83,29 @@ defmodule FamichatWeb.HomeLiveTest do
                live(conn, "/en?token=#{session.access_token}")
     end
 
-    test "uses message_id for deterministic stream identity", %{conn: conn} do
+    @tag req: "SEC-07"
+    test "an old page's message_received shows no text from the event",
+         %{conn: conn} do
       {auth_conn, _user, _session} = authenticated_conn(conn)
       {:ok, view, _html} = live(auth_conn, "/en")
 
-      # The next seq in order is shown at once; without a seq the view
-      # reads the log instead, which holds no such message.
-      payload = %{
-        "message_id" => "msg-123",
-        "message_seq" => 1,
-        "body" => "hello from other device",
-        "timestamp" => "2026-02-27T00:00:00Z",
-        "user_id" => "other-user"
-      }
+      for payload <- [
+            %{
+              "message_id" => "msg-123",
+              "message_seq" => 1,
+              "body" => "hello from other device",
+              "timestamp" => "2026-02-27T00:00:00Z",
+              "user_id" => "other-user"
+            },
+            %{"body" => "missing-id-body"}
+          ] do
+        _ = render_hook(view, "message_received", payload)
+      end
 
-      _ = render_hook(view, "message_received", payload)
-
-      assert has_element?(view, "#messages-msg-msg-123")
-      assert render(view) =~ "hello from other device"
-    end
-
-    test "drops channel payloads without message_id", %{conn: conn} do
-      {auth_conn, _user, _session} = authenticated_conn(conn)
-      {:ok, view, _html} = live(auth_conn, "/en")
-
-      payload = %{
-        "body" => "missing-id-body",
-        "timestamp" => "2026-02-27T00:00:00Z",
-        "user_id" => "other-user"
-      }
-
-      _ = render_hook(view, "message_received", payload)
-
-      refute render(view) =~ "missing-id-body"
-      assert render(view) =~ "A message could not be displayed."
+      html = render(view)
+      refute html =~ "hello from other device"
+      refute html =~ "missing-id-body"
+      refute has_element?(view, "#messages-msg-msg-123")
     end
   end
 end

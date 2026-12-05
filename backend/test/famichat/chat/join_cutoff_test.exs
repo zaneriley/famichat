@@ -13,18 +13,12 @@ defmodule Famichat.Chat.JoinCutoffTest do
   import Ecto.Query
 
   alias Famichat.Chat.{ConversationMember, ConversationService, MessageService}
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
-  defp send!(conversation, user, text) do
-    {:ok, message} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: user.id,
-        content: text
-      })
-
-    message
-  end
+  # An encrypted message. The first one in a group also makes its first
+  # commit, so it takes two seqs.
+  defp send!(conversation, user),
+    do: MlsFixtures.send_encrypted!(conversation.id, user)
 
   defp add(conversation, user, role \\ :member) do
     %ConversationMember{}
@@ -60,20 +54,21 @@ defmodule Famichat.Chat.JoinCutoffTest do
   @tag req: "MEM-06"
   test "a person who joins later reads from their join on",
        %{ann: ann, ben: ben, group: group} do
-    # 1: Ann joined (she made the group). 2: before. 3: Ben joined. 4: after.
-    send!(group, ann, "before")
+    # 1: Ann joined (she made the group). 2: the first commit. 3: before.
+    # 4: Ben joined. 5: after.
+    send!(group, ann)
     {:ok, _} = add(group, ben)
-    send!(group, ann, "after")
+    send!(group, ann)
 
-    assert seqs(group, ann) == [1, 2, 3, 4]
-    assert seqs(group, ben) == [3, 4]
+    assert seqs(group, ann) == [1, 2, 3, 4, 5]
+    assert seqs(group, ben) == [4, 5]
   end
 
   @tag req: "MEM-06"
   test "a person who leaves and comes back reads from the second join on",
        %{ann: ann, ben: ben, group: group} do
     {:ok, _} = add(group, ben)
-    send!(group, ann, "one")
+    send!(group, ann)
 
     Repo.delete_all(
       from(m in ConversationMember,
@@ -81,27 +76,27 @@ defmodule Famichat.Chat.JoinCutoffTest do
       )
     )
 
-    send!(group, ann, "two")
+    send!(group, ann)
     {:ok, _} = add(group, ben)
-    send!(group, ann, "three")
+    send!(group, ann)
 
-    # 1 Ann joined, 2 Ben joined, 3 one, 4 Ben left, 5 two, 6 Ben joined,
-    # 7 three.
-    assert seqs(group, ben) == [6, 7]
+    # 1 Ann joined, 2 Ben joined, 3 the first commit, 4 one, 5 Ben left,
+    # 6 two, 7 Ben joined, 8 three.
+    assert seqs(group, ben) == [7, 8]
   end
 
   @tag req: "MEM-06"
   test "messages from before the join are not unread",
        %{ann: ann, ben: ben, group: group} do
-    for text <- ["one", "two"], do: send!(group, ann, text)
+    for _ <- 1..2, do: send!(group, ann)
     {:ok, _} = add(group, ben)
 
-    # 1 Ann joined, 2 and 3 the messages, 4 Ben joined. Ben's read position
-    # starts at the row before his join.
+    # 1 Ann joined, 2 the first commit, 3 and 4 the messages, 5 Ben joined.
+    # Ben's read position starts at the row before his join.
     # lexicon:allow read_cursor the function's name today
     cursor = Famichat.Chat.read_cursors(ben.id, [group.id])[group.id]
     # lexicon:allow last_acked_seq the column's name today
-    assert cursor.last_acked_seq == 3
+    assert cursor.last_acked_seq == 4
   end
 
   @tag req: ["MEM-06", "MEM-07"]
@@ -110,7 +105,7 @@ defmodule Famichat.Chat.JoinCutoffTest do
     ben: ben,
     group: group
   } do
-    send!(group, ann, "hello")
+    send!(group, ann)
     assert seqs(group, ben) == :not_found
   end
 
@@ -126,13 +121,15 @@ defmodule Famichat.Chat.JoinCutoffTest do
     ])
   end
 
-  # The model: `sent` is the number of log rows so far (messages, joins and
-  # leaves); `joined` maps each member to the seq of the first row they may
-  # read, which is the row of their join.
+  # The model: `sent` is the number of log rows so far (messages, the first
+  # commit, joins and leaves); `joined` maps each member to the seq of the
+  # first row they may read, which is the row of their join. `started` says
+  # the group has had its first commit, which the first send makes.
   defp step({:send, p}, people, group, model) do
     if Map.has_key?(model.joined, p) do
-      send!(group, elem(people, p), "m")
-      %{model | sent: model.sent + 1}
+      send!(group, elem(people, p))
+      rows = if model.started, do: 1, else: 2
+      %{model | sent: model.sent + rows, started: true}
     else
       model
     end
@@ -183,7 +180,8 @@ defmodule Famichat.Chat.JoinCutoffTest do
         ConversationService.create_group(elem(people, 0).id, family.id, "G", [])
 
       # Seq 1 is the row of person 0 joining: they made the group.
-      Enum.reduce(ops, %{sent: 1, joined: %{0 => 1}}, fn op, model ->
+      Enum.reduce(ops, %{sent: 1, joined: %{0 => 1}, started: false}, fn op,
+                                                                         model ->
         model = step(op, people, group, model)
 
         for p <- @people do

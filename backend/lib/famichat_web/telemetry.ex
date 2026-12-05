@@ -184,27 +184,6 @@ defmodule FamichatWeb.Telemetry do
     )
   end
 
-  defp log_operation(
-         [:famichat, :message_channel, :broadcast],
-         metadata,
-         duration_ms
-       ) do
-    # Log broadcast operations
-    conversation_type = Map.get(metadata, :conversation_type, "unknown")
-    conversation_id = Map.get(metadata, :conversation_id, "unknown")
-    user_id = Map.get(metadata, :user_id, "unknown")
-    message_size = Map.get(metadata, :message_size, 0)
-
-    Logger.info(
-      "[MessageChannel] Broadcast event: " <>
-        "conversation_type=#{conversation_type} " <>
-        "conversation_id=#{conversation_id} " <>
-        "user_id=#{user_id} " <>
-        "message_size=#{message_size} " <>
-        "duration_ms=#{duration_ms}"
-    )
-  end
-
   defp log_operation([:famichat, :message_channel, :ack], metadata, duration_ms) do
     # Log acknowledgment operations
     conversation_type = Map.get(metadata, :conversation_type, "unknown")
@@ -343,16 +322,6 @@ defmodule FamichatWeb.Telemetry do
       # SECTION 3: REAL-TIME MESSAGING PERFORMANCE (CRITICAL PATH)
       # =========================================================================
       # Track latency against 200ms budget and WebSocket stability
-
-      # 3.1 Message Broadcast Latency (major component of end-to-end budget)
-      summary("famichat.message_channel.broadcast.duration",
-        unit: {:native, :millisecond},
-        description: "Server-side message fan-out time - watch P95"
-      ),
-      counter("famichat.message_channel.broadcast.total",
-        event_name: [:famichat, :message_channel, :broadcast],
-        description: "Total messages broadcast"
-      ),
 
       # 3.2 Channel Join Latency (impacts initial connection)
       summary("famichat.message_channel.join.duration",

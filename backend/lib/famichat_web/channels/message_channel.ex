@@ -39,20 +39,14 @@ defmodule FamichatWeb.MessageChannel do
   Access tokens are verified server-side via `Famichat.Auth.Sessions.verify_access_token/1`.
   Treat the token as a short-lived bearer credential tied to a specific device session.
 
-  ## Message Payload Format
+  ## What the channel carries
 
-  Messages sent through the channel must follow this format:
-
-  ```javascript
-  {
-    "body": "message content",
-    "client_message_id": "uuid"  // Optional: makes a repeated send safe
-  }
-  ```
-
-  This is the plain-text path. The server stores and relays the body; it does
-  not encrypt it. End-to-end encryption is done by the client core on each
-  device (ADR 013); the server only delivers MLS messages.
+  The channel takes no text. A device's client core encrypts each message
+  and posts it to the conversation log
+  (`POST /api/v1/conversations/:id/messages`, kind `application`). The
+  channel then pushes `new_msg` with the new row's seq and kind and no text;
+  the client reads the row from the log. A `new_msg` pushed by a client gets
+  `plain_text_refused`.
 
   ## Mobile Background Handling
 
@@ -64,7 +58,6 @@ defmodule FamichatWeb.MessageChannel do
 
   This module emits telemetry events for critical operations:
   - Channel joins: `[:famichat, :message_channel, :join]`
-  - Message broadcasts: `[:famichat, :message_channel, :broadcast]`
   - Message acknowledgments: `[:famichat, :message_channel, :ack]`
 
   Each event includes standard measurements (duration, timestamps) and contextual metadata.
@@ -72,16 +65,9 @@ defmodule FamichatWeb.MessageChannel do
 
   ## Examples
 
-  Sending a message:
+  Hearing about a new row:
   ```javascript
-  channel.push("new_msg", {body: "Hello!"});
-  ```
-
-  Receiving messages:
-  ```javascript
-  channel.on("new_msg", payload => {
-    console.log("Received message:", payload);
-  });
+  channel.on("new_msg", ({message_seq}) => core.pull());
   ```
   """
 
@@ -97,7 +83,6 @@ defmodule FamichatWeb.MessageChannel do
   }
 
   alias Famichat.Auth.Sessions
-  alias FamichatWeb.MessagingDispatch
 
   @default_perf_budget 200
   intercept(["new_msg", "entry_erased"])
@@ -299,47 +284,12 @@ defmodule FamichatWeb.MessageChannel do
     )
   end
 
-  # A good send replies `{:ok, %{message_id, message_seq, client_message_id}}`
-  # after the message is stored. The reply is the sender's proof of the send.
-  # A send that repeats a `client_message_id` stores nothing, replies with the
-  # stored message, and is not broadcast again.
+  # Messages are encrypted by the client core and posted to the log
+  # (POST /api/v1/conversations/:id/messages, kind "application"). The
+  # channel takes no text: a page of an old version gets a refusal.
   @impl true
-  def handle_in("new_msg", %{"body" => _body} = payload, socket) do
-    with :ok <- ensure_socket_device_active(socket),
-         start_time = System.monotonic_time(),
-         {:ok, type, id} <- topic_context(socket),
-         {:ok, broadcast_payload, status} <-
-           dispatch_new_message(payload, socket, id),
-         :ok <- ensure_socket_device_active(socket) do
-      measurements = compute_measurements(start_time)
-      metadata = new_message_metadata(payload, socket, type, id)
-
-      # The message is stored, so the reply is ok also when the broadcast
-      # fails (the failure is logged). A "failed" reply would make the
-      # sender see "This didn't send" for a stored message. Readers that
-      # miss the broadcast read the message from the log on a timer.
-      _ =
-        broadcast_new_message(
-          socket,
-          broadcast_payload,
-          status,
-          measurements,
-          metadata
-        )
-
-      {:reply, {:ok, send_reply(broadcast_payload)}, socket}
-    else
-      {:send_error, reason} ->
-        {:reply, {:error, message_send_error_payload(reason)}, socket}
-
-      {:error, reason} ->
-        {:reply, {:error, %{reason: reason_to_string(reason)}}, socket}
-    end
-  end
-
-  @impl true
-  def handle_in("new_msg", _invalid_payload, socket) do
-    {:reply, {:error, %{reason: "invalid_message"}}, socket}
+  def handle_in("new_msg", _payload, socket) do
+    {:reply, {:error, %{reason: "plain_text_refused"}}, socket}
   end
 
   @doc """
@@ -372,113 +322,6 @@ defmodule FamichatWeb.MessageChannel do
     handle_message_ack(payload, socket)
   end
 
-  defp dispatch_new_message(payload, socket, conversation_id) do
-    with {:ok, client_message_id} <- cast_client_message_id(payload),
-         message_params =
-           payload
-           |> build_message_params(socket.assigns.user_id, conversation_id)
-           |> put_client_message_id(client_message_id),
-         {:ok, broadcast_payload, status} <-
-           MessagingDispatch.send_message_once(
-             message_params,
-             socket.assigns.device_id
-           ) do
-      {:ok, broadcast_payload, status}
-    else
-      {:error, reason} -> {:send_error, reason}
-    end
-  end
-
-  defp cast_client_message_id(%{"client_message_id" => value})
-       when is_binary(value) do
-    case Ecto.UUID.cast(value) do
-      {:ok, uuid} -> {:ok, uuid}
-      :error -> {:error, :invalid_client_message_id}
-    end
-  end
-
-  defp cast_client_message_id(%{"client_message_id" => nil}), do: {:ok, nil}
-
-  defp cast_client_message_id(%{"client_message_id" => _other}),
-    do: {:error, :invalid_client_message_id}
-
-  defp cast_client_message_id(_payload), do: {:ok, nil}
-
-  defp put_client_message_id(params, nil), do: params
-
-  defp put_client_message_id(params, client_message_id),
-    do: Map.put(params, :client_message_id, client_message_id)
-
-  defp send_reply(broadcast_payload) do
-    %{
-      message_id: broadcast_payload["message_id"],
-      message_seq: broadcast_payload["message_seq"],
-      client_message_id: broadcast_payload["client_message_id"]
-    }
-  end
-
-  defp new_message_metadata(payload, socket, type, id) do
-    message_size =
-      if is_binary(payload["body"]), do: byte_size(payload["body"]), else: 0
-
-    %{
-      user_id: socket.assigns.user_id,
-      conversation_type: type,
-      conversation_id: id,
-      message_size: message_size
-    }
-  end
-
-  # A repeated send was broadcast when it was first stored.
-  defp broadcast_new_message(
-         _socket,
-         _payload,
-         :duplicate,
-         _measurements,
-         _meta
-       ),
-       do: :ok
-
-  defp broadcast_new_message(
-         socket,
-         broadcast_payload,
-         :new,
-         measurements,
-         metadata
-       ) do
-    broadcast = %Phoenix.Socket.Broadcast{
-      topic: socket.topic,
-      event: "new_msg",
-      payload: broadcast_payload
-    }
-
-    case publish(socket.topic, broadcast) do
-      :ok ->
-        emit_broadcast_telemetry(measurements, metadata)
-        :ok
-
-      {:error, reason} ->
-        Logger.error("PubSub broadcast failed",
-          topic: socket.topic,
-          reason: inspect(reason)
-        )
-
-        {:error, :broadcast_failed}
-    end
-  end
-
-  # Tests replace the broadcast to make it fail (`:chat_broadcast_fun`).
-  defp publish(topic, broadcast) do
-    broadcast_fun =
-      Application.get_env(
-        :famichat,
-        :chat_broadcast_fun,
-        &Phoenix.PubSub.broadcast/3
-      )
-
-    broadcast_fun.(Famichat.PubSub, topic, broadcast)
-  end
-
   @impl true
   def handle_out(event, payload, socket)
       when event in ["new_msg", "entry_erased"] do
@@ -508,53 +351,6 @@ defmodule FamichatWeb.MessageChannel do
     else
       removed(socket)
     end
-  end
-
-  defp build_message_params(payload, sender_id, conversation_id) do
-    %{
-      sender_id: sender_id,
-      conversation_id: conversation_id,
-      content: payload["body"]
-    }
-  end
-
-  defp message_send_error(%Ecto.Changeset{} = changeset) do
-    if message_too_large_changeset?(changeset) do
-      "message_too_large"
-    else
-      "invalid_message"
-    end
-  end
-
-  defp message_send_error({:rate_limited, _retry_in}), do: "rate_limited"
-  defp message_send_error({:missing_fields, _missing}), do: "invalid_message"
-  defp message_send_error(:invalid_client_message_id), do: "invalid_message"
-  defp message_send_error(:not_found), do: "unauthorized"
-  defp message_send_error(:closed), do: "conversation_closed"
-
-  defp message_send_error(reason) when is_atom(reason),
-    do: reason_to_string(reason)
-
-  defp message_send_error(_reason), do: "invalid_message"
-
-  defp message_send_error_payload({:rate_limited, retry_in})
-       when is_integer(retry_in) and retry_in > 0 do
-    %{reason: "rate_limited", retry_in: retry_in}
-  end
-
-  defp message_send_error_payload(reason) do
-    %{reason: message_send_error(reason)}
-  end
-
-  defp message_too_large_changeset?(changeset) do
-    Enum.any?(changeset.errors, fn
-      {:content, {_message, opts}} ->
-        Keyword.get(opts, :validation) == :length and
-          Keyword.get(opts, :kind) == :max
-
-      _ ->
-        false
-    end)
   end
 
   # Private helper function that processes message acknowledgments.
@@ -639,16 +435,6 @@ defmodule FamichatWeb.MessageChannel do
     end
   end
 
-  # Helper function to emit broadcast telemetry
-  @spec emit_broadcast_telemetry(map(), map()) :: :ok
-  defp emit_broadcast_telemetry(measurements, metadata) do
-    emit_telemetry(
-      [:famichat, :message_channel, :broadcast],
-      measurements.start_time,
-      metadata
-    )
-  end
-
   # Helper function to emit acknowledgment telemetry
   @spec emit_ack_telemetry(map(), map()) :: :ok
   defp emit_ack_telemetry(measurements, metadata) do
@@ -715,7 +501,6 @@ defmodule FamichatWeb.MessageChannel do
   defp reason_to_string(:lock_failed), do: "temporary_failure"
   defp reason_to_string(:unauthorized), do: "unauthorized"
   defp reason_to_string(:invalid_topic_format), do: "invalid_topic_format"
-  defp reason_to_string(other), do: to_string(other)
 
   defp topic_context(%{
          topic: "message:self:" <> topic_user_id,

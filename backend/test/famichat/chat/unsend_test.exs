@@ -30,16 +30,9 @@ defmodule Famichat.Chat.UnsendTest do
     %{ann: ann, ben: ben, cat: cat, group: group}
   end
 
-  defp send_plain(group, sender) do
-    {:ok, message} =
-      MessageService.send_message(%{
-        conversation_id: group.id,
-        sender_id: sender.id,
-        content: "hi"
-      })
-
-    message
-  end
+  # An encrypted message; the first one in the group also makes its first
+  # commit.
+  defp send_message(group, sender), do: send_encrypted!(group.id, sender)
 
   defp entry(message), do: Repo.get!(Message, message.id)
 
@@ -60,15 +53,20 @@ defmodule Famichat.Chat.UnsendTest do
   end
 
   defp refused?({:error, %Postgrex.Error{postgres: %{constraint: c}}}),
-    do: c in ["messages_only_erase", "messages_kind_shape"]
+    do:
+      c in [
+        "messages_only_erase",
+        "messages_kind_shape",
+        "messages_no_plain_text"
+      ]
 
   defp refused?(_result), do: false
 
   @tag req: "MSG-09"
   test "the sender unsends: the entry keeps its id, seq, time and client id only",
        %{ann: ann, ben: ben, group: group} do
-    message = send_plain(group, ben)
-    later = send_plain(group, ann)
+    message = send_message(group, ben)
+    later = send_message(group, ann)
 
     assert {:ok, %Message{kind: :tombstone, message_seq: seq}} =
              MessageService.unsend(ben.id, group.id, message.message_seq)
@@ -81,15 +79,15 @@ defmodule Famichat.Chat.UnsendTest do
     assert erased.inserted_at == message.inserted_at
     assert erased.updated_at == erased.inserted_at
 
-    assert {erased.content, erased.sender_id} == {nil, nil}
+    assert {erased.ciphertext, erased.sender_id} == {nil, nil}
     assert erased.client_message_id == message.client_message_id
 
-    assert entry(later).kind == :plain
+    assert entry(later).kind == :application
   end
 
   @tag req: "MSG-09"
   test "a repeat is a no-op for any member", %{ann: ann, ben: ben, group: group} do
-    message = send_plain(group, ben)
+    message = send_message(group, ben)
 
     {:ok, %{message_seq: seq}} =
       MessageService.unsend(ben.id, group.id, message.message_seq)
@@ -106,7 +104,7 @@ defmodule Famichat.Chat.UnsendTest do
   @tag req: "MSG-09"
   test "only the sender, only a message, only a member",
        %{ann: ann, ben: ben, cat: cat, group: group} do
-    message = send_plain(group, ben)
+    message = send_message(group, ben)
 
     assert {:error, :not_sender} =
              MessageService.unsend(ann.id, group.id, message.message_seq)
@@ -129,7 +127,7 @@ defmodule Famichat.Chat.UnsendTest do
     assert {:error, :not_a_message} =
              MessageService.unsend(ann.id, group.id, added.message_seq)
 
-    assert entry(message).kind == :plain
+    assert entry(message).kind == :application
     assert entry(added).kind == :system
   end
 
@@ -197,12 +195,7 @@ defmodule Famichat.Chat.UnsendTest do
     client_message_id = Ecto.UUID.generate()
 
     send = fn ->
-      MessageService.send_message(%{
-        conversation_id: group.id,
-        sender_id: ben.id,
-        content: "hi",
-        client_message_id: client_message_id
-      })
+      send_encrypted(group.id, ben, client_message_id: client_message_id)
     end
 
     {:ok, message} = send.()
@@ -214,7 +207,7 @@ defmodule Famichat.Chat.UnsendTest do
 
     assert Repo.aggregate(
              from(m in Message,
-               where: m.conversation_id == ^group.id and m.kind == :plain
+               where: m.conversation_id == ^group.id and m.kind == :application
              ),
              :count
            ) == 0
@@ -224,7 +217,7 @@ defmodule Famichat.Chat.UnsendTest do
     @tag req: "MSG-09"
     test "refuses an erase by anyone but the sender, and of anything but a message",
          %{ann: ann, ben: ben, group: group} do
-      message = send_plain(group, ben)
+      message = send_message(group, ben)
       id = Ecto.UUID.dump!(group.id)
       erase = "SELECT messages_erase($1, $2, $2)"
 
@@ -241,11 +234,11 @@ defmodule Famichat.Chat.UnsendTest do
     @tag req: "MSG-09"
     test "a log entry changes only to a tombstone, and a tombstone never changes",
          %{ben: ben, group: group} do
-      message = send_plain(group, ben)
+      message = send_message(group, ben)
       id = Ecto.UUID.dump!(message.id)
 
       for set <- [
-            "content = 'edited'",
+            "ciphertext = 'edited'",
             "inserted_at = now()",
             "message_seq = 99",
             "kind = 'tombstone'"
@@ -274,7 +267,7 @@ defmodule Famichat.Chat.UnsendTest do
     @tag req: "CNV-11"
     test "a close erases every entry before the closed row, sent by anyone",
          %{ann: ann, ben: ben, group: group} do
-      sent = for _ <- 1..3, do: send_plain(group, ben)
+      sent = for _ <- 1..3, do: send_message(group, ben)
       {:ok, _} = ConversationService.close_group(ann.id, group.id)
 
       assert Enum.map(sent, &entry(&1).kind) == [
@@ -291,13 +284,16 @@ defmodule Famichat.Chat.UnsendTest do
             select: {m.message_seq, m.kind}
         )
 
+      # Two `added` rows, the first commit, the three messages, then the
+      # `closed` row.
       assert kinds == [
                {1, :tombstone},
                {2, :tombstone},
                {3, :tombstone},
                {4, :tombstone},
                {5, :tombstone},
-               {6, :system}
+               {6, :tombstone},
+               {7, :system}
              ]
     end
   end

@@ -4,9 +4,9 @@ defmodule FamichatWeb.ReferenceModelTest do
   answer with a small reference model of the register's rules.
 
   The model is the state machine from the requirements review, cut down to
-  the operations that exist today: start a direct conversation, send a
-  message (sometimes repeating a client message id), read the log after a
-  seq, read as a person outside the conversation, and list my
+  the operations that exist today: start a direct conversation, send an
+  encrypted message (sometimes repeating a client message id; the first one
+  posts the commit that starts the group), read the log after a seq, read as a person outside the conversation, and list my
   conversations. Each new feature PR adds its operations here, so the model
   grows with the register.
 
@@ -17,7 +17,7 @@ defmodule FamichatWeb.ReferenceModelTest do
   use ExUnitProperties
 
   alias Famichat.Auth.Sessions
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
 
   @people 0..2
   @cids 0..2
@@ -54,14 +54,17 @@ defmodule FamichatWeb.ReferenceModelTest do
             username: "model_#{n}_#{System.unique_integer([:positive])}"
           })
 
+        device_id = Ecto.UUID.generate()
+
         {:ok, session} =
           Sessions.start_session(
             user,
-            %{id: Ecto.UUID.generate(), user_agent: "model", ip: "127.0.0.1"},
+            %{id: device_id, user_agent: "model", ip: "127.0.0.1"},
             remember_device?: true
           )
 
-        %{id: user.id, token: session.access_token}
+        MlsFixtures.enrol_device(device_id)
+        %{id: user.id, token: session.access_token, device_id: device_id}
       end
 
     %{people: List.to_tuple(people), cids: cid_table()}
@@ -182,16 +185,57 @@ defmodule FamichatWeb.ReferenceModelTest do
     end
   end
 
+  # The first message of a conversation: the sender's device first posts
+  # the commit that starts the group, as the client core does.
   defp send_message(world, model, id, a, c) do
-    cid = world.cids[{a, c}]
-    content = "from #{a} cid #{c}"
-    entries = Map.get(model.entries, id, [])
+    model =
+      case Map.get(model.entries, id, []) do
+        [] -> start_group(world, model, id, a)
+        _ -> model
+      end
+
+    send_encrypted(world, model, id, a, c)
+  end
+
+  defp start_group(world, model, id, a) do
+    device_id = person(world, a).device_id
+    entry = MlsFixtures.commit_entry(id, device_id)
 
     {status, body} =
-      api(world, a, :post, ~p"/api/v1/conversations/#{id}/messages", %{
-        "body" => content,
-        "client_message_id" => cid
-      })
+      api(
+        world,
+        a,
+        :post,
+        ~p"/api/v1/conversations/#{id}/messages",
+        MlsFixtures.commit_body(entry)
+      )
+
+    assert status == 201,
+           "MSG-01: first commit failed: #{status} #{inspect(body)}"
+
+    MlsFixtures.settle(id, device_id, entry, {:ok, nil, :appended})
+
+    seq = get_in(body, ["data", "payload", "message_seq"])
+    assert seq == 1, "MSG-03: the first commit got seq #{inspect(seq)}"
+
+    commit = %{
+      seq: 1,
+      sender: a,
+      cid: entry.client_message_id,
+      kind: "commit",
+      bytes: Base.encode64(entry.ciphertext)
+    }
+
+    put_in(model, [:entries, id], [commit])
+  end
+
+  defp send_encrypted(world, model, id, a, c) do
+    cid = world.cids[{a, c}]
+    entries = Map.get(model.entries, id, [])
+    request = MlsFixtures.application_body(id, client_message_id: cid)
+
+    {status, body} =
+      api(world, a, :post, ~p"/api/v1/conversations/#{id}/messages", request)
 
     assert status in [200, 201],
            "MSG-01: send failed: #{status} #{inspect(body)}"
@@ -203,7 +247,14 @@ defmodule FamichatWeb.ReferenceModelTest do
         assert seq == length(entries) + 1,
                "MSG-03: new message got seq #{inspect(seq)}, expected #{length(entries) + 1}"
 
-        entry = %{seq: seq, sender: a, cid: cid, content: content}
+        entry = %{
+          seq: seq,
+          sender: a,
+          cid: cid,
+          kind: "application",
+          bytes: request["ciphertext"]
+        }
+
         put_in(model, [:entries, id], entries ++ [entry])
 
       earlier ->
@@ -221,12 +272,12 @@ defmodule FamichatWeb.ReferenceModelTest do
     got =
       Enum.map(
         body["data"],
-        &{&1["message_seq"], &1["sender_id"], &1["content"]}
+        &{&1["message_seq"], &1["sender_id"], &1["kind"], &1["ciphertext"]}
       )
 
     expected =
       for e <- Map.get(model.entries, id, []), e.seq > after_seq do
-        {e.seq, person(world, e.sender).id, e.content}
+        {e.seq, person(world, e.sender).id, e.kind, e.bytes}
       end
 
     assert got == expected,

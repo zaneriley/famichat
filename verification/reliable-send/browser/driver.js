@@ -104,13 +104,35 @@ const app = {
     return JSON.parse(raw).map((m) => ({ ...m, sender: m.sender.toLowerCase() === NAMES.A.toLowerCase() ? "A" : "B" }));
   },
   // Both websockets pass through here: the LiveView one (/live) and the
-  // message channel (/socket). The driver can close one, or swallow a frame:
-  //   lose-request  an outgoing new_msg (the server never gets it)
-  //   lose-reply    the reply to a new_msg (the server stored it; the sender
-  //                 does not know)
-  //   lose-update   an incoming new_msg broadcast (a reader misses it)
-  // Frames are Phoenix JSON arrays: [join_ref, ref, topic, event, payload].
+  // message channel (/socket), and so do the posts of the client core to the
+  // log. The driver can close a socket, or lose one message:
+  //   lose-request  an encrypted message post (the server never gets it)
+  //   lose-reply    the answer to that post (the server stored it; the
+  //                 sender does not know)
+  //   lose-update   an incoming new_msg push (a reader misses it)
+  // The channel takes no text, so an outgoing new_msg frame (an old page)
+  // is lost the same way. Frames are Phoenix JSON arrays:
+  // [join_ref, ref, topic, event, payload].
   async faultHooks(page, st) {
+    await page.route(/\/api\/v1\/conversations\/[^/]+\/messages$/, async (route) => {
+      const request = route.request();
+      let body = {};
+      try { body = JSON.parse(request.postData() || "{}"); } catch { body = {}; }
+      if (request.method() === "POST" && body.kind === "application") {
+        if (st.dropOut > 0) {
+          st.dropOut -= 1;
+          emit({ type: "info", f: "post-lost", cid: body.client_message_id });
+          return route.abort("connectionreset");
+        }
+        if (st.dropReply > 0) {
+          st.dropReply -= 1;
+          const answer = await route.fetch().catch(() => null);
+          emit({ type: "info", f: "answer-lost", cid: body.client_message_id, status: answer?.status() ?? null });
+          return route.abort("connectionreset");
+        }
+      }
+      return route.continue();
+    });
     st.sockets = st.sockets || [];
     st.replyRefs = st.replyRefs || new Set();
     const frame = (m) => { try { const f = JSON.parse(String(m)); return Array.isArray(f) ? f : null; } catch { return null; } };

@@ -25,7 +25,7 @@ defmodule Famichat.Chat.SettingsConcurrencyTest do
     sender = connect()
     setter = connect()
 
-    held = hold_open(sender, &send_plain(&1, world, world.ann_id))
+    held = hold_open(sender, &send_message(&1, world, world.ann_id))
     assert {:ok, _} = held.result
 
     racing =
@@ -48,7 +48,7 @@ defmodule Famichat.Chat.SettingsConcurrencyTest do
 
     held = hold_open(muter, &mute(&1, world.ben_id, world))
 
-    racing = Task.async(fn -> send_plain(sender, world, world.ann_id) end)
+    racing = Task.async(fn -> send_message(sender, world, world.ann_id) end)
     refute Task.yield(racing, 300), "the send did not wait for the member row"
 
     release(held, :commit)
@@ -62,7 +62,7 @@ defmodule Famichat.Chat.SettingsConcurrencyTest do
     muter = connect()
     sender = connect()
 
-    held = hold_open(sender, &send_plain(&1, world, world.ann_id))
+    held = hold_open(sender, &send_message(&1, world, world.ann_id))
     assert {:ok, _} = held.result
 
     racing = Task.async(fn -> mute(muter, world.ben_id, world) end)

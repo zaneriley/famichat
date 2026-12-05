@@ -1,13 +1,8 @@
 defmodule Famichat.Chat.MessageServiceTest do
   use Famichat.DataCase, async: false
 
-  alias Famichat.Chat.{
-    Membership,
-    MessageService,
-    Message
-  }
-
-  alias Famichat.Repo
+  alias Famichat.Chat.{Membership, MessageService}
+  alias Famichat.{MlsFixtures, Repo}
   import Famichat.ChatFixtures
 
   describe "get_conversation_messages/2" do
@@ -22,13 +17,10 @@ defmodule Famichat.Chat.MessageServiceTest do
       conversation: conv,
       user: user
     } do
-      params1 = valid_message_params(user, conv, "First", 1)
-      params2 = valid_message_params(user, conv, "Second", 2)
-      {:ok, m1} = MessageService.send_message(params1)
-      {:ok, m2} = MessageService.send_message(params2)
+      m1 = send!(user, conv)
+      m2 = send!(user, conv)
 
-      assert {:ok, [%{id: id1}, %{id: id2}]} =
-               MessageService.get_conversation_messages(conv.id, user.id)
+      assert {:ok, [%{id: id1}, %{id: id2}]} = read(conv, user)
 
       assert id1 == m1.id
       assert id2 == m2.id
@@ -55,25 +47,13 @@ defmodule Famichat.Chat.MessageServiceTest do
       conversation: conv,
       user: user
     } do
-      {:ok, m1} =
-        MessageService.send_message(
-          valid_message_params(user, conv, "msg-1", 1)
-        )
+      m1 = send!(user, conv)
 
-      {:ok, m2} =
-        MessageService.send_message(
-          valid_message_params(user, conv, "msg-2", 2)
-        )
+      m2 = send!(user, conv)
 
-      {:ok, m3} =
-        MessageService.send_message(
-          valid_message_params(user, conv, "msg-3", 3)
-        )
+      m3 = send!(user, conv)
 
-      {:ok, m4} =
-        MessageService.send_message(
-          valid_message_params(user, conv, "msg-4", 4)
-        )
+      m4 = send!(user, conv)
 
       assert {:ok, [msg2, msg3]} =
                MessageService.get_conversation_messages(conv.id, user.id,
@@ -111,10 +91,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       # With integer message_seq cursors, there is no cross-conversation
       # validation. A message_seq value that exceeds the conversation's range
       # simply returns no results (the WHERE clause filters everything out).
-      {:ok, _m1} =
-        MessageService.send_message(
-          valid_message_params(user, conv, "msg-1", 1)
-        )
+      _m1 = send!(user, conv)
 
       # Use a message_seq far beyond what exists in this conversation
       assert {:ok, []} =
@@ -127,10 +104,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       conversation: conv,
       user: user
     } do
-      {:ok, m1} =
-        MessageService.send_message(
-          valid_message_params(user, conv, "msg-1", 1)
-        )
+      m1 = send!(user, conv)
 
       assert {:error, {:invalid_pagination, changeset}} =
                MessageService.get_conversation_messages(conv.id, user.id,
@@ -147,27 +121,19 @@ defmodule Famichat.Chat.MessageServiceTest do
       conversation: conv,
       user: user
     } do
-      timestamp = ~U[2026-01-01 00:00:00.000000Z]
-      m1 = create_message_at!(user, conv, "same-ts-a", timestamp)
-      m2 = create_message_at!(user, conv, "same-ts-b", timestamp)
+      # message_seq, set by the database in insert order, is the order; a
+      # log entry never changes, so no time can move it (the first send also
+      # starts the group).
+      m1 = send!(user, conv)
+      m2 = send!(user, conv)
+      m3 = send!(user, conv)
 
-      m3 =
-        create_message_at!(
-          user,
-          conv,
-          "next-ts",
-          DateTime.add(timestamp, 1, :second)
-        )
-
-      # message_seq is assigned by the DB trigger in insertion order,
-      # so m1 gets seq 1, m2 gets seq 2, m3 gets seq 3 regardless of timestamps.
       assert {:ok, first_page} =
                MessageService.get_conversation_messages(conv.id, user.id,
-                 limit: 2
+                 limit: 3
                )
 
-      assert length(first_page) == 2
-      first_page_ids = Enum.map(first_page, & &1.id)
+      assert Enum.map(first_page, & &1.id) |> Enum.drop(1) == [m1.id, m2.id]
       last_msg = List.last(first_page)
 
       assert {:ok, [next_message]} =
@@ -194,12 +160,9 @@ defmodule Famichat.Chat.MessageServiceTest do
       conversation: conv,
       user: user
     } do
-      create_message(user, conv, "Test")
+      send!(user, conv)
 
-      assert {:ok, [msg]} =
-               MessageService.get_conversation_messages(conv.id, user.id,
-                 preload: [:sender]
-               )
+      assert {:ok, [msg]} = read(conv, user, preload: [:sender])
 
       assert %{sender: %Famichat.Accounts.User{}} = msg
     end
@@ -221,37 +184,6 @@ defmodule Famichat.Chat.MessageServiceTest do
       assert {"must be greater than or equal to %{number}", _} =
                Keyword.fetch!(changeset.errors, :offset)
     end
-
-    test "telemetry emits telemetry event" do
-      conv = conversation_fixture(%{conversation_type: :direct})
-      [user | _] = conv |> Membership.members() |> Repo.all()
-
-      user_id = user.id
-      conv_id = conv.id
-      params = valid_message_params(user, conv, "Telemetry test message")
-
-      # Attach temporary handler for test environment
-      :telemetry.attach_many(
-        "test-handler-#{inspect(self())}",
-        [[:famichat, :message, :sent]],
-        fn event, measurements, metadata, _ ->
-          send(self(), {event, measurements, metadata})
-        end,
-        nil
-      )
-
-      {:ok, _msg} = MessageService.send_message(params)
-
-      assert_receive {
-                       [:famichat, :message, :sent],
-                       %{count: 1},
-                       %{sender_id: ^user_id, conversation_id: ^conv_id}
-                     },
-                     5000
-
-      # Cleanup handler
-      :telemetry.detach("test-handler-#{inspect(self())}")
-    end
   end
 
   describe "multi-message pages" do
@@ -266,180 +198,46 @@ defmodule Famichat.Chat.MessageServiceTest do
       conversation: conv,
       user: user
     } do
-      params1 = valid_message_params(user, conv, "Message 1", 1)
-      params2 = valid_message_params(user, conv, "Message 2", 2)
-      params3 = valid_message_params(user, conv, "Message 3", 3)
-      params4 = valid_message_params(user, conv, "Message 4", 4)
-      params5 = valid_message_params(user, conv, "Message 5", 5)
+      sent = create_messages(conv, user, 5)
 
-      {:ok, m1} = MessageService.send_message(params1)
-      {:ok, m2} = MessageService.send_message(params2)
-      {:ok, m3} = MessageService.send_message(params3)
-      {:ok, m4} = MessageService.send_message(params4)
-      {:ok, m5} = MessageService.send_message(params5)
+      assert {:ok, retrieved} = read(conv, user, limit: 6)
 
-      assert {:ok, retrieved} =
-               MessageService.get_conversation_messages(conv.id, user.id,
-                 limit: 5
-               )
+      # Every message, in order, with the bytes the device sent.
+      assert Enum.map(retrieved, & &1.id) == Enum.map(sent, & &1.id)
 
-      # Verify all messages are returned and in correct order
-      assert length(retrieved) == 5
-      assert Enum.map(retrieved, & &1.id) == [m1.id, m2.id, m3.id, m4.id, m5.id]
-
-      # Verify message contents are intact
-      assert Enum.map(retrieved, & &1.content) == [
-               "Message 1",
-               "Message 2",
-               "Message 3",
-               "Message 4",
-               "Message 5"
-             ]
+      assert Enum.map(retrieved, & &1.ciphertext) ==
+               Enum.map(sent, & &1.ciphertext)
     end
 
     test "repeated retrieval returns identical messages",
          %{conversation: conv, user: user} do
-      params = valid_message_params(user, conv, "Test message")
-      {:ok, message} = MessageService.send_message(params)
+      message = send!(user, conv)
 
-      assert {:ok, [retrieved1]} =
-               MessageService.get_conversation_messages(conv.id, user.id)
-
+      assert {:ok, [retrieved1]} = read(conv, user)
       assert retrieved1.id == message.id
-      assert retrieved1.content == "Test message"
+      assert retrieved1.ciphertext == message.ciphertext
 
-      assert {:ok, [retrieved2]} =
-               MessageService.get_conversation_messages(conv.id, user.id)
-
+      assert {:ok, [retrieved2]} = read(conv, user)
       assert retrieved2.id == message.id
-      assert retrieved2.content == "Test message"
 
       # Verify the message content and metadata remain unchanged across retrievals
       assert retrieved1 == retrieved2
     end
   end
 
-  describe "send_message/1" do
-    setup do
-      conv = conversation_fixture(%{conversation_type: :direct})
-      [participant | _] = conv |> Membership.members() |> Repo.all()
-
-      {:ok, user: participant, conv: conv}
-    end
-
-    test "creates valid message", %{user: user, conv: conv} do
-      params = valid_message_params(user, conv)
-      assert {:ok, %Message{}} = MessageService.send_message(params)
-    end
-
-    test "validates required fields", %{user: user, conv: conv} do
-      assert {:error, {:missing_fields, [:content]}} =
-               MessageService.send_message(%{
-                 sender_id: user.id,
-                 conversation_id: conv.id
-               })
-    end
-
-    test "verifies sender existence", %{conv: conv} do
-      params = valid_message_params(%{id: Ecto.UUID.generate()}, conv)
-      assert {:error, :sender_not_found} = MessageService.send_message(params)
-    end
-
-    test "verifies conversation existence", %{user: user} do
-      params = valid_message_params(user, %{id: Ecto.UUID.generate()})
-
-      assert {:error, :not_found} = MessageService.send_message(params)
-    end
-
-    test "rejects messages from non-participants", %{conv: conv} do
-      outsider = user_fixture(%{family_id: conv.family_id})
-      params = valid_message_params(outsider, conv)
-
-      assert {:error, :not_found} = MessageService.send_message(params)
-    end
-
-    test "rejects cross-family messages in family conversation", %{user: user} do
-      family = family_fixture()
-      _member = membership_fixture(user, family)
-
-      family_conversation =
-        conversation_fixture(%{
-          conversation_type: :family,
-          family_id: family.id,
-          user1: user
-        })
-
-      outsider = user_fixture()
-      params = valid_message_params(outsider, family_conversation)
-
-      assert {:error, :not_found} = MessageService.send_message(params)
-    end
-
-    test "emits telemetry on authorization failure", %{conv: conv} do
-      outsider = user_fixture(%{family_id: conv.family_id})
-
-      :telemetry.attach_many(
-        "auth-denied-#{inspect(self())}",
-        [[:famichat, :conversation, :authorization_denied]],
-        fn event, measurements, metadata, _ ->
-          send(self(), {event, measurements, metadata})
-        end,
-        nil
-      )
-
-      params = valid_message_params(outsider, conv)
-      assert {:error, :not_found} = MessageService.send_message(params)
-
-      assert_receive {
-                       [:famichat, :conversation, :authorization_denied],
-                       %{count: 1},
-                       %{reason: :not_member}
-                     },
-                     5_000
-
-      :telemetry.detach("auth-denied-#{inspect(self())}")
-    end
-  end
+  # One encrypted message from the person. The first one also starts the
+  # group: a commit row comes before it in the log.
+  defp send!(user, conv), do: MlsFixtures.send_encrypted!(conv.id, user)
 
   defp create_messages(conv, user, count) do
-    for i <- 1..count do
-      create_message(user, conv, "Msg #{i}", i)
+    for _ <- 1..count, do: send!(user, conv)
+  end
+
+  # The log of the conversation without the commit that started the group.
+  defp read(conv, user, opts \\ []) do
+    with {:ok, rows} <-
+           MessageService.get_conversation_messages(conv.id, user.id, opts) do
+      {:ok, Enum.reject(rows, &(&1.kind == :commit))}
     end
-  end
-
-  defp create_message(user, conv, content, delay_sec \\ 0) do
-    message = %Message{
-      sender_id: user.id,
-      conversation_id: conv.id,
-      content: content,
-      inserted_at: DateTime.add(DateTime.utc_now(), delay_sec, :second)
-    }
-
-    Repo.insert(message)
-  end
-
-  defp create_message_at!(user, conv, content, inserted_at) do
-    %Message{
-      sender_id: user.id,
-      conversation_id: conv.id,
-      content: content,
-      inserted_at: inserted_at,
-      updated_at: inserted_at
-    }
-    |> Repo.insert!()
-  end
-
-  defp valid_message_params(
-         user,
-         conv,
-         content \\ "Valid message",
-         delay_sec \\ 0
-       ) do
-    %{
-      sender_id: user.id,
-      conversation_id: conv.id,
-      content: content,
-      inserted_at: DateTime.add(DateTime.utc_now(), delay_sec, :second)
-    }
   end
 end

@@ -1,22 +1,5 @@
-defmodule FamichatWeb.AdminMessageRoutesTest do
+defmodule FamichatWeb.DevRoutesTest do
   use FamichatWeb.ConnCase, async: true
-
-  import Plug.Conn, only: [put_req_header: 3]
-
-  defp with_admin_auth(conn) do
-    put_req_header(
-      conn,
-      "authorization",
-      Plug.BasicAuth.encode_basic_auth("test-admin", "test-secret")
-    )
-  end
-
-  describe "admin message tester routes" do
-    test "serves /admin/message", %{conn: conn} do
-      page = conn |> with_admin_auth() |> get("/admin/message")
-      assert html_response(page, 200) =~ "message-test"
-    end
-  end
 
   # The dev and test router scopes hold exactly these routes. A new dev page
   # or alias has to be added here on purpose; a removed one stays removed.
@@ -30,7 +13,7 @@ defmodule FamichatWeb.AdminMessageRoutesTest do
         |> Enum.sort()
         |> Enum.uniq()
 
-      assert dev_paths == ["/admin/message", "/api/test/broadcast"]
+      assert dev_paths == []
     end
   end
 

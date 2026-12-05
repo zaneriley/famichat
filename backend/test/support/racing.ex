@@ -12,12 +12,14 @@ defmodule Famichat.Racing do
   alias Ecto.Adapters.SQL.Sandbox
   alias Famichat.Accounts.{Community, User}
   alias Famichat.Chat.{Conversation, ConversationService, Family}
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
   alias Famichat.Repo
 
   @doc """
-  Commits a family with two people, Ann (admin) and Ben, and a group of
-  both, and deletes them when the test ends. Call it from `setup`.
+  Commits a family with two people, Ann (admin) and Ben, each with one
+  enrolled device, and a group of both whose MLS group Ann's device started
+  (one commit, epoch 1). Deletes them when the test ends. Call it from
+  `setup`.
   """
   def group_world do
     world = Sandbox.unboxed_run(Repo, &create_world/0)
@@ -38,12 +40,22 @@ defmodule Famichat.Racing do
     {:ok, group} =
       ConversationService.create_group(ann.id, family.id, "G", [ben.id])
 
+    ann_device = MlsFixtures.device_fixture(ann)
+    ben_device = MlsFixtures.device_fixture(ben)
+
+    {:ok, _commit, :appended} =
+      MlsFixtures.append_commit(group.id, %{
+        user_id: ann.id,
+        device_id: ann_device
+      })
+
     %{
       community_existed?: community_existed?,
       family_id: family.id,
       group_id: group.id,
       ann_id: ann.id,
-      ben_id: ben.id
+      ben_id: ben.id,
+      devices: %{ann.id => ann_device, ben.id => ben_device}
     }
   end
 
@@ -62,22 +74,30 @@ defmodule Famichat.Racing do
   end
 
   @doc """
-  Sends a plain message to the world's group on `connection`. Gives
-  `{:ok, message_seq}` or `{:error, sqlstate}`.
+  Sends an encrypted message to the world's group on `connection`, as the
+  person's device: an application row at the group's epoch, with bytes the
+  server does not read. Gives `{:ok, message_seq}` or `{:error, sqlstate}`.
   """
-  def send_plain(connection, world, sender_id) do
+  def send_message(connection, world, sender_id) do
     case Postgrex.query(
            connection,
            """
            INSERT INTO messages (id, conversation_id, sender_id, kind,
-             content, inserted_at, updated_at)
-           VALUES ($1, $2, $3, 'plain', 'hi', now(), now())
+             ciphertext, epoch, sender_device_id, client_message_id,
+             inserted_at, updated_at)
+           SELECT $1, c.id, $3, 'application', $4, c.security_epoch, $5, $6,
+             now(), now()
+             FROM conversations c
+             WHERE c.id = $2
            RETURNING message_seq
            """,
            [
              Ecto.UUID.bingenerate(),
              Ecto.UUID.dump!(world.group_id),
-             Ecto.UUID.dump!(sender_id)
+             Ecto.UUID.dump!(sender_id),
+             :crypto.strong_rand_bytes(64),
+             Map.fetch!(world.devices, sender_id),
+             Ecto.UUID.bingenerate()
            ]
          ) do
       {:ok, %Postgrex.Result{rows: [[seq]]}} -> {:ok, seq}

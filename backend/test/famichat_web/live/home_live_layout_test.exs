@@ -13,8 +13,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
 
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.Message
-  alias Famichat.Chat.MessageService
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
   alias FamichatWeb.ChatComponents
   alias FamichatWeb.SessionKeys
 
@@ -63,14 +62,12 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     }
   end
 
-  # Stores a message with a given time (UTC, ISO 8601).
-  defp store_at!(conversation, sender, text, iso_time) do
-    {:ok, message} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: sender.id,
-        content: text
-      })
+  # Stores an encrypted message with a given time (UTC, ISO 8601). The page
+  # shows it with an empty slot (the server has no text); `label` names it in
+  # the test, by its seq (`bubble/1`).
+  defp store_at!(conversation, sender, label, iso_time) do
+    message = MlsFixtures.send_encrypted!(conversation.id, sender)
+    Process.put({:label, message.message_seq}, label)
 
     {:ok, time, 0} = DateTime.from_iso8601(iso_time)
 
@@ -106,12 +103,32 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
   end
 
-  # One entry for each message: the text, and whether it starts a group.
+  # What each bubble shows: the label of an encrypted message (its slot is
+  # empty, so the label comes from its seq), or the text of a notice.
+  defp bubbles(doc, selector \\ "#messages-list .ac-chat-bubble") do
+    doc |> LazyHTML.query(selector) |> Enum.map(&bubble/1)
+  end
+
+  defp bubble(node) do
+    case node
+         |> LazyHTML.query("[data-encrypted-seq]")
+         |> LazyHTML.attribute("data-encrypted-seq") do
+      [seq] ->
+        assert node |> LazyHTML.text() |> String.trim() == ""
+        Process.get({:label, String.to_integer(seq)})
+
+      [] ->
+        node |> LazyHTML.text() |> String.trim()
+    end
+  end
+
+  # One entry for each message: its label or text, and whether it starts a
+  # group.
   defp groups(doc) do
     doc
     |> LazyHTML.query("#messages-list .ac-chat-item")
     |> Enum.map(fn item ->
-      [body] = texts(item, ".ac-chat-bubble")
+      [body] = bubbles(item, ".ac-chat-bubble")
       {body, LazyHTML.attribute(item, "data-group-start") != []}
     end)
   end
@@ -143,7 +160,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
       html = conn |> get("/en") |> html_response(200)
       first_render = LazyHTML.from_document(html)
 
-      assert texts(first_render, "#messages-list .ac-chat-bubble") == ["hello"]
+      assert bubbles(first_render) == ["hello"]
       assert texts(first_render, "#messages-list time") == []
     end
   end
@@ -200,13 +217,8 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
       a3 = store_at!(conversation, other, "a3", "2026-11-28T10:30:00Z")
 
       for message <- [a2, a3] do
-        render_hook(view, "message_received", %{
-          "message_id" => message.id,
-          "message_seq" => message.message_seq,
-          "body" => message.content,
-          "user_id" => other.id,
-          "sender_name" => other.username,
-          "timestamp" => DateTime.to_iso8601(message.inserted_at)
+        render_hook(view, "message_stored", %{
+          "message_seq" => message.message_seq
         })
       end
 
@@ -218,10 +230,14 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
       store_at!(conversation, other, "a1", "2026-11-28T10:00:00Z")
       view = open_chat(conn, "Etc/UTC")
 
-      render_hook(view, "message_received", %{"message_id" => ""})
+      # lexicon:allow security_state the event's name in HomeLive today
+      render_hook(view, "security_state_update", %{
+        "reason" => "device_revoked",
+        "action" => "reauth"
+      })
 
-      assert [{"a1", true}, {"A message could not be displayed.", true}] =
-               groups(doc(view))
+      assert [{"a1", true}, {notice, true}] = groups(doc(view))
+      assert notice =~ "device_revoked"
     end
   end
 
@@ -276,11 +292,11 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
 
       assert sides == [false, true]
 
-      # The bubble holds the message text and nothing else (no time, no name).
-      assert texts(page, "#messages-list .ac-chat-bubble") ==
-               ["from the other", "from me"]
+      # The bubble holds the slot for the message text and nothing else (no
+      # time, no name). The hook fills the slot with the text it opened.
+      assert bubbles(page) == ["from the other", "from me"]
 
-      assert texts(page, "#messages-list [data-role=message] p") ==
+      assert bubbles(page, "#messages-list [data-role=message] p") ==
                ["from the other", "from me"]
     end
 

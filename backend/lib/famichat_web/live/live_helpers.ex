@@ -7,7 +7,7 @@ defmodule FamichatWeb.LiveHelpers do
 
   ## Features
 
-  * LiveView Socket Management: Configures common socket assigns for default and admin mounts
+  * LiveView Socket Management: Configures common socket assigns for each mount
   * Internationalization: Integrates with Gettext for multi-language support (EN/JA)
   * Page Metadata: Functions for setting and managing page titles and descriptions
   * Navigation: Manages current path information and handles locale-based path changes
@@ -20,13 +20,9 @@ defmodule FamichatWeb.LiveHelpers do
         {:cont, FamichatWeb.LiveHelpers.setup_common_assigns(socket, params, session)}
       end
 
-      def on_mount(:admin, params, session, socket) do
-        {:cont, socket |> FamichatWeb.LiveHelpers.setup_common_assigns(params, session) |> assign(:admin, true)}
-      end
-
   ## Main Functions
 
-  * `on_mount/4`: Sets up common assigns for default and admin mounts
+  * `on_mount/4`: Sets up common assigns for each mount
   * `assign_page_metadata/3`: Assigns custom or default page metadata
   """
 
@@ -48,14 +44,6 @@ defmodule FamichatWeb.LiveHelpers do
   def on_mount(:default, params, session, socket) do
     socket = setup_common_assigns(socket, params, session)
     {:cont, socket}
-  end
-
-  def on_mount(:admin, params, session, socket) do
-    # NOTE: Plug.BasicAuth in the :admin pipeline enforces authentication
-    # before this mount is reached. This callback only adds the :admin
-    # assign for template conditionals; it is NOT an access control gate.
-    socket = setup_common_assigns(socket, params, session)
-    {:cont, assign(socket, :admin, true)}
   end
 
   def on_mount(:require_authenticated, params, session, socket) do

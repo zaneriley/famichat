@@ -471,10 +471,16 @@ defmodule Famichat.Chat.ConversationLog do
     end
   end
 
+  # Inside a caller's transaction (a test's sandbox too) the insert runs in
+  # a savepoint: after a refusal `insert/2` reads the log again, and the
+  # transaction must still take queries. Outside one there is no savepoint
+  # to take, and a refused statement ends nothing.
   defp insert_row(attrs) do
+    mode = if Repo.in_transaction?(), do: :savepoint, else: :transaction
+
     attrs
     |> Message.log_entry_changeset()
-    |> Repo.insert()
+    |> Repo.insert(mode: mode)
   rescue
     error in Postgrex.Error ->
       case refusal(error) do

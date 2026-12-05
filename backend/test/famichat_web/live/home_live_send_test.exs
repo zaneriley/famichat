@@ -12,7 +12,7 @@ defmodule FamichatWeb.HomeLiveSendTest do
 
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.MessageService
-  alias Famichat.ChatFixtures
+  alias Famichat.{ChatFixtures, MlsFixtures}
   alias Famichat.CoreHost
   alias FamichatWeb.API.MessageController
   alias FamichatWeb.SessionKeys
@@ -63,35 +63,33 @@ defmodule FamichatWeb.HomeLiveSendTest do
     %{view: view, user: user, other: other, conversation: conversation}
   end
 
-  defp store!(conversation, sender, text) do
-    {:ok, message} =
-      MessageService.send_message(%{
-        conversation_id: conversation.id,
-        sender_id: sender.id,
-        content: text
-      })
+  # An encrypted message. The first one in the conversation also makes its
+  # first commit, which the page does not show.
+  defp store!(conversation, sender),
+    do: MlsFixtures.send_encrypted!(conversation.id, sender)
 
-    message
-  end
-
-  defp broadcast_payload(message, sender) do
-    %{
-      "message_id" => message.id,
-      "message_seq" => message.message_seq,
-      "body" => message.content,
-      "user_id" => sender.id,
-      "sender_name" => sender.username,
-      "timestamp" => DateTime.to_iso8601(message.inserted_at)
-    }
-  end
-
-  defp shown_bodies(view) do
+  # What the list shows: the seq of each encrypted message (its slot has no
+  # text), or the text of any other item.
+  defp shown(view) do
     view
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("#messages-list [data-role=message] p")
-    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    |> Enum.map(fn item ->
+      case item
+           |> LazyHTML.query("[data-encrypted-seq]")
+           |> LazyHTML.attribute("data-encrypted-seq") do
+        [seq] -> String.to_integer(seq)
+        [] -> item |> LazyHTML.text() |> String.trim()
+      end
+    end)
   end
+
+  defp stored(view, message),
+    do:
+      render_hook(view, "message_stored", %{
+        "message_seq" => message.message_seq
+      })
 
   describe "the message form" do
     test "the server keeps no copy of the input", %{view: view} do
@@ -130,53 +128,50 @@ defmodule FamichatWeb.HomeLiveSendTest do
   describe "order of shown messages" do
     test "a broadcast that arrives early does not go before an older message",
          %{view: view, user: user, other: other, conversation: conversation} do
-      first = store!(conversation, other, "first in the log")
-      second = store!(conversation, user, "second in the log")
+      first = store!(conversation, other)
+      second = store!(conversation, user)
       assert second.message_seq == first.message_seq + 1
 
       # The broadcast of the second message arrives first.
-      render_hook(view, "message_received", broadcast_payload(second, user))
-      assert shown_bodies(view) == ["first in the log", "second in the log"]
+      stored(view, second)
+      assert shown(view) == [first.message_seq, second.message_seq]
 
       # The late broadcast of the first message changes nothing.
-      render_hook(view, "message_received", broadcast_payload(first, other))
-      assert shown_bodies(view) == ["first in the log", "second in the log"]
+      stored(view, first)
+      assert shown(view) == [first.message_seq, second.message_seq]
     end
 
     test "the reply to a send makes the page read the message from the log",
          %{view: view, user: user, conversation: conversation} do
-      message = store!(conversation, user, "broadcast was lost")
+      message = store!(conversation, user)
+      stored(view, message)
 
-      render_hook(view, "message_stored", %{
-        "message_seq" => message.message_seq
-      })
-
-      assert shown_bodies(view) == ["broadcast was lost"]
+      assert shown(view) == [message.message_seq]
       refute has_element?(view, "#empty-state")
     end
 
     test "catch-up still works after a live message (the cursor stays a number)",
          %{view: view, user: user, other: other, conversation: conversation} do
-      first = store!(conversation, other, "live")
-      render_hook(view, "message_received", broadcast_payload(first, other))
+      first = store!(conversation, other)
+      stored(view, first)
 
-      store!(conversation, user, "missed while away")
+      missed = store!(conversation, user)
 
       # The channel joins again after a disconnect.
       render_hook(view, "channel_joined", %{
         "topic" => "message:family:#{conversation.id}"
       })
 
-      assert shown_bodies(view) == ["live", "missed while away"]
+      assert shown(view) == [first.message_seq, missed.message_seq]
     end
 
     @tag req: "MSG-09"
     test "an unsent message turns into its tombstone without a reload",
          %{view: view, user: user, other: other, conversation: conversation} do
-      first = store!(conversation, other, "oops")
-      second = store!(conversation, user, "still here")
+      first = store!(conversation, other)
+      second = store!(conversation, user)
       render_hook(view, "catch_up", %{})
-      assert shown_bodies(view) == ["oops", "still here"]
+      assert shown(view) == [first.message_seq, second.message_seq]
 
       {:ok, tombstone} =
         MessageService.unsend(other.id, conversation.id, first.message_seq)
@@ -187,7 +182,7 @@ defmodule FamichatWeb.HomeLiveSendTest do
         MessageController.log_entry_payload(tombstone)
       )
 
-      assert shown_bodies(view) == ["Message removed", "still here"]
+      assert shown(view) == ["Message removed", second.message_seq]
 
       # An entry that the page never showed does not come into the list.
       render_hook(view, "entry_erased", %{
@@ -206,14 +201,12 @@ defmodule FamichatWeb.HomeLiveSendTest do
       conversation: conversation
     } do
       # Stored, but the page never gets the live update (a lost frame).
-      store!(conversation, other, "the update for this was lost")
-      refute render(view) =~ "the update for this was lost"
+      message = store!(conversation, other)
+      assert shown(view) == []
 
       # The timer fires (every 10 s in the app).
       send(view.pid, :catch_up)
-      html = render(view)
-
-      assert html =~ "the update for this was lost"
+      assert shown(view) == [message.message_seq]
     end
 
     test "the page reads the log when the tab becomes visible again", %{
@@ -221,11 +214,11 @@ defmodule FamichatWeb.HomeLiveSendTest do
       other: other,
       conversation: conversation
     } do
-      store!(conversation, other, "sent while the tab was hidden")
-      refute render(view) =~ "sent while the tab was hidden"
+      message = store!(conversation, other)
+      assert shown(view) == []
 
       render_hook(view, "catch_up", %{})
-      assert render(view) =~ "sent while the tab was hidden"
+      assert shown(view) == [message.message_seq]
     end
 
     test "the hook can get a fresh token for a reconnect", %{view: view} do

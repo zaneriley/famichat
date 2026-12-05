@@ -285,11 +285,12 @@ defmodule Famichat.Chat.ConversationLogConcurrencyTest do
   end
 
   describe "plain text and the conversation log" do
-    test "a conversation without a group accepts plain text and no message",
+    @tag req: "SEC-07"
+    test "a conversation without a group takes no plain text and no message",
          world do
       connection = connect()
 
-      assert {:ok, _} = insert(connection, plain(world, "hello"))
+      assert {:error, "23514", _} = insert(connection, plain(world, "hello"))
 
       assert {:error, @stale, "application_epoch_mismatch"} =
                insert(connection, application(world, world.alice_device, 0))

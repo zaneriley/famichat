@@ -797,10 +797,10 @@
             }
           }
         ],
-        "description": "Each row has a kind: plain, application, commit, system, or tombstone. A system row is a change to a group, written by the server: event (added, removed, left, renamed or closed), subject_id (the person it is about, for added, removed and left) and sender_id (the person who made it). It has no ciphertext. A tombstone is an erased entry (unsent, or its group closed): id, message_seq, client_message_id and inserted_at only."
+        "description": "Each row has a kind: plain (only rows written before encryption), application, commit, system, or tombstone. A system row is a change to a group, written by the server: event (added, removed, left, renamed or closed), subject_id (the person it is about, for added, removed and left) and sender_id (the person who made it). It has no ciphertext. A tombstone is an erased entry (unsent, or its group closed): id, message_seq, client_message_id and inserted_at only."
       },
       "post": {
-        "summary": "Send a plain message (temporary), or append an MLS entry (moves to /log)",
+        "summary": "Append an MLS entry (kind application or commit); the server takes no text (moves to /log)",
         "operationId": "post_conversations_id_messages",
         "responses": {
           "2XX": {
