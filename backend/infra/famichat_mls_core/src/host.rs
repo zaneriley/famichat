@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 
 use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
 use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
+use crate::store::DeviceProvider;
 
 /// Why the host's call was refused. Nothing changed.
 #[derive(Debug, PartialEq, Eq)]
@@ -298,6 +299,79 @@ fn list<'v>(value: &'v Value, name: &str) -> Result<&'v Vec<Value>, String> {
 
 fn base64(text: &str) -> Result<Vec<u8>, String> {
     BASE64.decode(text).map_err(|_| "base64".to_owned())
+}
+
+const SAVED_FORM: u64 = 1;
+
+impl Client<DeviceProvider> {
+    /// Everything this device keeps, as JSON: its keys and group secrets
+    /// (the OpenMLS store) and the state of each conversation. The host
+    /// saves it after each step, before it carries out the outputs, in a
+    /// place only this device reads (the browser: IndexedDB).
+    pub fn save(&self) -> String {
+        let store: Vec<Value> = self
+            .device
+            .provider()
+            .entries()
+            .iter()
+            .map(|(k, v)| json!([BASE64.encode(k), BASE64.encode(v)]))
+            .collect();
+        let conversations: serde_json::Map<String, Value> = self
+            .conversations
+            .iter()
+            .map(|(id, c)| (uuid_text(*id), BASE64.encode(c.to_saved()).into()))
+            .collect();
+        json!({
+            "form": SAVED_FORM,
+            "device_id": uuid_text(self.device.me().0),
+            "user_id": self.user_id,
+            "signature_key": BASE64.encode(self.device.signature_key()),
+            "store": store,
+            "conversations": conversations,
+        })
+        .to_string()
+    }
+
+    /// The device that `save` wrote, after a restart.
+    pub fn load(saved: &str) -> Result<Self, HostError> {
+        let saved: Value =
+            serde_json::from_str(saved).map_err(|e| HostError::BadEvent(e.to_string()))?;
+        let bad = HostError::BadEvent;
+        if number(&saved, "form").map_err(bad)? != SAVED_FORM {
+            return Err(HostError::BadEvent("form: unknown".to_owned()));
+        }
+        let mut entries = Vec::new();
+        for entry in list(&saved, "store").map_err(bad)? {
+            let (Some(Value::String(k)), Some(Value::String(v))) = (entry.get(0), entry.get(1))
+            else {
+                return Err(HostError::BadEvent("store: entry".to_owned()));
+            };
+            entries.push((base64(k).map_err(bad)?, base64(v).map_err(bad)?));
+        }
+        let me = DeviceId(uuid(text(&saved, "device_id").map_err(bad)?).map_err(bad)?);
+        let signature_key = base64(text(&saved, "signature_key").map_err(bad)?).map_err(bad)?;
+        let device = Device::load(DeviceProvider::from_entries(entries), me, &signature_key)
+            .map_err(|e| HostError::Device(format!("{e:?}")))?;
+        let mut conversations = BTreeMap::new();
+        let Some(Value::Object(saved_conversations)) = saved.get("conversations") else {
+            return Err(HostError::BadEvent("conversations: missing".to_owned()));
+        };
+        for (id, form) in saved_conversations {
+            let form = form
+                .as_str()
+                .ok_or_else(|| HostError::BadEvent("conversations: not a string".to_owned()))?;
+            let conversation =
+                Conversation::from_saved(&base64(form).map_err(bad)?).ok_or_else(|| {
+                    HostError::BadEvent(format!("conversation {id}: not a saved form"))
+                })?;
+            conversations.insert(uuid(id).map_err(bad)?, conversation);
+        }
+        Ok(Self {
+            device,
+            user_id: text(&saved, "user_id").map_err(bad)?.to_owned(),
+            conversations,
+        })
+    }
 }
 
 /// A UUID string, as the server writes it, to its 128 bits.

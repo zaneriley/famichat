@@ -214,24 +214,24 @@ impl Output {
 /// the provider. The host saves both in one transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conversation {
-    group_id: Vec<u8>,
-    state: State,
+    pub(crate) group_id: Vec<u8>,
+    pub(crate) state: State,
     /// The pending commit as it was posted, for a retry.
-    posted_commit: Option<PostedCommit>,
+    pub(crate) posted_commit: Option<PostedCommit>,
     /// The text of each unsent message.
-    texts: BTreeMap<ClientMessageId, Vec<u8>>,
+    pub(crate) texts: BTreeMap<ClientMessageId, Vec<u8>>,
     /// The version of the newest roster that `decide` got.
-    roster_version: RosterVersion,
+    pub(crate) roster_version: RosterVersion,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct PostedCommit {
-    id: ClientMessageId,
-    bytes: Vec<u8>,
-    welcome: Option<Vec<u8>>,
-    group_info: Option<Vec<u8>>,
-    adds: DeviceSet,
-    removes: DeviceSet,
+pub(crate) struct PostedCommit {
+    pub(crate) id: ClientMessageId,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) welcome: Option<Vec<u8>>,
+    pub(crate) group_info: Option<Vec<u8>>,
+    pub(crate) adds: DeviceSet,
+    pub(crate) removes: DeviceSet,
 }
 
 impl Conversation {

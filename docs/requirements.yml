@@ -639,7 +639,7 @@ requirements:
     area: "Security"
     title: "A device keeps its group state across a restart"
     status: partial
-    now: "The step state has one saved form and reads back to the same state; a changed form gives no state or a well-formed one (2026-12-05). The OpenMLS store and the browser save are not done."
+    now: "The step state, the conversation and the OpenMLS store each have one saved form that reads back to the same value; a changed form gives no state or a well-formed one. Real cores pass every real-server test when they restart from their save after each step (2026-12-05). The browser save (IndexedDB) is not done."
     api: "Client core saved form, kept by the host after each step"
     must_hold: "A restart after any step gives the same state. Stored bytes that were changed never give a state the step rules do not cover."
     who: client

@@ -416,3 +416,32 @@ fn the_size_of_a_message_tells_only_a_range_of_text_lengths() {
         "a text past one block takes one more block"
     );
 }
+
+// req: SEC-06
+#[test]
+fn a_conversation_reads_back_from_its_saved_form() {
+    use famichat_mls_core::execute::Conversation;
+    let mut net = pair();
+    // A pending commit and an unsent text are part of the saved form.
+    net.send(B, ClientMessageId(7), b"not yet sent");
+    let mut checked = 0;
+    for node in net.nodes.values() {
+        let saved = node.conversation.to_saved();
+        assert_eq!(
+            Conversation::from_saved(&saved).as_ref(),
+            Some(&node.conversation)
+        );
+        for len in 0..saved.len() {
+            assert_eq!(Conversation::from_saved(&saved[..len]), None);
+        }
+        for at in 0..saved.len() {
+            let mut changed = saved.clone();
+            changed[at] ^= 0x80;
+            if let Some(other) = Conversation::from_saved(&changed) {
+                assert_eq!(other.to_saved(), changed, "one form per conversation");
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
+}

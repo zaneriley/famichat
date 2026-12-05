@@ -19,6 +19,7 @@ defmodule Famichat.CoreHost do
   @endpoint FamichatWeb.Endpoint
 
   defstruct conversation_id: nil,
+            restart: false,
             devices: %{},
             order: [],
             queue: [],
@@ -38,15 +39,24 @@ defmodule Famichat.CoreHost do
 
   @type t :: %__MODULE__{
           conversation_id: Ecto.UUID.t(),
+          restart: boolean(),
           devices: %{Ecto.UUID.t() => device()},
           order: [Ecto.UUID.t()],
           queue: [{Ecto.UUID.t(), map()}],
           progress: non_neg_integer()
         }
 
-  @doc "A host for one conversation."
-  @spec new(Ecto.UUID.t()) :: t()
-  def new(conversation_id), do: %__MODULE__{conversation_id: conversation_id}
+  @doc """
+  A host for one conversation. With `restart: true`, each device saves
+  everything after each step and starts again from what it saved, as a
+  browser tab that is closed after every step.
+  """
+  @spec new(Ecto.UUID.t(), keyword()) :: t()
+  def new(conversation_id, opts \\ []),
+    do: %__MODULE__{
+      conversation_id: conversation_id,
+      restart: Keyword.get(opts, :restart, false)
+    }
 
   @doc """
   Signs in a new device of `user`, makes its core, and uploads
@@ -144,7 +154,16 @@ defmodule Famichat.CoreHost do
       |> ok!()
       |> Jason.decode!()
 
-    %{host | queue: host.queue ++ Enum.map(outputs, &{device_id, &1})}
+    host = %{host | queue: host.queue ++ Enum.map(outputs, &{device_id, &1})}
+    if host.restart, do: restart(host, device_id), else: host
+  end
+
+  # Saves the device, drops the core, and loads a new core from the save.
+  defp restart(host, device_id) do
+    update(host, device_id, fn device ->
+      saved = ok!(MlsTestClient.core_save(device.core))
+      %{device | core: ok!(MlsTestClient.core_load(saved))}
+    end)
   end
 
   @doc """

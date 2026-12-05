@@ -125,11 +125,11 @@ impl State {
     }
 }
 
-fn count(len: usize) -> u32 {
+pub(crate) fn count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
-fn put_set(out: &mut Vec<u8>, set: &DeviceSet) {
+pub(crate) fn put_set(out: &mut Vec<u8>, set: &DeviceSet) {
     let devices: Vec<DeviceId> = set.iter().collect();
     out.extend(count(devices.len()).to_be_bytes());
     for device in devices {
@@ -137,8 +137,8 @@ fn put_set(out: &mut Vec<u8>, set: &DeviceSet) {
     }
 }
 
-/// Reads numbers from the front of the bytes. Each read fails at the end.
-struct Reader<'b>(&'b [u8]);
+/// Reads from the front of the bytes. Each read fails at the end.
+pub(crate) struct Reader<'b>(pub(crate) &'b [u8]);
 
 impl Reader<'_> {
     fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
@@ -147,24 +147,24 @@ impl Reader<'_> {
         Some(*head)
     }
 
-    fn u8(&mut self) -> Option<u8> {
+    pub(crate) fn u8(&mut self) -> Option<u8> {
         self.take::<1>().map(|[b]| b)
     }
 
-    fn u32(&mut self) -> Option<u32> {
+    pub(crate) fn u32(&mut self) -> Option<u32> {
         self.take().map(u32::from_be_bytes)
     }
 
-    fn u64(&mut self) -> Option<u64> {
+    pub(crate) fn u64(&mut self) -> Option<u64> {
         self.take().map(u64::from_be_bytes)
     }
 
-    fn u128(&mut self) -> Option<u128> {
+    pub(crate) fn u128(&mut self) -> Option<u128> {
         self.take().map(u128::from_be_bytes)
     }
 
     /// A set: ids in strictly rising order, so each set has one form.
-    fn set(&mut self) -> Option<DeviceSet> {
+    pub(crate) fn set(&mut self) -> Option<DeviceSet> {
         let mut devices: Vec<DeviceId> = Vec::new();
         for _ in 0..self.u32()? {
             let device = DeviceId(self.u128()?);

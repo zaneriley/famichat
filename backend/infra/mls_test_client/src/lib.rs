@@ -438,8 +438,10 @@ fn process<'a>(
 // as the browser will. The test host (`Famichat.CoreHost`) moves the JSON
 // between it and the server's API.
 
+type Core = famichat_mls_core::host::Client<famichat_mls_core::store::DeviceProvider>;
+
 /// A core device behind a lock, so that Elixir can hold it as a reference.
-pub struct CoreRef(Mutex<famichat_mls_core::host::Client<OpenMlsRustCrypto>>);
+pub struct CoreRef(Mutex<Core>);
 
 #[rustler::resource_impl]
 impl rustler::Resource for CoreRef {}
@@ -447,7 +449,7 @@ impl rustler::Resource for CoreRef {}
 fn with_core<'a>(
     env: Env<'a>,
     core: &ResourceArc<CoreRef>,
-    f: impl FnOnce(&mut famichat_mls_core::host::Client<OpenMlsRustCrypto>) -> Result<String, String>,
+    f: impl FnOnce(&mut Core) -> Result<String, String>,
 ) -> Term<'a> {
     let result = match core.0.lock() {
         Ok(mut guard) => f(&mut guard).map(|text| text.encode(env)),
@@ -459,10 +461,9 @@ fn with_core<'a>(
 /// `core_new(device_id, user_id)` → a core device (UUID strings).
 #[rustler::nif]
 fn core_new<'a>(env: Env<'a>, device_id: String, user_id: String) -> Term<'a> {
-    let result =
-        famichat_mls_core::host::Client::new(OpenMlsRustCrypto::default(), &device_id, &user_id)
-            .map(|core| ResourceArc::new(CoreRef(Mutex::new(core))).encode(env))
-            .map_err(|e| err("core", e));
+    let result = Core::new(Default::default(), &device_id, &user_id)
+        .map(|core| ResourceArc::new(CoreRef(Mutex::new(core))).encode(env))
+        .map_err(|e| err("core", e));
     reply(env, result)
 }
 
@@ -493,6 +494,21 @@ fn core_step<'a>(
         c.step(&conversation_id, now, &event)
             .map_err(|e| err("step", e))
     })
+}
+
+/// `core_save(core)` → everything the device keeps, JSON.
+#[rustler::nif]
+fn core_save<'a>(env: Env<'a>, core: ResourceArc<CoreRef>) -> Term<'a> {
+    with_core(env, &core, |c| Ok(c.save()))
+}
+
+/// `core_load(saved)` → the core device that `core_save` wrote.
+#[rustler::nif]
+fn core_load<'a>(env: Env<'a>, saved: String) -> Term<'a> {
+    let result = Core::load(&saved)
+        .map(|core| ResourceArc::new(CoreRef(Mutex::new(core))).encode(env))
+        .map_err(|e| err("load", e));
+    reply(env, result)
 }
 
 rustler::init!("Elixir.Famichat.MlsTestClient");

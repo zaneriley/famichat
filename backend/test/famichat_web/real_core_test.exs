@@ -34,101 +34,116 @@ defmodule FamichatWeb.RealCoreTest do
     %{conversation: conversation, alice: alice, bob: bob}
   end
 
-  @tag req: "DEV-03"
-  test "two devices make a group and read each other's messages",
-       %{conversation: c, alice: alice, bob: bob} do
-    {host, phone} = CoreHost.new(c.id) |> CoreHost.add_device(alice)
-    {host, laptop} = CoreHost.add_device(host, bob)
+  for restart <- [false, true] do
+    @restart restart
+    mode = if restart, do: "(restart after each step)", else: "(kept in memory)"
 
-    host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
-    {host, _} = CoreHost.send_text(host, phone, "hello from the phone")
-    host = CoreHost.settle(host)
-    {host, _} = CoreHost.send_text(host, laptop, "hello from the laptop")
-    host = CoreHost.settle(host)
+    @tag req: "DEV-03"
+    test "#{mode} two devices make a group and read each other's messages",
+         %{conversation: c, alice: alice, bob: bob} do
+      {host, phone} =
+        CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
 
-    assert [{_, ^phone, "hello from the phone"}] = CoreHost.shown(host, laptop)
-    assert [{_, ^laptop, "hello from the laptop"}] = CoreHost.shown(host, phone)
-    assert [_] = CoreHost.sent(host, phone)
-    assert [_] = CoreHost.sent(host, laptop)
-    assert CoreHost.stopped(host, phone) == nil
-    assert CoreHost.stopped(host, laptop) == nil
+      {host, laptop} = CoreHost.add_device(host, bob)
 
-    assert kinds(c) == [
-             {1, :commit, 0},
-             {2, :application, 1},
-             {3, :application, 1}
-           ]
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+      {host, _} = CoreHost.send_text(host, phone, "hello from the phone")
+      host = CoreHost.settle(host)
+      {host, _} = CoreHost.send_text(host, laptop, "hello from the laptop")
+      host = CoreHost.settle(host)
 
-    refute_text_on_server(c, ["hello from the phone", "hello from the laptop"])
-  end
+      assert [{_, ^phone, "hello from the phone"}] =
+               CoreHost.shown(host, laptop)
 
-  @tag req: "MEM-09"
-  test "a revoked device leaves the group, and a new device joins it",
-       %{conversation: c, alice: alice, bob: bob} do
-    {host, phone} = CoreHost.new(c.id) |> CoreHost.add_device(alice)
-    {host, laptop} = CoreHost.add_device(host, bob)
-    host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
-    {host, _} = CoreHost.send_text(host, phone, "before")
-    host = CoreHost.settle(host)
+      assert [{_, ^laptop, "hello from the laptop"}] =
+               CoreHost.shown(host, phone)
 
-    {:ok, :revoked} = Sessions.revoke_device(bob.id, laptop)
-    host = CoreHost.drop_device(host, laptop)
-    {host, tablet} = CoreHost.add_device(host, bob)
+      assert [_] = CoreHost.sent(host, phone)
+      assert [_] = CoreHost.sent(host, laptop)
+      assert CoreHost.stopped(host, phone) == nil
+      assert CoreHost.stopped(host, laptop) == nil
 
-    {host, _} = CoreHost.send_text(host, phone, "after")
-    host = CoreHost.settle(host)
+      assert kinds(c) == [
+               {1, :commit, 0},
+               {2, :application, 1},
+               {3, :application, 1}
+             ]
 
-    # The phone closed both gaps: the laptop is out, the tablet is in. The
-    # tablet sees only what was sent after it joined (MEM-06).
-    assert [{_, ^phone, "after"}] = CoreHost.shown(host, tablet)
-    assert CoreHost.stopped(host, phone) == nil
-
-    {:ok, state} = ConversationLog.state(c.id, alice.id)
-
-    assert Enum.map(state.roster, & &1.device_id) |> Enum.sort() ==
-             Enum.sort([phone, tablet])
-
-    refute_text_on_server(c, ["before", "after"])
-  end
-
-  @tag req: "MEM-09"
-  test "a group whose devices are all revoked starts again on new devices",
-       %{conversation: c, alice: alice, bob: bob} do
-    {host, phone} = CoreHost.new(c.id) |> CoreHost.add_device(alice)
-    {host, laptop} = CoreHost.add_device(host, bob)
-    host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
-    {host, _} = CoreHost.send_text(host, phone, "old group")
-    host = CoreHost.settle(host)
-
-    for {user, device} <- [{alice, phone}, {bob, laptop}] do
-      {:ok, :revoked} = Sessions.revoke_device(user.id, device)
+      refute_text_on_server(c, ["hello from the phone", "hello from the laptop"])
     end
 
-    host = host |> CoreHost.drop_device(phone) |> CoreHost.drop_device(laptop)
-    {:ok, %{group_orphaned: true}} = ConversationLog.state(c.id, alice.id)
+    @tag req: "MEM-09"
+    test "#{mode} a revoked device leaves the group, and a new device joins it",
+         %{conversation: c, alice: alice, bob: bob} do
+      {host, phone} =
+        CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
 
-    {host, new_phone} = CoreHost.add_device(host, alice)
-    {host, new_laptop} = CoreHost.add_device(host, bob)
+      {host, laptop} = CoreHost.add_device(host, bob)
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+      {host, _} = CoreHost.send_text(host, phone, "before")
+      host = CoreHost.settle(host)
 
-    # The new phone reads the roster, sees the orphaned group, and starts it
-    # again; the new laptop joins the new group.
-    host =
-      host
-      |> CoreHost.step(new_phone, %{"type" => "retry"})
-      |> CoreHost.settle()
+      {:ok, :revoked} = Sessions.revoke_device(bob.id, laptop)
+      host = CoreHost.drop_device(host, laptop)
+      {host, tablet} = CoreHost.add_device(host, bob)
 
-    {host, _} = CoreHost.send_text(host, new_laptop, "new group")
-    host = CoreHost.settle(host)
+      {host, _} = CoreHost.send_text(host, phone, "after")
+      host = CoreHost.settle(host)
 
-    assert [{_, ^new_laptop, "new group"}] = CoreHost.shown(host, new_phone)
-    assert CoreHost.shown(host, new_laptop) == []
-    assert CoreHost.stopped(host, new_phone) == nil
-    assert CoreHost.stopped(host, new_laptop) == nil
-    {:ok, %{group_orphaned: false}} = ConversationLog.state(c.id, alice.id)
+      # The phone closed both gaps: the laptop is out, the tablet is in. The
+      # tablet sees only what was sent after it joined (MEM-06).
+      assert [{_, ^phone, "after"}] = CoreHost.shown(host, tablet)
+      assert CoreHost.stopped(host, phone) == nil
 
-    # Two first commits in the log: the old group's and the new one's.
-    assert Enum.count(kinds(c), &match?({_, :commit, 0}, &1)) == 2
-    refute_text_on_server(c, ["old group", "new group"])
+      {:ok, state} = ConversationLog.state(c.id, alice.id)
+
+      assert Enum.map(state.roster, & &1.device_id) |> Enum.sort() ==
+               Enum.sort([phone, tablet])
+
+      refute_text_on_server(c, ["before", "after"])
+    end
+
+    @tag req: "MEM-09"
+    test "#{mode} a group whose devices are all revoked starts again on new devices",
+         %{conversation: c, alice: alice, bob: bob} do
+      {host, phone} =
+        CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
+
+      {host, laptop} = CoreHost.add_device(host, bob)
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+      {host, _} = CoreHost.send_text(host, phone, "old group")
+      host = CoreHost.settle(host)
+
+      for {user, device} <- [{alice, phone}, {bob, laptop}] do
+        {:ok, :revoked} = Sessions.revoke_device(user.id, device)
+      end
+
+      host = host |> CoreHost.drop_device(phone) |> CoreHost.drop_device(laptop)
+      {:ok, %{group_orphaned: true}} = ConversationLog.state(c.id, alice.id)
+
+      {host, new_phone} = CoreHost.add_device(host, alice)
+      {host, new_laptop} = CoreHost.add_device(host, bob)
+
+      # The new phone reads the roster, sees the orphaned group, and starts it
+      # again; the new laptop joins the new group.
+      host =
+        host
+        |> CoreHost.step(new_phone, %{"type" => "retry"})
+        |> CoreHost.settle()
+
+      {host, _} = CoreHost.send_text(host, new_laptop, "new group")
+      host = CoreHost.settle(host)
+
+      assert [{_, ^new_laptop, "new group"}] = CoreHost.shown(host, new_phone)
+      assert CoreHost.shown(host, new_laptop) == []
+      assert CoreHost.stopped(host, new_phone) == nil
+      assert CoreHost.stopped(host, new_laptop) == nil
+      {:ok, %{group_orphaned: false}} = ConversationLog.state(c.id, alice.id)
+
+      # Two first commits in the log: the old group's and the new one's.
+      assert Enum.count(kinds(c), &match?({_, :commit, 0}, &1)) == 2
+      refute_text_on_server(c, ["old group", "new group"])
+    end
   end
 
   defp kinds(conversation) do

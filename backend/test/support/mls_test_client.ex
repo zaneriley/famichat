@@ -56,6 +56,10 @@ defmodule Famichat.MlsTestClient do
   def core_key_package(_core, _now, _last_resort), do: nif()
   @doc false
   def core_step(_core, _conversation_id, _now, _event_json), do: nif()
+  @doc false
+  def core_save(_core), do: nif()
+  @doc false
+  def core_load(_saved), do: nif()
 
   defp nif, do: :erlang.nif_error(:nif_not_loaded)
 
