@@ -6,7 +6,7 @@ defmodule FamichatWeb.API.MessageController do
 
   alias Famichat.Chat
   alias Famichat.Chat.MessageService
-  alias FamichatWeb.MessageChannel
+  alias FamichatWeb.{MessageChannel, MessagingDispatch}
 
   @refusals %{
     not_found: {:not_found, "not_found"},
@@ -18,16 +18,17 @@ defmodule FamichatWeb.API.MessageController do
   DELETE /api/v1/conversations/:id/messages/:message_id (MSG-09).
 
   Unsends my message for everyone: the server erases its bytes and keeps a
-  tombstone at its seq, and tells the conversation `entry_erased` with that
-  seq. A repeat answers the same and changes nothing.
+  tombstone at its seq, and tells the conversation `entry_erased` with the
+  tombstone: its seq and client message id. A repeat answers the same and
+  changes nothing.
   """
   def delete(%{assigns: %{current_user_id: user_id}} = conn, %{
         "id" => conversation_id,
         "message_id" => message_id
       }) do
     case MessageService.unsend(user_id, conversation_id, message_id) do
-      {:ok, seq} ->
-        payload = %{"message_seq" => seq}
+      {:ok, tombstone} ->
+        payload = MessagingDispatch.log_entry_payload(tombstone)
 
         conversation_id
         |> Chat.get_conversation()

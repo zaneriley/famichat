@@ -360,6 +360,9 @@ const MessageChannelHook = {
 
       channel.on("new_msg", (payload) => this.receiveMessage(payload));
 
+      // A message was unsent (MSG-09). The LiveView shows its tombstone.
+      channel.on("entry_erased", (payload) => this.tell("entry_erased", payload));
+
       channel.on("security_state", (payload) => {
         this.tell("security_state_update", {
           reason: payload.reason || "unknown",

@@ -315,13 +315,13 @@ defmodule Famichat.Chat.MessageService do
   Unsends a message for everyone (MSG-09): the server erases its bytes and
   keeps a tombstone at its seq. Only the sender can, and only a message
   (`plain` or `application`). A message that is already a tombstone is a
-  no-op, for any member. Gives the tombstone's seq.
+  no-op, for any member. Gives the tombstone.
 
   The database checks the same rule (`messages_only_erase`), so no other
   path can erase another person's message.
   """
   @spec unsend(Ecto.UUID.t(), term(), term()) ::
-          {:ok, pos_integer()}
+          {:ok, Message.t()}
           | {:error, :not_found | :not_sender | :not_a_message}
   def unsend(actor_id, conversation_id, message_id) do
     Membership.acting(actor_id, fn ->
@@ -333,7 +333,7 @@ defmodule Famichat.Chat.MessageService do
           message.message_seq
         ])
 
-        {:ok, message.message_seq}
+        {:ok, Repo.get!(Message, message.id)}
       end
     end)
   end

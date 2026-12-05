@@ -167,6 +167,34 @@ defmodule FamichatWeb.HomeLiveSendTest do
 
       assert shown_bodies(view) == ["live", "missed while away"]
     end
+
+    @tag req: "MSG-09"
+    test "an unsent message turns into its tombstone without a reload",
+         %{view: view, user: user, other: other, conversation: conversation} do
+      first = store!(conversation, other, "oops")
+      second = store!(conversation, user, "still here")
+      render_hook(view, "catch_up", %{})
+      assert shown_bodies(view) == ["oops", "still here"]
+
+      {:ok, tombstone} =
+        MessageService.unsend(other.id, conversation.id, first.id)
+
+      render_hook(
+        view,
+        "entry_erased",
+        FamichatWeb.MessagingDispatch.log_entry_payload(tombstone)
+      )
+
+      assert shown_bodies(view) == ["Message removed", "still here"]
+
+      # An entry that the page never showed does not come into the list.
+      render_hook(view, "entry_erased", %{
+        "message_id" => Ecto.UUID.generate(),
+        "inserted_at" => DateTime.to_iso8601(second.inserted_at)
+      })
+
+      assert length(Regex.scan(~r/Message removed/, render(view))) == 1
+    end
   end
 
   describe "channel token" do

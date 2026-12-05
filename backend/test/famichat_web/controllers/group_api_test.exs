@@ -368,6 +368,7 @@ defmodule FamichatWeb.API.GroupApiTest do
              row = Enum.find(rows, &(&1["message_seq"] == seq))
 
     assert Map.keys(row) |> Enum.sort() == [
+             "client_message_id",
              "id",
              "inserted_at",
              "kind",

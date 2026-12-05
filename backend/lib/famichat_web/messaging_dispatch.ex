@@ -58,11 +58,25 @@ defmodule FamichatWeb.MessagingDispatch do
   end
 
   @doc """
-  The `new_msg` payload of an application or commit row of the conversation
-  log. The bytes are base64. The Welcome of a commit is not in the payload:
-  a device that finds its id in `welcome_device_ids` fetches it.
+  The payload of an application or commit row of the conversation log, or
+  of a tombstone. The bytes are base64. The Welcome of a commit is not in
+  the payload: a device that finds its id in `welcome_device_ids` fetches it.
+
+  A tombstone (ADR 014) keeps its client message id, so a device can end
+  the outgoing message with that id (rule E3 of the client core). It is the
+  `entry_erased` payload, and the answer to a retry of an erased entry.
   """
   @spec log_entry_payload(Message.t()) :: map()
+  def log_entry_payload(%Message{kind: :tombstone} = message) do
+    %{
+      "message_id" => message.id,
+      "kind" => "tombstone",
+      "message_seq" => message.message_seq,
+      "client_message_id" => message.client_message_id,
+      "inserted_at" => DateTime.to_iso8601(message.inserted_at)
+    }
+  end
+
   def log_entry_payload(%Message{kind: kind} = message)
       when kind in [:application, :commit] do
     payload = %{
