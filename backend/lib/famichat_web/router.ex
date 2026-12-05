@@ -129,6 +129,11 @@ defmodule FamichatWeb.Router do
 
     delete "/conversations/:id/messages/:seq", MessageController, :delete
 
+    # Attachments (ATT-01, ATT-02): encrypted bytes only.
+    post "/conversations/:id/blobs", BlobController, :create
+    put "/blobs/:id/segments/:n", BlobController, :put_segment
+    get "/blobs/:id/segments/:n", BlobController, :show_segment
+
     # MLS delivery service (ADR 013): KeyPackages, the roster and Welcomes.
     get "/me/key_packages", KeyPackageController, :show
     post "/me/key_packages", KeyPackageController, :create

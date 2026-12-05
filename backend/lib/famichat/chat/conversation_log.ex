@@ -57,6 +57,7 @@ defmodule Famichat.Chat.ConversationLog do
   alias Famichat.Accounts.UserDevice
 
   alias Famichat.Chat.{
+    Blobs,
     Conversation,
     ConversationSummary,
     Membership,
@@ -90,7 +91,8 @@ defmodule Famichat.Chat.ConversationLog do
           optional(:welcome) => binary() | nil,
           optional(:group_info) => binary() | nil,
           optional(:welcome_device_ids) => [String.t()],
-          optional(:removed_device_ids) => [String.t()]
+          optional(:removed_device_ids) => [String.t()],
+          optional(:blob_ids) => [String.t()]
         }
 
   @typedoc """
@@ -222,7 +224,8 @@ defmodule Famichat.Chat.ConversationLog do
          :ok <- enrolled(device),
          {:ok, conversation} <- member_conversation(conversation_id, user_id),
          {:ok, epoch} <- epoch_from_header(kind, ciphertext, conversation),
-         {:ok, stated} <- stated_fields(kind, entry) do
+         {:ok, stated} <- stated_fields(kind, entry),
+         {:ok, blob_ids} <- blob_ids(kind, entry) do
       attrs =
         Map.merge(stated, %{
           conversation_id: conversation.id,
@@ -236,7 +239,7 @@ defmodule Famichat.Chat.ConversationLog do
 
       case stored(conversation.id, user_id, client_message_id) do
         %Message{} = row -> {:ok, row, :repeated}
-        nil when kind == :application -> insert(conversation, attrs)
+        nil when kind == :application -> insert(conversation, attrs, blob_ids)
         nil -> append_commit(conversation, device, entry, attrs)
       end
     end
@@ -451,6 +454,32 @@ defmodule Famichat.Chat.ConversationLog do
     end)
   end
 
+  # An application message that names blobs (ATT-01): the insert and the tie
+  # are one transaction, so a refused tie leaves no message, and a message
+  # never names a blob that is not tied to it.
+  defp insert(conversation, attrs, []), do: insert(conversation, attrs)
+
+  defp insert(conversation, attrs, blob_ids) do
+    fn -> conversation |> insert(attrs) |> tie(blob_ids) end
+    |> Repo.transaction()
+    |> case do
+      {:ok, result} -> result
+      {:error, {:error, _reason} = error} -> error
+      {:error, {:error, :stale, _state} = error} -> error
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp tie({:ok, row, :appended} = appended, blob_ids) do
+    case Blobs.tie(row, blob_ids) do
+      :ok -> appended
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp tie({:ok, _row, :repeated} = repeated, _blob_ids), do: repeated
+  defp tie(refused, _blob_ids), do: Repo.rollback(refused)
+
   defp insert(conversation, attrs) do
     case insert_row(attrs) do
       {:ok, row} ->
@@ -542,6 +571,16 @@ defmodule Famichat.Chat.ConversationLog do
   end
 
   # -- Checks -----------------------------------------------------------------
+
+  # At most one blob, and only on an application message (one attachment
+  # per message).
+  defp blob_ids(kind, entry) do
+    case {kind, Map.get(entry, :blob_ids, [])} do
+      {_kind, []} -> {:ok, []}
+      {:application, [id]} when is_binary(id) -> {:ok, [id]}
+      _ -> {:error, {:invalid, :blob_ids, :rejected}}
+    end
+  end
 
   defp kind(%{kind: kind}) when kind in [:application, :commit], do: {:ok, kind}
   defp kind(_entry), do: {:error, {:invalid, :kind, :unknown}}

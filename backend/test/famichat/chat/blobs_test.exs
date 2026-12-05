@@ -1,0 +1,347 @@
+defmodule Famichat.Chat.BlobsTest do
+  @moduledoc """
+  Blobs (ATT-01, ATT-02, ATT-04, RET-03) against the real database: each
+  rule of the design model verification/blobs/tla/Blobs.tla has an example
+  here, and `BlobsPropertyTest` runs random steps against the same rules.
+  """
+  use Famichat.DataCase, async: false
+
+  import Famichat.MlsFixtures
+
+  alias Famichat.Chat.{
+    Blob,
+    Blobs,
+    ConversationService,
+    Membership,
+    MessageService
+  }
+
+  alias Famichat.ChatFixtures
+
+  @segment 1_048_592
+
+  setup do
+    family = ChatFixtures.family_fixture()
+
+    [ann, ben, cat] =
+      for _ <- 1..3, do: ChatFixtures.user_fixture(%{family_id: family.id})
+
+    stranger =
+      ChatFixtures.user_fixture(%{family_id: ChatFixtures.family_fixture().id})
+
+    {:ok, group} =
+      ConversationService.create_group(ann.id, family.id, "G", [ben.id])
+
+    {:ok, other} =
+      ConversationService.create_group(ann.id, family.id, "H", [ben.id])
+
+    %{
+      ann: ann,
+      ben: ben,
+      cat: cat,
+      stranger: stranger,
+      group: group,
+      other: other
+    }
+  end
+
+  # A blob of `size` sealed bytes in `conversation`, with every segment
+  # uploaded by the person's device. Gives the blob and its segments.
+  defp upload(conversation, person, size) do
+    device = sender_device(person.id)
+    {:ok, blob} = Blobs.create(person.id, device, conversation.id, size)
+    segments = segments(size)
+
+    for {bytes, n} <- Enum.with_index(segments) do
+      assert :ok = Blobs.put_segment(person.id, device, blob.id, n, bytes)
+    end
+
+    {blob, segments}
+  end
+
+  defp segments(size) do
+    count = div(size + @segment - 1, @segment)
+
+    for n <- 0..(count - 1),
+        do: :crypto.strong_rand_bytes(min(@segment, size - n * @segment))
+  end
+
+  defp send_with(conversation, person, blob_ids),
+    do: send_encrypted(conversation.id, person, fields: [blob_ids: blob_ids])
+
+  defp kept?(blob), do: Repo.get(Blob, blob.id) != nil
+
+  defp segment_rows(blob) do
+    Repo.one(
+      from s in "blob_segments",
+        where: s.blob_id == type(^blob.id, :binary_id),
+        select: count()
+    )
+  end
+
+  @tag req: ["ATT-01", "ATT-02"]
+  test "a member downloads each segment of a blob that a message names",
+       %{ann: ann, ben: ben, group: group} do
+    {blob, segments} = upload(group, ann, @segment + 50)
+    assert {:ok, message} = send_with(group, ann, [blob.id])
+    assert Repo.get!(Blob, blob.id).message_id == message.id
+
+    for {bytes, n} <- Enum.with_index(segments), reader <- [ann, ben] do
+      assert Blobs.segment(reader.id, blob.id, n) == {:ok, bytes}
+
+      assert Blobs.segment(reader.id, blob.id, Integer.to_string(n)) ==
+               {:ok, bytes}
+    end
+
+    assert Blobs.segment(ben.id, blob.id, 2) == {:error, :not_found}
+  end
+
+  @tag req: "ATT-02"
+  test "nobody reads a blob before a message names it, not even its device (R8)",
+       %{ann: ann, ben: ben, group: group} do
+    {blob, _segments} = upload(group, ann, 100)
+
+    for reader <- [ann, ben] do
+      assert Blobs.segment(reader.id, blob.id, 0) == {:error, :not_found}
+    end
+  end
+
+  @tag req: "ATT-02"
+  test "a stranger, a person who joined later and a made-up id get not_found (R6, R7)",
+       %{ann: ann, cat: cat, stranger: stranger, group: group} do
+    {blob, _segments} = upload(group, ann, 100)
+    {:ok, _message} = send_with(group, ann, [blob.id])
+    {:ok, _member} = Membership.add(ann.id, group.id, cat.id)
+
+    for {reader, id} <- [
+          {stranger, blob.id},
+          {cat, blob.id},
+          {ann, Ecto.UUID.generate()},
+          {ann, "not-a-uuid"}
+        ] do
+      assert Blobs.segment(reader.id, id, 0) == {:error, :not_found}
+    end
+  end
+
+  @tag req: "ATT-02"
+  test "a removed member no longer downloads", %{
+    ann: ann,
+    ben: ben,
+    group: group
+  } do
+    {blob, _segments} = upload(group, ann, 100)
+    {:ok, _message} = send_with(group, ann, [blob.id])
+    assert {:ok, _} = Blobs.segment(ben.id, blob.id, 0)
+
+    :ok = Membership.remove(ann.id, group.id, ben.id)
+    assert Blobs.segment(ben.id, blob.id, 0) == {:error, :not_found}
+  end
+
+  @tag req: ["RET-03", "MSG-09"]
+  test "unsend erases the blob and its segments in the same step",
+       %{ann: ann, ben: ben, group: group} do
+    {blob, _segments} = upload(group, ann, @segment + 1)
+    {:ok, message} = send_with(group, ann, [blob.id])
+
+    assert {:ok, _tombstone} =
+             MessageService.unsend(ann.id, group.id, message.message_seq)
+
+    refute kept?(blob)
+    assert segment_rows(blob) == 0
+    assert Blobs.segment(ben.id, blob.id, 0) == {:error, :not_found}
+  end
+
+  @tag req: ["RET-03", "CNV-11"]
+  test "closing the group erases every blob of its log", %{
+    ann: ann,
+    ben: ben,
+    group: group
+  } do
+    {a, _} = upload(group, ann, 100)
+    {b, _} = upload(group, ben, 200)
+    {:ok, _} = send_with(group, ann, [a.id])
+    {:ok, _} = send_with(group, ben, [b.id])
+
+    assert {:ok, _} = ConversationService.close_group(ann.id, group.id)
+    refute kept?(a)
+    refute kept?(b)
+  end
+
+  @tag req: "ATT-01"
+  test "a message names only a complete blob of its own device and conversation, once (R13)",
+       %{ann: ann, ben: ben, group: group, other: other} do
+    {bens, _} = upload(group, ben, 100)
+    {elsewhere, _} = upload(other, ann, 100)
+
+    {:ok, partial} =
+      Blobs.create(ann.id, sender_device(ann.id), group.id, @segment + 10)
+
+    :ok =
+      Blobs.put_segment(
+        ann.id,
+        sender_device(ann.id),
+        partial.id,
+        0,
+        :crypto.strong_rand_bytes(@segment)
+      )
+
+    {mine, _} = upload(group, ann, 100)
+    {:ok, _first} = send_with(group, ann, [mine.id])
+
+    for ids <- [
+          [bens.id],
+          [elsewhere.id],
+          [partial.id],
+          [mine.id],
+          [Ecto.UUID.generate()],
+          ["x"]
+        ] do
+      assert {:error, {:invalid, :blob_ids, :rejected}} =
+               send_with(group, ann, ids)
+    end
+
+    {two_a, _} = upload(group, ann, 100)
+    {two_b, _} = upload(group, ann, 100)
+
+    assert {:error, {:invalid, :blob_ids, :rejected}} =
+             send_with(group, ann, [two_a.id, two_b.id])
+
+    # A refused tie stores no message, and the blobs stay free.
+    for blob <- [bens, elsewhere, partial, two_a, two_b] do
+      assert Repo.get!(Blob, blob.id).message_id == nil
+    end
+  end
+
+  @tag req: "ATT-01"
+  test "a segment is written once, with the length its number allows, before the tie",
+       %{ann: ann, ben: ben, group: group} do
+    device = sender_device(ann.id)
+    {:ok, blob} = Blobs.create(ann.id, device, group.id, @segment + 10)
+    first = :crypto.strong_rand_bytes(@segment)
+
+    assert Blobs.put_segment(
+             ann.id,
+             device,
+             blob.id,
+             0,
+             binary_part(first, 0, 10)
+           ) ==
+             {:error, :invalid}
+
+    assert Blobs.put_segment(ann.id, device, blob.id, 2, <<0::80>>) ==
+             {:error, :invalid}
+
+    assert Blobs.put_segment(ann.id, device, blob.id, -1, <<0::80>>) ==
+             {:error, :invalid}
+
+    assert Blobs.put_segment(ann.id, device, blob.id, 0, first) == :ok
+    assert Blobs.put_segment(ann.id, device, blob.id, "0", first) == :ok
+
+    assert Blobs.put_segment(
+             ann.id,
+             device,
+             blob.id,
+             0,
+             :crypto.strong_rand_bytes(@segment)
+           ) ==
+             {:error, :conflict}
+
+    # Another person's device cannot write it.
+    assert Blobs.put_segment(
+             ben.id,
+             sender_device(ben.id),
+             blob.id,
+             1,
+             <<0::80>>
+           ) ==
+             {:error, :not_found}
+
+    assert Blobs.put_segment(ann.id, device, blob.id, 1, <<1::80>>) == :ok
+    {:ok, _} = send_with(group, ann, [blob.id])
+
+    # Tied: the bytes are fixed. A repeat of the same bytes is still fine.
+    assert Blobs.put_segment(ann.id, device, blob.id, 1, <<2::80>>) ==
+             {:error, :conflict}
+
+    assert Blobs.put_segment(ann.id, device, blob.id, 1, <<1::80>>) == :ok
+  end
+
+  @tag req: "ATT-01"
+  test "the database refuses a segment after the tie, and any other change of a blob",
+       %{ann: ann, group: group} do
+    {blob, _} = upload(group, ann, 100)
+    {:ok, _} = send_with(group, ann, [blob.id])
+    {:ok, id} = Ecto.UUID.dump(blob.id)
+
+    assert {:error, %Postgrex.Error{postgres: %{pg_code: "BLB01"}}} =
+             Repo.query(
+               "INSERT INTO blob_segments (blob_id, n, bytes) VALUES ($1, 1, $2)",
+               [
+                 id,
+                 <<0::80>>
+               ]
+             )
+
+    for sql <- [
+          "UPDATE blobs SET size = size + 1 WHERE id = $1",
+          "UPDATE blobs SET message_id = NULL WHERE id = $1"
+        ] do
+      assert {:error, %Postgrex.Error{postgres: %{pg_code: "BLB03"}}} =
+               Repo.transaction(fn -> Repo.rollback(Repo.query(sql, [id])) end)
+               |> elem(1)
+    end
+  end
+
+  @tag req: "ATT-04"
+  test "sizes over the file limit and over the family limit are refused",
+       %{ann: ann, ben: ben, group: group, stranger: stranger} do
+    device = sender_device(ann.id)
+    max = Blobs.max_size()
+
+    assert {:error, {:too_large, ^max}} =
+             Blobs.create(ann.id, device, group.id, max + 1)
+
+    assert {:error, {:invalid, :size}} =
+             Blobs.create(ann.id, device, group.id, 15)
+
+    assert {:error, {:invalid, :size}} =
+             Blobs.create(ann.id, device, group.id, "100")
+
+    assert {:error, :not_found} =
+             Blobs.create(
+               stranger.id,
+               sender_device(stranger.id),
+               group.id,
+               100
+             )
+
+    # A 100 MB file seals to at most max_size bytes.
+    assert max >= 100_000_000 + div(100_000_000, 8)
+
+    Application.put_env(:famichat, Blobs, family_limit: 300)
+    on_exit(fn -> Application.delete_env(:famichat, Blobs) end)
+
+    assert {:ok, _} = Blobs.create(ann.id, device, group.id, 200)
+    assert {:ok, _} = Blobs.create(ben.id, sender_device(ben.id), group.id, 100)
+
+    assert {:error, {:over_limit, 300}} =
+             Blobs.create(ann.id, device, group.id, 16)
+  end
+
+  @tag req: "ATT-04"
+  test "the sweep deletes only blobs that no message names, after 24 hours",
+       %{ann: ann, group: group} do
+    {loose, _} = upload(group, ann, 100)
+    {tied, _} = upload(group, ann, 100)
+    {:ok, _} = send_with(group, ann, [tied.id])
+    now = DateTime.utc_now()
+
+    assert Blobs.sweep(DateTime.add(now, 23, :hour)) == 0
+    assert kept?(loose)
+
+    assert Blobs.sweep(DateTime.add(now, 25, :hour)) == 1
+    refute kept?(loose)
+    assert segment_rows(loose) == 0
+    assert kept?(tied)
+  end
+end

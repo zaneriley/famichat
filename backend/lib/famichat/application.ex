@@ -28,6 +28,7 @@ defmodule Famichat.Application do
       Famichat.Auth.PendingUserReaper,
       Famichat.Auth.TokenReaper,
       Famichat.Chat.OrphanFamilyReaper,
+      Famichat.Chat.BlobSweeper,
       FamichatWeb.TokenVerifyCache,
       FamichatWeb.Endpoint,
       Famichat.Cache

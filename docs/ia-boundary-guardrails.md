@@ -50,7 +50,7 @@ Crossings: a family member change changes conversation members in the same trans
 | Positions | Only go up. Never past the latest seq. Sending marks your own entry read (SIG-02, 03, 05). |
 | Person settings | Per person. Mute ends at its time. A new message unarchives unless muted. Privacy settings filter what others see (CNV-08..10, 12; SIG-08). |
 | Device | Removed is final: tokens stop, sockets close, rosters drop it, its push subscription goes (DEV-01..05, NTF-01). |
-| Attachment | Only members read it. It never outlives its log entry. Family quota holds (ATT-01..04, RET-03). |
+| Blob (the bytes of an attachment) | Tied once, to an application message of the device that made it, when complete. Read only by a person whose read of the log holds that entry; nobody reads it before the tie. Erased in the same transaction as its entry; untied blobs go after 24 hours. Family limit holds. Rules in the database (migration 20261214100000), model `verification/blobs/tla` (ATT-01..04, RET-03). |
 
 Typing and online status are not aggregates: nothing is stored. The fold rules (edit by the sender only, highest seq wins, nothing after unsend) are checked in Rust in the client core.
 
