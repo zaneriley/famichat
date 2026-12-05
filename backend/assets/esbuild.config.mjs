@@ -21,7 +21,12 @@ const config = {
   loader: { ".wasm": "binary" },
   minify: minify,
   sourcemap: sourcemap,
-  plugins: [copyStaticFiles({ dest: copyDest })],
+  plugins: [
+    copyStaticFiles({ dest: copyDest }),
+    // The client core (2.2 MB of WebAssembly) is not put inside app.js: the
+    // chat page fetches it from /js/core/ when it needs it.
+    copyStaticFiles({ src: "./wasm/core", dest: `${copyDest}/js/core` }),
+  ],
 };
 
 if (watch) {

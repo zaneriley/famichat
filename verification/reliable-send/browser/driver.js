@@ -99,7 +99,7 @@ const app = {
     return { composer: document.querySelector("#message-input")?.value ?? "", joined, items: [...sent, ...outbox] };
   },
   readLog() {
-    const sql = "select coalesce(json_agg(json_build_object('seq', m.message_seq, 'sender', u.username, 'text', m.content, 'client_id', to_jsonb(m)->>'client_message_id') order by m.message_seq), '[]') from messages m join users u on u.id = m.sender_id";
+    const sql = "select coalesce(json_agg(json_build_object('seq', m.message_seq, 'sender', u.username, 'text', m.content, 'client_id', to_jsonb(m)->>'client_message_id') order by m.message_seq), '[]') from messages m join users u on u.id = m.sender_id where m.kind in ('plain', 'application')";
     const raw = execSync(`${PSQL} -At -c "${sql}"`, { encoding: "utf8" });
     return JSON.parse(raw).map((m) => ({ ...m, sender: m.sender.toLowerCase() === NAMES.A.toLowerCase() ? "A" : "B" }));
   },
@@ -284,6 +284,9 @@ const app = {
   emit({ type: "info", f: "reload", view: tab, note: "final reload" });
   await tabs[tab].page.reload({ waitUntil: "load" });
   await settle(2 * SETTLE, { final: true });
+  // The browser encrypts: no message text is ever stored on the server.
+  const withText = Number(execSync(`${PSQL} -At -c "select count(*) from messages where content is not null"`, { encoding: "utf8" }).trim());
+  check("the server holds no message text", withText === 0, { rows_with_text: withText });
   polling = false; await poller;
   for (const o of ops) if (!o.done) emit({ type: "info", f: "submit", op: o.op });
   fs.writeFileSync(out, `${lines.join("\n")}\n`);

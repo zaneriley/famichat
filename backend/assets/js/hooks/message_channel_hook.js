@@ -1,4 +1,5 @@
 import { Socket } from "phoenix";
+import { startEncryptedChat } from "../encrypted_chat";
 import { initialState, isReady, ready, step } from "../outbox";
 
 /**
@@ -12,7 +13,14 @@ import { initialState, isReady, ready, step } from "../outbox";
  *
  * Receive path: the channel pushes `new_msg`; the hook hands it to the
  * LiveView, which shows messages in `message_seq` order.
+ *
+ * Encryption: the text goes to the client core of this device
+ * (`../encrypted_chat.js`), never to the channel. The LiveView shows each
+ * encrypted message without text; the hook fills the text that this device
+ * opened. A push on the channel only says that the log has more rows.
  */
+
+const TICK_MS = 10_000;
 
 const SEND_TIMEOUT_MS = 10_000;
 const STORAGE_PREFIX = "famichat:outbox";
@@ -40,6 +48,7 @@ const MessageChannelHook = {
     this.conversationType = this.el.dataset.conversationType || "direct";
     this.conversationId = this.el.dataset.conversationId || "";
     this.userId = this.el.dataset.userId || "";
+    this.deviceId = this.el.dataset.deviceId || "";
 
     this.socket = null;
     this.channel = null;
@@ -107,7 +116,10 @@ const MessageChannelHook = {
     // An entry leaves the outbox when the server list shows it.
     const list = this.el.querySelector("#messages-list");
     if (list && typeof MutationObserver === "function") {
-      this.listObserver = new MutationObserver(() => this.settleShown());
+      this.listObserver = new MutationObserver(() => {
+        this.settleShown();
+        this.fillAll();
+      });
       this.listObserver.observe(list, { childList: true });
     }
 
@@ -129,6 +141,63 @@ const MessageChannelHook = {
     document.addEventListener("visibilitychange", this.onVisible);
 
     this.dispatch({ type: "restore", entries: this.loadStoredEntries() });
+    this.startEncryption();
+  },
+
+  // -- Encryption -------------------------------------------------------------
+
+  // The client core of this device for this conversation. If it cannot start,
+  // nothing is sent: the text stays in the outbox. There is no plain fallback.
+  startEncryption() {
+    if (!this.conversationId || !this.deviceId) return;
+    const conversationId = this.conversationId;
+    this.secure = startEncryptedChat({
+      conversationId,
+      deviceId: this.deviceId,
+      userId: this.userId,
+      askToken: () =>
+        new Promise((resolve, reject) => {
+          this.tell("api-token", {}, (reply) =>
+            reply?.access_token
+              ? resolve(reply.access_token)
+              : reject(new Error("no access token")),
+          );
+        }),
+      fill: (seq, text) => this.fillText(seq, text),
+      sent: (cid) => this.dispatch({ type: "ack", cid }),
+      stopped: (report) =>
+        this.tell("socket_error", { reason: `core_${report}` }),
+    });
+    this.secure.then(
+      () => this.fillAll(),
+      (error) => {
+        console.error("[MessageChannel] Encryption did not start:", error);
+        this.tell("socket_error", { reason: "encryption_unavailable" });
+      },
+    );
+    this.tickTimer = setInterval(() => {
+      this.secure.then((chat) => chat.tick()).catch(() => {});
+    }, TICK_MS);
+  },
+
+  fillText(seq, text) {
+    const slot = this.el.querySelector(`[data-encrypted-seq="${Number(seq)}"]`);
+    if (slot && slot.textContent === "") slot.textContent = text;
+  },
+
+  // The LiveView added rows: fill each empty text from this device's store.
+  fillAll() {
+    if (!this.secure) return;
+    const slots = this.el.querySelectorAll("[data-encrypted-seq]");
+    this.secure
+      .then(async (chat) => {
+        for (const slot of slots) {
+          if (slot.textContent !== "") continue;
+          const text = await chat.text(Number(slot.dataset.encryptedSeq));
+          if (text !== null && slot.textContent === "") slot.textContent = text;
+        }
+      })
+      .catch(() => {});
   },
 
   showStorageNotice() {
@@ -182,6 +251,16 @@ const MessageChannelHook = {
   },
 
   sendEntry({ cid, body }) {
+    if (this.secure) {
+      // The core keeps the text until the log has it; a repeat is safe. No
+      // "sent" in time: the outbox asks again.
+      const secure = this.secure;
+      secure.then((chat) => chat.send(cid, body)).catch(() => {});
+      setTimeout(() => {
+        if (this.secure === secure) this.dispatch({ type: "timeout", cid });
+      }, SEND_TIMEOUT_MS);
+      return;
+    }
     const channel = this.channel;
     if (!channel || !this.connected) {
       this.dispatch({ type: "offline" });
@@ -413,6 +492,18 @@ const MessageChannelHook = {
     if (this.seenMessageIds.has(messageId)) return;
     this.seenMessageIds.add(messageId);
 
+    // An encrypted row: the core reads it from the log, and the LiveView
+    // reads its frame (sender, time) from the log too.
+    if (payload.kind === "application" || payload.kind === "commit") {
+      if (this.secure) this.secure.then((chat) => chat.pull()).catch(() => {});
+      if (Number.isInteger(payload.message_seq)) {
+        this.tell("message_stored", { message_seq: payload.message_seq });
+      }
+      if (payload.kind === "application") this.notify(messageId, payload);
+      this.sendAcknowledgment(messageId, payload.message_seq);
+      return;
+    }
+
     this.tell("message_received", {
       body: payload.body || "",
       timestamp: payload.inserted_at || new Date().toISOString(),
@@ -424,34 +515,30 @@ const MessageChannelHook = {
       sender_name: payload.sender_name || null,
     });
 
-    // Browser notification when the tab is not focused.
-    // TODO: At L3 (E2EE), replace body with generic "New message" to prevent
-    // plaintext exposure in OS notifications.
-    if (document.hidden && Notification.permission === "granted") {
-      try {
-        const senderName = payload.sender_name || "Someone sent you a message";
-        const body = payload.body || "";
-        const truncated = body.length > 100 ? `${body.slice(0, 100)}…` : body;
-
-        const notification = new Notification(senderName, {
-          body: truncated,
-          tag: `famichat-${messageId}`,
-        });
-
-        notification.onclick = () => {
-          window.focus();
-          notification.close();
-          const container = document.getElementById(
-            "messages-scroll-container",
-          );
-          if (container) container.scrollTop = container.scrollHeight;
-        };
-      } catch (error) {
-        console.warn("[MessageChannel] Notification failed:", error);
-      }
-    }
+    this.notify(messageId, payload);
 
     this.sendAcknowledgment(messageId, payload.message_seq);
+  },
+
+  // A notice when the tab is not focused. It names the sender only: the text
+  // never goes to the operating system (privacy, and encrypted text).
+  notify(messageId, payload) {
+    if (!document.hidden || !("Notification" in window)) return;
+    if (Notification.permission !== "granted") return;
+    try {
+      const notification = new Notification(payload.sender_name || "Famichat", {
+        body: "New message",
+        tag: `famichat-${messageId}`,
+      });
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+        const container = document.getElementById("messages-scroll-container");
+        if (container) container.scrollTop = container.scrollHeight;
+      };
+    } catch (error) {
+      console.warn("[MessageChannel] Notification failed:", error);
+    }
   },
 
   // Drop the connection without a word to the LiveView.
@@ -487,6 +574,13 @@ const MessageChannelHook = {
     this.conversationId = newId;
     this.userId = newUserId;
 
+    // The conversation changed: a new client core session for it.
+    if (nextTopic !== previousTopic) {
+      clearInterval(this.tickTimer);
+      this.secure = null;
+      this.startEncryption();
+    }
+
     // The conversation changed: leave, and ask the LiveView for a new token.
     if (this.connected && nextTopic !== previousTopic) {
       this.disconnect();
@@ -496,6 +590,7 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    clearInterval(this.tickTimer);
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.el.removeEventListener("submit", this.onSubmit, true);

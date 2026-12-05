@@ -18,6 +18,31 @@ defmodule Famichat.Auth.Sessions.StableDeviceTest do
     }
   end
 
+  describe "issue_access_token/2" do
+    test "gives a page an access token of its own session that ends with it",
+         %{user: user, other_user: other_user} do
+      session = start(user)
+
+      assert {:ok, token} =
+               Sessions.issue_access_token(user.id, session.device_id)
+
+      assert {:ok, %{user_id: user_id, device_id: device_id}} =
+               Sessions.verify_access_token(token)
+
+      assert {user_id, device_id} == {user.id, session.device_id}
+
+      # Not for a device of another person.
+      assert {:error, _} =
+               Sessions.issue_access_token(other_user.id, session.device_id)
+
+      assert {:ok, :ended} = Sessions.end_session(user.id, session.device_id)
+      assert {:error, _} = Sessions.verify_access_token(token)
+
+      assert {:error, _} =
+               Sessions.issue_access_token(user.id, session.device_id)
+    end
+  end
+
   describe "end_session/2" do
     test "keeps the device and makes every token of the session unusable",
          %{user: user} do
