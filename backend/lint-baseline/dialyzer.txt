@@ -15,12 +15,7 @@ lib/famichat/auth/tokens.ex|The pattern pattern <__policy@1, __payload@1, _opts@
 lib/famichat/auth/tokens.ex|The pattern variable _aud@1 can never match the type, because it is covered by previous clauses.|1
 lib/famichat/chat.ex|Unknown type: Famichat.Chat.ConversationSummary.t/0.|1
 lib/famichat/chat.ex|Unknown type: Famichat.Chat.UserReadCursor.t/0.|1
-lib/famichat/chat/conversation_service.ex|The created anonymous function has no local return.|1
-lib/famichat/chat/conversation_service.ex|The function call create_changeset will not succeed.|1
-lib/famichat/chat/conversation_service.ex|Type mismatch in call without opaque term in insert.|1
 lib/famichat/chat/conversation_service.ex|Type mismatch in call without opaque term in run.|1
-lib/famichat/chat/self.ex|Function create_self_conversation/2 has no local return.|1
-lib/famichat/chat/self.ex|The function call create_changeset will not succeed.|1
 lib/famichat_web/controllers/auth_controller.ex|The guard clause can never succeed.|1
 lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type :invite_accept / :invite_register / :pairing / :recovery, :ip / :token / :user.|1
 lib/famichat_web/controllers/auth_controller.ex|The pattern can never match the type {:error, :ambiguous_family / :forbidden / :invalid_scope / :unsupported_scope / :user_not_found} .|1

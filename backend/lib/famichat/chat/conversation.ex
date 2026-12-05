@@ -96,7 +96,8 @@ defmodule Famichat.Chat.Conversation do
       iex> create_changeset(%Conversation{}, %{family_id: uuid, conversation_type: :direct})
       %Ecto.Changeset{...}
   """
-  @spec create_changeset(t() | Ecto.Changeset.t(), any()) :: Ecto.Changeset.t()
+  @spec create_changeset(%__MODULE__{} | Ecto.Changeset.t(), any()) ::
+          Ecto.Changeset.t()
   def create_changeset(conversation, attrs) do
     conversation
     |> cast(attrs, [

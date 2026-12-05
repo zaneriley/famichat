@@ -83,11 +83,7 @@ defmodule Famichat.Chat.RosterVersionTest do
       carol = ChatFixtures.user_fixture(%{family_id: family.id})
 
       {:ok, group} =
-        ConversationService.create_group_conversation(
-          alice.id,
-          family.id,
-          "Group"
-        )
+        ConversationService.create_group(alice.id, family.id, "Group", [])
 
       before = version(group)
 

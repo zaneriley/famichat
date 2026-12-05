@@ -2,7 +2,7 @@ defmodule Famichat.Chat.MessageServiceTest do
   use Famichat.DataCase, async: false
 
   alias Famichat.Chat.{
-    ConversationService,
+    Membership,
     MessageService,
     Message
   }
@@ -13,7 +13,7 @@ defmodule Famichat.Chat.MessageServiceTest do
   describe "get_conversation_messages/2" do
     setup do
       conversation = conversation_fixture(%{conversation_type: :direct})
-      [user | _] = ConversationService.list_members(conversation)
+      [user | _] = conversation |> Membership.members() |> Repo.all()
 
       {:ok, conversation: conversation, user: user}
     end
@@ -224,7 +224,7 @@ defmodule Famichat.Chat.MessageServiceTest do
 
     test "telemetry emits telemetry event" do
       conv = conversation_fixture(%{conversation_type: :direct})
-      [user | _] = ConversationService.list_members(conv)
+      [user | _] = conv |> Membership.members() |> Repo.all()
 
       user_id = user.id
       conv_id = conv.id
@@ -257,7 +257,7 @@ defmodule Famichat.Chat.MessageServiceTest do
   describe "multi-message pages" do
     setup do
       conversation = conversation_fixture(%{conversation_type: :direct})
-      [user | _] = ConversationService.list_members(conversation)
+      [user | _] = conversation |> Membership.members() |> Repo.all()
 
       {:ok, conversation: conversation, user: user}
     end
@@ -322,7 +322,7 @@ defmodule Famichat.Chat.MessageServiceTest do
   describe "send_message/1" do
     setup do
       conv = conversation_fixture(%{conversation_type: :direct})
-      [participant | _] = ConversationService.list_members(conv)
+      [participant | _] = conv |> Membership.members() |> Repo.all()
 
       {:ok, user: participant, conv: conv}
     end
@@ -348,15 +348,14 @@ defmodule Famichat.Chat.MessageServiceTest do
     test "verifies conversation existence", %{user: user} do
       params = valid_message_params(user, %{id: Ecto.UUID.generate()})
 
-      assert {:error, :conversation_not_found} =
-               MessageService.send_message(params)
+      assert {:error, :not_found} = MessageService.send_message(params)
     end
 
     test "rejects messages from non-participants", %{conv: conv} do
       outsider = user_fixture(%{family_id: conv.family_id})
       params = valid_message_params(outsider, conv)
 
-      assert {:error, :not_member} = MessageService.send_message(params)
+      assert {:error, :not_found} = MessageService.send_message(params)
     end
 
     test "rejects cross-family messages in family conversation", %{user: user} do
@@ -373,7 +372,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       outsider = user_fixture()
       params = valid_message_params(outsider, family_conversation)
 
-      assert {:error, :not_member} = MessageService.send_message(params)
+      assert {:error, :not_found} = MessageService.send_message(params)
     end
 
     test "emits telemetry on authorization failure", %{conv: conv} do
@@ -389,7 +388,7 @@ defmodule Famichat.Chat.MessageServiceTest do
       )
 
       params = valid_message_params(outsider, conv)
-      assert {:error, :not_member} = MessageService.send_message(params)
+      assert {:error, :not_found} = MessageService.send_message(params)
 
       assert_receive {
                        [:famichat, :conversation, :authorization_denied],

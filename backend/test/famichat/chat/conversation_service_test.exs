@@ -4,7 +4,8 @@ defmodule Famichat.Chat.ConversationServiceTest do
   alias Famichat.Chat.{
     Conversation,
     ConversationMember,
-    ConversationService
+    ConversationService,
+    Membership
   }
 
   alias Famichat.Accounts.FamilyMember
@@ -67,7 +68,8 @@ defmodule Famichat.Chat.ConversationServiceTest do
 
       member_ids =
         conversation
-        |> ConversationService.list_members()
+        |> Membership.members()
+        |> Repo.all()
         |> Enum.map(& &1.id)
 
       assert member_ids == [user.id]
@@ -375,15 +377,15 @@ defmodule Famichat.Chat.ConversationServiceTest do
       assert Enum.any?(conversations, &(&1.conversation_type == :family))
     end
 
-    test "list_members includes explicit participants for direct conversations" do
+    test "Membership.members/1 includes explicit participants for direct conversations" do
       conv = conversation_fixture(%{conversation_type: :direct})
-      members = ConversationService.list_members(conv)
+      members = conv |> Membership.members() |> Repo.all()
 
       assert Enum.count(members) == 2
       assert Enum.all?(members, &match?(%Famichat.Accounts.User{}, &1))
     end
 
-    test "list_members includes implicit family members for family conversations" do
+    test "Membership.members/1 includes implicit family members for family conversations" do
       family = family_fixture()
       member = user_fixture(%{family_id: family.id})
       _other = user_fixture(%{family_id: family.id})
@@ -396,24 +398,26 @@ defmodule Famichat.Chat.ConversationServiceTest do
 
       member_ids =
         conv
-        |> ConversationService.list_members()
+        |> Membership.members()
+        |> Repo.all()
         |> Enum.map(& &1.id)
 
       assert member.id in member_ids
     end
   end
 
-  describe "create_group_conversation/4" do
+  describe "create_group/4" do
     @tag req: "CNV-02"
     test "makes the creator an admin of the new group" do
       family = family_fixture()
       creator = user_fixture(%{family_id: family.id})
 
       {:ok, group} =
-        ConversationService.create_group_conversation(
+        ConversationService.create_group(
           creator.id,
           family.id,
-          "Test Group"
+          "Test Group",
+          []
         )
 
       assert %ConversationMember{role: :admin} =

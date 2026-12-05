@@ -221,7 +221,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
   defp expect_send(model, p) do
     cond do
-      not Map.has_key?(model.members, p) -> {{:error, :not_member}, model}
+      not Map.has_key?(model.members, p) -> {{:error, :not_found}, model}
       model.closed -> {{:error, :closed}, model}
       true -> {:ok, model}
     end

@@ -24,7 +24,7 @@ defmodule Famichat.Chat.ConversationMemberTest do
       for _ <- 1..3, do: ChatFixtures.user_fixture(%{family_id: family.id})
 
     {:ok, group} =
-      ConversationService.create_group_conversation(ann.id, family.id, "G")
+      ConversationService.create_group(ann.id, family.id, "G", [])
 
     %{family: family, ann: ann, ben: ben, cat: cat, group: group}
   end
@@ -403,7 +403,7 @@ defmodule Famichat.Chat.ConversationMemberTest do
       [a, b | _] = people
 
       {:ok, group} =
-        ConversationService.create_group_conversation(a.id, family.id, "G")
+        ConversationService.create_group(a.id, family.id, "G", [])
 
       direct =
         ChatFixtures.conversation_fixture(%{

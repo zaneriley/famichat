@@ -61,15 +61,15 @@ defmodule Famichat.Chat.MembershipTest do
     end
   end
 
-  describe "authorize/2" do
-    test "is :ok for a member", %{member: member, direct: direct} do
-      assert :ok = Membership.authorize(direct, member.id)
+  describe "fetch/2 in a direct conversation" do
+    test "gives the conversation to a member", %{member: member, direct: direct} do
+      assert {:ok, _} = Membership.fetch(direct.id, member.id)
     end
 
     @tag req: ["MEM-07", "MSG-01"]
     test "refuses a person in the family who is not a member",
          %{bystander: bystander, direct: direct} do
-      assert {:error, :not_member} = Membership.authorize(direct, bystander.id)
+      assert {:error, :not_found} = Membership.fetch(direct.id, bystander.id)
     end
   end
 

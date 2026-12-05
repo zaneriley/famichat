@@ -52,7 +52,7 @@ defmodule Famichat.Chat.JoinCutoffTest do
       for _ <- 1..2, do: ChatFixtures.user_fixture(%{family_id: family.id})
 
     {:ok, group} =
-      ConversationService.create_group_conversation(ann.id, family.id, "G")
+      ConversationService.create_group(ann.id, family.id, "G", [])
 
     %{ann: ann, ben: ben, group: group}
   end
@@ -180,11 +180,7 @@ defmodule Famichat.Chat.JoinCutoffTest do
         |> List.to_tuple()
 
       {:ok, group} =
-        ConversationService.create_group_conversation(
-          elem(people, 0).id,
-          family.id,
-          "G"
-        )
+        ConversationService.create_group(elem(people, 0).id, family.id, "G", [])
 
       # Seq 1 is the row of person 0 joining: they made the group.
       Enum.reduce(ops, %{sent: 1, joined: %{0 => 1}}, fn op, model ->
