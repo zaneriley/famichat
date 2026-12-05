@@ -664,20 +664,13 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
         leave_for_new_group(view, effects);
         return Ok(());
     }
-    if !started && !starts_group {
-        // R1: a row before the start of this client's group.
-        if row.kind == (RowKind::System { closes: true }) {
-            return Err(Report::Closed);
-        }
-        if row.holds_message_of(view.me) {
-            view.unsent.retain(|u| u.id != row.id);
-        }
-        view.next = row.position.next().ok_or(Report::CounterFull)?;
-        settle(view, effects, false);
-        return Ok(());
-    }
+    // R1: a row before the start of this client's group. The client moves
+    // past it and opens nothing. One path with the other rows keeps the
+    // proofs small: `settle` is in one place only.
+    let before_start = !started && !starts_group;
     // A server row has no epoch.
-    if !matches!(row.kind, RowKind::System { .. } | RowKind::Tombstone) && row.epoch != view.epoch {
+    let has_epoch = !matches!(row.kind, RowKind::System { .. } | RowKind::Tombstone);
+    if !before_start && has_epoch && row.epoch != view.epoch {
         return Err(Report::BadRow);
     }
     // E2: the client posts nothing after a closed group's last row.
@@ -686,6 +679,11 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
     }
     let after = row.position.next().ok_or(Report::CounterFull)?;
     match row.kind {
+        _ if before_start => {
+            if row.holds_message_of(view.me) {
+                view.unsent.retain(|u| u.id != row.id);
+            }
+        }
         RowKind::Message if row.sender == view.me => {
             // A sender cannot decrypt its own message. The row shows that
             // the message is in the log.

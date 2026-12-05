@@ -639,7 +639,13 @@ mod proofs {
     proofs! {
         // C1, and no panic or overflow, for each kind of input.
         c1_new_conversation: C1, 1, Input::NewConversation;
-        c1_log_row: C1, 1, Input::Row(any_row());
+        // C1 for a log row is in four proofs, one for each kind of row,
+        // because one proof for all kinds needs more memory than a CI
+        // machine has.
+        c1_commit_row: C1, 1, Input::Row(any_row_of(true));
+        c1_message_row: C1, 1, Input::Row(any_row_of(false));
+        c1_tombstone_row: C1, 1, Input::Row(any_tombstone());
+        c1_system_row: C1, 1, Input::Row(any_system_row(kani::any()));
         c1_stale: C1, 1, any_stale();
         c1_roster: C1, 1, Input::Roster(any_roster());
         c1_send: C1, 0, Input::Send(any_message_id());

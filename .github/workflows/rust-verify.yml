@@ -85,7 +85,7 @@ jobs:
   kani:
     name: Kani proofs of the step rules
     runs-on: ubuntu-latest
-    # 50 proofs, one after the other. In a 4-core container with 15 GB they
+    # 53 proofs, one after the other. In a 4-core container with 15 GB they
     # took 50 minutes (2026-12-05). One proof can need several GB of memory,
     # so they do not run at the same time. One more proof (c4_message_row_one_unsent) needs
     # about 17 GB, so it is behind the feature `large-proofs` and does not
