@@ -178,7 +178,7 @@ defmodule FamichatWeb.HomeLiveSendTest do
       assert shown_bodies(view) == ["oops", "still here"]
 
       {:ok, tombstone} =
-        MessageService.unsend(other.id, conversation.id, first.id)
+        MessageService.unsend(other.id, conversation.id, first.message_seq)
 
       render_hook(
         view,

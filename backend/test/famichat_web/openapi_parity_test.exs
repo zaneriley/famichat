@@ -68,6 +68,20 @@ defmodule FamichatWeb.OpenApiParityTest do
     end
   end
 
+  test "the messages read names every kind and every system event" do
+    description =
+      spec()["paths"]["/api/v1/conversations/{id}/messages"]["get"][
+        "description"
+      ]
+
+    for value <-
+          Ecto.Enum.values(Famichat.Chat.Message, :kind) ++
+            Ecto.Enum.values(Famichat.Chat.Message, :event) do
+      assert description =~ Atom.to_string(value),
+             "GET /conversations/{id}/messages does not name #{value}"
+    end
+  end
+
   test "every x-requirements id is in the register" do
     known =
       Requirements.load_register!(@register)

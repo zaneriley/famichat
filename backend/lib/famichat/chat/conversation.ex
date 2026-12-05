@@ -3,7 +3,7 @@ defmodule Famichat.Chat.Conversation do
   Schema and changeset for the `Conversation` model.
 
   Represents a conversation between users in Famichat. Supports
-  different conversation types (letter, direct, group, self) and user associations.
+  different conversation types (direct, group, self, family) and members.
 
   ## Type Boundaries
 
@@ -96,7 +96,8 @@ defmodule Famichat.Chat.Conversation do
       iex> create_changeset(%Conversation{}, %{family_id: uuid, conversation_type: :direct})
       %Ecto.Changeset{...}
   """
-  @spec create_changeset(t() | Ecto.Changeset.t(), any()) :: Ecto.Changeset.t()
+  @spec create_changeset(%__MODULE__{} | Ecto.Changeset.t(), any()) ::
+          Ecto.Changeset.t()
   def create_changeset(conversation, attrs) do
     conversation
     |> cast(attrs, [

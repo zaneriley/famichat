@@ -7,8 +7,8 @@ defmodule Famichat.Chat.Self do
 
   import Ecto.Query
 
-  alias Famichat.Accounts.User
-  alias Famichat.Chat.{Conversation, ConversationMember, ConversationService}
+  alias Famichat.Accounts.{FamilyContext, User}
+  alias Famichat.Chat.{Conversation, Membership}
   alias Famichat.Repo
 
   @spec get_or_create(Ecto.UUID.t()) ::
@@ -16,20 +16,18 @@ defmodule Famichat.Chat.Self do
           | {:error,
              :user_not_found
              | :not_in_family
-             | :ambiguous_family
              | :lock_failed}
   def get_or_create(user_id) when is_binary(user_id) do
-    with {:ok, _user} <- fetch_user(user_id),
-         {:ok, family_id} <- ConversationService.only_family(user_id) do
-      Repo.transact(fn -> locked_get_or_create(user_id, family_id) end)
+    with {:ok, _user} <- fetch_user(user_id) do
+      Repo.transact(fn -> locked_get_or_create(user_id) end)
     end
   end
 
   def get_or_create(_), do: {:error, :user_not_found}
 
-  defp locked_get_or_create(user_id, family_id) do
+  defp locked_get_or_create(user_id) do
     with :ok <- lock_user_scope(user_id),
-         {:ok, conversation} <- resolve_or_create(user_id, family_id) do
+         {:ok, conversation} <- resolve_or_create(user_id) do
       {:ok, Repo.preload(conversation, :members)}
     end
   end
@@ -48,29 +46,27 @@ defmodule Famichat.Chat.Self do
     end
   end
 
-  defp resolve_or_create(user_id, family_id) do
-    with {:ok, maybe_conversation} <- find_existing(user_id, family_id) do
-      case maybe_conversation do
-        %Conversation{} = conversation -> {:ok, conversation}
-        nil -> create_self_conversation(user_id, family_id)
-      end
+  # The database allows one self conversation per person, with one member
+  # (migration 20261204110000), so there is at most one to find. A new one
+  # goes in the person's active family (FamilyContext: the last used).
+  defp resolve_or_create(user_id) do
+    existing =
+      Repo.one(
+        from c in Membership.for_user(user_id),
+          where: c.conversation_type == :self
+      )
+
+    case existing do
+      %Conversation{} = conversation -> {:ok, conversation}
+      nil -> create_in_active_family(user_id)
     end
   end
 
-  # The database allows one self conversation per person, with one member
-  # (migration 20261204110000), so there is at most one row to find.
-  defp find_existing(user_id, family_id) do
-    conversation =
-      Repo.one(
-        from c in Conversation,
-          join: m in ConversationMember,
-          on: m.conversation_id == c.id,
-          where:
-            c.conversation_type == :self and c.family_id == ^family_id and
-              m.user_id == ^user_id
-      )
-
-    {:ok, conversation}
+  defp create_in_active_family(user_id) do
+    case FamilyContext.resolve(user_id) do
+      {:ok, family, _how} -> create_self_conversation(user_id, family.id)
+      {:error, :no_family} -> {:error, :not_in_family}
+    end
   end
 
   defp create_self_conversation(user_id, family_id) do
@@ -84,13 +80,7 @@ defmodule Famichat.Chat.Self do
            %Conversation{}
            |> Conversation.create_changeset(attrs)
            |> Repo.insert(),
-         {:ok, _participant} <-
-           %ConversationMember{}
-           |> ConversationMember.changeset(%{
-             conversation_id: conversation.id,
-             user_id: user_id
-           })
-           |> Repo.insert() do
+         {:ok, _member} <- Membership.insert(conversation.id, user_id) do
       {:ok, conversation}
     end
   end

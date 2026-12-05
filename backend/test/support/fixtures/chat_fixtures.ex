@@ -247,12 +247,7 @@ defmodule Famichat.ChatFixtures do
     group_name = Map.get(attrs.metadata, "name", "Test Group Conversation")
 
     {:ok, conversation} =
-      ConversationService.create_group_conversation(
-        user.id,
-        attrs.family_id,
-        group_name,
-        attrs.metadata
-      )
+      ConversationService.create_group(user.id, attrs.family_id, group_name, [])
 
     conversation
   end

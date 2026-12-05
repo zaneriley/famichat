@@ -33,13 +33,11 @@ defmodule Famichat.Chat.ConversationService do
     Accounts.User,
     Accounts.FamilyMember,
     Chat.Conversation,
-    Chat.ConversationMember,
     Chat.Membership,
     Chat.ConversationSummary
   }
 
   import Ecto.Query
-  require Logger
 
   @doc """
   Creates a validated conversation between two users with conflict prevention.
@@ -157,16 +155,6 @@ defmodule Famichat.Chat.ConversationService do
     end
   end
 
-  @doc """
-  Returns the users who are members of the given conversation.
-  """
-  @spec list_members(Conversation.t()) :: [User.t()]
-  def list_members(%Conversation{} = conversation) do
-    conversation
-    |> Membership.members()
-    |> Repo.all()
-  end
-
   defp get_user(user_id) do
     case Repo.get(User, user_id) do
       nil -> {:error, :user_not_found}
@@ -194,34 +182,6 @@ defmodule Famichat.Chat.ConversationService do
     end
   end
 
-  defp member_of_family?(user_id, family_id) do
-    Repo.exists?(
-      from m in FamilyMember,
-        where: m.user_id == ^user_id and m.family_id == ^family_id
-    )
-  end
-
-  @doc """
-  Returns the person's family when they are in exactly one.
-  """
-  @spec only_family(Ecto.UUID.t()) ::
-          {:ok, Ecto.UUID.t()} | {:error, :not_in_family | :ambiguous_family}
-  def only_family(user_id) do
-    # lexicon:allow FamilyMember the schema's name today
-    from(m in FamilyMember,
-      where: m.user_id == ^user_id,
-      order_by: [asc: m.inserted_at, asc: m.family_id],
-      limit: 2,
-      select: m.family_id
-    )
-    |> Repo.all()
-    |> case do
-      [] -> {:error, :not_in_family}
-      [family_id] -> {:ok, family_id}
-      [_one, _two] -> {:error, :ambiguous_family}
-    end
-  end
-
   @doc """
   Starts a group with a name and members (CNV-02). The creator is its admin;
   everyone else is a member. Every member must be in the family: the
@@ -232,7 +192,7 @@ defmodule Famichat.Chat.ConversationService do
   def create_group(creator_id, family_id, name, member_ids) do
     Membership.acting(creator_id, fn ->
       with {:ok, conversation} <-
-             create_group_conversation(creator_id, family_id, name),
+             insert_group(creator_id, family_id, name),
            :ok <- add_members(conversation, member_ids, creator_id) do
         {:ok, Repo.preload(conversation, :members, force: true)}
       end
@@ -286,92 +246,42 @@ defmodule Famichat.Chat.ConversationService do
     |> Enum.reject(&(&1 == creator_id))
     |> Enum.reduce_while(:ok, fn member_id, :ok ->
       with {:ok, member_id} <- Ecto.UUID.cast(member_id),
-           {:ok, _member} <-
-             %ConversationMember{}
-             |> ConversationMember.changeset(%{
-               conversation_id: conversation.id,
-               user_id: member_id
-             })
-             |> Repo.insert() do
+           {:ok, _member} <- Membership.insert(conversation.id, member_id) do
         {:cont, :ok}
       else
         :error -> {:halt, {:error, :invalid}}
-        {:error, %Ecto.Changeset{}} -> {:halt, {:error, :not_in_family}}
+        {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
   end
 
-  @doc """
-  Creates a new group conversation within a family.
-
-  ## Parameters
-  - `user_id`: The ID of the user creating the conversation (will be an admin).
-  - `family_id`: The ID of the family this conversation belongs to.
-  - `name`: The name of the group conversation.
-  - `metadata`: Optional map for additional conversation metadata.
-
-  ## Returns
-  - `{:ok, Conversation.t()}` - The newly created group conversation with the creator as admin.
-  - `{:error, reason}` - An error tuple, e.g., `:user_not_found`, `:family_mismatch`, `:changeset_invalid`.
-  """
-  @spec create_group_conversation(String.t(), String.t(), String.t(), map()) ::
-          {:ok, Conversation.t()} | {:error, atom()}
-  def create_group_conversation(user_id, family_id, name, metadata \\ %{}) do
-    with {:ok, user} <- get_user(user_id),
-         true <-
-           member_of_family?(user.id, family_id) || {:error, :family_mismatch} do
-      multi =
-        Ecto.Multi.new()
-        |> Ecto.Multi.insert(:conversation, fn _ ->
-          Conversation.create_changeset(%Conversation{}, %{
-            family_id: family_id,
-            conversation_type: :group,
-            metadata: Map.put(metadata, "name", name)
-          })
-        end)
-        |> Ecto.Multi.run(:summary, fn repo, %{conversation: conversation} ->
-          repo.insert(%ConversationSummary{
-            conversation_id: conversation.id,
-            latest_message_seq: 0,
-            last_message_at: nil
-          })
-        end)
-        # After the summary: the member row writes the first log row.
-        |> Ecto.Multi.insert(:creator, fn %{conversation: conversation} ->
-          ConversationMember.changeset(%ConversationMember{}, %{
-            conversation_id: conversation.id,
-            user_id: user_id,
-            role: :admin
-          })
-        end)
-        |> Ecto.Multi.run(:preload_users, fn repo,
-                                             %{conversation: conversation} ->
-          {:ok, repo.preload(conversation, :members)}
-        end)
-
-      case Repo.transaction(multi) do
-        {:ok, %{preload_users: conversation}} ->
-          {:ok, conversation}
-
-        {:error, failed_operation, reason, failed_changes} ->
-          # Log the detailed error for debugging
-          Logger.error(
-            "Failed to create group conversation: operation #{inspect(failed_operation)}, reason #{inspect(reason)}, changes #{inspect(failed_changes)}"
-          )
-
-          # Return a generic error or the specific reason if appropriate
-          {:error, transaction_error_atom(reason)}
-
-        # Catch potential Ecto.Changeset errors if Repo.transaction returns it directly
-        {:error, changeset} when is_struct(changeset, Ecto.Changeset) ->
-          {:error, :changeset_invalid}
-      end
-    else
-      error_reason ->
-        # This will handle {:error, :user_not_found} or {:error, :family_mismatch}
-        error_reason
+  # The group row, its summary and its admin. Runs inside create_group/4,
+  # which holds the transaction and names the actor. The database refuses a
+  # creator outside the family (`:not_in_family`).
+  defp insert_group(creator_id, family_id, name) do
+    with {:ok, conversation} <-
+           %Conversation{}
+           |> Conversation.create_changeset(%{
+             family_id: family_id,
+             conversation_type: :group,
+             metadata: %{"name" => name}
+           })
+           |> Repo.insert()
+           |> invalid_on_error(),
+         {:ok, _summary} <-
+           Repo.insert(%ConversationSummary{
+             conversation_id: conversation.id,
+             latest_message_seq: 0,
+             last_message_at: nil
+           }),
+         # After the summary: the member row writes the first log row.
+         {:ok, _admin} <- Membership.insert(conversation.id, creator_id, :admin) do
+      {:ok, conversation}
     end
   end
+
+  defp invalid_on_error({:ok, row}), do: {:ok, row}
+  defp invalid_on_error({:error, %Ecto.Changeset{}}), do: {:error, :invalid}
 
   # Private helper functions
   defp ensure_direct_conversation(_repo, %Conversation{} = existing, _, _),
@@ -388,34 +298,20 @@ defmodule Famichat.Chat.ConversationService do
     repo.insert(Conversation.create_changeset(%Conversation{}, attrs))
   end
 
-  # Creates a participant row for each user who is not in the conversation yet.
+  # Adds each person who is not in the conversation yet.
   defp ensure_direct_participants(repo, conversation, user_ids) do
-    query =
-      from p in ConversationMember,
-        where: p.conversation_id == ^conversation.id,
-        select: p.user_id
+    existing =
+      repo.all(from u in Membership.members(conversation), select: u.id)
 
-    existing_participant_ids = repo.all(query)
-
-    all_inserted? =
-      user_ids
-      |> Enum.uniq()
-      |> Enum.reject(&(&1 in existing_participant_ids))
-      |> Enum.map(fn user_id ->
-        %ConversationMember{}
-        |> ConversationMember.changeset(%{
-          conversation_id: conversation.id,
-          user_id: user_id
-        })
-        |> repo.insert()
-      end)
-      |> Enum.all?(&match?({:ok, _participant}, &1))
-
-    if all_inserted? do
-      {:ok, conversation}
-    else
-      {:error, :participant_creation_failed}
-    end
+    user_ids
+    |> Enum.uniq()
+    |> Enum.reject(&(&1 in existing))
+    |> Enum.reduce_while({:ok, conversation}, fn user_id, ok ->
+      case Membership.insert(conversation.id, user_id) do
+        {:ok, _member} -> {:cont, ok}
+        {:error, _reason} -> {:halt, {:error, :participant_creation_failed}}
+      end
+    end)
   end
 
   defp ensure_direct_summary(repo, %{existing: nil, create: conversation}) do
@@ -428,7 +324,4 @@ defmodule Famichat.Chat.ConversationService do
 
   # Conversation already existed, summary should already exist too.
   defp ensure_direct_summary(_repo, _changes), do: {:ok, :skipped}
-
-  defp transaction_error_atom(reason) when is_atom(reason), do: reason
-  defp transaction_error_atom(_reason), do: :transaction_failed
 end

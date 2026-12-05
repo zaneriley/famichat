@@ -45,7 +45,7 @@ Crossings: a family member change changes conversation members in the same trans
 | Aggregate | Rules (requirement ids) |
 |---|---|
 | Family | At least one family admin. A family member leaving removes their conversation members in the same transaction (CNV-03, MEM-08). |
-| Conversation (conversation + members + roles + roster_version) | Type never changes. Direct: 2 members, one per pair. Self: 1. Family: members equal family members. A group with members has an admin. Members share the family. Closed: no new entries. Every member change raises `roster_version` and writes one system event (CNV-01..04, 07, 11; MEM-01..07). |
+| Conversation (conversation + members + roles + roster_version) | Type never changes. Direct: 2 members, one per pair. Self: 1. Family: members equal family members. A group with members has an admin. Members share the family. Closed: no new entries. Every member change raises `roster_version`. Every member change to a group writes one system event (CNV-01..04, 07, 11; MEM-01..07). |
 | Conversation log | Seq unique, no gaps. Same client id gives the same entry. Only members append. Epoch rule (`stale`). A member reads only entries from their join seq. Erased entries keep seq and lose bytes. Bytes erased when all devices delivered, or at 30 days (MSG-01..05, 09; MEM-06; RET-01..03). |
 | Positions | Only go up. Never past the latest seq. Sending marks your own entry read (SIG-02, 03, 05). |
 | Person settings | Per person. Mute ends at its time. A new message unarchives unless muted. Privacy settings filter what others see (CNV-08..10, 12; SIG-08). |
@@ -76,9 +76,10 @@ docs/requirements.yml    docs/ia-lexicon.md    docs/api/openapi.json
 
 ### Known departures (fix before the feature that builds on them)
 
-1. Blocking: two membership paths (`conversation_queries.ex` computes family members; other types use `conversation_participants`; roles are in `group_conversation_privileges`). Fix: one `conversation_members` table.
-2. Blocking: `POST /conversations/:id/messages` accepts commits. Fix: `POST /conversations/:id/log` for MLS entries.
-3. Blocking: the browser acks on arrival and the server stores it as `last_acked_seq`, which unread counts read as "read". Fix: separate `read_seq` and `delivered_seq`.
+Departure "two membership paths" was fixed in PRs #47 to #51 (one `conversation_members` table, `Famichat.Chat.Membership`).
+
+1. Blocking: `POST /conversations/:id/messages` accepts commits, and `DELETE /conversations/:id/messages/:seq` erases any log entry. Fix: `POST /conversations/:id/log` for MLS entries. (A route names an entry by its seq: done.)
+2. Blocking: the browser acks on arrival and the server stores it as `last_acked_seq`, which unread counts read as "read". The join trigger of #64 writes the same column. Fix: separate `read_seq` and `delivered_seq` (SIG-02, SIG-03).
 
 ## Naming Guardrails
 

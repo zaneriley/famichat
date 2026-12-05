@@ -71,7 +71,9 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                |> post("/api/v1/me/key_packages", %{
                  "key_packages" => [
                    Base.encode64(
-                     MlsTestClient.key_package!(MlsTestClient.new!("other"))
+                     MlsTestClient.key_package!(
+                       MlsTestClient.new!(Ecto.UUID.dump!(alice.device_id))
+                     )
                    )
                  ]
                })
@@ -418,11 +420,10 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
       # client message id, so her device can end the outgoing message with
       # that id (rule E3 of the client core).
       last = "51113092-6562-559a-b980-04a7ef04b6ed"
-      %{"id" => last_id} = List.last(log)
 
       assert %{"data" => %{"kind" => "tombstone", "client_message_id" => ^last}} =
                alice.conn
-               |> delete(messages <> "/" <> last_id)
+               |> delete(messages <> "/6")
                |> json_response(200)
 
       assert %{"kind" => "tombstone", "client_message_id" => ^last} =

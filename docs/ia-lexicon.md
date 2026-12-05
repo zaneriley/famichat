@@ -10,17 +10,16 @@
 1. `family`
    - The primary daily-use scope. A family is the unit users live inside: their home, their conversations, their members.
    - Use `family` in all user-facing copy, daily-use surfaces, and product docs.
-   - Do not use `household` as the primary product noun. `household` survives only in legacy code module names (`Famichat.Auth.Households`, `HouseholdMembership`) and in the role label `household admin` — see below.
+   - Do not use `household`. The Retired table bans it in code, docs and UI.
    - **Copy guidance**: "Your families" is the canonical switcher panel header label for multi-family users. "Add a family" is the canonical CTA label for community admin creating a new family.
 2. `community`
    - The trust/admin scope. A community is the operator-level deployment that may contain one or more families.
    - Use `community` only where the scope genuinely spans families or requires operator-level trust decisions: community admin surfaces, multi-family trust docs, admin recovery.
    - Do not promote `community` as the main product surface or daily-use home.
 3. `community admin` (role)
-   - A user with operator-level powers: can create families, assign first household admins, perform deployment-wide emergency actions.
-4. `household admin` (role)
+   - A user with operator-level powers: can create families, assign first family admins, perform deployment-wide emergency actions.
+4. `family admin` (role)
    - An admin scoped to a single family: invites members, approves pending devices, manages that family's participation.
-   - Note: the code uses `household` here (`Famichat.Auth.Households`, `HouseholdMembership`, `revoke_all_for_household`). This is a legacy naming artifact, not a canonical product term.
 5. `neighborhood`
    - Approved for documents (decided 2026-11-29). The target scale is neighborhood-scale: several families on one deployment. Use the word in product and engineering documents to describe that scale.
    - Not approved for the interface. Do not show `neighborhood` to a person in any screen, label, or message. The interface says `family`.
@@ -48,7 +47,7 @@
 2. `fail-closed recovery`
    - Recovery behavior that returns explicit errors instead of silently falling back to plaintext or stale state.
 3. `channel_token`
-   - A short-lived Phoenix.Token authorizing WebSocket channel joins. The internal token kind atom is `:channel_token`. The signing salt `"channel_bootstrap_v1"` is preserved for backward compatibility. Replaces `channel_bootstrap_token`.
+   - A short-lived Phoenix.Token authorizing WebSocket channel joins. The internal token kind atom is `:channel_bootstrap`. The signing salt `"channel_bootstrap_v1"` is preserved for backward compatibility. Replaces `channel_bootstrap_token`.
 4. `stale`
    - The one error the server returns when a client sends a commit or a message for an old epoch. The client reads the conversation log, catches up, and tries again.
 
@@ -133,11 +132,11 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | Name | Means |
 |---|---|
 | `conversation log` | The ordered entries of one conversation. Kept only until every member device has them, and at most 30 days (ADR 014). "Mailbox" describes this rule; it is not a second name for the log. |
-| `log entry` | One row in the log. Kinds: `message`, `commit`, `system event`, `tombstone`. MLS entries are sent to `POST /conversations/:id/log`. |
+| `log entry` | One row in the log. Kinds: `message` (the `kind` on the wire is `plain` or `application`), `commit`, `system event` (`system`), `tombstone`. Today MLS entries are sent to `POST /conversations/:id/messages` with a `kind`; the move to `POST /conversations/:id/log` is open (guardrails, departure 2). |
 | `message` | What a person sends and sees. |
 | `message event` | The one item inside an encrypted message: `text` (with optional `reply_to` and `mentions`), `edit`, `reaction`, and later `attachment`. Unsend is not a message event: the server erases the entry. The client core (`content.rs`) folds message events into what each message shows. The server never reads them. |
 | `system event` | A log entry the server writes for a member change (`added`, `removed`, `left`), a rename (`renamed`) or a close (`closed`). |
-| `seq` | The position of an entry in its log (column `message_seq`). |
+| `seq` | The position of an entry in its log (column `message_seq`). The first entry is 1. A route that names one entry uses its seq (Z, 2026-12-05). |
 | `unsend` | A person removes their own message for everyone. |
 | `hide` | A person removes a message from their own view only. It lives on the device; the server never learns it (MSG-08). |
 | `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. |

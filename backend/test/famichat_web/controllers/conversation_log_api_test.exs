@@ -418,6 +418,7 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
 
       assert row == %{
                "id" => payload["message_id"],
+               "kind" => "plain",
                "sender_id" => alice.user_id,
                "content" => "hello",
                "message_seq" => 1,

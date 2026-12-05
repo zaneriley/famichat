@@ -171,15 +171,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
   defp run(world, {:unsend, a, k}) do
     seq = rem(k, length(log(world.group))) + 1
-
-    message_id =
-      Repo.one!(
-        from m in Famichat.Chat.Message,
-          where: m.conversation_id == ^world.group.id and m.message_seq == ^seq,
-          select: m.id
-      )
-
-    MessageService.unsend(id(world, a), world.group.id, message_id)
+    MessageService.unsend(id(world, a), world.group.id, seq)
   end
 
   # A refused insert ends the statement with an error; a savepoint keeps
@@ -221,7 +213,7 @@ defmodule Famichat.Chat.GroupMembershipTest do
 
   defp expect_send(model, p) do
     cond do
-      not Map.has_key?(model.members, p) -> {{:error, :not_member}, model}
+      not Map.has_key?(model.members, p) -> {{:error, :not_found}, model}
       model.closed -> {{:error, :closed}, model}
       true -> {:ok, model}
     end

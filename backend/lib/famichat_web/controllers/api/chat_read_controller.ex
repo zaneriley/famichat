@@ -6,7 +6,6 @@ defmodule FamichatWeb.API.ChatReadController do
   alias Famichat.Chat.{
     Conversation,
     ConversationMember,
-    ConversationService,
     Membership,
     MessageService
   }
@@ -124,18 +123,10 @@ defmodule FamichatWeb.API.ChatReadController do
     }
   end
 
+  # The list query preloads the members, and a reader is one of them.
   defp participant_usernames(%Conversation{members: users})
-       when is_list(users) and users != [] do
+       when is_list(users) do
     users
-    |> Enum.map(& &1.username)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.uniq()
-    |> Enum.sort()
-  end
-
-  defp participant_usernames(conversation) do
-    conversation
-    |> ConversationService.list_members()
     |> Enum.map(& &1.username)
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
@@ -242,6 +233,7 @@ defmodule FamichatWeb.API.ChatReadController do
   defp present_message(message) do
     %{
       "id" => message.id,
+      "kind" => "plain",
       "sender_id" => message.sender_id,
       "content" => message.content,
       "message_seq" => message.message_seq,

@@ -1,6 +1,6 @@
 # Famichat NOW
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-12-05
 
 This document says what is true now and what to work on next. It changes often. For the decision behind the current direction, read [ADR 013](decisions/013-server-is-an-mls-delivery-service.md). For product intent, read [SPEC.md](SPEC.md). For finished work, read [BACKLOG-ARCHIVE.md](BACKLOG-ARCHIVE.md). For settled decisions, read [DECISIONS.md](DECISIONS.md).
 
@@ -82,11 +82,11 @@ Also not now:
 - Anything from the Svelte plan: SPA routes, a `frontend/` directory, SvelteKit, Capacitor, Tauri, Dexie.js, Comlink
 - Server-side message previews or server-side search of message text
 - **Sign-in by email (magic link, OTP).** Removed on 2026-12-04. The server stores no email address.
-- **Photo sharing, message threads, reactions, letters.** Validate daily text use first.
+- **Photo sharing, message threads, letters, and reactions on a screen.** Validate daily text use first. Reply, edit, reaction and mention exist in the client core only (#78).
 - **Design system work and LiveView abstractions.** Keep the LiveViews simple and tightly coupled.
 - **QR pairing interface.** The invite link is enough for two people.
 - **Multi-family context switching.** The code exists (`FamilyContext`). It does not matter for one family.
-- **Unread counts.** The data exists. The math is not wired.
+- **Unread counts on a screen.** `GET /me/conversations` returns `unread_count`; the page does not show it.
 
 ---
 

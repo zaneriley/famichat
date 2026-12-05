@@ -48,6 +48,22 @@ defmodule FamichatWeb.API.GroupApiTest do
   defp roles(body),
     do: Map.new(body["members"], &{&1["username"], &1["role"]})
 
+  @tag req: "CNV-02"
+  test "with no family_id, a person in two families starts it in the last-used one",
+       %{conn: conn, ann: ann} do
+    other = ChatFixtures.family_fixture()
+    ChatFixtures.membership_fixture(ann, other, :member)
+
+    ann
+    |> Ecto.Changeset.change(last_active_family_id: other.id)
+    |> Famichat.Repo.update!()
+
+    %{"id" => id} = start_group(conn, ann, [])
+
+    assert Famichat.Repo.get!(Famichat.Chat.Conversation, id).family_id ==
+             other.id
+  end
+
   @tag req: ["CNV-02", "CNV-06"]
   test "start a group, then read it", %{conn: conn, ann: ann, ben: ben} do
     body = start_group(conn, ann, [ben])
@@ -332,13 +348,13 @@ defmodule FamichatWeb.API.GroupApiTest do
     id = start_group(conn, ann, [ben])["id"]
     FamichatWeb.Endpoint.subscribe("message:group:#{id}")
 
-    %{"data" => %{"payload" => %{"message_id" => message_id}}} =
+    %{"data" => %{"payload" => %{"message_seq" => message_seq}}} =
       conn
       |> as(ben)
       |> post(~p"/api/v1/conversations/#{id}/messages", %{body: "oops"})
       |> json_response(201)
 
-    path = ~p"/api/v1/conversations/#{id}/messages/#{message_id}"
+    path = ~p"/api/v1/conversations/#{id}/messages/#{message_seq}"
 
     assert %{"error" => %{"code" => "not_sender"}} =
              conn |> as(ann) |> delete(path) |> json_response(403)

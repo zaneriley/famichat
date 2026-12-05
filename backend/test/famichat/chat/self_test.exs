@@ -112,14 +112,27 @@ defmodule Famichat.Chat.SelfTest do
       assert {:error, :not_in_family} = Self.get_or_create(user.id)
     end
 
-    test "returns ambiguous_family when user belongs to multiple families" do
+    test "a person in two families gets it in their last-used family, once" do
       family_one = ChatFixtures.family_fixture()
       family_two = ChatFixtures.family_fixture()
       user = ChatFixtures.user_fixture(%{family_id: family_one.id})
 
       ChatFixtures.membership_fixture(user, family_two, :member)
 
-      assert {:error, :ambiguous_family} = Self.get_or_create(user.id)
+      user
+      |> Ecto.Changeset.change(last_active_family_id: family_two.id)
+      |> Repo.update!()
+
+      assert {:ok, conversation} = Self.get_or_create(user.id)
+      assert conversation.family_id == family_two.id
+
+      # A later switch of family keeps the one self conversation.
+      user
+      |> Ecto.Changeset.change(last_active_family_id: family_one.id)
+      |> Repo.update!()
+
+      assert {:ok, again} = Self.get_or_create(user.id)
+      assert again.id == conversation.id
     end
 
     test "returns user_not_found for unknown user id" do

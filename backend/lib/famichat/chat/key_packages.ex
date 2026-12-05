@@ -7,7 +7,10 @@ defmodule Famichat.Chat.KeyPackages do
   key of that device. They are read from the KeyPackage itself, and they do not
   change afterwards: an upload with another signature key or credential is
   refused. One signature key names one device: a key that another device
-  already has is refused (`signature_key_in_use`).
+  already has is refused (`signature_key_in_use`). The credential must be a
+  basic credential whose identity is the 16 bytes of the uploading device's
+  id, as the client core writes it; another identity is refused
+  (`{:invalid, :key_packages, :identity}`).
 
   A KeyPackage is given once. When a device has none left, its last-resort
   KeyPackage is given, again and again, until the device uploads more.
@@ -30,6 +33,9 @@ defmodule Famichat.Chat.KeyPackages do
   }
 
   alias Famichat.Repo
+
+  # A basic credential (RFC 9420, section 5.3).
+  @credential_basic 1
 
   @max_bytes 16_384
   @max_per_upload 100
@@ -145,7 +151,8 @@ defmodule Famichat.Chat.KeyPackages do
          :ok <- upload_size(key_packages, last_resort),
          {:ok, read} <- read_all(key_packages, :key_packages),
          {:ok, read_last_resort} <- read_last_resort(last_resort),
-         {:ok, client} <- one_client(read ++ read_last_resort) do
+         {:ok, client} <- one_client(read ++ read_last_resort),
+         :ok <- names_device(client, device_id) do
       now = DateTime.utc_now()
 
       Repo.transaction(fn ->
@@ -254,6 +261,21 @@ defmodule Famichat.Chat.KeyPackages do
       {:ok, client}
     else
       {:error, :signature_key_mismatch}
+    end
+  end
+
+  # The credential must name the device that uploads it: a basic credential
+  # whose identity is the 16 bytes of the device id (`identity_of/1` in the
+  # client core). Other members read the device id from the credential, so a
+  # credential that names another device must not get into a group.
+  defp names_device(%{credential: credential}, device_id) do
+    case Ecto.UUID.dump(device_id) do
+      {:ok, identity}
+      when credential == <<@credential_basic::16, 16, identity::binary>> ->
+        :ok
+
+      _other ->
+        {:error, {:invalid, :key_packages, :identity}}
     end
   end
 
