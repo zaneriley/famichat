@@ -2890,6 +2890,17 @@ function outbox:wasm:check {
   cmd bash scripts/build-outbox-wasm.sh --check
 }
 
+function core:wasm:build {
+  # Build the client core (infra/famichat_mls_core) as WebAssembly with its
+  # JavaScript binding into assets/wasm/core/
+  cmd bash scripts/build-core-wasm.sh
+}
+
+function core:wasm:check {
+  # Fail if assets/wasm/core/ does not match infra/famichat_mls_core
+  cmd bash scripts/build-core-wasm.sh --check
+}
+
 # -----------------------------------------------------------------------------
 # Javascript
 # -----------------------------------------------------------------------------
@@ -3284,6 +3295,7 @@ function ci:lint {
     # shellcheck disable=SC2119
     rust:deps:unused
     outbox:wasm:check
+    core:wasm:check
     js:fix:check
     css:lint:check
 }

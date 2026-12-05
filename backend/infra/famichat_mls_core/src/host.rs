@@ -1,0 +1,424 @@
+//! The JSON interface between the core and a host: the browser (WASM) or a
+//! test host on the server side. One call is one step.
+//!
+//! The interface speaks the server's API, so a host only moves JSON between
+//! the core and the server:
+//!
+//! - An event carries a server answer as the API gives it: a row of
+//!   `GET /conversations/:id/messages`, the data of `GET .../roster` or the
+//!   details of a `stale` error, a Welcome of `GET .../welcomes`, or the
+//!   data of `POST .../key_packages/claim`.
+//! - An output to post carries the body of `POST .../messages` as it is.
+//!
+//! Ids are UUID strings, bytes are base64, and a row is named by its
+//! `message_seq`. The core counts rows from 0, the server from 1: this
+//! module is the one place that converts between them.
+//!
+//! The host gives the time. The provider gives the random bytes.
+
+use std::collections::BTreeMap;
+
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use openmls::prelude::OpenMlsProvider;
+use serde_json::{json, Value};
+
+use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
+use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
+use crate::store::DeviceProvider;
+
+/// Why the host's call was refused. Nothing changed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum HostError {
+    /// The event is not JSON of a known shape. The text names the field.
+    BadEvent(String),
+    /// The device could not be made.
+    Device(String),
+}
+
+/// One device with its conversations, kept in memory by the host.
+pub struct Client<P: OpenMlsProvider> {
+    device: Device<P>,
+    user_id: String,
+    conversations: BTreeMap<u128, Conversation>,
+}
+
+impl<P: OpenMlsProvider> Client<P> {
+    /// A new device of the person `user_id`, with a new signature key.
+    pub fn new(provider: P, device_id: &str, user_id: &str) -> Result<Self, HostError> {
+        let me = DeviceId(uuid(device_id).map_err(HostError::BadEvent)?);
+        let device = Device::new(provider, me).map_err(|e| HostError::Device(format!("{e:?}")))?;
+        Ok(Self {
+            device,
+            user_id: user_id.to_owned(),
+            conversations: BTreeMap::new(),
+        })
+    }
+
+    /// A KeyPackage, base64, for `POST /me/key_packages`.
+    pub fn key_package(&self, now: u64, last_resort: bool) -> Result<String, HostError> {
+        self.device
+            .key_package(now, last_resort)
+            .map(|bytes| BASE64.encode(bytes))
+            .map_err(|e| HostError::Device(format!("{e:?}")))
+    }
+
+    /// One step of the conversation `conversation_id`. `event` is one JSON
+    /// object; the answer is a JSON array of outputs, in order.
+    pub fn step(
+        &mut self,
+        conversation_id: &str,
+        now: u64,
+        event: &str,
+    ) -> Result<String, HostError> {
+        let id = uuid(conversation_id).map_err(HostError::BadEvent)?;
+        let event: Value =
+            serde_json::from_str(event).map_err(|e| HostError::BadEvent(e.to_string()))?;
+        let event = self.event(&event).map_err(HostError::BadEvent)?;
+        let device = &self.device;
+        let conversation = self
+            .conversations
+            .entry(id)
+            .or_insert_with(|| device.open(&id.to_be_bytes()));
+        let outputs = device.step(conversation, now, event);
+        Ok(Value::Array(outputs.iter().map(output).collect()).to_string())
+    }
+
+    fn event(&self, event: &Value) -> Result<Event, String> {
+        Ok(match text(event, "type")? {
+            "new_conversation" => Event::NewConversation,
+            "row" => row(field(event, "row")?)?,
+            "roster" => {
+                let (roster, version, _) = self.roster(field(event, "state")?)?;
+                Event::Roster { roster, version }
+            }
+            "stale" => {
+                let (roster, version, epoch) = self.roster(field(event, "state")?)?;
+                Event::Stale {
+                    epoch,
+                    roster,
+                    version,
+                }
+            }
+            "send" => Event::Send {
+                id: ClientMessageId(uuid(text(event, "client_message_id")?)?),
+                text: text(event, "text")?.as_bytes().to_vec(),
+            },
+            "wait_elapsed" => Event::WaitElapsed,
+            "retry" => Event::Retry,
+            "key_packages" => {
+                let mut claimed = Vec::new();
+                for item in list(event, "claimed")? {
+                    // A device with no KeyPackage left gets none.
+                    if let Some(Value::String(bytes)) = item.get("key_package") {
+                        claimed.push((DeviceId(uuid(text(item, "device_id")?)?), base64(bytes)?));
+                    }
+                }
+                Event::KeyPackages(claimed)
+            }
+            "welcome" => {
+                let welcome = field(event, "welcome")?;
+                Event::Welcome {
+                    position: position(welcome)?,
+                    bytes: base64(text(welcome, "welcome")?)?,
+                }
+            }
+            other => return Err(format!("type: unknown {other}")),
+        })
+    }
+
+    /// The roster answer: the data of `GET .../roster`, or the details of a
+    /// `stale` error.
+    fn roster(&self, state: &Value) -> Result<(Roster, RosterVersion, Epoch), String> {
+        let mut devices = DeviceSet::new();
+        let mut own_person = DeviceSet::new();
+        for entry in list(state, "roster")? {
+            let device = DeviceId(uuid(text(entry, "device_id")?)?);
+            devices.insert(device);
+            if text(entry, "user_id")? == self.user_id {
+                own_person.insert(device);
+            }
+        }
+        // The last row at that time is the end of the old group's rows.
+        let orphaned = match state.get("group_orphaned") {
+            Some(Value::Bool(true)) => Some(LogPosition::new(number(state, "latest_message_seq")?)),
+            _ => None,
+        };
+        // `null` while there is no group.
+        let epoch = Epoch::new(
+            state
+                .get("security_epoch")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        );
+        Ok((
+            Roster {
+                devices,
+                own_person,
+                orphaned,
+            },
+            RosterVersion(number(state, "roster_version")?),
+            epoch,
+        ))
+    }
+}
+
+/// A row of `GET /conversations/:id/messages`.
+fn row(row: &Value) -> Result<Event, String> {
+    let position = position(row)?;
+    Ok(match text(row, "kind")? {
+        "application" | "commit" => Event::Row(ServerRow {
+            position,
+            epoch: Epoch::new(number(row, "epoch")?),
+            sender: DeviceId(uuid(text(row, "sender_device_id")?)?),
+            id: ClientMessageId(uuid(text(row, "client_message_id")?)?),
+            bytes: base64(text(row, "ciphertext")?)?,
+        }),
+        "system" => Event::SystemRow {
+            position,
+            closes: text(row, "event")? == "closed",
+        },
+        "tombstone" => Event::Tombstone {
+            position,
+            id: ClientMessageId(uuid(text(row, "client_message_id")?)?),
+        },
+        other => return Err(format!("kind: unknown {other}")),
+    })
+}
+
+fn output(output: &Output) -> Value {
+    match output {
+        Output::PostMessage { id, bytes, .. } => json!({
+            "type": "post",
+            "body": {
+                "kind": "application",
+                "ciphertext": BASE64.encode(bytes),
+                "client_message_id": uuid_text(id.0),
+            },
+        }),
+        Output::PostCommit {
+            id,
+            bytes,
+            welcome,
+            group_info,
+            adds,
+            removes,
+            ..
+        } => {
+            let mut body = serde_json::Map::new();
+            body.insert("kind".into(), "commit".into());
+            body.insert("ciphertext".into(), BASE64.encode(bytes).into());
+            body.insert("client_message_id".into(), uuid_text(id.0).into());
+            body.insert("welcome_device_ids".into(), devices(adds).into());
+            body.insert("removed_device_ids".into(), devices(removes).into());
+            if let Some(welcome) = welcome {
+                body.insert("welcome".into(), BASE64.encode(welcome).into());
+            }
+            if let Some(group_info) = group_info {
+                body.insert("group_info".into(), BASE64.encode(group_info).into());
+            }
+            json!({ "type": "post", "body": body })
+        }
+        Output::ClaimKeyPackages(set) => json!({
+            "type": "claim_key_packages",
+            "body": { "device_ids": devices(set) },
+        }),
+        Output::StartWait => json!({ "type": "start_wait" }),
+        // Rows after `from`: their seq is larger than its position.
+        Output::FetchLog { from } => json!({ "type": "fetch_log", "after": from.get() }),
+        Output::FetchRoster => json!({ "type": "fetch_roster" }),
+        Output::FetchWelcome => json!({ "type": "fetch_welcome" }),
+        Output::Show {
+            position,
+            sender,
+            text,
+        } => json!({
+            "type": "show",
+            "message_seq": seq(*position),
+            "sender_device_id": uuid_text(sender.0),
+            "text": String::from_utf8_lossy(text),
+        }),
+        Output::Sent { position, id } => json!({
+            "type": "sent",
+            "message_seq": seq(*position),
+            "client_message_id": uuid_text(id.0),
+        }),
+        Output::WelcomeRefused => json!({ "type": "welcome_refused" }),
+        Output::Stopped(report) => json!({ "type": "stopped", "report": report_name(*report) }),
+    }
+}
+
+fn report_name(report: Report) -> &'static str {
+    match report {
+        Report::BadCommit => "bad_commit",
+        Report::BadRow => "bad_row",
+        Report::OwnCommitUnknown => "own_commit_unknown",
+        Report::CounterFull => "counter_full",
+        Report::LocalError => "local_error",
+        Report::Closed => "closed",
+    }
+}
+
+fn devices(set: &DeviceSet) -> Vec<String> {
+    set.iter().map(|device| uuid_text(device.0)).collect()
+}
+
+/// The server's `message_seq` of a position: one more.
+fn seq(position: LogPosition) -> u64 {
+    position.get().saturating_add(1)
+}
+
+/// The position of a row from its `message_seq` (1 or more).
+fn position(row: &Value) -> Result<LogPosition, String> {
+    number(row, "message_seq")?
+        .checked_sub(1)
+        .map(LogPosition::new)
+        .ok_or_else(|| "message_seq: 0".to_owned())
+}
+
+fn field<'v>(value: &'v Value, name: &str) -> Result<&'v Value, String> {
+    value.get(name).ok_or_else(|| format!("{name}: missing"))
+}
+
+fn text<'v>(value: &'v Value, name: &str) -> Result<&'v str, String> {
+    field(value, name)?
+        .as_str()
+        .ok_or_else(|| format!("{name}: not a string"))
+}
+
+fn number(value: &Value, name: &str) -> Result<u64, String> {
+    field(value, name)?
+        .as_u64()
+        .ok_or_else(|| format!("{name}: not a number"))
+}
+
+fn list<'v>(value: &'v Value, name: &str) -> Result<&'v Vec<Value>, String> {
+    field(value, name)?
+        .as_array()
+        .ok_or_else(|| format!("{name}: not a list"))
+}
+
+fn base64(text: &str) -> Result<Vec<u8>, String> {
+    BASE64.decode(text).map_err(|_| "base64".to_owned())
+}
+
+const SAVED_FORM: u64 = 1;
+
+impl Client<DeviceProvider> {
+    /// Everything this device keeps, as JSON: its keys and group secrets
+    /// (the OpenMLS store) and the state of each conversation. The host
+    /// saves it after each step, before it carries out the outputs, in a
+    /// place only this device reads (the browser: IndexedDB).
+    pub fn save(&self) -> String {
+        let store: Vec<Value> = self
+            .device
+            .provider()
+            .entries()
+            .iter()
+            .map(|(k, v)| json!([BASE64.encode(k), BASE64.encode(v)]))
+            .collect();
+        let conversations: serde_json::Map<String, Value> = self
+            .conversations
+            .iter()
+            .map(|(id, c)| (uuid_text(*id), BASE64.encode(c.to_saved()).into()))
+            .collect();
+        json!({
+            "form": SAVED_FORM,
+            "device_id": uuid_text(self.device.me().0),
+            "user_id": self.user_id,
+            "signature_key": BASE64.encode(self.device.signature_key()),
+            "store": store,
+            "conversations": conversations,
+        })
+        .to_string()
+    }
+
+    /// The device that `save` wrote, after a restart.
+    pub fn load(saved: &str) -> Result<Self, HostError> {
+        let saved: Value =
+            serde_json::from_str(saved).map_err(|e| HostError::BadEvent(e.to_string()))?;
+        let bad = HostError::BadEvent;
+        if number(&saved, "form").map_err(bad)? != SAVED_FORM {
+            return Err(HostError::BadEvent("form: unknown".to_owned()));
+        }
+        let mut entries = Vec::new();
+        for entry in list(&saved, "store").map_err(bad)? {
+            let (Some(Value::String(k)), Some(Value::String(v))) = (entry.get(0), entry.get(1))
+            else {
+                return Err(HostError::BadEvent("store: entry".to_owned()));
+            };
+            entries.push((base64(k).map_err(bad)?, base64(v).map_err(bad)?));
+        }
+        let me = DeviceId(uuid(text(&saved, "device_id").map_err(bad)?).map_err(bad)?);
+        let signature_key = base64(text(&saved, "signature_key").map_err(bad)?).map_err(bad)?;
+        let device = Device::load(DeviceProvider::from_entries(entries), me, &signature_key)
+            .map_err(|e| HostError::Device(format!("{e:?}")))?;
+        let mut conversations = BTreeMap::new();
+        let Some(Value::Object(saved_conversations)) = saved.get("conversations") else {
+            return Err(HostError::BadEvent("conversations: missing".to_owned()));
+        };
+        for (id, form) in saved_conversations {
+            let form = form
+                .as_str()
+                .ok_or_else(|| HostError::BadEvent("conversations: not a string".to_owned()))?;
+            let conversation =
+                Conversation::from_saved(&base64(form).map_err(bad)?).ok_or_else(|| {
+                    HostError::BadEvent(format!("conversation {id}: not a saved form"))
+                })?;
+            conversations.insert(uuid(id).map_err(bad)?, conversation);
+        }
+        Ok(Self {
+            device,
+            user_id: text(&saved, "user_id").map_err(bad)?.to_owned(),
+            conversations,
+        })
+    }
+}
+
+/// A UUID string, as the server writes it, to its 128 bits.
+fn uuid(text: &str) -> Result<u128, String> {
+    let hex: String = text.chars().filter(|c| *c != '-').collect();
+    let dashes_in_place = text.len() == 36
+        && [8, 13, 18, 23]
+            .iter()
+            .all(|&i| text.as_bytes().get(i) == Some(&b'-'));
+    if !dashes_in_place || hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("uuid: {text}"));
+    }
+    u128::from_str_radix(&hex, 16).map_err(|_| format!("uuid: {text}"))
+}
+
+/// 128 bits as a lower-case UUID string.
+fn uuid_text(value: u128) -> String {
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        value >> 96,
+        (value >> 80) & 0xffff,
+        (value >> 64) & 0xffff,
+        (value >> 48) & 0xffff,
+        value & 0xffff_ffff_ffff
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_uuid_goes_there_and_back() {
+        let text = "db6ede30-6993-53f2-8266-30fe2bb9c372";
+        assert_eq!(uuid_text(uuid(text).unwrap()), text);
+        assert_eq!(uuid_text(uuid(&text.to_uppercase()).unwrap()), text);
+        assert!(uuid("db6ede30699353f2826630fe2bb9c372").is_err());
+        assert!(uuid("db6ede30-6993-53f2-8266-30fe2bb9c37").is_err());
+        assert!(uuid("db6ede30-6993-53f2-8266-30fe2bb9c37g").is_err());
+        assert!(uuid("+b6ede30-6993-53f2-8266-30fe2bb9c372").is_err());
+    }
+
+    #[test]
+    fn seq_is_position_plus_one() {
+        let row = json!({ "message_seq": 1 });
+        assert_eq!(position(&row), Ok(LogPosition::new(0)));
+        assert_eq!(seq(LogPosition::new(0)), 1);
+        assert!(position(&json!({ "message_seq": 0 })).is_err());
+    }
+}

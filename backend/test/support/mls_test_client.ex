@@ -49,6 +49,18 @@ defmodule Famichat.MlsTestClient do
   @doc false
   def process(_client, _group_id, _message), do: nif()
 
+  # The real client core, through its JSON host interface (`Famichat.CoreHost`).
+  @doc false
+  def core_new(_device_id, _user_id), do: nif()
+  @doc false
+  def core_key_package(_core, _now, _last_resort), do: nif()
+  @doc false
+  def core_step(_core, _conversation_id, _now, _event_json), do: nif()
+  @doc false
+  def core_save(_core), do: nif()
+  @doc false
+  def core_load(_saved), do: nif()
+
   defp nif, do: :erlang.nif_error(:nif_not_loaded)
 
   # -- The same functions, raising on error ----------------------------------

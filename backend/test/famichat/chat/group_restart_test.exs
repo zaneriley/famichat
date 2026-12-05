@@ -63,6 +63,15 @@ defmodule Famichat.Chat.GroupRestartTest do
       assert state.group_orphaned
       old_epoch = state.security_epoch
 
+      # The end of the old group's rows, so that a device that starts the
+      # group again moves past them.
+      assert state.latest_message_seq ==
+               Repo.one(
+                 from m in Message,
+                   where: m.conversation_id == ^c.id,
+                   select: max(m.message_seq)
+               )
+
       bob_laptop = %{user_id: bob.id, device_id: device_fixture(bob)}
       alice_laptop = %{user_id: alice.id, device_id: device_fixture(alice)}
 

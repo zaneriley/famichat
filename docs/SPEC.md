@@ -460,7 +460,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 - The server rejects anything sent for an old epoch with one error, `stale`; the client reads the log, catches up, and tries again
 - The roster is the list of devices that should be in a conversation. A gap is a difference between the roster and the MLS group
 - Any member client that sees a gap closes it with a commit. The server does not push a task
-- Each roster read and each `stale` answer carries `roster_version`, a number that only goes up with each change to the roster, and `group_orphaned`. A group with no device in the roster can start again with a new first commit for epoch 0
+- Each roster read and each `stale` answer carries `roster_version`, a number that only goes up with each change to the roster, and `group_orphaned`, with `latest_message_seq` (the last row at that time). A group with no device in the roster can start again with a new first commit for epoch 0
 - The server checks each commit and KeyPackage with OpenMLS before it orders or stores it (step S3). The first commit carries the GroupInfo of epoch 0. The server cannot check the MACs of a commit or what it encrypts for the members
 
 ### Frontend & Client Platform (ADR 013)

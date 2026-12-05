@@ -16,6 +16,8 @@ doctest = false
 [dependencies]
 rustler = "0.39.0"
 famichat_mls_validator = { path = "../mls_validator", version = "0.1.0" }
+# The real client core, through its JSON host interface (`Famichat.CoreHost`).
+famichat_mls_core = { path = "../famichat_mls_core", version = "0.1.0" }
 openmls = { version = "=0.10.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_rust_crypto = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_basic_credential = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }

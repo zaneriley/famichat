@@ -432,4 +432,83 @@ fn process<'a>(
     )
 }
 
+// -- The real client core -------------------------------------------------
+//
+// A device that runs `famichat_mls_core` through its JSON host interface,
+// as the browser will. The test host (`Famichat.CoreHost`) moves the JSON
+// between it and the server's API.
+
+type Core = famichat_mls_core::host::Client<famichat_mls_core::store::DeviceProvider>;
+
+/// A core device behind a lock, so that Elixir can hold it as a reference.
+pub struct CoreRef(Mutex<Core>);
+
+#[rustler::resource_impl]
+impl rustler::Resource for CoreRef {}
+
+fn with_core<'a>(
+    env: Env<'a>,
+    core: &ResourceArc<CoreRef>,
+    f: impl FnOnce(&mut Core) -> Result<String, String>,
+) -> Term<'a> {
+    let result = match core.0.lock() {
+        Ok(mut guard) => f(&mut guard).map(|text| text.encode(env)),
+        Err(_) => Err("core lock poisoned".to_string()),
+    };
+    reply(env, result)
+}
+
+/// `core_new(device_id, user_id)` → a core device (UUID strings).
+#[rustler::nif]
+fn core_new<'a>(env: Env<'a>, device_id: String, user_id: String) -> Term<'a> {
+    let result = Core::new(Default::default(), &device_id, &user_id)
+        .map(|core| ResourceArc::new(CoreRef(Mutex::new(core))).encode(env))
+        .map_err(|e| err("core", e));
+    reply(env, result)
+}
+
+/// `core_key_package(core, now, last_resort)` → a KeyPackage, base64.
+#[rustler::nif]
+fn core_key_package<'a>(
+    env: Env<'a>,
+    core: ResourceArc<CoreRef>,
+    now: u64,
+    last_resort: bool,
+) -> Term<'a> {
+    with_core(env, &core, |c| {
+        c.key_package(now, last_resort)
+            .map_err(|e| err("key package", e))
+    })
+}
+
+/// `core_step(core, conversation_id, now, event_json)` → the outputs, JSON.
+#[rustler::nif]
+fn core_step<'a>(
+    env: Env<'a>,
+    core: ResourceArc<CoreRef>,
+    conversation_id: String,
+    now: u64,
+    event: String,
+) -> Term<'a> {
+    with_core(env, &core, |c| {
+        c.step(&conversation_id, now, &event)
+            .map_err(|e| err("step", e))
+    })
+}
+
+/// `core_save(core)` → everything the device keeps, JSON.
+#[rustler::nif]
+fn core_save<'a>(env: Env<'a>, core: ResourceArc<CoreRef>) -> Term<'a> {
+    with_core(env, &core, |c| Ok(c.save()))
+}
+
+/// `core_load(saved)` → the core device that `core_save` wrote.
+#[rustler::nif]
+fn core_load<'a>(env: Env<'a>, saved: String) -> Term<'a> {
+    let result = Core::load(&saved)
+        .map(|core| ResourceArc::new(CoreRef(Mutex::new(core))).encode(env))
+        .map_err(|e| err("load", e));
+    reply(env, result)
+}
+
 rustler::init!("Elixir.Famichat.MlsTestClient");

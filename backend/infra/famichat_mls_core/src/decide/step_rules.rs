@@ -887,6 +887,50 @@ mod tests {
         found
     }
 
+    // req: SEC-06
+    #[test]
+    fn every_state_reads_back_from_its_saved_form() {
+        let mut checked = 0;
+        for (version, epoch, next) in [(0, 0, 0), (7, 3, 9), (MAX, MAX, MAX)] {
+            for state in states(version, epoch, next, true) {
+                let saved = state.to_saved();
+                assert_eq!(State::from_saved(&saved), Some(state.clone()));
+                checked += 1;
+            }
+        }
+        assert!(checked > 10_000, "only {checked} states");
+    }
+
+    // req: SEC-06
+    #[test]
+    fn a_changed_saved_form_gives_no_state_or_a_well_formed_one() {
+        let mut refused = 0;
+        for state in states(7, 3, 9, false).iter().step_by(97) {
+            let saved = state.to_saved();
+            // Every shorter form, and every form with one byte changed.
+            for len in 0..saved.len() {
+                assert_eq!(State::from_saved(&saved[..len]), None);
+            }
+            let mut longer = saved.clone();
+            longer.push(0);
+            assert_eq!(State::from_saved(&longer), None);
+            for at in 0..saved.len() {
+                for bit in 0..8 {
+                    let mut changed = saved.clone();
+                    changed[at] ^= 1 << bit;
+                    match State::from_saved(&changed) {
+                        None => refused += 1,
+                        Some(other) => {
+                            assert!(other.view.well_formed());
+                            assert_eq!(other.to_saved(), changed, "one form per state");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(refused > 0);
+    }
+
     fn check_all(version: u64, epoch: u64, next: u64, full: bool) -> usize {
         let inputs = inputs(epoch, next, full);
         let states = states(version, epoch, next, full);

@@ -58,6 +58,7 @@ defmodule Famichat.Chat.ConversationLog do
 
   alias Famichat.Chat.{
     Conversation,
+    ConversationSummary,
     Membership,
     Message,
     MlsHeader,
@@ -95,12 +96,16 @@ defmodule Famichat.Chat.ConversationLog do
   @typedoc """
   What a client needs to catch up. `group_orphaned`: no device of the MLS
   group is in the roster, so a roster device may start the group again.
+  `latest_message_seq`: the last row of the log at that time. A device that
+  starts the group again moves past every row up to it, so it does not read
+  the old group's first commit as the start of the new group.
   """
   @type state :: %{
           security_epoch: pos_integer() | nil,
           roster_version: pos_integer(),
           roster: [Roster.entry()],
-          group_orphaned: boolean()
+          group_orphaned: boolean(),
+          latest_message_seq: non_neg_integer()
         }
 
   @type append_error ::
@@ -516,7 +521,14 @@ defmodule Famichat.Chat.ConversationLog do
           security_epoch: conversation.security_epoch,
           roster_version: conversation.roster_version,
           roster: Roster.devices(conversation),
-          group_orphaned: orphaned?(conversation, conversation.mls_public_group)
+          group_orphaned:
+            orphaned?(conversation, conversation.mls_public_group),
+          latest_message_seq:
+            Repo.one(
+              from s in ConversationSummary,
+                where: s.conversation_id == ^id,
+                select: s.latest_message_seq
+            ) || 0
         }
       end)
 
