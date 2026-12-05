@@ -38,6 +38,10 @@ impl<T, const ROOM: usize> List<T, ROOM> {
         self.items.iter_mut().take(self.len).flatten()
     }
 
+    pub fn first(&self) -> Option<&T> {
+        self.iter().next()
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }

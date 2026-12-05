@@ -87,8 +87,10 @@ struct Bound {
     sends: u8,
     /// Clients that may send, by index.
     senders: &'static [usize],
-    /// Devices that may be removed, by client index. One is removed.
+    /// Devices that may be removed, by client index.
     removable: &'static [usize],
+    /// How many devices are removed.
+    removes: u8,
     /// System rows that the server writes, such as "a person joined".
     system_rows: u8,
     /// Closes of the group by an admin: 0 or 1 (CNV-11).
@@ -114,6 +116,7 @@ const STRATEGY_BOUND: Bound = Bound {
     sends: 1,
     senders: &[1],
     removable: &[2],
+    removes: 1,
     system_rows: 0,
     closes: 0,
     unsends: 0,
@@ -174,6 +177,19 @@ const CLOSE_BOUND: Bound = Bound {
 /// repeated request and the loss.
 const UNSEND_BOUND: Bound = Bound {
     unsends: 1,
+    ..STRATEGY_BOUND
+};
+
+/// A and B are both removed, so no device of the group is left, and C is
+/// enrolled at any point. When C comes after both removals, it starts the
+/// group again (R3); a group of one makes no commit, so it settles alone at
+/// epoch 0. C also sends the message. One stop, one repeated request, one
+/// lost request.
+const RESTART_BOUND: Bound = Bound {
+    stops: 1,
+    senders: &[2],
+    removable: &[0, 1],
+    removes: 2,
     ..STRATEGY_BOUND
 };
 
@@ -376,6 +392,7 @@ struct Reach {
     message_erased: u64,
     tombstone_read: u64,
     erased_while_unsent: u64,
+    group_started_again: u64,
 }
 
 struct Run {
@@ -549,8 +566,13 @@ impl World {
                 }
                 // The model gives rows, the roster and Welcomes at any time,
                 // so these need no request.
-                Effect::CreateGroup
-                | Effect::ApplyCommit { .. }
+                // A group made after the first commit starts again (R3).
+                Effect::CreateGroup => {
+                    if self.server.commits_in(usize::MAX) > 0 {
+                        run.reach.group_started_again += 1;
+                    }
+                }
+                Effect::ApplyCommit { .. }
                 | Effect::Decrypt { .. }
                 | Effect::FetchLog { .. }
                 | Effect::FetchRoster
@@ -661,7 +683,11 @@ impl World {
                             self.input(run, client, Input::Row(row), &[]);
                         }
                     }
-                    Answer::Stale { epoch, roster } => {
+                    Answer::Stale {
+                        epoch,
+                        roster,
+                        orphaned,
+                    } => {
                         if post_epoch == epoch_before {
                             run.reach.stale_for_removal += 1;
                         } else {
@@ -672,6 +698,7 @@ impl World {
                             let roster = Roster {
                                 devices: roster,
                                 own_person,
+                                orphaned,
                             };
                             self.input(run, client, Input::Stale { epoch, roster }, &[]);
                         }
@@ -743,7 +770,12 @@ impl World {
                     push(run, Label::Row(client), next);
                 }
             }
-            if view.roster() != &roster || !view.roster_fresh() {
+            // The host reads the roster when it changed, and the roster
+            // says when the group is orphaned (R3).
+            let orphaned_for_me = view.membership() == Membership::Outside
+                && self.server.orphaned()
+                && roster.contains(me);
+            if view.roster() != &roster || !view.roster_fresh() || orphaned_for_me {
                 let mut next = self.clone();
                 let roster = self.server.roster_for(me);
                 next.input(run, client, Input::Roster(roster), &[]);
@@ -890,6 +922,11 @@ impl World {
         };
         for stored in mls_rows() {
             let row = &stored.row;
+            // A commit for epoch 0 starts a group again (ADR 013): the
+            // epochs count from it.
+            if row.starts_group() {
+                commits = 0;
+            }
             if matches!(row.kind, RowKind::Commit { .. }) {
                 run.check(
                     row.epoch.get() == commits,
@@ -905,7 +942,7 @@ impl World {
         }
         run.check(
             self.server.security_epoch().get() == commits,
-            "D1: the epoch is not the number of commits",
+            "D1: the epoch is not the number of commits since the start",
         );
         // Invariant 5 (D8): one row for each client message id.
         // Invariant 7 (D3): a one-time KeyPackage is in at most one commit.
@@ -939,8 +976,9 @@ impl World {
             // prefix of the log, so all clients at one position agree.
             let rows = usize::try_from(view.next().get()).unwrap_or(usize::MAX);
             run.check(rows <= log.len(), "C6: a client is past the end of the log");
+            // A client whose group has not started reads no group (R1).
             run.check(
-                view.epoch().get() == self.server.commits_in(rows),
+                view.epoch().get() == 0 || view.epoch() == self.server.epoch_after(rows),
                 "S1: the epoch of a client is not the epoch of its log position",
             );
             run.check(
@@ -987,6 +1025,11 @@ impl World {
                         })
             });
         }
+        // With no active device nothing can move until a device enrols,
+        // and an enrolment is an event from outside.
+        if !(0..self.clients.len()).any(|i| self.active(i)) {
+            return true;
+        }
         let roster = self.server.roster();
         let epoch = self.server.security_epoch();
         let end = LogPosition::new(self.server.log().len() as u64);
@@ -1005,7 +1048,26 @@ impl World {
                 && (view.unsent().is_empty() || !view.has_others())
                 && view.roster() == &roster
         });
-        clients_done && self.server.group() == roster
+        if clients_done && self.server.group() == roster {
+            return true;
+        }
+        // A group that started again with one device makes no commit (R3):
+        // that device is a member of a group of one at epoch 0, past the
+        // rows of the old group.
+        let mut active = (0..self.clients.len()).filter(|&i| self.active(i));
+        let (Some(only), None) = (active.next(), active.next()) else {
+            return false;
+        };
+        let client = &self.clients[only];
+        let view = client.state.view();
+        self.server.orphaned()
+            && client.wire.is_empty()
+            && view.membership() == Membership::Member
+            && view.epoch().get() == 0
+            && !view.has_others()
+            && view.next() == end
+            && view.work() == &Work::Idle
+            && view.roster() == &roster
     }
 }
 
@@ -1043,7 +1105,7 @@ fn start(run: &mut Run) -> World {
     world.losses_left = run.bound.losses;
     world.sends_left = run.bound.sends;
     world.enrol_left = true;
-    world.removes_left = 1;
+    world.removes_left = run.bound.removes;
     world.system_rows_left = run.bound.system_rows;
     world.closes_left = run.bound.closes;
     world.unsends_left = run.bound.unsends;
@@ -1319,6 +1381,17 @@ fn every_order_of_events_with_a_close_at_the_strategy_bound() {
 fn every_order_of_events_with_an_unsend_at_the_strategy_bound() {
     let outcome = search("strategy bound with an unsend", UNSEND_BOUND);
     assert_reach(&outcome.reach, UNSEND_BOUND);
+}
+
+#[test]
+#[ignore = "CI runs it with --release"]
+fn every_order_of_events_with_a_group_that_starts_again() {
+    let outcome = search("restart bound", RESTART_BOUND);
+    assert_reach(&outcome.reach, RESTART_BOUND);
+    assert!(
+        outcome.reach.group_started_again > 0,
+        "the group never started again"
+    );
 }
 
 #[test]

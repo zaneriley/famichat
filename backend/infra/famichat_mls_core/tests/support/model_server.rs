@@ -13,6 +13,9 @@
 //!   stored row.
 //! - The server writes its own system rows, such as "a person joined", at
 //!   any time. They have no MLS content and change no epoch.
+//! - A group starts again (ADR 013): while no device of the group is in
+//!   the roster (`orphaned`), the server takes a commit for epoch 0, the
+//!   first commit of a new group. The epoch starts again from it.
 //! - CNV-11: after the row that closes the group, the server takes no
 //!   message or commit (`closed`). A repeated post still gets its stored
 //!   row (D8), as the Elixir server does.
@@ -66,13 +69,11 @@ pub struct StoredRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// The row is in the log. `new` is false when it was there before (D8).
-    Stored {
-        row: LogRow,
-        new: bool,
-    },
+    Stored { row: LogRow, new: bool },
     Stale {
         epoch: Epoch,
         roster: DeviceSet,
+        orphaned: Option<LogPosition>,
     },
     /// The sender is not an active device of the conversation.
     NotAllowed,
@@ -159,6 +160,7 @@ impl ModelServer {
         Roster {
             devices: self.roster(),
             own_person: own_person.map(|(id, _)| *id).collect(),
+            orphaned: self.orphaned().then(|| self.end()),
         }
     }
 
@@ -167,8 +169,12 @@ impl ModelServer {
         let mut group = DeviceSet::new();
         for stored in self.log.iter().take(rows) {
             if let RowKind::Commit { adds, removes } = &stored.row.kind {
-                // The device that makes the first commit made the group.
-                group.insert(stored.row.sender);
+                // A commit for epoch 0 starts a group: the device that makes
+                // it made the group.
+                if stored.row.epoch == Epoch::new(0) {
+                    group = DeviceSet::new();
+                    group.insert(stored.row.sender);
+                }
                 group = group.union(adds).minus(removes);
             }
         }
@@ -179,12 +185,37 @@ impl ModelServer {
         self.group_after(self.log.len())
     }
 
+    /// The epoch after the first `rows` rows: the number of commits since
+    /// the last commit for epoch 0, which starts a group.
+    pub fn epoch_after(&self, rows: usize) -> Epoch {
+        let mut epoch = 0;
+        for stored in self.log.iter().take(rows) {
+            if stored.row.starts_group() {
+                epoch = 0;
+            }
+            if matches!(stored.row.kind, RowKind::Commit { .. }) {
+                epoch += 1;
+            }
+        }
+        Epoch::new(epoch)
+    }
+
     /// The number of commit rows in the first `rows` rows.
     pub fn commits_in(&self, rows: usize) -> u64 {
         let commits = self.log.iter().take(rows);
         commits
             .filter(|s| matches!(s.row.kind, RowKind::Commit { .. }))
             .count() as u64
+    }
+
+    /// True when the log has a group and none of its devices is in the
+    /// roster: a roster device may start the group again.
+    pub fn orphaned(&self) -> bool {
+        let has_group = self
+            .log
+            .iter()
+            .any(|s| matches!(s.row.kind, RowKind::Commit { .. }));
+        has_group && self.group().is_disjoint(&self.roster())
     }
 
     /// D5: true while a device that left the roster has no commit row that
@@ -233,10 +264,16 @@ impl ModelServer {
         // D1 and D2: the epoch of the post must be the current epoch.
         // D5: no message while a removal is open.
         let is_message = post.kind == RowKind::Message;
+        // A group starts again: a commit for epoch 0, only while orphaned.
+        let starts_again = !is_message && post.epoch == Epoch::new(0) && self.orphaned();
+        if starts_again {
+            self.security_epoch = 0;
+        }
         if post.epoch != self.security_epoch() || (is_message && self.removal_open()) {
             return Answer::Stale {
                 epoch: self.security_epoch(),
                 roster: self.roster(),
+                orphaned: self.orphaned().then(|| self.end()),
             };
         }
         let row = LogRow {

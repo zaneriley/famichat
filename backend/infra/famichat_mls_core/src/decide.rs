@@ -8,7 +8,26 @@
 //! clock and no random source. The execution part and the host do that work.
 //!
 //! Each rule names the property it holds (C1, C3, C4, C6, C9) from the
-//! verification strategy, or a rule for system rows (E1, E2).
+//! verification strategy, a rule for server rows (E1, E2, E3), or a rule for
+//! a group that starts again (R1, R2, R3).
+//!
+//! A group starts again (ADR 013, "A group with no device left") when no
+//! device of the group is in the roster. A roster device then makes a new
+//! group: a new first commit, for epoch 0. In the log a commit for epoch 0
+//! is the start of a group:
+//!
+//! - R1: a client whose group has not started in the log (a member at
+//!   epoch 0) moves past every row until a commit for epoch 0. Its own is
+//!   the start of its group. Another device's means that device won: the
+//!   client leaves its group and waits for a Welcome.
+//! - R2: a member of a started group that is not in the roster and reads a
+//!   commit for epoch 0 leaves its group and waits for the Welcome of the
+//!   new one. A member in the roster stops: the server cannot have taken
+//!   that commit, so it is an old one given again.
+//! - R3: a client outside the group, in the roster, that reads that the
+//!   group is orphaned makes a new group. The roster answer gives the end
+//!   of the log at that time; the client moves past every row before it,
+//!   so the first commit of the old group is not read as a new start.
 
 #![deny(
     clippy::arithmetic_side_effects,
@@ -96,6 +115,10 @@ pub struct Roster {
     pub devices: DeviceSet,
     /// The roster devices that belong to the person of this client.
     pub own_person: DeviceSet,
+    /// Set when no device of the MLS group is in the roster: the group can
+    /// start again (R3). It holds the end of the log at that time: every
+    /// row before it belongs to the old group.
+    pub orphaned: Option<LogPosition>,
 }
 
 /// One row of the conversation log.
@@ -156,6 +179,11 @@ impl LogRow {
             kind: RowKind::Tombstone,
             ..Self::server_row(position, false)
         }
+    }
+
+    /// A commit for epoch 0: the start of a group (R1, R2).
+    pub fn starts_group(&self) -> bool {
+        matches!(self.kind, RowKind::Commit { .. }) && self.epoch == Epoch::new(0)
     }
 
     /// This row shows that the message `id` of `me` is in the log: a message
@@ -533,17 +561,18 @@ fn step(view: &mut View, effects: &mut Effects, input: Input) -> Result<(), Repo
             if unused {
                 view.membership = Membership::Member;
                 view.members.insert(view.me);
+                view.epoch = Epoch::new(0);
                 effects.push(Effect::CreateGroup);
             }
         }
         Input::Row(row) => return read_row(view, effects, row),
         Input::Stale { epoch, roster } => {
-            take_roster(view, roster);
+            take_roster(view, effects, roster);
             if epoch > view.epoch && view.membership == Membership::Member {
                 effects.push(Effect::FetchLog { from: view.next });
             }
         }
-        Input::Roster(roster) => take_roster(view, roster),
+        Input::Roster(roster) => take_roster(view, effects, roster),
         Input::Send(id) => {
             if !view.unsent.iter().any(|u| u.id == id) {
                 view.unsent.push(Unsent {
@@ -572,10 +601,38 @@ fn step(view: &mut View, effects: &mut Effects, input: Input) -> Result<(), Repo
     Ok(())
 }
 
-fn take_roster(view: &mut View, roster: Roster) {
+fn take_roster(view: &mut View, effects: &mut Effects, roster: Roster) {
     view.own_person = view.own_person.union(&roster.own_person);
     view.roster = roster.devices;
     view.roster_fresh = true;
+    // R3: no device of the group is left, and this device is in the roster:
+    // it makes a new group. It moves past the rows of the old group (R1).
+    let orphaned_at = roster
+        .orphaned
+        .filter(|_| view.membership == Membership::Outside && view.roster.contains(view.me));
+    if let Some(log_end) = orphaned_at {
+        view.next = view.next.max(log_end);
+        view.membership = Membership::Member;
+        view.members = DeviceSet::new();
+        view.members.insert(view.me);
+        view.epoch = Epoch::new(0);
+        view.work = Work::Idle;
+        effects.push(Effect::CreateGroup);
+    }
+}
+
+/// A commit for epoch 0 of another device: a new group started (R1, R2).
+/// The client leaves its group and waits for a Welcome from that commit, so
+/// `next` stays at the commit row.
+fn leave_for_new_group(view: &mut View, effects: &mut Effects) {
+    if let Some(commit) = view.work.take_pending() {
+        effects.push(commit.clear());
+    }
+    view.membership = Membership::Outside;
+    view.members = DeviceSet::new();
+    view.epoch = Epoch::new(0);
+    view.work = Work::Idle;
+    effects.push(Effect::FetchWelcome);
 }
 
 fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), Report> {
@@ -594,6 +651,31 @@ fn read_row(view: &mut View, effects: &mut Effects, row: LogRow) -> Result<(), R
     }
     // C6: rows are read strictly in position order (`reads_row`). A missing
     // position stops the read until the log gives it.
+    let starts_group = row.starts_group();
+    let started = view.epoch != Epoch::new(0);
+    if starts_group && row.sender != view.me {
+        // R1, R2: another device started a group. The server takes a new
+        // first commit only while no device of the group is in the roster.
+        // So a member of a started group that is in the roster cannot see
+        // one: it is an old first commit given again, and the client stops.
+        if started && view.roster.contains(view.me) {
+            return Err(Report::BadCommit);
+        }
+        leave_for_new_group(view, effects);
+        return Ok(());
+    }
+    if !started && !starts_group {
+        // R1: a row before the start of this client's group.
+        if row.kind == (RowKind::System { closes: true }) {
+            return Err(Report::Closed);
+        }
+        if row.holds_message_of(view.me) {
+            view.unsent.retain(|u| u.id != row.id);
+        }
+        view.next = row.position.next().ok_or(Report::CounterFull)?;
+        settle(view, effects, false);
+        return Ok(());
+    }
     // A server row has no epoch.
     if !matches!(row.kind, RowKind::System { .. } | RowKind::Tombstone) && row.epoch != view.epoch {
         return Err(Report::BadRow);

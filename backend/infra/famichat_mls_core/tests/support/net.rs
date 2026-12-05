@@ -372,9 +372,20 @@ impl Net {
                 epoch,
                 bytes,
                 welcome,
+                group_info,
                 adds,
                 removes,
             } => {
+                // The Elixir server (S3) needs the GroupInfo of epoch 0 with
+                // the first commit of a group, and reads it nowhere else.
+                assert_eq!(
+                    group_info.is_some(),
+                    epoch.get() == 0,
+                    "the first commit, and only it, carries the GroupInfo"
+                );
+                if let Some(info) = &group_info {
+                    assert_eq!(group_info_epoch(info), 0, "the GroupInfo is of epoch 0");
+                }
                 let post = Post {
                     sender: device,
                     id,
@@ -570,4 +581,19 @@ fn system_event(row: &LogRow) -> Option<Event> {
         }),
         _ => None,
     }
+}
+
+/// The epoch of a GroupInfo message. It must have the ratchet tree, which
+/// the server needs to start its public state.
+fn group_info_epoch(bytes: &[u8]) -> u64 {
+    use openmls::prelude::{tls_codec::Deserialize as _, MlsMessageBodyIn, MlsMessageIn};
+    let message = MlsMessageIn::tls_deserialize_exact(bytes).expect("a GroupInfo message");
+    let MlsMessageBodyIn::GroupInfo(info) = message.extract() else {
+        panic!("not a GroupInfo");
+    };
+    assert!(
+        info.extensions().ratchet_tree().is_some(),
+        "the GroupInfo carries the ratchet tree"
+    );
+    info.epoch().as_u64()
 }

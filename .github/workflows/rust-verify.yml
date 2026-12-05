@@ -71,7 +71,8 @@ jobs:
 
       # The exhaustive search at the full bound of the verification strategy,
       # without and with a close of the group (CNV-11), and with an unsend
-      # (MSG-09). It needs an optimised build.
+      # (MSG-09); and with a group whose devices are all removed, so that it
+      # starts again (R1-R3). It needs an optimised build.
       - name: Exhaustive search at the strategy bound
         working-directory: backend/infra
         run: >
@@ -79,13 +80,14 @@ jobs:
           -- --ignored --nocapture every_order_of_events_at_the_strategy_bound
           every_order_of_events_with_a_close_at_the_strategy_bound
           every_order_of_events_with_an_unsend_at_the_strategy_bound
+          every_order_of_events_with_a_group_that_starts_again
 
   kani:
     name: Kani proofs of the step rules
     runs-on: ubuntu-latest
-    # 37 proofs, one after the other. 29 of them took 46 minutes on a 4-core
-    # machine. One proof can need several GB of memory, so they do not run
-    # at the same time. One more proof (c4_message_row_one_unsent) needs
+    # 50 proofs, one after the other. In a 4-core container with 15 GB they
+    # took 50 minutes (2026-12-05). One proof can need several GB of memory,
+    # so they do not run at the same time. One more proof (c4_message_row_one_unsent) needs
     # about 17 GB, so it is behind the feature `large-proofs` and does not
     # run here. Run it on a larger machine with `--features large-proofs`.
     timeout-minutes: 120
