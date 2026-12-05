@@ -263,22 +263,23 @@ fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Option<BlobId>)
             sender,
             text,
         } => {
-            let mut shown = json!({
-                "type": "show",
-                "message_seq": seq(*position),
-                "sender_device_id": uuid_text(sender.0),
-            });
+            let mut shown = serde_json::Map::new();
+            shown.insert("type".into(), "show".into());
+            shown.insert("message_seq".into(), seq(*position).into());
+            shown.insert("sender_device_id".into(), uuid_text(sender.0).into());
             // Edits and reactions are not shown yet; bytes that are no
             // message event show nothing.
             match content::decode(text) {
-                Some(MessageEvent::Text { text, .. }) => shown["text"] = text.into(),
+                Some(MessageEvent::Text { text, .. }) => {
+                    shown.insert("text".into(), text.into());
+                }
                 Some(MessageEvent::Attachment(attachment)) => {
-                    shown["text"] = attachment.caption.clone().into();
-                    shown["attachment"] = attachment_json(&attachment);
+                    shown.insert("text".into(), attachment.caption.clone().into());
+                    shown.insert("attachment".into(), attachment_json(&attachment));
                 }
                 _ => {}
             }
-            shown
+            Value::Object(shown)
         }
         Output::Sent { position, id } => json!({
             "type": "sent",
