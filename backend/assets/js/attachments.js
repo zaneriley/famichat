@@ -21,6 +21,7 @@
 export const MAX_SIDE = 2560;
 export const MAX_PREVIEW_BYTES = 2048;
 const PREVIEW_SIDE = 24;
+const PREVIEW_MAX_PIXELS = 64 * 64;
 const MAX_NAME_BYTES = 255;
 
 const PICTURES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -39,14 +40,75 @@ export function sniff(bytes) {
 }
 
 /**
- * How a received file may be shown: `{ kind: "picture", type }` or
- * `{ kind: "file", type: "application/octet-stream" }`.
+ * The size in pixels that a picture's header gives, read before the browser
+ * draws it, or null when the header cannot be read. The sender's width and
+ * height are not trusted: a small file can say it is 60,000 pixels across
+ * and stop the page when it is drawn.
  */
-export function displayOf(mime, bytes, width = 0, height = 0) {
+export function pictureSize(bytes) {
+  const be16 = (i) => (bytes[i] << 8) | bytes[i + 1];
+  const be32 = (i) => be16(i) * 65536 + be16(i + 2);
+  const le16 = (i) => bytes[i] | (bytes[i + 1] << 8);
+  const le24 = (i) => le16(i) + bytes[i + 2] * 65536;
+  const type = sniff(bytes);
+  if (type === "image/png" && bytes.length >= 24)
+    return { width: be32(16), height: be32(20) };
+  if (type === "image/gif" && bytes.length >= 10)
+    return { width: le16(6), height: le16(8) };
+  if (type === "image/webp" && bytes.length >= 30) {
+    const chunk = String.fromCharCode(...bytes.subarray(12, 16));
+    if (chunk === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
+    if (chunk === "VP8L") {
+      const b = bytes.subarray(21, 25);
+      return {
+        width: 1 + (((b[1] & 0x3f) << 8) | b[0]),
+        height: 1 + (((b[3] & 0x0f) << 10) | (b[2] << 2) | (b[1] >> 6)),
+      };
+    }
+    if (chunk === "VP8 ")
+      return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    return null;
+  }
+  if (type === "image/jpeg") {
+    // Walk the segments to the first start-of-frame (SOF0 to SOF15, not
+    // DHT, JPG or DAC).
+    let at = 2;
+    while (at + 9 < bytes.length) {
+      if (bytes[at] !== 0xff) return null;
+      const marker = bytes[at + 1];
+      if (marker === 0xff) {
+        at += 1;
+        continue;
+      }
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        ![0xc4, 0xc8, 0xcc].includes(marker)
+      )
+        return { width: be16(at + 7), height: be16(at + 5) };
+      at += 2 + be16(at + 2);
+    }
+  }
+  return null;
+}
+
+/**
+ * How a received file may be shown: `{ kind: "picture", type }` or
+ * `{ kind: "file", type: "application/octet-stream" }`. A picture needs the
+ * sender's type and the first bytes to agree, and a header that says at
+ * most `maxPixels` pixels.
+ */
+export function displayOf(mime, bytes, maxPixels = MAX_PIXELS) {
   const found = sniff(bytes);
-  if (width * height > MAX_PIXELS)
-    return { kind: "file", type: "application/octet-stream" };
-  if (PICTURES.includes(mime) && found === mime)
+  const size = pictureSize(bytes);
+  if (
+    PICTURES.includes(mime) &&
+    found === mime &&
+    size !== null &&
+    size.width > 0 &&
+    size.height > 0 &&
+    size.width * size.height <= maxPixels
+  )
     return { kind: "picture", type: found };
   return { kind: "file", type: "application/octet-stream" };
 }
@@ -221,12 +283,7 @@ export { base64 };
 export function render(slot, attachment, bytes, url) {
   const doc = slot.ownerDocument;
   slot.replaceChildren();
-  const shown = displayOf(
-    attachment.mime,
-    bytes,
-    attachment.width,
-    attachment.height,
-  );
+  const shown = displayOf(attachment.mime, bytes);
   if (shown.kind === "picture") {
     const img = doc.createElement("img");
     img.src = url(bytes, shown.type);
@@ -236,11 +293,6 @@ export function render(slot, attachment, bytes, url) {
       img.width = attachment.width;
       img.height = attachment.height;
     }
-    // The sender gives the size; the bytes may say another. A picture that
-    // is larger in truth is taken away once the browser has read its size.
-    img.addEventListener("load", () => {
-      if (img.naturalWidth * img.naturalHeight > MAX_PIXELS) img.remove();
-    });
     slot.append(img);
   } else {
     const link = doc.createElement("a");
@@ -264,7 +316,11 @@ export function renderWaiting(slot, attachment, url) {
   const doc = slot.ownerDocument;
   slot.replaceChildren();
   const preview = base64.decode(attachment.preview || "");
-  if (preview.length > 0 && sniff(preview) === "image/jpeg") {
+  // The preview is a tiny JPEG: anything larger than 64 x 64 is not drawn.
+  if (
+    preview.length > 0 &&
+    displayOf("image/jpeg", preview, PREVIEW_MAX_PIXELS).kind === "picture"
+  ) {
     const img = doc.createElement("img");
     img.src = url(preview, "image/jpeg");
     img.alt = "";
