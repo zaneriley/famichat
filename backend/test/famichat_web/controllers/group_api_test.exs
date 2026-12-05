@@ -348,13 +348,13 @@ defmodule FamichatWeb.API.GroupApiTest do
     id = start_group(conn, ann, [ben])["id"]
     FamichatWeb.Endpoint.subscribe("message:group:#{id}")
 
-    %{"data" => %{"payload" => %{"message_id" => message_id}}} =
+    %{"data" => %{"payload" => %{"message_seq" => message_seq}}} =
       conn
       |> as(ben)
       |> post(~p"/api/v1/conversations/#{id}/messages", %{body: "oops"})
       |> json_response(201)
 
-    path = ~p"/api/v1/conversations/#{id}/messages/#{message_id}"
+    path = ~p"/api/v1/conversations/#{id}/messages/#{message_seq}"
 
     assert %{"error" => %{"code" => "not_sender"}} =
              conn |> as(ann) |> delete(path) |> json_response(403)

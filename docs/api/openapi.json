@@ -840,10 +840,10 @@
         ]
       }
     },
-    "/api/v1/conversations/{id}/messages/{message_id}": {
+    "/api/v1/conversations/{id}/messages/{seq}": {
       "delete": {
         "summary": "Unsend my message for everyone: the server erases its bytes and keeps a tombstone at its seq",
-        "operationId": "delete_conversations_id_messages_message_id",
+        "operationId": "delete_conversations_id_messages_seq",
         "responses": {
           "2XX": {
             "description": "Success"

@@ -71,7 +71,7 @@ defmodule Famichat.Chat.UnsendTest do
     later = send_plain(group, ann)
 
     assert {:ok, %Message{kind: :tombstone, message_seq: seq}} =
-             MessageService.unsend(ben.id, group.id, message.id)
+             MessageService.unsend(ben.id, group.id, message.message_seq)
 
     assert seq == message.message_seq
 
@@ -92,13 +92,13 @@ defmodule Famichat.Chat.UnsendTest do
     message = send_plain(group, ben)
 
     {:ok, %{message_seq: seq}} =
-      MessageService.unsend(ben.id, group.id, message.id)
+      MessageService.unsend(ben.id, group.id, message.message_seq)
 
     assert {:ok, %{message_seq: ^seq}} =
-             MessageService.unsend(ben.id, group.id, message.id)
+             MessageService.unsend(ben.id, group.id, message.message_seq)
 
     assert {:ok, %{message_seq: ^seq}} =
-             MessageService.unsend(ann.id, group.id, message.id)
+             MessageService.unsend(ann.id, group.id, message.message_seq)
 
     assert entry(message).kind == :tombstone
   end
@@ -109,16 +109,16 @@ defmodule Famichat.Chat.UnsendTest do
     message = send_plain(group, ben)
 
     assert {:error, :not_sender} =
-             MessageService.unsend(ann.id, group.id, message.id)
+             MessageService.unsend(ann.id, group.id, message.message_seq)
 
     assert {:error, :not_found} =
-             MessageService.unsend(cat.id, group.id, message.id)
+             MessageService.unsend(cat.id, group.id, message.message_seq)
 
     assert {:error, :not_found} =
              MessageService.unsend(ben.id, group.id, "nope")
 
     assert {:error, :not_found} =
-             MessageService.unsend(ben.id, group.id, Ecto.UUID.generate())
+             MessageService.unsend(ben.id, group.id, 9_999)
 
     added =
       Repo.one!(
@@ -127,7 +127,7 @@ defmodule Famichat.Chat.UnsendTest do
       )
 
     assert {:error, :not_a_message} =
-             MessageService.unsend(ann.id, group.id, added.id)
+             MessageService.unsend(ann.id, group.id, added.message_seq)
 
     assert entry(message).kind == :plain
     assert entry(added).kind == :system
@@ -158,13 +158,21 @@ defmodule Famichat.Chat.UnsendTest do
       })
 
     assert {:error, :not_a_message} =
-             MessageService.unsend(alice.id, conversation.id, commit.id)
+             MessageService.unsend(
+               alice.id,
+               conversation.id,
+               commit.message_seq
+             )
 
     assert {:error, :not_sender} =
-             MessageService.unsend(bob.id, conversation.id, message.id)
+             MessageService.unsend(bob.id, conversation.id, message.message_seq)
 
     assert {:ok, _} =
-             MessageService.unsend(alice.id, conversation.id, message.id)
+             MessageService.unsend(
+               alice.id,
+               conversation.id,
+               message.message_seq
+             )
 
     erased = entry(message)
     assert erased.kind == :tombstone
@@ -198,7 +206,7 @@ defmodule Famichat.Chat.UnsendTest do
     end
 
     {:ok, message} = send.()
-    {:ok, _} = MessageService.unsend(ben.id, group.id, message.id)
+    {:ok, _} = MessageService.unsend(ben.id, group.id, message.message_seq)
 
     assert {:ok, repeat} = send.()
     assert repeat.id == message.id
@@ -252,7 +260,7 @@ defmodule Famichat.Chat.UnsendTest do
                set
       end
 
-      {:ok, _} = MessageService.unsend(ben.id, group.id, message.id)
+      {:ok, _} = MessageService.unsend(ben.id, group.id, message.message_seq)
 
       assert refused?(
                in_rollback(

@@ -78,7 +78,7 @@ docs/requirements.yml    docs/ia-lexicon.md    docs/api/openapi.json
 
 Departure "two membership paths" was fixed in PRs #47 to #51 (one `conversation_members` table, `Famichat.Chat.Membership`).
 
-1. Blocking: `POST /conversations/:id/messages` accepts commits, and `DELETE /conversations/:id/messages/:message_id` (#77) erases any log entry. Fix: `POST /conversations/:id/log` for MLS entries; a route names an entry by its seq.
+1. Blocking: `POST /conversations/:id/messages` accepts commits, and `DELETE /conversations/:id/messages/:seq` erases any log entry. Fix: `POST /conversations/:id/log` for MLS entries. (A route names an entry by its seq: done.)
 2. Blocking: the browser acks on arrival and the server stores it as `last_acked_seq`, which unread counts read as "read". The join trigger of #64 writes the same column. Fix: separate `read_seq` and `delivered_seq` (SIG-02, SIG-03).
 
 ## Naming Guardrails

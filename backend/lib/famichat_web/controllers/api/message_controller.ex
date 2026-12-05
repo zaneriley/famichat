@@ -16,7 +16,7 @@ defmodule FamichatWeb.API.MessageController do
   }
 
   @doc """
-  DELETE /api/v1/conversations/:id/messages/:message_id (MSG-09).
+  DELETE /api/v1/conversations/:id/messages/:seq (MSG-09).
 
   Unsends my message for everyone: the server erases its bytes and keeps a
   tombstone at its seq, and tells the conversation `entry_erased` with the
@@ -25,9 +25,9 @@ defmodule FamichatWeb.API.MessageController do
   """
   def delete(%{assigns: %{current_user_id: user_id}} = conn, %{
         "id" => conversation_id,
-        "message_id" => message_id
+        "seq" => seq
       }) do
-    case MessageService.unsend(user_id, conversation_id, message_id) do
+    case MessageService.unsend(user_id, conversation_id, seq) do
       {:ok, tombstone} ->
         payload = log_entry_payload(tombstone)
 

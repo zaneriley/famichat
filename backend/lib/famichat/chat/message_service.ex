@@ -311,8 +311,9 @@ defmodule Famichat.Chat.MessageService do
   end
 
   @doc """
-  Unsends a message for everyone (MSG-09): the server erases its bytes and
-  keeps a tombstone at its seq. Only the sender can, and only a message
+  Unsends a message for everyone (MSG-09), named by its seq: the server
+  erases its bytes and keeps a tombstone at that seq. A route names a log
+  entry by its seq, which the client core knows (Z, 2026-12-05). Only the sender can, and only a message
   (`plain` or `application`). A message that is already a tombstone is a
   no-op, for any member. Gives the tombstone.
 
@@ -322,10 +323,10 @@ defmodule Famichat.Chat.MessageService do
   @spec unsend(Ecto.UUID.t(), term(), term()) ::
           {:ok, Message.t()}
           | {:error, :not_found | :not_sender | :not_a_message}
-  def unsend(actor_id, conversation_id, message_id) do
+  def unsend(actor_id, conversation_id, seq) do
     Membership.acting(actor_id, fn ->
       with {:ok, conversation} <- Membership.fetch(conversation_id, actor_id),
-           {:ok, message} <- lock_entry(conversation.id, actor_id, message_id),
+           {:ok, message} <- lock_entry(conversation.id, actor_id, seq),
            :ok <- may_unsend(message, actor_id) do
         Repo.query!("SELECT messages_erase($1, $2, $2)", [
           Ecto.UUID.dump!(conversation.id),
@@ -337,12 +338,12 @@ defmodule Famichat.Chat.MessageService do
     end)
   end
 
-  defp lock_entry(conversation_id, actor_id, message_id) do
-    with {:ok, message_id} <- Ecto.UUID.cast(message_id),
+  defp lock_entry(conversation_id, actor_id, seq) do
+    with {:ok, seq} <- position(seq),
          %Message{} = message <-
            Repo.one(
              from m in Membership.messages(conversation_id, actor_id),
-               where: m.id == ^message_id,
+               where: m.message_seq == ^seq,
                lock: "FOR UPDATE OF m0"
            ) do
       {:ok, message}
@@ -350,6 +351,17 @@ defmodule Famichat.Chat.MessageService do
       _ -> {:error, :not_found}
     end
   end
+
+  defp position(seq) when is_integer(seq) and seq > 0, do: {:ok, seq}
+
+  defp position(seq) when is_binary(seq) do
+    case Integer.parse(seq) do
+      {seq, ""} when seq > 0 -> {:ok, seq}
+      _ -> :error
+    end
+  end
+
+  defp position(_seq), do: :error
 
   defp may_unsend(%Message{kind: :tombstone}, _actor_id), do: :ok
 
