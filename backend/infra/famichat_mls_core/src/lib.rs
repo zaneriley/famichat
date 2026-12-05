@@ -7,15 +7,21 @@
 //! - `store`: what a device keeps between steps, and its provider.
 //! - `content`: what a message says, and the fold that turns the log into
 //!   what a person sees. Pure, like `decide`.
+//! - `blob`: the layout of an encrypted file (padding, segments, nonce and
+//!   additional data). Pure, like `decide`.
+//! - `seal`: seal and open a file with AES-256-GCM on that layout.
 //! - `wasm`: the browser binding (wasm32 only), built by
 //!   `scripts/build-core-wasm.sh`.
 
+pub mod blob;
 pub mod content;
 pub mod decide;
 #[cfg(not(kani))]
 pub mod execute;
 #[cfg(not(kani))]
 pub mod host;
+#[cfg(not(kani))]
+pub mod seal;
 #[cfg(not(kani))]
 pub mod store;
 #[cfg(all(target_arch = "wasm32", not(kani)))]

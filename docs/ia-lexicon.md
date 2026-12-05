@@ -136,13 +136,17 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `conversation log` | The ordered entries of one conversation. Kept only until every member device has them, and at most 30 days (ADR 014). "Mailbox" describes this rule; it is not a second name for the log. |
 | `log entry` | One row in the log. Kinds: `message` (the `kind` on the wire is `plain` or `application`), `commit`, `system event` (`system`), `tombstone`. Today MLS entries are sent to `POST /conversations/:id/messages` with a `kind`; the move to `POST /conversations/:id/log` is open (guardrails, departure 2). |
 | `message` | What a person sends and sees. |
-| `message event` | The one item inside an encrypted message: `text` (with optional `reply_to` and `mentions`), `edit`, `reaction`, and later `attachment`. Unsend is not a message event: the server erases the entry. The client core (`content.rs`) folds message events into what each message shows. The server never reads them. |
+| `message event` | The one item inside an encrypted message: `text` (with optional `reply_to` and `mentions`), `edit`, `reaction`, and `attachment`. Unsend is not a message event: the server erases the entry. The client core (`content.rs`) folds message events into what each message shows. The server never reads them. |
 | `system event` | A log entry the server writes for a member change (`added`, `removed`, `left`), a rename (`renamed`) or a close (`closed`). |
 | `seq` | The position of an entry in its log (column `message_seq`). The first entry is 1. A route that names one entry uses its seq (Z, 2026-12-05). |
 | `unsend` | A person removes their own message for everyone. |
 | `hide` | A person removes a message from their own view only. It lives on the device; the server never learns it (MSG-08). |
 | `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. |
 | `tombstone` | What remains of an erased entry: its seq, its time, and the random client message id that the device chose, so that a retry stays a repeat. No content, size, sender or device. |
+| `attachment` | A file in a message: a message event with the blob id, the file's own key, the SHA-256 of the blob, size, media type, name, a `preview` (a small picture of at most 2 KB) and a caption. Only devices read it (ATT-03). |
+| `blob` | The encrypted bytes of one attachment on the server. It belongs to one conversation, then to the one log entry that names it, and is erased with that entry (ADR 014, RET-03). The server never has its key. |
+| `segment` | One encrypted piece of a blob: 1 MiB of the padded file and its 16-byte tag (`blob.rs`). Uploads and downloads go by segment. |
+| `seal`, `open` | Encrypt a file into a blob with a new random key, and check and decrypt a blob back into the file (`seal.rs`). |
 
 ### Receipts and signals
 
@@ -197,6 +201,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `last seen` | `online` (memory only) | code, docs, ui |
 | `ConversationSecurityPolicy`, `encryption_flag`, `encryption_status`, `key_id`, `version_tag`, `security_state` | nothing: deleted server MLS path and the fake server-side encryption flags | code, docs |
 | `ConversationSecurityRevocation`, `stage_client_revocation` | nothing: deleted server revocation journal; revocation is the client core's roster, gap and commit path (ADR 013) | code, docs |
+| `media_url`, `thumbnail` | `attachment`, `blob`, `preview` | code, docs |
 | `MessagingDispatch`, `ChatReadController`, `ChatWriteController` | a name for the concept (one controller per resource) | code |
 | `Service`, `Dispatch`, `Helper`, `Helpers`, `Utils` (module name suffix) | a name for the concept | code |
 | `client inventory`, `conversation security client inventory`, `client inventory entry`, `conversation security client inventory policy` | `KeyPackage`, `key_packages` | code, docs |

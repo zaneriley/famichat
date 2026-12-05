@@ -71,3 +71,67 @@ impl Core {
             .map_err(js)
     }
 }
+
+// Files (ATT-01, ATT-03): seal a file before upload, open a blob after
+// download. Kept apart from `Core`: a file needs no device state.
+
+/// One sealed file (`seal::Sealed`): `key`, `sha256` and `size` go in the
+/// message, `blob` goes to the server.
+#[wasm_bindgen]
+pub struct SealedFile(crate::seal::Sealed);
+
+#[wasm_bindgen]
+impl SealedFile {
+    /// The key of this file only.
+    #[wasm_bindgen(getter)]
+    pub fn key(&self) -> Vec<u8> {
+        self.0.key.to_vec()
+    }
+
+    /// The SHA-256 of the blob.
+    #[wasm_bindgen(getter)]
+    pub fn sha256(&self) -> Vec<u8> {
+        self.0.sha256.to_vec()
+    }
+
+    /// The size of the file, in bytes.
+    #[wasm_bindgen(getter)]
+    pub fn size(&self) -> f64 {
+        #[expect(clippy::cast_precision_loss, reason = "a file is far below 2^53 bytes")]
+        let size = self.0.size as f64;
+        size
+    }
+
+    /// The bytes for the server, in segments of `SEGMENT + TAG` bytes (the
+    /// last can be shorter).
+    #[wasm_bindgen(getter)]
+    pub fn blob(&self) -> Vec<u8> {
+        self.0.blob.clone()
+    }
+}
+
+/// Seals a file with a new random key.
+#[wasm_bindgen(js_name = sealFile)]
+pub fn seal_file(file: &[u8]) -> Result<SealedFile, JsError> {
+    crate::seal::seal(file)
+        .map(SealedFile)
+        .ok_or_else(|| JsError::new("seal"))
+}
+
+/// The file in a downloaded blob, or an error when the blob is not the one
+/// the message names.
+#[wasm_bindgen(js_name = openFile)]
+pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Vec<u8>, JsError> {
+    let key: &[u8; 32] = key.try_into().map_err(|_| JsError::new("key"))?;
+    let sha256: &[u8; 32] = sha256.try_into().map_err(|_| JsError::new("sha256"))?;
+    if !(size.is_finite() && size >= 0.0 && size.fract() == 0.0 && size < 9_007_199_254_740_992.0) {
+        return Err(JsError::new("size"));
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole number from 0 to 2^53, checked above"
+    )]
+    let size = size as u64;
+    crate::seal::open(key, sha256, size, blob).ok_or_else(|| JsError::new("open"))
+}

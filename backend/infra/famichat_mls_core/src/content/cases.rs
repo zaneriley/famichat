@@ -70,6 +70,26 @@ fn react(target: u128, emoji: &str, on: bool) -> Option<MessageEvent> {
     })
 }
 
+fn file(caption: &str) -> Attachment {
+    Attachment {
+        blob: BlobId(77),
+        key: [3; 32],
+        sha256: [4; 32],
+        size: 1234,
+        mime: "image/jpeg".into(),
+        name: "beach.jpg".into(),
+        width: 2560,
+        height: 1920,
+        duration_ms: 0,
+        preview: vec![9; 40],
+        caption: caption.into(),
+    }
+}
+
+fn attach(caption: &str) -> Option<MessageEvent> {
+    Some(MessageEvent::Attachment(file(caption)))
+}
+
 fn people(list: &[PersonId]) -> BTreeSet<PersonId> {
     list.iter().copied().collect()
 }
@@ -222,6 +242,20 @@ fn each_event_has_one_encoding() {
         edit(7, "new").unwrap(),
         react(7, "+", true).unwrap(),
         react(7, "+", false).unwrap(),
+        attach("").unwrap(),
+        attach("at the beach").unwrap(),
+        MessageEvent::Attachment(Attachment {
+            name: String::new(),
+            preview: vec![],
+            mime: "x/y".into(),
+            ..file("é")
+        }),
+        MessageEvent::Attachment(Attachment {
+            name: "n".repeat(MAX_NAME_BYTES),
+            preview: vec![1; MAX_PREVIEW_BYTES],
+            mime: format!("a/{}", "b".repeat(MAX_MIME_BYTES - 2)),
+            ..file("")
+        }),
     ];
     for event in events {
         let bytes = encode(&event).unwrap();
@@ -252,6 +286,73 @@ fn an_event_that_breaks_a_rule_has_no_bytes() {
     }
 }
 
+// req: ATT-03
+#[test]
+fn an_attachment_that_breaks_a_rule_has_no_bytes() {
+    let bad = |change: fn(&mut Attachment)| {
+        let mut a = file("x");
+        change(&mut a);
+        MessageEvent::Attachment(a)
+    };
+    for event in [
+        bad(|a| a.mime = String::new()),
+        bad(|a| a.mime = "imagejpeg".into()),
+        bad(|a| a.mime = "image/jp/eg".into()),
+        bad(|a| a.mime = "image/jpeg ".into()),
+        bad(|a| a.mime = format!("a/{}", "b".repeat(MAX_MIME_BYTES - 1))),
+        bad(|a| a.name = "photo\u{202E}gpj.exe".into()),
+        bad(|a| a.name = "a\u{2066}b".into()),
+        bad(|a| a.name = "a\u{200F}b".into()),
+        bad(|a| a.name = "../etc".into()),
+        bad(|a| a.name = "a\\b".into()),
+        bad(|a| a.name = "..".into()),
+        bad(|a| a.name = ".".into()),
+        bad(|a| a.name = "line\nbreak".into()),
+        bad(|a| a.name = "n".repeat(MAX_NAME_BYTES + 1)),
+        bad(|a| a.preview = vec![0; MAX_PREVIEW_BYTES + 1]),
+    ] {
+        assert_eq!(encode(&event), None, "{event:?}");
+    }
+}
+
+/// Every one-byte change of an attachment's bytes, to every value: no
+/// panic, and bytes that decode have one meaning. This walks each length
+/// byte, each field and the edge of the caption.
+// req: ATT-03
+#[test]
+fn every_change_of_one_byte_of_an_attachment_has_at_most_one_meaning() {
+    let bytes = encode(&attach("hi").unwrap()).unwrap();
+    let mut decoded = 0u32;
+    for at in 0..bytes.len() {
+        for value in 0..=255u8 {
+            let mut changed = bytes.clone();
+            changed[at] = value;
+            decoded += u32::from(decode(&changed).is_some());
+            one_meaning(&changed);
+        }
+        one_meaning(&bytes[..at]);
+    }
+    assert!(decoded > 10_000, "{decoded}");
+}
+
+// req: ATT-03
+#[test]
+fn an_attachment_is_a_text_whose_words_are_its_caption() {
+    let shown = checked(&[
+        row(1, 1, ANN, attach("")),
+        row(2, 2, BEN, reply("nice", 1, &[])),
+        row(3, 3, ANN, edit(1, "at the beach")),
+        row(4, 4, BEN, react(1, "+", true)),
+    ]);
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0].text, "at the beach");
+    assert!(shown[0].edited);
+    assert_eq!(shown[0].attachment, Some(file("")));
+    assert_eq!(shown[0].reactions["+"], people(&[BEN]));
+    assert_eq!(shown[1].reply, Some(Reply::To(id(1))));
+    assert_eq!(shown[1].attachment, None);
+}
+
 /// The events that the search uses: each rule has an event that keeps it and
 /// one that tests it.
 fn small_events() -> Vec<Option<MessageEvent>> {
@@ -266,6 +367,7 @@ fn small_events() -> Vec<Option<MessageEvent>> {
         react(1, "+", false),
         react(2, "+", true),
         react(1, "*", true),
+        attach(""),
     ]
 }
 
@@ -307,7 +409,7 @@ fn check_log_hiding(rows: &[Row], hidden: &BTreeSet<ClientMessageId>) {
 }
 
 /// Every log of up to 4 rows in position order, over the small events: 2
-/// ids, 2 people, 10 events (40 rows, about 2.6 million logs).
+/// ids, 2 people, 11 events (44 rows, about 3.8 million logs).
 #[test]
 fn every_log_of_four_rows_agrees_with_the_model() {
     let choices: Vec<Vec<Row>> = (1..=4).map(|p| every_row(&[p])).collect();

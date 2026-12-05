@@ -22,6 +22,10 @@ base64 = "0.23"
 # OpenMLS store in memory, which the host saves after each step.
 openmls_rust_crypto = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_memory_storage = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
+# Seal and open a file (`seal`): AES-256-GCM and SHA-256 from RustCrypto,
+# the versions already in Cargo.lock through openmls_rust_crypto.
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
+sha2 = "0.11.2"
 
 # getrandom is only there to turn on its `wasm_js` feature (see above), so no
 # code names it. cargo-machete (`./run rust:deps:unused`) cannot see that.
@@ -50,7 +54,6 @@ hpke-rs-crypto = "0.8.0"
 hpke-rs-rust-crypto = "0.8.0"
 rand_chacha = "0.10.0"
 ed25519-dalek = "3.0.0"
-sha2 = "0.11.2"
 # The KEM of the hybrid suite, for the simulator's seeded HPKE sender.
 x-wing = "0.1.1"
 

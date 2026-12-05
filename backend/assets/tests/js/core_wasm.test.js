@@ -1,5 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { Core, initSync } from "../../wasm/core/famichat_mls_core.js";
+import {
+  Core,
+  initSync,
+  openFile,
+  sealFile,
+} from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
 
 /**
@@ -226,5 +231,48 @@ describe("the client core as WebAssembly", () => {
     const saved = JSON.parse(new Core(PHONE, ALICE).save());
     saved.conversations = { [CONVERSATION]: btoa("not a saved form") };
     expect(() => Core.load(JSON.stringify(saved))).toThrow(/not a saved form/);
+  });
+});
+
+// req: ATT-01
+describe("a file sealed in the page", () => {
+  const SEGMENT = 1 << 20;
+  const TAG = 16;
+  const file = Uint8Array.from({ length: SEGMENT + 3000 }, (_, i) => i % 251);
+
+  it("opens to the same bytes, and only with its key, hash and size", () => {
+    const sealed = sealFile(file);
+    expect(sealed.size).toBe(file.length);
+    expect(sealed.key.length).toBe(32);
+    expect(sealed.sha256.length).toBe(32);
+    // Two segments: 1 MiB and the padded rest, each with its tag.
+    expect(sealed.blob.length).toBeGreaterThan(file.length + 2 * TAG);
+    const blob = sealed.blob;
+
+    expect(openFile(sealed.key, sealed.sha256, sealed.size, blob)).toEqual(
+      file,
+    );
+
+    const flipped = blob.slice();
+    flipped[SEGMENT + TAG + 1] ^= 1;
+    expect(() =>
+      openFile(sealed.key, sealed.sha256, sealed.size, flipped),
+    ).toThrow();
+    const otherKey = sealed.key.slice();
+    otherKey[0] ^= 1;
+    expect(() =>
+      openFile(otherKey, sealed.sha256, sealed.size, blob),
+    ).toThrow();
+    expect(() =>
+      openFile(sealed.key, sealed.sha256, sealed.size - 1, blob),
+    ).toThrow();
+    expect(() => openFile(sealed.key, sealed.sha256, 0.5, blob)).toThrow();
+  });
+
+  it("uses a new key each time", () => {
+    const a = sealFile(file);
+    const b = sealFile(file);
+    expect(a.key).not.toEqual(b.key);
+    expect(a.blob).not.toEqual(b.blob);
   });
 });
