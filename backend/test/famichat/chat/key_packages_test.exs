@@ -45,31 +45,43 @@ defmodule Famichat.Chat.KeyPackagesTest do
       assert device.mls_signature_key ==
                MlsTestClient.signature_key!(client(bob.device_id))
 
-      # A basic credential (type 1) with the device id as identity.
-      assert device.mls_credential == <<1::16, 36>> <> bob.device_id
+      # A basic credential (type 1) whose identity is the 16 bytes of the
+      # device id, as the client core writes it.
+      assert device.mls_credential ==
+               <<1::16, 16>> <> Ecto.UUID.dump!(bob.device_id)
     end
 
-    test "the credential and the signature key are read from a real OpenMLS KeyPackage",
+    @tag req: "DEV-03"
+    test "a KeyPackage whose credential names another device is refused",
          %{bob: bob} do
-      golden = golden()["key_package"]
+      # The golden KeyPackage is real OpenMLS bytes with the identity
+      # "bob-device", which is not a device id.
+      golden = Base.decode64!(golden()["key_package"]["bytes"])
 
-      assert {:ok, %{available: 1}} =
-               KeyPackages.publish(bob, [Base.decode64!(golden["bytes"])])
+      assert {:error, {:invalid, :key_packages, :identity}} =
+               KeyPackages.publish(bob, [golden])
 
+      # A real client that names another device id.
+      other_device = Ecto.UUID.dump!(Ecto.UUID.generate())
+      other = MlsTestClient.key_package!(MlsTestClient.new!(other_device))
+
+      assert {:error, {:invalid, :key_packages, :identity}} =
+               KeyPackages.publish(bob, [other])
+
+      # Nothing was enrolled or stored.
       device = Repo.get_by!(UserDevice, device_id: bob.device_id)
-      assert device.mls_signature_key == Base.decode64!(golden["signature_key"])
-
-      assert device.mls_credential ==
-               <<1::16, 10>> <> golden["credential_identity"]
-
-      [stored] = Repo.all(KeyPackage)
-      assert DateTime.to_unix(stored.expires_at) == golden["not_after"]
+      assert device.mls_signature_key == nil
+      assert Repo.all(KeyPackage) == []
     end
 
     test "an upload with another signature key is refused", %{bob: bob} do
       key = MlsTestClient.signature_key!(client(bob.device_id))
       {:ok, _} = KeyPackages.publish(bob, [key_package(bob.device_id)])
-      other = MlsTestClient.key_package!(MlsTestClient.new!("other"))
+      # Another client of the same device id: another signature key.
+      other =
+        MlsTestClient.key_package!(
+          MlsTestClient.new!(Ecto.UUID.dump!(bob.device_id))
+        )
 
       assert {:error, :signature_key_mismatch} =
                KeyPackages.publish(bob, [other])
@@ -84,10 +96,13 @@ defmodule Famichat.Chat.KeyPackagesTest do
       assert {:ok, %{available: 1}} = KeyPackages.supply(bob)
     end
 
-    test "a signature key that another device has is refused",
+    test "a KeyPackage of another device is refused",
          %{alice: alice, bob: bob} do
-      # Alice's device is enrolled with the key of its client.
-      assert {:error, :signature_key_in_use} =
+      # Bob replays a KeyPackage of Alice's device: its credential names
+      # Alice's device. (The index on the signature key stays as a second
+      # guard; a valid KeyPackage cannot reach it without Alice's private
+      # key.)
+      assert {:error, {:invalid, :key_packages, :identity}} =
                KeyPackages.publish(bob, [key_package(alice.device_id)])
 
       device = Repo.get_by!(UserDevice, device_id: bob.device_id)

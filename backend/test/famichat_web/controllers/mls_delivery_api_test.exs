@@ -71,7 +71,9 @@ defmodule FamichatWeb.API.MlsDeliveryApiTest do
                |> post("/api/v1/me/key_packages", %{
                  "key_packages" => [
                    Base.encode64(
-                     MlsTestClient.key_package!(MlsTestClient.new!("other"))
+                     MlsTestClient.key_package!(
+                       MlsTestClient.new!(Ecto.UUID.dump!(alice.device_id))
+                     )
                    )
                  ]
                })
