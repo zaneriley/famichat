@@ -77,7 +77,8 @@ defmodule Famichat.Chat.GroupCloseConcurrencyTest do
       assert Enum.all?(entry_seqs(world), &(&1 < closed)),
              "an entry is after the closed row"
 
-      assert kinds_before(world, closed) == ["tombstone"],
+      # When the close wins before any send, nothing is before it.
+      assert kinds_before(world, closed) -- ["tombstone"] == [],
              "an entry before the closed row was not erased"
 
       reopen(world)
