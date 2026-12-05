@@ -11,7 +11,15 @@ defmodule FamichatWeb.RealCoreTest do
   import Ecto.Query
 
   alias Famichat.Auth.Sessions
-  alias Famichat.Chat.{ConversationLog, Message, MessageRateLimiter}
+
+  alias Famichat.Chat.{
+    Blob,
+    Blobs,
+    ConversationLog,
+    Message,
+    MessageRateLimiter
+  }
+
   alias Famichat.ChatFixtures
   alias Famichat.CoreHost
   alias Famichat.Repo
@@ -70,6 +78,50 @@ defmodule FamichatWeb.RealCoreTest do
              ]
 
       refute_text_on_server(c, ["hello from the phone", "hello from the laptop"])
+    end
+
+    @tag req: "ATT-01"
+    test "#{mode} a file goes in a message: the post names its blob, the other device gets it",
+         %{conversation: c, alice: alice, bob: bob} do
+      {host, phone} =
+        CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
+
+      {host, laptop} = CoreHost.add_device(host, bob)
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+
+      # The sealed bytes, as the device uploads them (seal.rs makes them in
+      # the browser; here any bytes do: the server never opens them).
+      sealed = :crypto.strong_rand_bytes(100)
+      {:ok, blob} = Blobs.create(alice.id, phone, c.id, byte_size(sealed))
+      :ok = Blobs.put_segment(alice.id, phone, blob.id, 0, sealed)
+
+      attachment = %{
+        "blob" => blob.id,
+        "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
+        "sha256" => Base.encode64(:crypto.hash(:sha256, sealed)),
+        "size" => 84,
+        "mime" => "image/jpeg",
+        "name" => "cat.jpg",
+        "width" => 640,
+        "height" => 480,
+        "duration_ms" => 0,
+        "preview" => Base.encode64("tiny"),
+        "caption" => "our cat"
+      }
+
+      {host, _} = CoreHost.send_attachment(host, phone, attachment)
+      host = CoreHost.settle(host)
+
+      assert [{seq, ^phone, "our cat"}] = CoreHost.shown(host, laptop)
+      assert [{^seq, ^phone, ^attachment}] = CoreHost.attachments(host, laptop)
+      assert [_] = CoreHost.sent(host, phone)
+
+      # The server tied the blob to the message, and bob may download it.
+      message = Repo.get_by!(Message, conversation_id: c.id, message_seq: seq)
+      assert Repo.get!(Blob, blob.id).message_id == message.id
+      assert Blobs.segment(bob.id, blob.id, 0) == {:ok, sealed}
+
+      refute_text_on_server(c, ["our cat", "cat.jpg"])
     end
 
     @tag req: "MEM-09"

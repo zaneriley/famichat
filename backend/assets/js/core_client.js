@@ -202,6 +202,13 @@ export async function openDevice({
         client_message_id: clientMessageId,
         text,
       }),
+    /** Sends a file: `attachment` holds its blob id, key and fields. */
+    sendFile: (conversationId, clientMessageId, attachment) =>
+      enqueue(conversationId, {
+        type: "send",
+        client_message_id: clientMessageId,
+        attachment,
+      }),
     /** A log row that the channel pushed. */
     row: (conversationId, row) => run(() => giveRow(conversationId, row)),
     /**

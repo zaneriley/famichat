@@ -13,6 +13,10 @@ defmodule Mix.Tasks.Famichat.Requirements do
   (ids split by `, `) right above `#[test]`, and counts only when its body
   calls an `assert` macro (see `rust_claimed_ids/1`).
 
+  A JavaScript test of the page (vitest) claims one with a `// req: ATT-05`
+  line right above `it(`, and counts only when its body calls `expect(`
+  (see `js_claimed_ids/1`).
+
   The check fails when:
 
     * the register is malformed (an id twice, a bad id, an unknown status);
@@ -37,7 +41,12 @@ defmodule Mix.Tasks.Famichat.Requirements do
   def run(args) do
     {opts, _rest, _invalid} =
       OptionParser.parse(args,
-        strict: [register: :string, tests: :string, rust: :string]
+        strict: [
+          register: :string,
+          tests: :string,
+          rust: :string,
+          js: :string
+        ]
       )
 
     register = Keyword.get(opts, :register, "../docs/requirements.yml")
@@ -54,16 +63,19 @@ defmodule Mix.Tasks.Famichat.Requirements do
     end
   end
 
-  # Claims of the ExUnit tests and of the Rust tests of the client core.
+  # Claims of the ExUnit tests, the Rust tests of the client core and the
+  # JavaScript tests of the page.
   defp all_claims(opts) do
     tests = Keyword.get(opts, :tests, "test/**/*.exs")
     rust = Keyword.get(opts, :rust, "infra/*/{src,tests}/**/*.rs")
+    js = Keyword.get(opts, :js, "assets/tests/js/**/*.{js,ts}")
 
-    Map.merge(
+    [
       scan_tests(Path.wildcard(tests)),
       scan_tests(Path.wildcard(rust), &rust_claimed_ids/1),
-      fn _id, a, b -> a ++ b end
-    )
+      scan_tests(Path.wildcard(js), &js_claimed_ids/1)
+    ]
+    |> Enum.reduce(&Map.merge(&2, &1, fn _id, a, b -> a ++ b end))
   end
 
   @doc """
@@ -141,6 +153,22 @@ defmodule Mix.Tasks.Famichat.Requirements do
     |> Enum.filter(fn [_indent, _ids, body] ->
       Regex.match?(~r/\bassert(_eq|_ne)?!/, body)
     end)
+    |> Enum.flat_map(fn [_indent, ids, _body] -> String.split(ids, ", ") end)
+    |> Enum.uniq()
+  end
+
+  @js_test ~r/^([ \t]*)\/\/ req: ([A-Z]{3}-\d{2}(?:, [A-Z]{3}-\d{2})*)[ \t]*\n\1it\((.*?)\n\1\}\);$/ms
+
+  @doc """
+  Returns the requirement ids that the JavaScript tests in `source` claim:
+  a `// req: ...` line right above `it(` at the same indent, whose body (up
+  to the `});` at that indent) calls `expect(`.
+  """
+  @spec js_claimed_ids(String.t()) :: [String.t()]
+  def js_claimed_ids(source) do
+    @js_test
+    |> Regex.scan(source, capture: :all_but_first)
+    |> Enum.filter(fn [_indent, _ids, body] -> body =~ "expect(" end)
     |> Enum.flat_map(fn [_indent, ids, _body] -> String.split(ids, ", ") end)
     |> Enum.uniq()
   end

@@ -172,6 +172,13 @@ jobs:
           verification/reliable-send/browser/run-seeds.sh \
             http://localhost:8101 browser-history/random 1 2 3 4 5 6 7 8
 
+      # ATT-01, ATT-05, ATT-06: a photo and an SVG between two real browsers.
+      - name: Photo check (real app)
+        run: |
+          $RESET
+          node verification/blobs/browser/photo.js --base http://localhost:8101 \
+            --shot browser-history/photo.png
+
       - name: Upload histories
         if: always()
         uses: actions/upload-artifact@v7
