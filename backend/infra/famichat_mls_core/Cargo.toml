@@ -14,6 +14,10 @@ openmls_basic_credential = { version = "=0.7.0-rc.1", features = ["draft-ietf-ml
 # Browser RNG backend for wasm32-unknown-unknown. Since OpenMLS 0.10 the whole
 # stack uses getrandom 0.4, so only that version needs its backend enabled.
 getrandom = { version = "0.4", features = ["wasm_js"] }
+# The JSON interface to a host (`host`): the server API speaks JSON with
+# base64 bytes. Each version is the one already in Cargo.lock.
+serde_json = "1.0"
+base64 = "0.23"
 
 # getrandom is only there to turn on its `wasm_js` feature (see above), so no
 # code names it. cargo-machete (`./run rust:deps:unused`) cannot see that.
@@ -30,8 +34,6 @@ large-proofs = []
 [dev-dependencies]
 openmls_rust_crypto = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_memory_storage = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
-serde_json = "1.0"
-base64 = "0.23"
 openmls_traits = "=0.7.0-rc.1"
 hpke-rs = { version = "0.8.1", default-features = false, features = ["hazmat"] }
 hpke-rs-crypto = "0.8.0"

@@ -307,6 +307,14 @@ fn lifetime(now: u64) -> Lifetime {
     )
 }
 
+/// The KeyPackage in an MLSMessage of wire format `mls_key_package`.
+pub fn key_package_in(bytes: &[u8]) -> Option<KeyPackageIn> {
+    match MlsMessageIn::tls_deserialize_exact(bytes).ok()?.extract() {
+        MlsMessageBodyIn::KeyPackage(key_package) => Some(key_package),
+        _ => None,
+    }
+}
+
 fn local<E: std::fmt::Debug>(_: E) -> Report {
     Report::LocalError
 }
@@ -380,8 +388,9 @@ impl<P: OpenMlsProvider> Device<P> {
                 self.credential.clone(),
             )
             .map_err(|e| DeviceError::KeyPackage(format!("{e:?}")))?;
-        bundle
-            .key_package()
+        // An MLSMessage of wire format `mls_key_package` (RFC 9420,
+        // section 6): the form the server takes and gives back.
+        MlsMessageOut::from(bundle.key_package().clone())
             .tls_serialize_detached()
             .map_err(|e| DeviceError::KeyPackage(format!("{e:?}")))
     }
@@ -686,7 +695,7 @@ impl<P: OpenMlsProvider> Device<P> {
         held: &mut Held,
     ) -> DeviceSet {
         for (device, bytes) in given {
-            let Ok(key_package) = KeyPackageIn::tls_deserialize_exact(&bytes) else {
+            let Some(key_package) = key_package_in(&bytes) else {
                 continue;
             };
             let Ok(key_package) = key_package.validate_with_lifetime_policy(

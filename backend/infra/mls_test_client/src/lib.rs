@@ -432,4 +432,67 @@ fn process<'a>(
     )
 }
 
+// -- The real client core -------------------------------------------------
+//
+// A device that runs `famichat_mls_core` through its JSON host interface,
+// as the browser will. The test host (`Famichat.CoreHost`) moves the JSON
+// between it and the server's API.
+
+/// A core device behind a lock, so that Elixir can hold it as a reference.
+pub struct CoreRef(Mutex<famichat_mls_core::host::Client<OpenMlsRustCrypto>>);
+
+#[rustler::resource_impl]
+impl rustler::Resource for CoreRef {}
+
+fn with_core<'a>(
+    env: Env<'a>,
+    core: &ResourceArc<CoreRef>,
+    f: impl FnOnce(&mut famichat_mls_core::host::Client<OpenMlsRustCrypto>) -> Result<String, String>,
+) -> Term<'a> {
+    let result = match core.0.lock() {
+        Ok(mut guard) => f(&mut guard).map(|text| text.encode(env)),
+        Err(_) => Err("core lock poisoned".to_string()),
+    };
+    reply(env, result)
+}
+
+/// `core_new(device_id, user_id)` → a core device (UUID strings).
+#[rustler::nif]
+fn core_new<'a>(env: Env<'a>, device_id: String, user_id: String) -> Term<'a> {
+    let result =
+        famichat_mls_core::host::Client::new(OpenMlsRustCrypto::default(), &device_id, &user_id)
+            .map(|core| ResourceArc::new(CoreRef(Mutex::new(core))).encode(env))
+            .map_err(|e| err("core", e));
+    reply(env, result)
+}
+
+/// `core_key_package(core, now, last_resort)` → a KeyPackage, base64.
+#[rustler::nif]
+fn core_key_package<'a>(
+    env: Env<'a>,
+    core: ResourceArc<CoreRef>,
+    now: u64,
+    last_resort: bool,
+) -> Term<'a> {
+    with_core(env, &core, |c| {
+        c.key_package(now, last_resort)
+            .map_err(|e| err("key package", e))
+    })
+}
+
+/// `core_step(core, conversation_id, now, event_json)` → the outputs, JSON.
+#[rustler::nif]
+fn core_step<'a>(
+    env: Env<'a>,
+    core: ResourceArc<CoreRef>,
+    conversation_id: String,
+    now: u64,
+    event: String,
+) -> Term<'a> {
+    with_core(env, &core, |c| {
+        c.step(&conversation_id, now, &event)
+            .map_err(|e| err("step", e))
+    })
+}
+
 rustler::init!("Elixir.Famichat.MlsTestClient");

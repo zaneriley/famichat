@@ -2,6 +2,8 @@
 //!
 //! - `decide`: the pure step function. It says what to do with one input.
 //! - `execute`: does it with OpenMLS.
+//! - `host`: the JSON interface for a host (browser or test host). It
+//!   speaks the server's API.
 //! - `content`: what a message says, and the fold that turns the log into
 //!   what a person sees. Pure, like `decide`.
 //!
@@ -12,3 +14,5 @@ pub mod content;
 pub mod decide;
 #[cfg(not(kani))]
 pub mod execute;
+#[cfg(not(kani))]
+pub mod host;

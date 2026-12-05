@@ -483,6 +483,7 @@ dependencies = [
 name = "famichat_mls_test_client"
 version = "0.1.0"
 dependencies = [
+ "famichat_mls_core",
  "famichat_mls_validator",
  "openmls",
  "openmls_basic_credential",

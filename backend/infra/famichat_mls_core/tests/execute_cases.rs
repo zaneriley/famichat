@@ -20,15 +20,13 @@ use famichat_mls_core::decide::{
     ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Membership, Report, Roster,
 };
 use famichat_mls_core::execute::{
-    Device, Event, Output, RosterVersion, ServerRow, LIFETIME_MARGIN_SECS, LIFETIME_SECS,
+    key_package_in, Device, Event, Output, RosterVersion, ServerRow, LIFETIME_MARGIN_SECS,
+    LIFETIME_SECS,
 };
 use model_server::UserId;
 use net::Net;
 use openmls::group::LeafNodeLifetimePolicy;
-use openmls::prelude::{
-    tls_codec::Deserialize as _, HashType, KeyPackageIn, OpenMlsCrypto, OpenMlsProvider as _,
-    ProtocolVersion,
-};
+use openmls::prelude::{HashType, OpenMlsCrypto, OpenMlsProvider as _, ProtocolVersion};
 use sim::{Recorder, SimProvider};
 
 const A: DeviceId = DeviceId(0xA);
@@ -62,8 +60,8 @@ fn a_key_package_is_valid_from_one_hour_before_to_84_days_after() {
     let a = device(A);
     let now = 1_800_000_000;
     let bytes = a.key_package(now, false).expect("KeyPackage");
-    let key_package = KeyPackageIn::tls_deserialize_exact(&bytes)
-        .expect("bytes")
+    let key_package = key_package_in(&bytes)
+        .expect("an MLSMessage with a KeyPackage")
         .validate_with_lifetime_policy(
             a.provider().crypto(),
             ProtocolVersion::Mls10,

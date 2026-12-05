@@ -69,7 +69,7 @@ Server work lives inside the existing `Famichat.Chat` context. There is no new c
 ### A group with no device left
 
 - A group is orphaned when none of its devices is in the roster: the last active device was revoked, or its person left. No device can then sign a commit, so no device can ever join again.
-- Each roster read and each `stale` answer says `group_orphaned`.
+- Each roster read and each `stale` answer says `group_orphaned`, and `latest_message_seq`: the last row of the log at that time (2026-12-05). A device that starts the group again moves past every row up to it.
 - While a group is orphaned, and only then, a roster device may start it again (2026-12-02). It sends a new first commit, for epoch 0, with the GroupInfo of the new group. The server checks this under the conversation's row lock, so when two devices try at once, one wins and the other gets `stale`.
 - In the log, a commit for epoch 0 is the start of a group. A client that reads one after other commits starts over with the Welcome that the new group gives it.
 - The messages of the old group stay in the log. The new group cannot read them.
