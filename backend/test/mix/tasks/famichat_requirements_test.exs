@@ -5,6 +5,51 @@ defmodule Mix.Tasks.Famichat.RequirementsTest do
 
   defp req(id, status), do: %{id: id, status: status}
 
+  describe "rust_claimed_ids/1" do
+    test "a req line right above a Rust test that asserts claims its ids" do
+      source = """
+      // Words about the test.
+      // req: MSG-07, MSG-09
+      #[test]
+      fn edits() {
+          assert_eq!(1, 1);
+      }
+
+          // req: MSG-06
+          #[test]
+          fn nested() {
+              assert!(true);
+          }
+      """
+
+      assert Requirements.rust_claimed_ids(source) == ~w(MSG-07 MSG-09 MSG-06)
+    end
+
+    test "a Rust test that asserts nothing, or a req line apart from a test, claims nothing" do
+      source = """
+      // req: MSG-01
+      #[test]
+      fn empty() {
+          let _ = 1;
+      }
+
+      // req: MSG-02
+
+      #[test]
+      fn apart() {
+          assert!(true);
+      }
+
+      // req: MSG-03
+      fn not_a_test() {
+          assert!(true);
+      }
+      """
+
+      assert Requirements.rust_claimed_ids(source) == []
+    end
+  end
+
   describe "claimed_ids/1" do
     test "reads tag, moduletag and describetag, one id or a list" do
       source = """

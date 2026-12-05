@@ -9,6 +9,10 @@ defmodule Mix.Tasks.Famichat.Requirements do
   `@moduletag` or `@describetag`. A claim counts only for a test that CI
   runs and that asserts something (see `claimed_ids/1`).
 
+  A Rust test of the client core claims one with a `// req: MSG-07` line
+  (ids split by `, `) right above `#[test]`, and counts only when its body
+  calls an `assert` macro (see `rust_claimed_ids/1`).
+
   The check fails when:
 
     * the register is malformed (an id twice, a bad id, an unknown status);
@@ -18,7 +22,8 @@ defmodule Mix.Tasks.Famichat.Requirements do
   Usage:
 
       mix famichat.requirements
-      mix famichat.requirements --register path/to.yml --tests "test/**/*.exs"
+      mix famichat.requirements --register path/to.yml --tests "test/**/*.exs" \\
+        --rust "infra/*/src/**/*.rs"
   """
 
   use Boundary, top_level?: true, deps: [], exports: []
@@ -31,13 +36,13 @@ defmodule Mix.Tasks.Famichat.Requirements do
   @impl Mix.Task
   def run(args) do
     {opts, _rest, _invalid} =
-      OptionParser.parse(args, strict: [register: :string, tests: :string])
+      OptionParser.parse(args,
+        strict: [register: :string, tests: :string, rust: :string]
+      )
 
     register = Keyword.get(opts, :register, "../docs/requirements.yml")
-    tests = Keyword.get(opts, :tests, "test/**/*.exs")
-
     requirements = load_register!(register)
-    claims = scan_tests(Path.wildcard(tests))
+    claims = all_claims(opts)
 
     case check(requirements, claims) do
       {:ok, summary} ->
@@ -47,6 +52,18 @@ defmodule Mix.Tasks.Famichat.Requirements do
         Enum.each(problems, fn problem -> Mix.shell().error(problem) end)
         Mix.raise("requirements check failed: #{length(problems)} problem(s)")
     end
+  end
+
+  # Claims of the ExUnit tests and of the Rust tests of the client core.
+  defp all_claims(opts) do
+    tests = Keyword.get(opts, :tests, "test/**/*.exs")
+    rust = Keyword.get(opts, :rust, "infra/*/{src,tests}/**/*.rs")
+
+    Map.merge(
+      scan_tests(Path.wildcard(tests)),
+      scan_tests(Path.wildcard(rust), &rust_claimed_ids/1),
+      fn _id, a, b -> a ++ b end
+    )
   end
 
   @doc """
@@ -72,13 +89,14 @@ defmodule Mix.Tasks.Famichat.Requirements do
   Finds every requirement id claimed by a test file.
   Returns a map of id to the files that claim it.
   """
-  @spec scan_tests([Path.t()]) :: %{String.t() => [Path.t()]}
-  def scan_tests(files) do
+  @spec scan_tests([Path.t()], (String.t() -> [String.t()])) ::
+          %{String.t() => [Path.t()]}
+  def scan_tests(files, claimed \\ &claimed_ids/1) do
     files
     |> Enum.flat_map(fn file ->
       file
       |> File.read!()
-      |> claimed_ids()
+      |> claimed.()
       |> Enum.map(&{&1, file})
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
@@ -105,6 +123,25 @@ defmodule Mix.Tasks.Famichat.Requirements do
     |> statements()
     |> walk(%{module: [], describe: [], next: []}, helpers)
     |> elem(0)
+    |> Enum.uniq()
+  end
+
+  @rust_test ~r/^([ \t]*)\/\/ req: ([A-Z]{3}-\d{2}(?:, [A-Z]{3}-\d{2})*)[ \t]*\n\1#\[test\]\n\1fn \w+\(\) \{\n(.*?)\n\1\}$/ms
+
+  @doc """
+  Returns the requirement ids that the Rust tests in `source` claim: a
+  `// req: ...` line right above `#[test]` and a `fn` at the same indent,
+  whose body (up to the `}` at that indent) calls `assert!`, `assert_eq!`
+  or `assert_ne!`.
+  """
+  @spec rust_claimed_ids(String.t()) :: [String.t()]
+  def rust_claimed_ids(source) do
+    @rust_test
+    |> Regex.scan(source, capture: :all_but_first)
+    |> Enum.filter(fn [_indent, _ids, body] ->
+      Regex.match?(~r/\bassert(_eq|_ne)?!/, body)
+    end)
+    |> Enum.flat_map(fn [_indent, ids, _body] -> String.split(ids, ", ") end)
     |> Enum.uniq()
   end
 

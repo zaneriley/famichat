@@ -80,7 +80,8 @@ fn checked(rows: &[Row]) -> Vec<Shown> {
     shown
 }
 
-// MSG-07: only the author's edits count, and the last one wins.
+// Only the author's edits count, and the last one wins.
+// req: MSG-07
 #[test]
 fn the_last_edit_of_the_author_wins() {
     let shown = checked(&[
@@ -94,8 +95,9 @@ fn the_last_edit_of_the_author_wins() {
     assert!(shown[0].edited);
 }
 
-// MSG-07 with MSG-09: an erased text takes no edit, and an erased edit
+// An erased text takes no edit, and an erased edit
 // counts for nothing.
+// req: MSG-07, MSG-09
 #[test]
 fn an_edit_of_an_erased_text_does_nothing() {
     let shown = checked(&[
@@ -108,8 +110,9 @@ fn an_edit_of_an_erased_text_does_nothing() {
     assert_eq!((shown[0].text.as_str(), shown[0].edited), ("kept", false));
 }
 
-// MSG-06: a reply names an earlier text; a reply to a text that is gone is
+// A reply names an earlier text; a reply to a text that is gone is
 // a stub; an edit is not a text to reply to.
+// req: MSG-06
 #[test]
 fn a_reply_shows_its_text_or_a_stub() {
     let shown = checked(&[
@@ -134,7 +137,8 @@ fn a_reply_shows_its_text_or_a_stub() {
     );
 }
 
-// MSG-10: one per person per emoji per text; the last event wins.
+// One per person per emoji per text; the last event wins.
+// req: MSG-10
 #[test]
 fn the_last_reaction_event_of_each_person_wins() {
     let shown = checked(&[
@@ -152,7 +156,8 @@ fn the_last_reaction_event_of_each_person_wins() {
     assert_eq!(shown[0].reactions, expected);
 }
 
-// MSG-11: only members are mentioned, in the order written.
+// Only members are mentioned, in the order written.
+// req: MSG-11
 #[test]
 fn a_mention_keeps_only_members() {
     let shown = checked(&[
