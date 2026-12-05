@@ -590,6 +590,24 @@ requirements:
     must_hold: "The server sees only the size and the time of a change. Pin, archive and hide move here (Z, 2026-12-05)."
     who: client
     proof: [rust, example]
+  - id: DEV-07
+    area: "Devices"
+    title: "A new device reads family messages only after my other device approves it"
+    status: missing
+    now: "Clients trust every device in the server roster, so a server operator can add a hidden device. Design model with planted bugs: verification/device-approval/tla/DeviceApproval.tla (Z chose approval on another device, 2026-12-05)"
+    api: "The approving device scans a QR code on the new device and signs an approval of its key; clients check the approval against the devices they already trust"
+    must_hold: "No client trusts a device that is not the person's own without a recovery notice it showed. The approver is checked against the client's own view, never only the server roster. A device of the person never takes a recovery of that person."
+    who: client
+    proof: [tla, rust]
+  - id: DEV-08
+    area: "Devices"
+    title: "Family admin helps a person who lost every device"
+    status: later
+    now: "In the design model only (Recovery on): notice shown by each client, a waiting period, and a veto from any live device of the person"
+    api: "Admin starts a recovery; every member's client shows a notice; clients take it after the waiting period unless the person's device vetoes"
+    must_hold: "Same as DEV-07. A notice that reaches a live device of the person lets them stop the recovery. A server that keeps the notice from the person cannot hide the new device from the other members."
+    who: client
+    proof: [tla]
   - id: SEC-01
     area: "Security"
     title: "One source for the MLS cipher suite"
