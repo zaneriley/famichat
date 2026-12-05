@@ -444,6 +444,28 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert unread_count(authed_conn, conversation.id) == 0
   end
 
+  @tag req: "SIG-03"
+  test "a read position never goes past the latest seq", %{
+    authed_conn: authed_conn,
+    user: user,
+    partner: partner,
+    conversation: conversation
+  } do
+    # An ack far ahead of the log, for example from a buggy or hostile client.
+    # lexicon:allow read_cursor the function name today; renamed in PR 3
+    :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1_000_000)
+    assert unread_count(authed_conn, conversation.id) == 0
+
+    {:ok, _later} =
+      MessageService.send_message(%{
+        conversation_id: conversation.id,
+        sender_id: partner.id,
+        content: "later"
+      })
+
+    assert unread_count(authed_conn, conversation.id) == 1
+  end
+
   # SIG-05 says my own messages never count as unread. Today they do: the
   # unread count is latest seq minus my read position, and sending does not
   # move my read position. This test records the gap until PR 3 fixes it.

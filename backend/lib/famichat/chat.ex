@@ -235,14 +235,28 @@ defmodule Famichat.Chat do
 
   @doc """
   Moves the user's read cursor for a conversation forward to `message_seq`.
-  The cursor never moves backward.
+  The cursor never moves backward, and never past the latest seq of the
+  conversation (SIG-03): an ack for a seq that does not exist yet must not
+  hide the messages that come later.
   """
   @spec advance_read_cursor(Ecto.UUID.t(), Ecto.UUID.t(), pos_integer()) ::
           :ok | {:error, :cursor_write_failed}
   def advance_read_cursor(user_id, conversation_id, message_seq) do
     sql = """
     INSERT INTO user_read_cursors (user_id, conversation_id, last_acked_seq, updated_at)
-    VALUES ($1, $2, $3, $4)
+    VALUES (
+      $1,
+      $2,
+      LEAST(
+        $3,
+        COALESCE(
+          (SELECT latest_message_seq FROM conversation_summaries
+           WHERE conversation_id = $2),
+          0
+        )
+      ),
+      $4
+    )
     ON CONFLICT (user_id, conversation_id)
     DO UPDATE SET
       last_acked_seq = GREATEST(user_read_cursors.last_acked_seq, EXCLUDED.last_acked_seq),
