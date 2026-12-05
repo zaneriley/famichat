@@ -404,8 +404,8 @@ requirements:
   - id: ATT-01
     area: "Attachments"
     title: "Upload an encrypted file"
-    status: missing
-    now: "media_url column only, never set"
+    status: partial
+    now: "The client core seals a file (seal.rs): a new random key per file, Padme padding, AES-256-GCM in 1 MiB segments with the segment number as nonce and the file size as additional data (blob.rs, Kani), SHA-256 of the blob checked before opening. No server route yet"
     api: "POST /conversations/:id/blobs (bytes, size, sha256)"
     must_hold: "Members only. Size limit. Hash must match."
     who: server
@@ -422,9 +422,9 @@ requirements:
   - id: ATT-03
     area: "Attachments"
     title: "Images, voice notes, video, files"
-    status: missing
-    now: "message_type values only"
-    api: "Message event attachment {blob, key, mime, size, thumb, duration}"
+    status: partial
+    now: "Message event attachment in content.rs (blob, key, sha256, size, mime, name, width, height, duration, preview, caption); fold shows it as a text whose words are the caption. No browser binding yet"
+    api: "Message event attachment {blob, key, sha256, size, mime, name, width, height, duration_ms, preview, caption}"
     must_hold: "Key and thumbnail stay inside the message."
     who: encrypted
     proof: [rust, example]
@@ -437,6 +437,24 @@ requirements:
     must_hold: "Blobs not named in 24 h are erased. Family quota holds."
     who: server
     proof: [example, property]
+  - id: ATT-05
+    area: "Attachments"
+    title: "Show a received file safely"
+    status: missing
+    now: "No code"
+    api: "Chat page"
+    must_hold: "Inline only for JPEG, PNG, WebP, GIF, MP4, WebM after the real type is read from the bytes; any other file is a download; no script from a file runs; pictures above 50 megapixels are refused."
+    who: encrypted
+    proof: [example]
+  - id: ATT-06
+    area: "Attachments"
+    title: "Prepare a photo on the device"
+    status: missing
+    now: "No code"
+    api: "Chat page"
+    must_hold: "The device makes a photo smaller and removes location data before it seals it, and makes a preview of at most 2 KB."
+    who: encrypted
+    proof: [example]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

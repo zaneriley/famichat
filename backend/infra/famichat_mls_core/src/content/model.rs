@@ -35,18 +35,24 @@ pub fn fold(
         if hidden.contains(&row.id) {
             continue;
         }
-        let Some(MessageEvent::Text {
-            text,
-            reply_to,
-            mentions,
-        }) = &row.event
-        else {
-            continue;
+        let (text, reply_to, mentions, attachment) = match &row.event {
+            Some(MessageEvent::Text {
+                text,
+                reply_to,
+                mentions,
+            }) => (text, *reply_to, mentions.clone(), None),
+            Some(MessageEvent::Attachment(a)) => (&a.caption, None, Vec::new(), Some(a.clone())),
+            _ => continue,
         };
         let before = &rows[..at];
         let after = &rows[at + 1..];
-        let is_text =
-            |r: &&&Row, id| r.id == id && matches!(r.event, Some(MessageEvent::Text { .. }));
+        let is_text = |r: &&&Row, id| {
+            r.id == id
+                && matches!(
+                    r.event,
+                    Some(MessageEvent::Text { .. } | MessageEvent::Attachment(_))
+                )
+        };
 
         let edits: Vec<&String> = after
             .iter()
@@ -89,6 +95,7 @@ pub fn fold(
             }),
             mentions: mentions.iter().copied().filter(|p| is_member(*p)).collect(),
             reactions,
+            attachment,
         });
     }
     out

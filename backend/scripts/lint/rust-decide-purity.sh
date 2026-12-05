@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Checks that `decide` (backend/infra/famichat_mls_core/src/decide.rs and decide/)
-# and `content` (content.rs and content/) stay pure: no OpenMLS, no other
+# and `content` (content.rs and content/) and `blob` (blob.rs) stay pure: no OpenMLS, no other
 # crate, no `execute`, no clock, no random source, no input or output.
 #
 # How: it copies decide into a crate of its own with NO dependencies and a
@@ -45,6 +45,10 @@ cat >"${crate_dir}/src/lib.rs" <<'RUST'
 //! decide alone, with no dependencies (scripts/lint/rust-decide-purity.sh).
 pub mod decide;
 RUST
+if [[ -f "${src_dir}/blob.rs" ]]; then
+  cp "${src_dir}/blob.rs" "${crate_dir}/src/blob.rs"
+  printf 'pub mod blob;\n' >>"${crate_dir}/src/lib.rs"
+fi
 if [[ -f "${src_dir}/content.rs" ]]; then
   cp "${src_dir}/content.rs" "${crate_dir}/src/content.rs"
   cp -R "${src_dir}/content" "${crate_dir}/src/content"
@@ -104,4 +108,4 @@ if ! cargo check --manifest-path "${crate_dir}/Cargo.toml" --tests --quiet; then
   exit 1
 fi
 
-printf 'decide purity: ok (decide and content build alone with no dependencies)\n'
+printf 'decide purity: ok (decide, content and blob build alone with no dependencies)\n'

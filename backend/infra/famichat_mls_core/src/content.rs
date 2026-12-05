@@ -19,6 +19,10 @@
 //!   `Reply::Hidden`, and its edits and reactions still count, so showing it
 //!   again shows it as everyone else sees it.
 //!
+//! - An attachment (ATT-03) is a text whose words are its caption, with the
+//!   file named by its blob, key and hash (`seal`). Replies, edits (of the
+//!   caption), reactions and hide work on it as on a text.
+//!
 //! Unsend has no event here: the server erases the entry (ADR 014), and the
 //! erased row comes to `fold` as a row with no event.
 //!
@@ -43,6 +47,83 @@ pub struct PersonId(pub u128);
 pub const MAX_MENTIONS: usize = 32;
 /// The most bytes in the emoji of a reaction.
 pub const MAX_EMOJI_BYTES: usize = 32;
+
+/// The most bytes in the media type of an attachment.
+pub const MAX_MIME_BYTES: usize = 127;
+/// The most bytes in the name of an attached file.
+pub const MAX_NAME_BYTES: usize = 255;
+/// The most bytes in the preview of an attachment.
+pub const MAX_PREVIEW_BYTES: usize = 2048;
+
+/// The id of a blob: the encrypted bytes of a file on the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BlobId(pub u128);
+
+/// A file in a message (ATT-03). The server never reads it: it is inside
+/// the encrypted message, like a text.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Attachment {
+    /// The blob on the server.
+    pub blob: BlobId,
+    /// The key of this file only (`seal`).
+    pub key: [u8; 32],
+    /// The SHA-256 of the blob. A device opens the blob only if it matches.
+    pub sha256: [u8; 32],
+    /// The size of the file.
+    pub size: u64,
+    /// The media type that the sender gives, for example `image/jpeg`:
+    /// 1 to `MAX_MIME_BYTES` printable ASCII bytes with one `/`. A device
+    /// checks the real type in the bytes before it shows a file.
+    pub mime: String,
+    /// The file name, or empty: at most `MAX_NAME_BYTES`, no control or
+    /// direction characters, no `/` or `\\`, not `.` or `..`.
+    pub name: String,
+    /// Pixels across and down, or 0 when not a picture or video.
+    pub width: u32,
+    /// See `width`.
+    pub height: u32,
+    /// Milliseconds of sound or video, or 0.
+    pub duration_ms: u32,
+    /// A small picture to show before the file arrives, or empty: at most
+    /// `MAX_PREVIEW_BYTES`.
+    pub preview: Vec<u8>,
+    /// Words with the file, or empty.
+    pub caption: String,
+}
+
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The key never goes to a log.
+        f.debug_struct("Attachment")
+            .field("blob", &self.blob)
+            .field("size", &self.size)
+            .field("mime", &self.mime)
+            .field("name", &self.name)
+            .field("caption", &self.caption)
+            .finish_non_exhaustive()
+    }
+}
+
+/// True for a media type that `decode` keeps.
+fn mime_ok(mime: &str) -> bool {
+    !mime.is_empty()
+        && mime.len() <= MAX_MIME_BYTES
+        && mime.bytes().all(|b| b.is_ascii_graphic())
+        && mime.bytes().filter(|b| *b == b'/').count() == 1
+}
+
+/// True for a file name that `decode` keeps. Direction characters (such as
+/// U+202E) can make `photo\u{202E}gpj.exe` look like `photoexe.jpg`.
+fn name_ok(name: &str) -> bool {
+    name.len() <= MAX_NAME_BYTES
+        && name != "."
+        && name != ".."
+        && !name.chars().any(|c| {
+            c.is_control()
+                || matches!(c, '/' | '\\')
+                || matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+}
 
 /// One message event (lexicon): the one item inside an encrypted message.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -72,12 +153,15 @@ pub enum MessageEvent {
         /// True to put the emoji on, false to take it back.
         on: bool,
     },
+    /// A file, with words or none.
+    Attachment(Attachment),
 }
 
 const VERSION: u8 = 1;
 const TEXT: u8 = 1;
 const EDIT: u8 = 2;
 const REACT: u8 = 3;
+const ATTACH: u8 = 4;
 
 /// The bytes of an event, or `None` when the event breaks a rule of `decode`
 /// (empty words, a long emoji, too many mentions or one person twice).
@@ -115,6 +199,23 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
             out.push(u8::from(*on));
             out.extend_from_slice(emoji.as_bytes());
         }
+        MessageEvent::Attachment(a) => {
+            out.push(ATTACH);
+            out.extend_from_slice(&a.blob.0.to_be_bytes());
+            out.extend_from_slice(&a.key);
+            out.extend_from_slice(&a.sha256);
+            out.extend_from_slice(&a.size.to_be_bytes());
+            out.extend_from_slice(&a.width.to_be_bytes());
+            out.extend_from_slice(&a.height.to_be_bytes());
+            out.extend_from_slice(&a.duration_ms.to_be_bytes());
+            out.push(u8::try_from(a.mime.len()).ok()?);
+            out.extend_from_slice(a.mime.as_bytes());
+            out.push(u8::try_from(a.name.len()).ok()?);
+            out.extend_from_slice(a.name.as_bytes());
+            out.extend_from_slice(&u16::try_from(a.preview.len()).ok()?.to_be_bytes());
+            out.extend_from_slice(&a.preview);
+            out.extend_from_slice(a.caption.as_bytes());
+        }
     }
     // The rules are in one place: `decode`.
     (decode(&out).as_ref() == Some(event)).then_some(out)
@@ -125,7 +226,9 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
 /// Each event has one encoding: when `decode` gives an event, `encode` of it
 /// gives the same bytes. So the bytes that a person signed have one meaning.
 /// Text and edit words are not empty; an emoji has 1 to `MAX_EMOJI_BYTES`
-/// bytes; mentions are at most `MAX_MENTIONS`, each person once.
+/// bytes; mentions are at most `MAX_MENTIONS`, each person once. An
+/// attachment keeps the rules of its fields (`Attachment`); its caption can
+/// be empty.
 pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
     let mut reader = Reader(bytes);
     if reader.byte()? != VERSION {
@@ -176,6 +279,38 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
             }
             Some(MessageEvent::Reaction { target, emoji, on })
         }
+        ATTACH => {
+            let blob = BlobId(reader.id()?);
+            let key = reader.array()?;
+            let sha256 = reader.array()?;
+            let size = u64::from_be_bytes(reader.array()?);
+            let width = u32::from_be_bytes(reader.array()?);
+            let height = u32::from_be_bytes(reader.array()?);
+            let duration_ms = u32::from_be_bytes(reader.array()?);
+            let mime_len = usize::from(reader.byte()?);
+            let mime = reader.string(mime_len)?;
+            let name_len = usize::from(reader.byte()?);
+            let name = reader.string(name_len)?;
+            let preview_len = usize::from(u16::from_be_bytes(reader.array()?));
+            if !mime_ok(&mime) || !name_ok(&name) || preview_len > MAX_PREVIEW_BYTES {
+                return None;
+            }
+            let preview = reader.take(preview_len)?.to_vec();
+            let caption = String::from_utf8(std::mem::take(&mut reader.0).to_vec()).ok()?;
+            Some(MessageEvent::Attachment(Attachment {
+                blob,
+                key,
+                sha256,
+                size,
+                mime,
+                name,
+                width,
+                height,
+                duration_ms,
+                preview,
+                caption,
+            }))
+        }
         _ => None,
     }
 }
@@ -183,6 +318,20 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
 struct Reader<'a>(&'a [u8]);
 
 impl Reader<'_> {
+    fn take(&mut self, len: usize) -> Option<&[u8]> {
+        let (taken, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        Some(taken)
+    }
+
+    fn array<const N: usize>(&mut self) -> Option<[u8; N]> {
+        self.take(N)?.try_into().ok()
+    }
+
+    fn string(&mut self, len: usize) -> Option<String> {
+        String::from_utf8(self.take(len)?.to_vec()).ok()
+    }
+
     fn byte(&mut self) -> Option<u8> {
         let (first, rest) = self.0.split_first()?;
         self.0 = rest;
@@ -249,6 +398,8 @@ pub struct Shown {
     pub mentions: Vec<PersonId>,
     /// Each emoji, with the people whose last event for it is `on`.
     pub reactions: BTreeMap<String, BTreeSet<PersonId>>,
+    /// The file, for an attachment; `text` is then its caption.
+    pub attachment: Option<Attachment>,
 }
 
 /// The texts that a person sees, in log order.
@@ -296,6 +447,21 @@ pub fn fold(
                     reply,
                     mentions: mentions.iter().copied().filter(|p| is_member(*p)).collect(),
                     reactions: BTreeMap::new(),
+                    attachment: None,
+                });
+            }
+            Some(MessageEvent::Attachment(attachment)) => {
+                texts.insert(row.id, shown.len());
+                shown.push(Shown {
+                    position: row.position,
+                    id: row.id,
+                    author: row.author,
+                    text: attachment.caption.clone(),
+                    edited: false,
+                    reply: None,
+                    mentions: Vec::new(),
+                    reactions: BTreeMap::new(),
+                    attachment: Some(attachment.clone()),
                 });
             }
             Some(MessageEvent::Edit { target, text }) => {
