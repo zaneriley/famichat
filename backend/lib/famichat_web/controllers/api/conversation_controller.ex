@@ -1,6 +1,7 @@
 defmodule FamichatWeb.API.ConversationController do
   use FamichatWeb, :controller
 
+  alias Famichat.Accounts.FamilyContext
   alias Famichat.Auth.Identity
   alias Famichat.Chat
 
@@ -150,7 +151,14 @@ defmodule FamichatWeb.API.ConversationController do
     |> json(present(conversation, actor))
   end
 
-  defp group_family(user_id, nil), do: ConversationService.only_family(user_id)
+  # No family named: the person's active family, as in the web app
+  # (FamilyContext: the last used, Z 2026-12-05).
+  defp group_family(user_id, nil) do
+    case FamilyContext.resolve(user_id) do
+      {:ok, family, _how} -> {:ok, family.id}
+      {:error, :no_family} -> {:error, :not_in_family}
+    end
+  end
 
   defp group_family(_user_id, family_id) do
     case Ecto.UUID.cast(family_id) do
@@ -184,8 +192,6 @@ defmodule FamichatWeb.API.ConversationController do
     not_admin: {:forbidden, "not_admin"},
     not_a_group: {:unprocessable_entity, "not_a_group"},
     not_in_family: {:unprocessable_entity, "not_in_family"},
-    family_mismatch: {:unprocessable_entity, "not_in_family"},
-    ambiguous_family: {:unprocessable_entity, "family_id_required"},
     already_member: {:conflict, "already_member"},
     last_admin: {:conflict, "last_admin"},
     closed: {:conflict, "conversation_closed"}

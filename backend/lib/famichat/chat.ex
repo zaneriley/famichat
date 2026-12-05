@@ -204,7 +204,6 @@ defmodule Famichat.Chat do
   # queries it needs.
 
   alias Famichat.Chat.{
-    ConversationMember,
     ConversationSummary,
     Message,
     UserReadCursor
@@ -318,10 +317,8 @@ defmodule Famichat.Chat do
         ]
   def list_family_conversations(user_id, family_id) do
     Repo.all(
-      from c in Conversation,
-        join: p in ConversationMember,
-        on: p.conversation_id == c.id,
-        where: p.user_id == ^user_id and c.family_id == ^family_id,
+      from c in Membership.for_user(user_id),
+        where: c.family_id == ^family_id,
         order_by: [desc: c.inserted_at]
     )
   end

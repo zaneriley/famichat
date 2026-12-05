@@ -22,10 +22,6 @@ backend/lib/famichat/chat/conversation.ex|participant|1
 backend/lib/famichat/chat/conversation_service.ex|Service|1
 backend/lib/famichat/chat/conversation_service.ex|explicit_users|1
 backend/lib/famichat/chat/conversation_service.ex|participant|1
-backend/lib/famichat/chat/conversation_service.ex|participant|10
-backend/lib/famichat/chat/conversation_service.ex|participant|11
-backend/lib/famichat/chat/conversation_service.ex|participant|12
-backend/lib/famichat/chat/conversation_service.ex|participant|13
 backend/lib/famichat/chat/conversation_service.ex|participant|2
 backend/lib/famichat/chat/conversation_service.ex|participant|3
 backend/lib/famichat/chat/conversation_service.ex|participant|4
@@ -40,7 +36,6 @@ backend/lib/famichat/chat/message_service.ex|participant|2
 backend/lib/famichat/chat/message_service.ex|participant|3
 backend/lib/famichat/chat/message_service.ex|participant|4
 backend/lib/famichat/chat/mls_validator.ex|message_type|1
-backend/lib/famichat/chat/self.ex|participant|1
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|1
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|2
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|3
@@ -70,7 +65,6 @@ backend/lib/famichat_web/controllers/api/chat_read_controller.ex|last_acked_seq|
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|2
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|3
-backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|4
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|read cursor|1
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|ChatWriteController|1
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|MessagingDispatch|1
@@ -120,7 +114,6 @@ backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|4
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|5
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|6
 backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|7
-backend/lib/mix/tasks/famichat.runbook_seed_matrix.ex|participant|8
 backend/priv/repo/seeds.exs|participant|1
 backend/test/famichat/chat/conversation_service_test.exs|explicit_participants|1
 backend/test/famichat/chat/conversation_service_test.exs|participant|1

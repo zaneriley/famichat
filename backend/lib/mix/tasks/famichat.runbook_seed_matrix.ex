@@ -39,6 +39,7 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
     ConversationMember,
     ConversationService,
     Family,
+    Membership,
     Self
   }
 
@@ -323,11 +324,11 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
 
       nil ->
         with {:ok, conversation} <-
-               ConversationService.create_group_conversation(
+               ConversationService.create_group(
                  creator_id,
                  family_id,
                  group_name,
-                 %{}
+                 []
                ),
              :ok <- ensure_group_participants(conversation.id, participant_ids) do
           {:ok, Repo.preload(conversation, :members)}
@@ -354,11 +355,8 @@ defmodule Mix.Tasks.Famichat.RunbookSeedMatrix do
         :ok
 
       nil ->
-        %ConversationMember{}
-        |> ConversationMember.changeset(attrs)
-        |> Repo.insert()
-        |> case do
-          {:ok, _participant} -> :ok
+        case Membership.insert(conversation_id, user_id) do
+          {:ok, _member} -> :ok
           {:error, reason} -> {:error, reason}
         end
     end

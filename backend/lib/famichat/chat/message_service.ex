@@ -8,7 +8,6 @@ defmodule Famichat.Chat.MessageService do
   alias Famichat.Repo
 
   alias Famichat.Chat.{
-    Conversation,
     ConversationLog,
     Membership,
     Message
@@ -404,7 +403,6 @@ defmodule Famichat.Chat.MessageService do
     |> validate_required_fields()
     |> validate_sender()
     |> validate_conversation()
-    |> verify_sender_in_conversation()
     |> build_changeset()
     |> persist_message()
     |> notify_participants()
@@ -436,29 +434,15 @@ defmodule Famichat.Chat.MessageService do
 
   defp validate_conversation(%{error: _} = state), do: state
 
+  # One question answers both "does it exist" and "is the sender in it", so
+  # the answer does not say whether a conversation exists (Membership.fetch).
   defp validate_conversation(
-         %{params: %{conversation_id: conversation_id}} = state
+         %{params: %{conversation_id: conversation_id, sender_id: sender_id}} =
+           state
        ) do
-    case Repo.get(Conversation, conversation_id) do
-      %Conversation{} = conversation ->
-        Map.put(state, :conversation, conversation)
-
-      nil ->
-        Map.put(state, :error, :conversation_not_found)
-    end
-  end
-
-  defp verify_sender_in_conversation(%{error: _} = state), do: state
-
-  defp verify_sender_in_conversation(
-         %{params: %{sender_id: sender_id}, conversation: conversation} = state
-       ) do
-    case Membership.authorize(conversation, sender_id) do
-      :ok ->
-        state
-
-      {:error, reason} ->
-        Map.put(state, :error, reason)
+    case Membership.fetch(conversation_id, sender_id) do
+      {:ok, conversation} -> Map.put(state, :conversation, conversation)
+      {:error, :not_found} -> Map.put(state, :error, :not_found)
     end
   end
 

@@ -37,4 +37,18 @@ defmodule Famichat.Chat.MessageReadBoundaryTest do
              MapSet.new(),
            "a file in @allowed no longer queries Message: remove it"
   end
+
+  @member_write ~r/ConversationMember\.changeset\(/
+
+  @tag req: "CNV-02"
+  test "only Membership writes a member row" do
+    found =
+      "lib/**/*.ex"
+      |> Path.wildcard()
+      |> Enum.filter(&(File.read!(&1) =~ @member_write))
+
+    assert found == ["lib/famichat/chat/membership.ex"],
+           "write member rows with Membership.insert/3, not " <>
+             "ConversationMember.changeset/2: #{inspect(found)}"
+  end
 end

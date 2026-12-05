@@ -43,22 +43,6 @@ defmodule Famichat.Chat.Membership do
     end
   end
 
-  @doc "Returns `:ok` when the person is a member of the conversation."
-  @spec authorize(Conversation.t(), Ecto.UUID.t()) ::
-          :ok | {:error, :not_member}
-  def authorize(%Conversation{id: conversation_id}, user_id) do
-    if Repo.exists?(
-         from m in ConversationMember,
-           where:
-             m.conversation_id == ^conversation_id and m.user_id == ^user_id
-       ) do
-      :ok
-    else
-      deny(conversation_id, user_id)
-      {:error, :not_member}
-    end
-  end
-
   @doc "Returns the member rows of a conversation with their people, in join order."
   @spec list(Conversation.t()) :: [ConversationMember.t()]
   def list(%Conversation{id: conversation_id}) do
@@ -215,7 +199,7 @@ defmodule Famichat.Chat.Membership do
   def add(actor_id, conversation_id, user_id) do
     as_admin(actor_id, conversation_id, fn conversation ->
       with {:ok, user_id} <- cast_id(user_id),
-           do: insert_member(conversation.id, user_id)
+           do: insert(conversation.id, user_id)
     end)
   end
 
@@ -345,11 +329,22 @@ defmodule Famichat.Chat.Membership do
     if role == :admin, do: :ok, else: {:error, :not_admin}
   end
 
-  defp insert_member(conversation_id, user_id) do
+  @doc """
+  Writes one member row: the one way to put a person in a conversation.
+  The database refuses a person outside the conversation's family
+  (`:not_in_family`) and a second row (`:already_member`). It does not check
+  who acts: `add/3` does, and so do the functions that start a
+  conversation.
+  """
+  @spec insert(Ecto.UUID.t(), Ecto.UUID.t(), :admin | :member) ::
+          {:ok, ConversationMember.t()}
+          | {:error, :not_in_family | :already_member | :invalid}
+  def insert(conversation_id, user_id, role \\ :member) do
     %ConversationMember{}
     |> ConversationMember.changeset(%{
       conversation_id: conversation_id,
-      user_id: user_id
+      user_id: user_id,
+      role: role
     })
     |> Repo.insert()
     |> case do

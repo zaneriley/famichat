@@ -319,10 +319,7 @@ defmodule FamichatWeb.API.ChatWriteController do
     do: Map.put(params, :client_message_id, client_message_id)
 
   defp map_send_error({:ok, payload, status}), do: {:ok, payload, status}
-  defp map_send_error({:error, :not_member}), do: {:error, :not_found}
-
-  defp map_send_error({:error, :conversation_not_found}),
-    do: {:error, :not_found}
+  defp map_send_error({:error, :not_found}), do: {:error, :not_found}
 
   defp map_send_error({:error, reason}) when reason in [:stale, :closed],
     do: {:error, reason}

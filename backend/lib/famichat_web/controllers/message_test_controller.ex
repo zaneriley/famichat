@@ -308,10 +308,7 @@ defmodule FamichatWeb.MessageTestController do
   end
 
   defp map_send_error({:ok, payload}), do: {:ok, payload}
-  defp map_send_error({:error, :not_member}), do: {:error, :not_found}
-
-  defp map_send_error({:error, :conversation_not_found}),
-    do: {:error, :not_found}
+  defp map_send_error({:error, :not_found}), do: {:error, :not_found}
 
   defp map_send_error({:error, %Ecto.Changeset{} = changeset}) do
     if message_too_large_changeset?(changeset) do

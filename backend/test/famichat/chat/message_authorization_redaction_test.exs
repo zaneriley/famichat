@@ -18,8 +18,8 @@ defmodule Famichat.Chat.MessageAuthorizationRedactionTest do
 
     events =
       TelemetryHelpers.capture([@event], fn ->
-        assert {:error, :not_member} =
-                 Membership.authorize(conversation, outsider.id)
+        assert {:error, :not_found} =
+                 Membership.fetch(conversation.id, outsider.id)
       end)
 
     assert [%{metadata: metadata}] = events
