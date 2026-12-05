@@ -33,12 +33,48 @@ out="$(mktemp -d)"
 trap 'rm -rf "${out}"' EXIT
 wasm-bindgen --target web --no-typescript --out-dir "${out}" "${built}"
 
+# The "producers" section names the wasm-bindgen build: a release binary
+# says "0.2.130 (<commit>)", one from cargo install says "0.2.130". It has
+# no effect on the code, so it is removed and both builds give the same file.
+python3 -I - "${out}/famichat_mls_core_bg.wasm" <<'PY'
+import sys
+
+path = sys.argv[1]
+data = open(path, "rb").read()
+assert data[:8] == b"\0asm\1\0\0\0", "not a wasm module"
+
+
+def leb(at):
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return value, at
+
+
+kept, at = [data[:8]], 8
+while at < len(data):
+    start = at
+    section_id = data[at]
+    size, body = leb(at + 1)
+    end = body + size
+    if section_id == 0:
+        name_len, name_at = leb(body)
+        if data[name_at:name_at + name_len] == b"producers":
+            at = end
+            continue
+    kept.append(data[start:end])
+    at = end
+open(path, "wb").write(b"".join(kept))
+PY
+
 if [ "${1:-}" = "--check" ]; then
   if ! diff -r "${out}" "${target_dir}" >/dev/null 2>&1; then
     echo "assets/wasm/core/ does not match infra/famichat_mls_core." >&2
     diff -rq "${out}" "${target_dir}" >&2 || true
-    sha256sum "${out}"/* "${target_dir}"/* >&2
-    rustc --version >&2
     echo "Run scripts/build-core-wasm.sh and commit the files." >&2
     exit 1
   fi
