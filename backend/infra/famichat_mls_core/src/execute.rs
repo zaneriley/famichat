@@ -166,6 +166,7 @@ pub enum Output {
         epoch: Epoch,
         bytes: Vec<u8>,
         welcome: Option<Vec<u8>>,
+        /// The GroupInfo of epoch 0, for the first commit only.
         group_info: Option<Vec<u8>>,
         adds: DeviceSet,
         removes: DeviceSet,
