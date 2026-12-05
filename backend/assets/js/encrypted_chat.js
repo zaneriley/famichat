@@ -8,8 +8,8 @@
  * shows them again from there. The server and the LiveView never get them.
  */
 
-import { openDevice } from "./core_client";
 import { base64, download, prepare, upload } from "./attachments";
+import { openDevice } from "./core_client";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;

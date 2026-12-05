@@ -1,6 +1,6 @@
 import { Socket } from "phoenix";
-import { startEncryptedChat } from "../encrypted_chat";
 import { render, renderWaiting } from "../attachments";
+import { startEncryptedChat } from "../encrypted_chat";
 import { initialState, isReady, ready, step } from "../outbox";
 
 /**

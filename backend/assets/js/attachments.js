@@ -273,6 +273,7 @@ const base64 = {
   },
   decode: (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)),
 };
+
 export { base64 };
 
 /**
