@@ -134,8 +134,8 @@ requirements:
   - id: MEM-02
     area: "Membership"
     title: "Remove a person from a group"
-    status: partial
-    now: "Membership.remove, admin only; open sockets are not closed yet (MEM-07)"
+    status: done
+    now: "Membership.remove, admin only; the removed person's open channel closes (MEM-07)"
     api: "DELETE /conversations/:id/members/:user_id"
     must_hold: "Admins only. Roster version goes up. Their open sockets close."
     who: server
@@ -252,7 +252,7 @@ requirements:
     area: "Messages"
     title: "Reply to a message"
     status: partial
-    now: "Client core: a Text body with reply_to; fold shows the earlier text or a stub (content.rs). Not wired to a screen yet."
+    now: "Client core: a Text event with reply_to; fold shows the earlier text or a stub (content.rs). Not wired to a screen yet."
     api: "Message event reply_to (client id)"
     must_hold: "Target must be in the same conversation; if gone, show a stub."
     who: encrypted
@@ -261,7 +261,7 @@ requirements:
     area: "Messages"
     title: "Edit my message"
     status: partial
-    now: "Client core: Edit body; fold keeps the last edit of the author and ignores an edit of an erased text (content.rs). Not wired to a screen yet."
+    now: "Client core: Edit event; fold keeps the last edit of the author and ignores an edit of an erased text (content.rs). Not wired to a screen yet."
     api: "Message event edit {target, text}"
     must_hold: "Only the sender's edits count. Highest seq wins. Edit after delete is ignored."
     who: encrypted
@@ -279,8 +279,8 @@ requirements:
     area: "Messages"
     title: "Unsend a message (for everyone)"
     status: done
-    now: "DELETE /conversations/:id/messages/:message_id; MessageService.unsend; the database erases the row to a tombstone (seq, time, client message id) and lets only the sender erase a message of an open group (messages_only_erase); entry_erased is pushed to members who read that seq; the client core reads past a tombstone and ends the unsent message it names (rule E3, Kani, exhaustive search with an unsend). The encrypted unsend message event comes with the message events slice"
-    api: "DELETE /conversations/:id/messages/:message_id + message event"
+    now: "DELETE /conversations/:id/messages/:message_id; MessageService.unsend; the database erases the row to a tombstone (seq, time, client message id) and lets only the sender erase a message of an open group (messages_only_erase); entry_erased is pushed to members who read that seq; the client core reads past a tombstone and ends the unsent message it names (rule E3, Kani, exhaustive search with an unsend)."
+    api: "DELETE /conversations/:id/messages/:message_id (moves to :seq)"
     must_hold: "Sender only. Server erases the bytes, keeps seq, sends a tombstone. Repeat is a no-op."
     who: server
     proof: [example, property, database, rust]
@@ -288,7 +288,7 @@ requirements:
     area: "Messages"
     title: "React with an emoji, and take it back"
     status: partial
-    now: "Client core: React body with on or off; fold keeps the last event per person and emoji (content.rs). Not wired to a screen yet."
+    now: "Client core: Reaction event with on or off; fold keeps the last event per person and emoji (content.rs). Not wired to a screen yet."
     api: "Message event react {target, emoji, on|off}"
     must_hold: "One per person per emoji per message. Last event by seq wins."
     who: encrypted
@@ -297,7 +297,7 @@ requirements:
     area: "Messages"
     title: "Mention a person"
     status: partial
-    now: "Client core: Text body mentions; fold keeps members only (content.rs). Not wired to a screen or to push yet."
+    now: "Client core: Text event mentions; fold keeps members only (content.rs). Not wired to a screen or to push yet."
     api: "Message event field mentions"
     must_hold: "Only members can be named. Push rules use it on the device."
     who: encrypted

@@ -3,7 +3,7 @@ defmodule Famichat.Chat.Conversation do
   Schema and changeset for the `Conversation` model.
 
   Represents a conversation between users in Famichat. Supports
-  different conversation types (letter, direct, group, self) and user associations.
+  different conversation types (direct, group, self, family) and members.
 
   ## Type Boundaries
 

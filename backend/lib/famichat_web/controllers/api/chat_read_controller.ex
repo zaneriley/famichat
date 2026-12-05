@@ -242,6 +242,7 @@ defmodule FamichatWeb.API.ChatReadController do
   defp present_message(message) do
     %{
       "id" => message.id,
+      "kind" => "plain",
       "sender_id" => message.sender_id,
       "content" => message.content,
       "message_seq" => message.message_seq,
