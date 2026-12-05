@@ -269,12 +269,12 @@ requirements:
   - id: MSG-08
     area: "Messages"
     title: "Hide a message for me"
-    status: missing
-    now: "No code"
-    api: "PUT /conversations/:id/messages/:seq/hidden"
-    must_hold: "Per person. Others still see it."
-    who: metadata
-    proof: [example, property]
+    status: partial
+    now: "Client core: fold takes the ids this person hid on this device (content.rs). The server stores nothing (Z, 2026-12-05). Not wired to a screen yet."
+    api: "None: the device keeps the hidden ids. Later they move to the encrypted personal store (DEV-06)"
+    must_hold: "Per person. Others still see it. The server never learns what was hidden."
+    who: client
+    proof: [rust, property]
   - id: MSG-09
     area: "Messages"
     title: "Unsend a message (for everyone)"
@@ -581,6 +581,15 @@ requirements:
     must_hold: "Rejoined device shows the missed range. It never decrypts entries from before it rejoined."
     who: server
     proof: [rust, tla]
+  - id: DEV-06
+    area: "Devices"
+    title: "Personal choices sync between my devices, sealed from the server"
+    status: later
+    now: "No code. Hide is device only; pin and archive are on the server in plain form (CNV-06)"
+    api: "One encrypted blob per person that only that person's devices can open"
+    must_hold: "The server sees only the size and the time of a change. Pin, archive and hide move here (Z, 2026-12-05)."
+    who: client
+    proof: [rust, example]
   - id: SEC-01
     area: "Security"
     title: "One source for the MLS cipher suite"

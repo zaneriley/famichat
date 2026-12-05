@@ -9,7 +9,7 @@
     reason = "a model for tests"
 )]
 
-use super::{MessageEvent, PersonId, Reply, Row, Shown};
+use super::{ClientMessageId, MessageEvent, PersonId, Reply, Row, Shown};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The rows that count: each position after the one before, each id once.
@@ -24,10 +24,17 @@ fn counted(rows: &[Row]) -> Vec<&Row> {
     kept
 }
 
-pub fn fold(rows: &[Row], is_member: impl Fn(PersonId) -> bool) -> Vec<Shown> {
+pub fn fold(
+    rows: &[Row],
+    is_member: impl Fn(PersonId) -> bool,
+    hidden: &BTreeSet<ClientMessageId>,
+) -> Vec<Shown> {
     let rows = counted(rows);
     let mut out = Vec::new();
     for (at, row) in rows.iter().enumerate() {
+        if hidden.contains(&row.id) {
+            continue;
+        }
         let Some(MessageEvent::Text {
             text,
             reply_to,
@@ -72,10 +79,12 @@ pub fn fold(rows: &[Row], is_member: impl Fn(PersonId) -> bool) -> Vec<Shown> {
             text: edits.last().map_or(text, |t| *t).clone(),
             edited: !edits.is_empty(),
             reply: reply_to.map(|id| {
-                if before.iter().any(|r| is_text(&r, id)) {
-                    Reply::To(id)
-                } else {
+                if !before.iter().any(|r| is_text(&r, id)) {
                     Reply::Gone
+                } else if hidden.contains(&id) {
+                    Reply::Hidden
+                } else {
+                    Reply::To(id)
                 }
             }),
             mentions: mentions.iter().copied().filter(|p| is_member(*p)).collect(),
