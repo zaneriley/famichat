@@ -52,6 +52,7 @@ done
 fresh_copy
 printf '\n%s\n' 'pub use crate::execute::Output;' >>"${copy_rel}/content.rs"
 expect_fail "rust:decide:purity fails on execute in content" ./run rust:decide:purity "${copy_rel}"
+# shellcheck disable=SC2016 # the backticks are literal text
 expect_output '`crate::execute`'
 
 printf 'rust decide purity tooling test passed\n'
