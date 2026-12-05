@@ -298,3 +298,59 @@ fn every_log_with_rows_out_of_order_agrees_with_the_model() {
     search(&choices, &mut Vec::new(), &mut logs);
     assert!(logs > 1_000_000, "{logs}");
 }
+
+fn one_meaning(bytes: &[u8]) {
+    if let Some(event) = decode(bytes) {
+        assert_eq!(encode(&event).as_deref(), Some(bytes), "{bytes:?}");
+    }
+}
+
+/// Every byte string of up to 3 bytes (about 16.8 million): every version,
+/// kind and flag byte, and each header cut short. No panic, and an event
+/// that decodes encodes back to the same bytes.
+#[test]
+fn every_short_byte_string_has_at_most_one_meaning() {
+    one_meaning(&[]);
+    for a in 0..=255u8 {
+        one_meaning(&[a]);
+        for b in 0..=255u8 {
+            one_meaning(&[a, b]);
+            for c in 0..=255u8 {
+                one_meaning(&[a, b, c]);
+            }
+        }
+    }
+}
+
+/// Each header of a real event, with every tail of up to 2 bytes. The tail
+/// is the words, the flag of a reaction, or a mention count, so this covers
+/// bad UTF-8, empty words and counts that do not match.
+#[test]
+fn every_header_with_every_short_tail_has_at_most_one_meaning() {
+    let id = [7u8; 16];
+    let mut heads: Vec<Vec<u8>> = Vec::new();
+    for kind in [1u8, 2, 3] {
+        heads.push([&[1, kind][..], &id].concat());
+    }
+    for flag in [0u8, 1, 2] {
+        heads.push(vec![1, 1, flag]);
+        heads.push([&[1, 1, flag][..], &id].concat());
+        for count in [0u8, 1, 2, 33] {
+            heads.push([&[1, 1, flag][..], &id, &[count]].concat());
+            heads.push([&[1, 1, flag][..], &id, &[count], &id].concat());
+            heads.push([&[1, 1, flag][..], &id, &[count], &id, &id].concat());
+            heads.push([&[1, 1, flag][..], &id, &[count], &id, &[8u8; 16]].concat());
+        }
+    }
+    let mut decoded = 0u32;
+    for head in &heads {
+        for len in 0..=2 {
+            for tail in 0..(1u32 << (8 * len)) {
+                let bytes = [&head[..], &tail.to_be_bytes()[4 - len..]].concat();
+                decoded += u32::from(decode(&bytes).is_some());
+                one_meaning(&bytes);
+            }
+        }
+    }
+    assert!(decoded > 10_000, "{decoded}");
+}

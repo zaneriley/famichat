@@ -41,11 +41,7 @@ pub const MAX_MENTIONS: usize = 32;
 pub const MAX_EMOJI_BYTES: usize = 32;
 
 /// One message event (lexicon): the one item inside an encrypted message.
-///
-/// `repr(u8)` gives the enum a plain tag. Without it, `Option<MessageEvent>`
-/// keeps its tag in a `String` capacity, and Kani 0.68 cannot build that.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
 pub enum MessageEvent {
     /// A new text. It can reply to an earlier text and mention people.
     Text {
@@ -318,22 +314,3 @@ pub fn fold(rows: &[Row], is_member: impl Fn(PersonId) -> bool) -> Vec<Shown> {
 mod cases;
 #[cfg(test)]
 mod model;
-
-#[cfg(kani)]
-mod proofs {
-    use super::{decode, encode};
-
-    /// Every byte string up to 24 bytes decodes without a panic, and an event
-    /// that decodes encodes back to the same bytes (one meaning per bytes).
-    /// 24 bytes cover a reaction with a short emoji, an edit with words, and
-    /// a text with a reply.
-    #[kani::proof]
-    #[kani::unwind(26)]
-    fn decode_is_total_and_canonical() {
-        let all: [u8; 24] = kani::any();
-        let bytes = all.get(..usize::from(kani::any::<u8>())).unwrap_or(&[]);
-        if let Some(event) = decode(bytes) {
-            assert!(encode(&event).as_deref() == Some(bytes));
-        }
-    }
-}
