@@ -162,9 +162,12 @@ defmodule Famichat.MlsFixtures do
   defp put_base64(body, field, bytes),
     do: Map.put(body, field, Base.encode64(bytes))
 
-  @doc "A new MLS client for `device_id`, kept for `client/1`."
+  @doc """
+  A new MLS client for `device_id`, kept for `client/1`. Its credential
+  names the device as the client core does: the 16 bytes of the id.
+  """
   def new_client(device_id) do
-    client = Client.new!(device_id)
+    client = Client.new!(Ecto.UUID.dump!(device_id))
     Process.put({:mls_client, device_id}, client)
     client
   end

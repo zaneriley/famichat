@@ -678,7 +678,7 @@ defmodule Measure.Seed do
       user_id: user.id,
       device_id: session.device_id,
       token: session.access_token,
-      mls: Famichat.MlsTestClient.new!(session.device_id)
+      mls: Famichat.MlsTestClient.new!(Ecto.UUID.dump!(session.device_id))
     }
   end
 
@@ -2672,8 +2672,8 @@ defmodule Measure.Claims do
     rows_before = stored.()
 
     # The device is enrolled with its own client. A KeyPackage of another
-    # client has another signature key.
-    another = Client.new!("measure another client")
+    # client of the same device id has another signature key.
+    another = Client.new!(Ecto.UUID.dump!(device.device_id))
 
     refused =
       upload.(%{
