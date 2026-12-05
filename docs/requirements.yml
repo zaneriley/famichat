@@ -635,6 +635,15 @@ requirements:
     must_hold: "No group or KeyPackage with another suite is accepted. Core tests run per allowed suite in CI."
     who: server
     proof: [example, rust]
+  - id: SEC-06
+    area: "Security"
+    title: "A device keeps its group state across a restart"
+    status: partial
+    now: "The step state has one saved form and reads back to the same state; a changed form gives no state or a well-formed one (2026-12-05). The OpenMLS store and the browser save are not done."
+    api: "Client core saved form, kept by the host after each step"
+    must_hold: "A restart after any step gives the same state. Stored bytes that were changed never give a state the step rules do not cover."
+    who: client
+    proof: [rust, property]
   - id: API-01
     area: "Agent API"
     title: "Every action has a REST route"
