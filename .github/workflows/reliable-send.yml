@@ -52,6 +52,10 @@ jobs:
       - name: Removal design model (TLA+)
         run: verification/membership/tla/check.sh
 
+      # DEV-07, DEV-08: no hidden device under a hostile server and admin.
+      - name: Device approval design model (TLA+)
+        run: verification/device-approval/tla/check.sh
+
   browser-history:
     name: Browser history check (real app, faults)
     runs-on: ubuntu-latest

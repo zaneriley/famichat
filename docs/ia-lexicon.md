@@ -126,6 +126,8 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `mute` | Per person, until an end time (`muted_until`). |
 | `pin` | Per person: the conversation comes first in my list. A pinned conversation is not archived. |
 | `close` | An admin ends a group, one time. No new entries but a person leaving. The log is erased (ADR 014). Event `closed`. |
+| `approve` (a device) | A person's trusted device scans a code on their new device and signs that it is theirs. Only then do other devices add it (DEV-07). |
+| `recovery` | Later (DEV-08): a family admin helps a person who lost every device. Every member's device shows a notice; the person's device can stop it. |
 
 ### Log and messages
 

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Checks the design model of device approval (DEV-07) with TLC: under a
+# hostile server, a hostile admin and an attacker device, no client trusts a
+# device that is not the person's own without a recovery notice it saw, and a
+# person who gets the notice can stop it.
+#
+# A "bug_" config turns one design rule off; it must FAIL with the named
+# property. If a bug config passes, the model is too weak and this script
+# fails. Needs Java 11 or later. The runner is ../../tla-run.sh.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+cd "$here"
+
+# module | config | expected result | extra TLC arguments
+table='
+MC|fixed|PASS|
+MC|fixed_longer|PASS|
+MC|fixed_no_recovery|PASS|
+MC|bug_roster_only|Invariant NoHiddenDevice is violated|
+MC|bug_approver_by_roster|Invariant NoHiddenDevice is violated|
+MC|bug_recovery_no_notice|Invariant NoHiddenDevice is violated|
+MC|bug_recovery_no_veto|Invariant VictimCanStop is violated|
+MC|bug_recovery_no_wait|Invariant VictimCanStop is violated|
+MC|bug_own_device_recovers|Invariant OwnViewClean is violated|
+'
+
+printf '%s\n' "$table" | "$here/../../tla-run.sh"
