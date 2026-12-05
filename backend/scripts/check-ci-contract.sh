@@ -196,4 +196,19 @@ dup_versions="$(git -C "${repo_root}" ls-files 'backend/priv/repo/migrations/*.e
 [[ -z "${dup_versions}" ]] ||
   fail "migration versions used twice in backend/priv/repo/migrations: ${dup_versions}"
 
+# ExUnit runs only files named *_test.exs. A test file with another name
+# (error_html.test.exs once) never runs, and nobody sees it fail.
+stray_tests="$(git -C "${repo_root}" ls-files 'backend/test/*.exs' |
+  grep -v '_test\.exs$' | grep -v '^backend/test/support/' |
+  grep -vx 'backend/test/test_helper.exs' | tr '\n' ' ' || true)"
+[[ -z "${stray_tests}" ]] ||
+  fail "test files that ExUnit never runs (name them *_test.exs): ${stray_tests}"
+
+# A tracked file in an ignored folder is source to git and a cache to the
+# tree (a 4.5 MB tla2tools.jar once). Track it or ignore it, not both.
+tracked_ignored="$(git -C "${repo_root}" ls-files -ci --exclude-standard | tr '\n' ' ')"
+[[ -z "${tracked_ignored}" ]] ||
+  fail "tracked files that .gitignore ignores: ${tracked_ignored}"
+
 printf 'ci contract check passed\n'
+

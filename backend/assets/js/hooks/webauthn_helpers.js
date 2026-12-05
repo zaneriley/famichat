@@ -113,3 +113,44 @@ export function friendlyWebAuthnError(err) {
     return "Something went wrong connecting securely. Try a different browser or check your URL.";
   return "Something went wrong with passkey setup. Try again.";
 }
+
+/**
+ * Converts server-sent creation options into the shape that
+ * navigator.credentials.create expects. The server sends binary fields as
+ * base64url; they become ArrayBuffers here.
+ *
+ * @param {object} opts  Raw JSON from the challenge endpoint
+ * @returns {PublicKeyCredentialCreationOptions}
+ */
+export function decodeCreationOptions(opts) {
+  return {
+    ...opts,
+    challenge: base64urlToBuffer(opts.challenge),
+    user: {
+      ...opts.user,
+      id: base64urlToBuffer(opts.user.id),
+    },
+    excludeCredentials: (opts.excludeCredentials || []).map((cred) => ({
+      ...cred,
+      id: base64urlToBuffer(cred.id),
+    })),
+  };
+}
+
+/**
+ * Encodes the PublicKeyCredential from navigator.credentials.create as the
+ * flat fields that the server's register_passkey/1 reads. The login hook
+ * (assertion) uses the same flat convention.
+ *
+ * @param {PublicKeyCredential} credential
+ * @returns {object}
+ */
+export function encodeCredential(credential) {
+  const response = credential.response;
+
+  return {
+    credential_id: bufferToBase64url(credential.rawId),
+    client_data_json: bufferToBase64url(response.clientDataJSON),
+    attestation_object: bufferToBase64url(response.attestationObject),
+  };
+}
