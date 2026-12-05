@@ -13,6 +13,7 @@ defmodule FamichatWeb.HomeLiveSendTest do
   alias Famichat.Auth.Sessions
   alias Famichat.Chat.MessageService
   alias Famichat.ChatFixtures
+  alias FamichatWeb.API.MessageController
   alias FamichatWeb.SessionKeys
 
   setup %{conn: conn} do
@@ -182,7 +183,7 @@ defmodule FamichatWeb.HomeLiveSendTest do
       render_hook(
         view,
         "entry_erased",
-        FamichatWeb.MessagingDispatch.log_entry_payload(tombstone)
+        MessageController.log_entry_payload(tombstone)
       )
 
       assert shown_bodies(view) == ["Message removed", "still here"]
