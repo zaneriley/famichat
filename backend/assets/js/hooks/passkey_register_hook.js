@@ -36,8 +36,8 @@
  */
 
 import {
-  base64urlToBuffer,
-  bufferToBase64url,
+  decodeCreationOptions,
+  encodeCredential,
   friendlyWebAuthnError,
   getCsrfToken,
   withWebAuthnTimeout,
@@ -251,7 +251,7 @@ const PasskeyRegisterHook = {
 
         const challengeData = await challengeRes.json();
         challengeHandle = challengeData.challenge_handle;
-        publicKeyOptions = this.decodeCreationOptions(
+        publicKeyOptions = decodeCreationOptions(
           challengeData.public_key_options,
         );
 
@@ -311,7 +311,7 @@ const PasskeyRegisterHook = {
           "x-csrf-token": this._csrfToken,
         },
         body: JSON.stringify({
-          ...this.encodeCredential(credential),
+          ...encodeCredential(credential),
           challenge_handle: challengeHandle,
         }),
       });
@@ -371,48 +371,6 @@ const PasskeyRegisterHook = {
         "That name is already taken. Go back and choose a different one.",
     };
     return map[code] || "Something went wrong. Try again.";
-  },
-
-  /**
-   * Converts server-sent challenge options into the shape expected by
-   * navigator.credentials.create. Binary fields are base64url-encoded on
-   * the server and must be decoded to ArrayBuffer here.
-   *
-   * @param {object} opts  Raw JSON from the challenge endpoint
-   * @returns {PublicKeyCredentialCreationOptions}
-   */
-  decodeCreationOptions(opts) {
-    return {
-      ...opts,
-      challenge: base64urlToBuffer(opts.challenge),
-      user: {
-        ...opts.user,
-        id: base64urlToBuffer(opts.user.id),
-      },
-      excludeCredentials: (opts.excludeCredentials || []).map((cred) => ({
-        ...cred,
-        id: base64urlToBuffer(cred.id),
-      })),
-    };
-  },
-
-  /**
-   * Encodes the PublicKeyCredential returned by navigator.credentials.create
-   * into a plain-JSON-serialisable object for transport to the server.
-   *
-   * @param {PublicKeyCredential} credential
-   * @returns {object}
-   */
-  encodeCredential(credential) {
-    const response = credential.response;
-
-    // Send flat fields matching the server's register_passkey/1 expectations.
-    // The login hook (assertion) uses the same flat convention.
-    return {
-      credential_id: bufferToBase64url(credential.rawId),
-      client_data_json: bufferToBase64url(response.clientDataJSON),
-      attestation_object: bufferToBase64url(response.attestationObject),
-    };
   },
 };
 
