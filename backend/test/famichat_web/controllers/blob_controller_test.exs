@@ -117,7 +117,12 @@ defmodule FamichatWeb.API.BlobControllerTest do
            |> json_response(201)
 
     for reader <- [ann, ben] do
-      conn = get(reader, "/api/v1/blobs/#{id}/segments/0")
+      # As the browser asks (attachments.js).
+      conn =
+        reader
+        |> put_req_header("accept", "application/octet-stream")
+        |> get("/api/v1/blobs/#{id}/segments/0")
+
       assert response(conn, 200) == first
 
       assert get_resp_header(conn, "content-type") == [

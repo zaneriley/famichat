@@ -100,6 +100,20 @@ defmodule FamichatWeb.Router do
     get "/me", UserController, :me
   end
 
+  # A blob segment is raw bytes (application/octet-stream) both ways; its
+  # errors are JSON.
+  pipeline :api_bytes do
+    plug :accepts, ["bin", "json"]
+    plug :fetch_session
+  end
+
+  scope "/api/v1", FamichatWeb.API do
+    pipe_through [:api_bytes, :api_authenticated]
+
+    put "/blobs/:id/segments/:n", BlobController, :put_segment
+    get "/blobs/:id/segments/:n", BlobController, :show_segment
+  end
+
   scope "/api/v1", FamichatWeb.API do
     pipe_through [:api, :api_authenticated]
 
@@ -131,8 +145,6 @@ defmodule FamichatWeb.Router do
 
     # Attachments (ATT-01, ATT-02): encrypted bytes only.
     post "/conversations/:id/blobs", BlobController, :create
-    put "/blobs/:id/segments/:n", BlobController, :put_segment
-    get "/blobs/:id/segments/:n", BlobController, :show_segment
 
     # MLS delivery service (ADR 013): KeyPackages, the roster and Welcomes.
     get "/me/key_packages", KeyPackageController, :show
