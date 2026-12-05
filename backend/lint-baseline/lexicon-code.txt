@@ -18,7 +18,6 @@ backend/lib/famichat/chat.ex|read cursor|8
 backend/lib/famichat/chat.ex|read cursor|9
 backend/lib/famichat/chat.ex|user_read_cursors|1
 backend/lib/famichat/chat.ex|user_read_cursors|2
-backend/lib/famichat/chat/conversation.ex|letter|1
 backend/lib/famichat/chat/conversation.ex|participant|1
 backend/lib/famichat/chat/conversation_service.ex|Service|1
 backend/lib/famichat/chat/conversation_service.ex|explicit_users|1

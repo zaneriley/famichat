@@ -207,12 +207,12 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 ### Conversation Types (immutable after creation)
 - `:self` — single-user note-taking; exactly 1 participant; no sharing options
 - `:direct` — 1:1 messaging; exactly 2 users; unique via SHA256(sorted_user_ids + family_id + salt); idempotent creation
-- `:group` — 3+ users; role tracking (admin/member); admin privileges enforced; last-admin invariant
+- `:group` — any number of members, made by an admin; role tracking (admin/member); admin privileges enforced; last-admin invariant
 - `:family` — all family members auto-included; admin-optional posting; for announcements, events
 
 ### Message Types
 - Text messages (MVP)
-- Letters (`:letter` type): optional subject line, visual "letter" styling, emphasizes slow/thoughtful communication
+- Letters (planned, not a conversation type): optional subject line, visual "letter" styling, emphasizes slow/thoughtful communication
 - Voice messages (planned)
 - Photo sharing (planned)
 - Emoji reactions (planned, low-friction response)
@@ -372,7 +372,7 @@ These are either things we tried and rejected, known security anti-patterns in M
 ### Revocation
 - Device revocation kills active session immediately and triggers MLS group removal from all conversations
 - Revoked device cannot access future messages (forward secrecy preserved)
-- Revocation creates tombstone message in each conversation ("Zane removed iPhone 12 from this conversation")
+- Revocation creates a system event in each conversation ("Zane removed iPhone 12 from this conversation")
 - [CONFLICT] `revoke_device` revokes the session only today. Under ADR 013, revocation takes the device off the roster; any member client that sees the gap removes the device from the MLS group with a commit. This is not built yet
 - Connected channel clients receive explicit `session_terminated` event; revoked devices blocked from send/read
 
