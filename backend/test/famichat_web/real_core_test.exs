@@ -114,9 +114,10 @@ defmodule FamichatWeb.RealCoreTest do
           "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
           "sha256" => Base.encode64(:crypto.hash(:sha256, copy)),
           "size" => 44,
-          "mime" => "image/webp",
+          "mime" => "image/jpeg",
           "width" => 320,
-          "height" => 240
+          "height" => 240,
+          "packing" => "lepton"
         },
         "packing" => "lepton",
         "caption" => "our cat"
