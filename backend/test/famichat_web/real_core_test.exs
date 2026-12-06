@@ -80,8 +80,8 @@ defmodule FamichatWeb.RealCoreTest do
       refute_text_on_server(c, ["hello from the phone", "hello from the laptop"])
     end
 
-    @tag req: "ATT-01"
-    test "#{mode} a file goes in a message: the post names its blob, the other device gets it",
+    @tag req: ["ATT-01", "ATT-08"]
+    test "#{mode} a file goes in a message: the post names its blob and its display copy's, the other device gets both",
          %{conversation: c, alice: alice, bob: bob} do
       {host, phone} =
         CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
@@ -94,6 +94,9 @@ defmodule FamichatWeb.RealCoreTest do
       sealed = :crypto.strong_rand_bytes(100)
       {:ok, blob} = Blobs.create(alice.id, phone, c.id, byte_size(sealed))
       :ok = Blobs.put_segment(alice.id, phone, blob.id, 0, sealed)
+      copy = :crypto.strong_rand_bytes(60)
+      {:ok, display} = Blobs.create(alice.id, phone, c.id, byte_size(copy))
+      :ok = Blobs.put_segment(alice.id, phone, display.id, 0, copy)
 
       attachment = %{
         "blob" => blob.id,
@@ -106,6 +109,15 @@ defmodule FamichatWeb.RealCoreTest do
         "height" => 480,
         "duration_ms" => 0,
         "preview" => Base.encode64("tiny"),
+        "display" => %{
+          "blob" => display.id,
+          "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
+          "sha256" => Base.encode64(:crypto.hash(:sha256, copy)),
+          "size" => 44,
+          "mime" => "image/webp",
+          "width" => 320,
+          "height" => 240
+        },
         "caption" => "our cat"
       }
 
@@ -119,7 +131,9 @@ defmodule FamichatWeb.RealCoreTest do
       # The server tied the blob to the message, and bob may download it.
       message = Repo.get_by!(Message, conversation_id: c.id, message_seq: seq)
       assert Repo.get!(Blob, blob.id).message_id == message.id
+      assert Repo.get!(Blob, display.id).message_id == message.id
       assert Blobs.segment(bob.id, blob.id, 0) == {:ok, sealed}
+      assert Blobs.segment(bob.id, display.id, 0) == {:ok, copy}
 
       refute_text_on_server(c, ["our cat", "cat.jpg"])
     end
