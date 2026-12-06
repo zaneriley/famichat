@@ -594,7 +594,7 @@ pub fn png(input: &[u8]) -> Result<Vec<u8>, Refusal> {
         }
         first = false;
         let kept = PNG_KEPT.contains(&&kind);
-        // A critical chunk (first letter upper case) that is not kept is
+        // A critical chunk (its first byte an upper-case ASCII code) that is not kept is
         // one that this module does not know.
         if !kept && kind.first().is_some_and(u8::is_ascii_uppercase) {
             return Err(Refusal::Unknown);
