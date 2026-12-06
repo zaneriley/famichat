@@ -155,6 +155,15 @@ defmodule Famichat.Chat.Blobs do
 
   defp tie(_message, []), do: :ok
 
+  defp tie(%Message{kind: :application} = message, blob_ids)
+       when length(blob_ids) in 1..2 do
+    with {:ok, ids} <- distinct_uuids(blob_ids) do
+      Enum.reduce_while(ids, :ok, fn id, :ok -> tie_next(message, id) end)
+    end
+  end
+
+  defp tie(_message, _blob_ids), do: {:error, {:invalid, :blob_ids, :rejected}}
+
   # The followed message is the device's own: tie to it. It was unsent (a
   # tombstone keeps only its id): keep the follow but tie nothing, so the
   # sender's outbox goes on and the sweep takes the blobs (FollowCheck).
@@ -166,15 +175,6 @@ defmodule Famichat.Chat.Blobs do
 
   defp followed(_message, _follow, _blob_ids),
     do: {:error, {:invalid, :blob_ids, :rejected}}
-
-  defp tie(%Message{kind: :application} = message, blob_ids)
-       when length(blob_ids) in 1..2 do
-    with {:ok, ids} <- distinct_uuids(blob_ids) do
-      Enum.reduce_while(ids, :ok, fn id, :ok -> tie_next(message, id) end)
-    end
-  end
-
-  defp tie(_message, _blob_ids), do: {:error, {:invalid, :blob_ids, :rejected}}
 
   @doc """
   Deletes the blobs that no entry names, made before `now` minus 24 hours
