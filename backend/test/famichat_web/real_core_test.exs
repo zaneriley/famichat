@@ -17,8 +17,8 @@ defmodule FamichatWeb.RealCoreTest do
     Blobs,
     ConversationLog,
     Message,
-    MessageService,
-    MessageRateLimiter
+    MessageRateLimiter,
+    MessageService
   }
 
   alias Famichat.ChatFixtures
