@@ -459,7 +459,7 @@ requirements:
     area: "Attachments"
     title: "Remove metadata, keep the picture (media spec R2, R3)"
     status: partial
-    now: "metadata.rs (pure, Rust, wasm jpegWithoutMetadata/heifWithoutMetadata): a JPEG is rebuilt from its frame, tables and scans byte for byte (ICC profile, Adobe flag and a JFIF header kept; orientation kept as the only EXIF field; everything after the end dropped; unknown blocks refused); a HEIF file keeps its length and its EXIF, XMP and URI items are filled with zeros, then no EXIF or XMP header may be left. Corpus verification/media/corpus (planted place, camera, serial, time, names, trailer) checked by verification/media/check.sh with exiftool and Pillow: no field left, pixels equal, size ratchet; controls fail on the originals and on a lossy copy. PNG, WebP, video, audio and documents follow (media spec loop groups 2 to 8)"
+    now: "metadata.rs (pure, Rust, wasm jpegWithoutMetadata/pngWithoutMetadata/heifWithoutMetadata): a JPEG is rebuilt from its frame, tables and scans byte for byte (ICC profile, Adobe flag and a JFIF header kept; orientation kept as the only EXIF field; everything after the end dropped; unknown blocks refused); a HEIF file keeps its length and its EXIF, XMP and URI items are filled with zeros, then no EXIF or XMP header may be left; a PNG is rebuilt from its picture, colour, transparency and animation chunks byte for byte (text, eXIf, time and trailer dropped; unknown critical chunks refused). Corpus verification/media/corpus (planted place, camera, serial, time, names, trailer) checked by verification/media/check.sh with exiftool and Pillow: no field left, pixels equal, size ratchet; controls fail on the originals and on a lossy copy. WebP, video, audio and documents follow (media spec loop groups 2 to 8)"
     api: "Chat page"
     must_hold: "exiftool finds no place, time, device or person field in a sent file; the decoded picture is the same as the original's."
     who: encrypted
@@ -468,11 +468,20 @@ requirements:
     area: "Attachments"
     title: "A photo shows at once (media spec R4)"
     status: partial
-    now: "Each picture has a preview (ThumbHash in the attachment, preview.rs, drawn on a canvas) and, when larger than 1600 pixels or 300 kB or not drawable everywhere (HEIC), a display copy (WebP, JPEG where the browser makes no WebP) in a second blob; a log entry names at most two blobs (Blobs.tie, trigger blobs_tie BLB03, design model). The receiving device downloads the display copy, then the file, when the message arrives. Browser check photo.js measures blur and display copy times against the spec budgets. Streaming video (per-segment hashes) is group 3"
-    api: "Message event attachment {..., preview, display {blob, key, sha256, size, mime, width, height}}; blob_ids of at most two"
+    now: "Each picture has a preview (ThumbHash in the attachment, preview.rs, drawn on a canvas) and, when larger than 1600 pixels or 300 kB or not drawable everywhere (HEIC), a display copy (JPEG quality 0.65, packed; photo loop round 3) in a second blob; a log entry names at most two blobs (Blobs.tie, trigger blobs_tie BLB03, design model). The receiving device downloads the display copy, then the file, when the message arrives. Browser check photo.js measures blur and display copy times against the spec budgets. Streaming video (per-segment hashes) is group 3"
+    api: "Message event attachment {..., preview, display {blob, key, sha256, size, mime, width, height, packing}}; blob_ids of at most two"
     must_hold: "The blur shows within 100 ms and the display copy within 1 s of the message on the receiver (CI network)."
     who: encrypted
     proof: [rust, example, property]
+  - id: ATT-09
+    area: "Attachments"
+    title: "A JPEG travels packed without loss (media spec R3, size)"
+    status: done
+    now: "The sender packs each JPEG (after metadata removal) with Lepton (infra/packing, own WebAssembly module in a worker, apart from the core) and checks that unpacking gives the same bytes; the blob holds the packed file, the attachment says packing lepton (only for image/jpeg). The receiver unpacks it to the same JPEG and keeps that. Measured 19 to 26% smaller on the real set (verification/media/sizes.json)."
+    api: "Message event attachment {..., packing: null | \"lepton\"}"
+    must_hold: "Unpacking gives the sender's JPEG byte for byte; a file that does not unpack is not shown; a packed blob is never larger than the JPEG."
+    who: encrypted
+    proof: [rust, example]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

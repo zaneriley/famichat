@@ -130,7 +130,7 @@ require_function_body_match "${run_file}" 'ci:test' 'wasm:check' 'backend/run ci
 require_function_body_match "${run_file}" 'ci:test' 'rust:test' 'backend/run ci:test no longer runs rust:test'
 
 require_match "${toolchain_file}" 'channel = "1.100.1"' 'root rust-toolchain.toml is not pinned to 1.100.1'
-require_match "${toolchain_file}" 'targets = ["wasm32-unknown-unknown"]' 'root rust-toolchain.toml does not provision the wasm target'
+require_match "${toolchain_file}" 'targets = ["wasm32-unknown-unknown", "wasm32-wasip1"]' 'root rust-toolchain.toml does not provision the wasm targets (core and packing)'
 
 require_match "${workspace_cargo}" '[profile.release.package.famichat_mls_core]' 'workspace Cargo.toml is missing the famichat_mls_core release override'
 require_match "${workspace_cargo}" 'opt-level = "z"' 'workspace Cargo.toml is missing the famichat_mls_core opt-level override'

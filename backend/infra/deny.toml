@@ -19,6 +19,7 @@ skip = [
   { crate = "hax-lib@0.3.7", reason = "verification annotations of libcrux (hpke-rs); two libcrux releases pin different hax-lib" },
   { crate = "hax-lib-macros@0.3.7", reason = "comes with hax-lib 0.3.7" },
   { crate = "hax-lib-macros-types@0.3.7", reason = "comes with hax-lib 0.3.7" },
+  { crate = "syn@1.0.109", reason = "proc-macro only, build time: default-boxed-derive under lepton_jpeg (famichat_packing); nothing of it is in the WebAssembly" },
   { crate = "libloading@0.8.9", reason = "build time only (clang-sys under bindgen, libcrux-secrets)" },
 ]
 
@@ -36,6 +37,7 @@ skip = [
 # - OpenSSL and native TLS are never used: one crypto stack (RustCrypto, in
 #   openmls_rust_crypto), and the client core must build to WebAssembly.
 deny = [
+  { crate = "lepton_jpeg", wrappers = ["famichat_packing"], reason = "Lepton parses untrusted files: only the packing module, apart from the client core, runs it" },
   { crate = "openmls", wrappers = ["famichat_mls_core", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS lives in the client core; the server validator reads public state only (ADR 013)" },
   { crate = "openmls_rust_crypto", wrappers = ["famichat_mls_core", "famichat_mls_validator", "famichat_mls_test_client"], reason = "MLS crypto lives in the client core and the validator (ADR 013)" },
   { crate = "openmls_basic_credential", wrappers = ["famichat_mls_core", "famichat_mls_test_client", "famichat_mls_validator"], reason = "signature keys live on devices; the validator has it as a dev-dependency for its tests only" },

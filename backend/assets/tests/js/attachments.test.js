@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   base64,
   blurOf,
+  DISPLAY_QUALITY,
   DISPLAY_SIDE,
   displayOf,
   download,
@@ -27,6 +28,7 @@ import {
   sealFile,
 } from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
+import { load as loadPacking } from "../../wasm/packing/run.js";
 
 beforeAll(() => {
   initSync({ module: wasmBytes });
@@ -278,8 +280,8 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   // out as WebP; a copy of 9 bytes per 1000 pixels.
   const draw = {
     bitmap: async () => ({ width: 4000, height: 3000, close() {} }),
-    encode: async (_bitmap, width, height, type) => {
-      draws.push({ width, height, type });
+    encode: async (_bitmap, width, height, type, quality) => {
+      draws.push({ width, height, type, quality });
       return {
         bytes: new Uint8Array(Math.ceil((width * height) / 1000) * 9),
         type,
@@ -316,6 +318,35 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     }
   });
 
+  // req: ATT-09
+  it("a JPEG is packed smaller and unpacks to the same bytes; a HEIC is not packed", async () => {
+    const packing = await loadPacking(
+      readFileSync("wasm/packing/famichat_packing.wasm"),
+    );
+    const pack = async (bytes) => packing.pack(bytes);
+    for (const name of ["jpeg-phone.jpg", "jpeg-progressive.jpg"]) {
+      const ready = await prepare(
+        file("image/jpeg", name, corpus(name)),
+        core,
+        draw,
+        pack,
+      );
+      const packed = await ready.packed;
+      expect(packed).not.toBeNull();
+      expect(packed.length).toBeLessThan(ready.bytes.length);
+      expect(packing.unpack(packed)).toEqual(ready.bytes);
+    }
+    const heic = await prepare(
+      file("", "IMG_1.HEIC", corpus("photo-phone.heic")),
+      core,
+      draw,
+      pack,
+    );
+    expect(await heic.packed).toBeNull();
+    // Bytes that are not a packed file are refused, not shown.
+    expect(packing.unpack(corpus("jpeg-phone.jpg"))).toBeNull();
+  });
+
   // req: ATT-07
   it("a HEIC keeps its length and picture and loses its EXIF and XMP", async () => {
     const original = corpus("photo-phone.heic");
@@ -327,7 +358,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     expect(planted(ready.bytes)).toEqual([]);
     // The receiver's browser may not draw HEIC: it always gets a display copy.
     expect(ready.display).toMatchObject({
-      mime: "image/webp",
+      mime: "image/jpeg",
       width: 1600,
       height: 1200,
     });
@@ -364,7 +395,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     );
     expect(ready).toMatchObject({ width: 4000, height: 3000 });
     expect(ready.display).toMatchObject({
-      mime: "image/webp",
+      mime: "image/jpeg",
       width: 1600,
       height: 1200,
     });
@@ -373,25 +404,29 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     expect(draws).toContainEqual({
       width: 1600,
       height: 1200,
-      type: "image/webp",
+      type: "image/jpeg",
+      quality: DISPLAY_QUALITY,
     });
   });
 
-  // req: ATT-08
-  it("a browser that makes no WebP (Safari) gives a JPEG display copy", async () => {
-    const safari = {
-      ...draw,
-      encode: async (b, w, h, type) => {
-        const out = await draw.encode(b, w, h, type);
-        return { ...out, type: type === "image/webp" ? "image/png" : type };
-      },
+  // req: ATT-09
+  it("the photo and its display copy are both packed", async () => {
+    const packed = [];
+    const pack = async (bytes) => {
+      packed.push(bytes.length);
+      return bytes.subarray(1);
     };
     const ready = await prepare(
       file("image/jpeg", "a.jpg", corpus("jpeg-phone.jpg")),
       core,
-      safari,
+      draw,
+      pack,
     );
-    expect(ready.display.mime).toBe("image/jpeg");
+    expect((await ready.packed).length).toBe(ready.bytes.length - 1);
+    expect(ready.display.packed.length).toBe(ready.display.bytes.length - 1);
+    expect(packed.sort()).toEqual(
+      [ready.bytes.length, ready.display.bytes.length].sort(),
+    );
   });
 
   // req: ATT-08
@@ -427,21 +462,46 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     expect(ready.preview.length).toBe(0);
   });
 
+  // req: ATT-07
+  it("a PNG keeps its pixel data byte for byte and loses its metadata", async () => {
+    const original = corpus("png-screenshot.png");
+    expect(planted(original)).not.toEqual([]);
+    const ready = await prepare(
+      file("image/png", "shot.png", original),
+      core,
+      draw,
+    );
+    expect(ready.mime).toBe("image/png");
+    expect(planted(ready.bytes)).toEqual([]);
+    // Not drawn again (round 4: a redrawn PNG was 49 to 67% larger).
+    expect(ready.bytes).toEqual(core.pngWithoutMetadata(original));
+    expect(draws.every((d) => d.width <= DISPLAY_SIDE)).toBe(true);
+    // A PNG the core refuses (only a header here) is not sent.
+    await expect(
+      prepare(file("image/png", "x.png", PNG), core, draw),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+  });
+
   // req: ATT-06
   it("other pictures are still drawn again at most 2560 pixels long", async () => {
-    const ready = await prepare(file("image/png", "x.png", PNG), core, draw);
+    const webp = webpX(4000, 3000);
+    const ready = await prepare(file("image/webp", "x.webp", webp), core, draw);
     expect(ready).toMatchObject({
-      mime: "image/png",
+      mime: "image/jpeg",
       width: MAX_SIDE,
       height: 1920,
     });
-    expect(draws[0]).toEqual({ width: 2560, height: 1920, type: "image/png" });
+    expect(draws[0]).toMatchObject({
+      width: 2560,
+      height: 1920,
+      type: "image/jpeg",
+    });
     const broken = {
       ...draw,
       bitmap: async () => Promise.reject(new Error("no")),
     };
     await expect(
-      prepare(file("image/png", "x.png", PNG), core, broken),
+      prepare(file("image/webp", "x.webp", webp), core, broken),
     ).rejects.toMatchObject({
       code: "cannot_prepare",
     });

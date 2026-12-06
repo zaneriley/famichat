@@ -2433,6 +2433,16 @@ function outbox:wasm:check {
   cmd bash scripts/build-outbox-wasm.sh --check
 }
 
+function packing:wasm:build {
+  # Build packing (infra/packing, Lepton) as WebAssembly into assets/wasm/packing/
+  cmd bash scripts/build-packing-wasm.sh
+}
+
+function packing:wasm:check {
+  # Fail if assets/wasm/packing/famichat_packing.wasm does not match infra/packing
+  cmd bash scripts/build-packing-wasm.sh --check
+}
+
 function core:wasm:build {
   # Build the client core (infra/famichat_mls_core) as WebAssembly with its
   # JavaScript binding into assets/wasm/core/
@@ -2839,6 +2849,7 @@ function ci:lint {
     rust:deps:unused
     outbox:wasm:check
     core:wasm:check
+    packing:wasm:check
     js:fix:check
     css:lint:check
 }

@@ -1,5 +1,5 @@
 //! Removes the metadata of each file named on the command line with the
-//! same code as the browser (`metadata::jpeg`, `metadata::heif`) and writes
+//! same code as the browser (`metadata::jpeg`, `metadata::png`, `metadata::heif`) and writes
 //! the result to the output folder under the same name. Used by
 //! verification/media/check.sh. A refused file is listed, not written.
 //!
@@ -17,6 +17,8 @@ fn main() -> std::io::Result<()> {
         let lower = name.to_lowercase();
         let result = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
             metadata::jpeg(&bytes)
+        } else if lower.ends_with(".png") {
+            metadata::png(&bytes)
         } else {
             metadata::heif(&mut bytes).map(|_| bytes)
         };

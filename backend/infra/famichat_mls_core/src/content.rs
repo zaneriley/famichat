@@ -92,8 +92,23 @@ pub struct Attachment {
     /// exception): a smaller copy in its own blob, shown first, or `None`
     /// when the file itself is small enough to show.
     pub display: Option<Box<DisplayCopy>>,
+    /// How the blob holds the file: as it is, or packed. The receiver
+    /// unpacks a packed blob to the file before it shows or keeps it.
+    pub packing: Packing,
     /// Words with the file, or empty.
     pub caption: String,
+}
+
+/// How a blob holds its file. `size` and `sha256` of an attachment are
+/// always of the blob.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Packing {
+    /// The blob is the file.
+    #[default]
+    None,
+    /// The blob is a JPEG packed with Lepton (`infra/packing`), which gives
+    /// the same JPEG again byte for byte. Only `image/jpeg` is packed.
+    Lepton,
 }
 
 /// The display copy of an attachment: a smaller picture in a blob of its
@@ -114,6 +129,8 @@ pub struct DisplayCopy {
     pub width: u32,
     /// Pixels down.
     pub height: u32,
+    /// How the blob holds the copy (`Attachment::packing`).
+    pub packing: Packing,
 }
 
 impl std::fmt::Debug for DisplayCopy {
@@ -137,6 +154,23 @@ impl std::fmt::Debug for Attachment {
             .field("name", &self.name)
             .field("caption", &self.caption)
             .finish_non_exhaustive()
+    }
+}
+
+fn packing_byte(packing: Packing) -> u8 {
+    match packing {
+        Packing::None => 0,
+        Packing::Lepton => 1,
+    }
+}
+
+/// The packing of a flag byte, or `None` when the byte is not a packing or
+/// the file is not a JPEG that Lepton packs.
+fn packing_of(byte: u8, mime: &str) -> Option<Packing> {
+    match byte {
+        0 => Some(Packing::None),
+        1 if mime == "image/jpeg" => Some(Packing::Lepton),
+        _ => None,
     }
 }
 
@@ -262,8 +296,10 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
                     out.extend_from_slice(&d.height.to_be_bytes());
                     out.push(u8::try_from(d.mime.len()).ok()?);
                     out.extend_from_slice(d.mime.as_bytes());
+                    out.push(packing_byte(d.packing));
                 }
             }
+            out.push(packing_byte(a.packing));
             out.extend_from_slice(a.caption.as_bytes());
         }
     }
@@ -357,6 +393,7 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                     let d_height = u32::from_be_bytes(reader.array()?);
                     let d_mime_len = usize::from(reader.byte()?);
                     let d_mime = reader.string(d_mime_len)?;
+                    let d_packing = packing_of(reader.byte()?, &d_mime)?;
                     if d_blob == blob || !mime_ok(&d_mime) {
                         return None;
                     }
@@ -368,10 +405,12 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                         mime: d_mime,
                         width: d_width,
                         height: d_height,
+                        packing: d_packing,
                     }))
                 }
                 _ => return None,
             };
+            let packing = packing_of(reader.byte()?, &mime)?;
             let caption = String::from_utf8(std::mem::take(&mut reader.0).to_vec()).ok()?;
             Some(MessageEvent::Attachment(Attachment {
                 blob,
@@ -385,6 +424,7 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 duration_ms,
                 preview,
                 display,
+                packing,
                 caption,
             }))
         }

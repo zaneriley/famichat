@@ -5,9 +5,11 @@
 // HEIC and SVG as downloads.
 //
 //   PSQL="docker exec pg psql -U famichat -d browser_test" \
-//     node photo.js --base http://localhost:8101 [--times times.json]
+//     node photo.js --base http://localhost:8101 [--times times.json] [--net phone]
 //
 // It fails (exit 1) when:
+//   - the photo's blob is not packed (ATT-09: at least 5% smaller than the
+//     JPEG, after sealing and padding);
 //   - B does not see the display copy (1600 pixels long, turned as the
 //     photo's orientation says) or never gets the full file;
 //   - exiftool finds any metadata field in the photo or HEIC B opened
@@ -28,6 +30,9 @@ const CORPUS = path.join(__dirname, "../../media/corpus");
 const CHECK = path.join(__dirname, "../../media/check.py");
 // Media spec R4 budgets, in milliseconds after B's page shows the message.
 const BUDGET = { blur: 100, display: 1000 };
+// Photo loop ratchet (verification/media/loop.md): the display copy's blob
+// for this photo, sealed and padded.
+const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 165000);
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -162,8 +167,8 @@ function r2(bytes, name) {
   // B notes when each part of a file message shows (media spec R4).
   await b.evaluate(() => {
     window.__times = {};
-    const t0 = performance.now();
-    const note = (name) => { window.__times[name] ??= performance.now() - t0; };
+    // Absolute times, so that they compare with A's marks.
+    const note = (name) => { window.__times[name] ??= performance.timeOrigin + performance.now(); };
     new MutationObserver(() => {
       const slot = [...document.querySelectorAll("[data-encrypted-seq][data-filled]")]
         .find((s) => s.querySelector("canvas, img, .ac-attachment-caption"));
@@ -177,6 +182,15 @@ function r2(bytes, name) {
 
   const { photo, picture } = await phonePhoto(a);
   await a.locator("#message-input").fill(CAPTION);
+  // --net phone: both people on a phone network (round 5 measures send
+  // time where bytes cost time): 30 Mbit/s down, 10 up, 40 ms latency.
+  if (arg("net", null) === "phone") {
+    for (const p of [a, b]) {
+      const cdp = await p.context().newCDPSession(p);
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 40, downloadThroughput: 30e6 / 8, uploadThroughput: 10e6 / 8 });
+    }
+  }
+  const picked = await a.evaluate(() => performance.timeOrigin + performance.now());
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: photo });
   await b.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 60000 }).catch(() => {});
 
@@ -197,20 +211,32 @@ function r2(bytes, name) {
     check(seen.caption.includes(CAPTION), "B sees the caption");
   }
   const files = await deviceFiles(b);
-  const webp = files.filter((f) => f.subarray(0, 4).toString("latin1") === "RIFF" && f.subarray(8, 12).toString("latin1") === "WEBP");
-  const jpegs = files.filter((f) => f[0] === 0xff && f[1] === 0xd8);
-  check(webp.length === 1, `B's device holds one WebP display copy (${webp.map((f) => f.length)} bytes)`);
-  check(jpegs.length === 1, "B's device holds the full photo");
-  if (jpegs.length === 1) {
-    const full = jpegs[0];
+  // The display copy and the full photo are both JPEGs: the smaller is the
+  // display copy.
+  const jpegs = files.filter((f) => f[0] === 0xff && f[1] === 0xd8).sort((x, y) => x.length - y.length);
+  check(jpegs.length === 2, `B's device holds the display copy and the full photo (${jpegs.map((f) => f.length)} bytes)`);
+  if (jpegs.length === 2) {
+    const [copy, full] = jpegs;
     const problems = r2(full, "photo.jpg");
     check(problems.length === 0, `exiftool finds no metadata in the photo B opened ${problems.length ? JSON.stringify(problems) : ""}`);
     check(full.includes(picture), `the photo B opened has the camera's coded picture byte for byte (${picture.length} bytes)`);
     check(!full.includes(Buffer.from("MotionPhoto")), "nothing after the end of the picture is left");
     check(full.length < photo.length, `the photo is smaller without its metadata (${photo.length} -> ${full.length} bytes)`);
+    // ATT-09: the photo travels packed (Lepton), so its blob, sealed and
+    // padded, is smaller than the JPEG that B opened.
+    const [smallest, largest] = sql("select min(s) || ',' || max(s) from (select sum(octet_length(bytes)) s from blob_segments group by blob_id) t").split(",").map(Number);
+    console.log(`     packing: photo ${full.length} -> blob ${largest} bytes (${(100 * (largest / full.length - 1)).toFixed(1)}%), display copy ${copy.length} -> blob ${smallest} bytes (${(100 * (smallest / copy.length - 1)).toFixed(1)}%)`);
+    check(largest < full.length * 0.95, `the photo's blob is packed: at least 5% smaller than the JPEG (${largest} < ${full.length})`);
+    check(smallest < copy.length, `the display copy's blob is packed: smaller than its JPEG (${smallest} < ${copy.length})`);
+    // Round 3 ratchet: the display copy of this photo was 214,358 bytes as
+    // WebP 0.8; as JPEG 0.65, packed, its blob is 159,760 bytes.
+    check(smallest <= DISPLAY_BLOB_LIMIT, `the display copy's blob is at most ${DISPLAY_BLOB_LIMIT} bytes (${smallest})`);
   }
-  const times = await b.evaluate(() => window.__times);
-  console.log(`     times after the message shows (ms): ${JSON.stringify(times)}`);
+  const absolute = await b.evaluate(() => window.__times);
+  const marks = await a.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
+  // Each time in ms after A picked the file (round 5 measures these).
+  const times = Object.fromEntries(Object.entries({ ...marks, ...absolute }).map(([k, v]) => [k, Math.round(v - picked)]));
+  console.log(`     times after A picks the photo (ms): ${JSON.stringify(times)}`);
   check(times.blur !== undefined && times.blur - times.message <= BUDGET.blur, `blur within ${BUDGET.blur} ms of the message`);
   check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
   const timesOut = arg("times", null);

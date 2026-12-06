@@ -26,6 +26,8 @@ const config = {
     // The client core (2.2 MB of WebAssembly) is not put inside app.js: the
     // chat page fetches it from /js/core/ when it needs it.
     copyStaticFiles({ src: "./wasm/core", dest: `${copyDest}/js/core` }),
+    // Packing (Lepton) runs in a worker from /js/packing/.
+    copyStaticFiles({ src: "./wasm/packing", dest: `${copyDest}/js/packing` }),
   ],
 };
 

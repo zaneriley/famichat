@@ -80,7 +80,7 @@ defmodule FamichatWeb.RealCoreTest do
       refute_text_on_server(c, ["hello from the phone", "hello from the laptop"])
     end
 
-    @tag req: ["ATT-01", "ATT-08"]
+    @tag req: ["ATT-01", "ATT-08", "ATT-09"]
     test "#{mode} a file goes in a message: the post names its blob and its display copy's, the other device gets both",
          %{conversation: c, alice: alice, bob: bob} do
       {host, phone} =
@@ -114,10 +114,12 @@ defmodule FamichatWeb.RealCoreTest do
           "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
           "sha256" => Base.encode64(:crypto.hash(:sha256, copy)),
           "size" => 44,
-          "mime" => "image/webp",
+          "mime" => "image/jpeg",
           "width" => 320,
-          "height" => 240
+          "height" => 240,
+          "packing" => "lepton"
         },
+        "packing" => "lepton",
         "caption" => "our cat"
       }
 

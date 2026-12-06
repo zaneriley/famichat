@@ -1,10 +1,10 @@
 [workspace]
-members = ["famichat_mls_core", "mls_test_client", "mls_validator", "mls_validator_nif", "outbox"]
+members = ["famichat_mls_core", "mls_test_client", "mls_validator", "mls_validator_nif", "outbox", "packing"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.94"
+rust-version = "1.99.1"
 
 # Lints for every crate and every target (tests too). Each crate opts in with
 # `[lints] workspace = true`; backend/scripts/lint/rust-workspace-lints.sh
@@ -54,3 +54,6 @@ opt-level = 3
 
 [profile.test.package.famichat_mls_core]
 opt-level = 1
+
+[profile.release.package.famichat_packing]
+strip = true

@@ -146,6 +146,13 @@ pub fn jpeg_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::metadata::jpeg(file).map_err(|_| JsError::new("metadata"))
 }
 
+/// A PNG without its metadata (`metadata::png`). Throws `metadata` when the
+/// file is refused.
+#[wasm_bindgen(js_name = pngWithoutMetadata)]
+pub fn png_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::metadata::png(file).map_err(|_| JsError::new("metadata"))
+}
+
 /// A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the
 /// same length. Throws `metadata` when the file is refused.
 #[wasm_bindgen(js_name = heifWithoutMetadata)]

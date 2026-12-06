@@ -11,16 +11,16 @@
  * `application/octet-stream`, so the browser never opens it in the page.
  * Names and captions go in as text, never as HTML.
  *
- * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG or HEIC
- * photo is sent as it is, picture byte for byte, with its metadata removed
- * by the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`); a
- * file the core refuses is not sent. Other pictures (PNG, WebP, ...) are
- * still drawn again at most 2560 pixels long until their own rules land
- * (media spec loop, group 2). A GIF is sent as it is.
+ * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG, PNG or
+ * HEIC is sent as it is, picture byte for byte, with its metadata removed
+ * by the client core (`jpegWithoutMetadata`, `pngWithoutMetadata`,
+ * `heifWithoutMetadata`); a file the core refuses is not sent. Other
+ * pictures (WebP, ...) are still drawn again at most 2560 pixels long
+ * until their own rules land. A GIF is sent as it is.
  *
  * Shows at once (ATT-08, rule R4): each picture has a preview (a ThumbHash
  * of about 25 bytes in the message, drawn as a blur) and, when the file is
- * large, a display copy (at most 1600 pixels long, WebP or JPEG; the named
+ * large, a display copy (at most 1600 pixels long, JPEG; the named
  * lossy exception of R3) in a blob of its own. The receiver downloads both
  * when the message arrives: the display copy first.
  */
@@ -205,6 +205,7 @@ export function kindOf(head, mime, name) {
       .match(/\.([a-z0-9]+)$/)?.[1] ?? "";
   if (found === "image/gif") return "gif";
   if (found === "image/jpeg") return "jpeg";
+  if (found === "image/png") return "png";
   if (found) return "picture";
   if (brand !== null) return IMAGE_BRANDS.includes(brand) ? "heif" : "movie";
   if (mime === "image/gif") return "gif";
@@ -230,13 +231,18 @@ export function kindOf(head, mime, name) {
  * refused. A movie is sent after its place boxes are blanked
  * (`stripPlace`). A GIF or any other file is sent as it is.
  *
+ * A JPEG and a display copy are also packed (`pack`, see packing.js):
+ * `display.packed` is the smaller blob that unpacks to `display.bytes`, or
+ * null when it is sent as it is; `packed` is a promise of the same for the
+ * file (null when not a JPEG).
+ *
  * `core` is the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`,
  * `previewOf`). `draw` is the browser's drawing (stand-ins in tests):
  *   draw.bitmap(blob)                         => { width, height, close() }
  *   draw.encode(bitmap, width, height, type, quality) => { bytes, type }
  *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
  */
-export async function prepare(file, core, draw = browserDraw) {
+export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   if (file.size > MAX_FILE_BYTES) throw new PrepareError("too_large");
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
@@ -244,19 +250,28 @@ export async function prepare(file, core, draw = browserDraw) {
   if (kind === "picture") return preparePicture(file, mime, core, draw);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (kind === "jpeg" || kind === "heif") {
+  if (kind === "jpeg" || kind === "png" || kind === "heif") {
     let clean;
     try {
-      clean =
-        kind === "jpeg"
-          ? core.jpegWithoutMetadata(bytes)
-          : core.heifWithoutMetadata(bytes);
+      clean = WITHOUT_METADATA[kind](core, bytes);
     } catch {
       throw new PrepareError("cannot_prepare");
     }
-    const type = kind === "jpeg" ? "image/jpeg" : heifType(head);
+    const type = kind === "heif" ? heifType(head) : `image/${kind}`;
+    // Packing runs in a worker while the page draws the preview and the
+    // display copy. The display copy is a JPEG too: it is packed as well.
+    // The photo's packing is not waited for here, so that the display copy
+    // can go first.
+    const packed = kind === "jpeg" ? pack(clean) : Promise.resolve(null);
     const shown = await describe(clean, type, core, draw);
-    return { bytes: clean, mime: type, name: safeName(file.name), ...shown };
+    if (shown.display) shown.display.packed = await pack(shown.display.bytes);
+    return {
+      bytes: clean,
+      packed,
+      mime: type,
+      name: safeName(file.name),
+      ...shown,
+    };
   }
   if (kind === "movie" && !stripPlace(bytes))
     throw new PrepareError("cannot_prepare");
@@ -270,6 +285,16 @@ export async function prepare(file, core, draw = browserDraw) {
     display: null,
   };
 }
+
+const noPack = async () => null;
+
+// The core's metadata removal per kind: each keeps the picture byte for
+// byte (a PNG keeps its pixels: photo loop round 4).
+const WITHOUT_METADATA = {
+  jpeg: (core, bytes) => core.jpegWithoutMetadata(bytes),
+  png: (core, bytes) => core.pngWithoutMetadata(bytes),
+  heif: (core, bytes) => core.heifWithoutMetadata(bytes),
+};
 
 function heifType(head) {
   return ["avif", "avis"].includes(brandOf(head)) ? "image/avif" : "image/heic";
@@ -309,12 +334,19 @@ async function describe(bytes, type, core, draw) {
   }
 }
 
-// WebP where the browser can make it; Safari gives PNG for WebP, so JPEG.
+// JPEG of quality 0.65: as close to the photo, seen at chat size, as WebP
+// of quality 0.8, 13% smaller, 6 times faster to make, the same in every
+// browser, and it packs (photo loop round 3, verification/media/loop.md).
+export const DISPLAY_QUALITY = 0.65;
+
 async function displayCopy(bitmap, width, height, draw) {
-  const webp = await draw.encode(bitmap, width, height, "image/webp", 0.8);
-  if (webp.type === "image/webp")
-    return { bytes: webp.bytes, mime: "image/webp" };
-  const jpeg = await draw.encode(bitmap, width, height, "image/jpeg", 0.82);
+  const jpeg = await draw.encode(
+    bitmap,
+    width,
+    height,
+    "image/jpeg",
+    DISPLAY_QUALITY,
+  );
   return { bytes: jpeg.bytes, mime: "image/jpeg" };
 }
 

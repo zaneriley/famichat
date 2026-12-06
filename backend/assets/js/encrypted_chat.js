@@ -10,6 +10,7 @@
 
 import { base64, blurOf, download, prepare, upload } from "./attachments";
 import { openDevice } from "./core_client";
+import { pack, unpack, warm } from "./packing";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;
@@ -137,6 +138,8 @@ export function memoryStore() {
 }
 
 export async function startEncryptedChat(page) {
+  // Photos are packed and unpacked in a worker: load it while the page opens.
+  if (globalThis.Worker) warm();
   const store = await openStore().catch(() => memoryStore());
   // Uploads and downloads run in the tab that asks: only the core's steps
   // go to the tab that leads.
@@ -272,12 +275,29 @@ export async function startEncryptedChat(page) {
      * never gets a key or a file.
      */
     sendFile: async (clientMessageId, file, caption = "") => {
+      // Marks for the photo loop's timing (photo.js reads them).
+      performance.mark("famichat:file:start");
       const core = await loadCore();
-      const ready = await prepare(file, core);
-      const sent = await sealAndUpload(core, tabApi(), id, ready.bytes);
-      const display = ready.display
-        ? await sealAndUpload(core, tabApi(), id, ready.display.bytes)
+      const ready = await prepare(file, core, undefined, pack);
+      performance.mark("famichat:file:prepared");
+      // The display copy uploads while the photo is still being packed.
+      const displaySent = ready.display
+        ? sealAndUpload(
+            core,
+            tabApi(),
+            id,
+            ready.display.packed ?? ready.display.bytes,
+          )
         : null;
+      const packed = await ready.packed;
+      const sent = await sealAndUpload(
+        core,
+        tabApi(),
+        id,
+        packed ?? ready.bytes,
+      );
+      const display = await displaySent;
+      performance.mark("famichat:file:uploaded");
       const attachment = {
         ...sent.ref,
         mime: ready.mime,
@@ -291,7 +311,9 @@ export async function startEncryptedChat(page) {
           mime: ready.display.mime,
           width: ready.display.width,
           height: ready.display.height,
+          packing: ready.display.packed ? "lepton" : null,
         },
+        packing: packed ? "lepton" : null,
         caption,
       };
       // The sender cannot open its own message: it keeps the files now.
@@ -359,12 +381,15 @@ export function fetchFile(api, core, store, ref) {
     const kept = await store.getFile(ref.blob);
     if (kept) return kept;
     const blob = await download(api, ref.blob, core.blobSegments(ref.size));
-    const bytes = core.openFile(
+    const opened = core.openFile(
       base64.decode(ref.key),
       base64.decode(ref.sha256),
       ref.size,
       blob,
     );
+    // A packed blob is kept unpacked, so it shows at once next time.
+    const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;
+    if (bytes === null) throw new Error("the file cannot be unpacked");
     await store.putFile(ref.blob, bytes);
     return bytes;
   })();

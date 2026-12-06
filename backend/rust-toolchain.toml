@@ -2,4 +2,4 @@
 channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-analyzer"]
-targets = ["wasm32-unknown-unknown"]
+targets = ["wasm32-unknown-unknown", "wasm32-wasip1"]
