@@ -146,32 +146,102 @@ export function safeMime(type) {
     : "application/octet-stream";
 }
 
+/** The largest file a person can send (Z's choice; the server has the same). */
+export const MAX_FILE_BYTES = 100_000_000;
+
+/** Why a file is not sent: `too_large` or `cannot_prepare`. */
+export class PrepareError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+
+// ISO base media files (MP4, MOV, 3GP, HEIC, AVIF) start with an "ftyp"
+// box; its brand says which.
+const IMAGE_BRANDS = [
+  "heic",
+  "heix",
+  "heim",
+  "heis",
+  "hevc",
+  "hevx",
+  "mif1",
+  "msf1",
+  "avif",
+  "avis",
+];
+
+function brandOf(head) {
+  if (String.fromCharCode(...head.subarray(4, 8)) !== "ftyp") return null;
+  return String.fromCharCode(...head.subarray(8, 12));
+}
+
 /**
- * The bytes and fields of a file to send. A JPEG, PNG or WebP photo is drawn
- * again (smaller, no metadata) with a small preview; any other file is sent
- * as it is. `draw` is the browser's drawing (stand-ins in tests):
+ * What a file to send is: `picture` (drawn again), `gif` (sent as it is: no
+ * place field), `movie` (sent after its place boxes are blanked) or `other`.
+ * The first bytes decide first, then the type and the name: a browser may
+ * give no type for HEIC.
+ */
+export function kindOf(head, mime, name) {
+  const found = sniff(head);
+  const brand = brandOf(head);
+  const extension =
+    String(name ?? "")
+      .toLowerCase()
+      .match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  if (found === "image/gif") return "gif";
+  if (found) return "picture";
+  if (brand !== null) return IMAGE_BRANDS.includes(brand) ? "picture" : "movie";
+  if (mime === "image/gif") return "gif";
+  if (mime.startsWith("image/") && mime !== "image/svg+xml") return "picture";
+  if (["heic", "heif", "avif", "tif", "tiff", "dng", "bmp"].includes(extension))
+    return "picture";
+  if (
+    ["video/mp4", "video/quicktime", "video/3gpp", "audio/mp4"].includes(mime)
+  )
+    return "movie";
+  if (["mp4", "mov", "m4v", "3gp", "m4a"].includes(extension)) return "movie";
+  return "other";
+}
+
+/**
+ * The bytes and fields of a file to send. A file over `MAX_FILE_BYTES` is
+ * refused before it is read. A picture is drawn again (smaller, no
+ * metadata) with a small preview; a picture the browser cannot draw (HEIC
+ * on most browsers) is refused, never sent with its place. A movie is sent
+ * after its place boxes are blanked (`stripPlace`). A GIF or any other file
+ * is sent as it is. `draw` is the browser's drawing (stand-ins in tests):
  *   draw.bitmap(file)                       => { width, height, close() }
  *   draw.encode(bitmap, width, height, type, quality) => Promise<Uint8Array>
  */
 export async function prepare(file, draw = browserDraw) {
+  if (file.size > MAX_FILE_BYTES) throw new PrepareError("too_large");
+  const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
-  const original = {
-    bytes: new Uint8Array(await file.arrayBuffer()),
-    mime,
+  const kind = kindOf(head, mime, file.name);
+  if (kind === "picture") return preparePicture(file, mime, draw);
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (kind === "movie" && !stripPlace(bytes))
+    throw new PrepareError("cannot_prepare");
+  return {
+    bytes,
+    mime: kind === "gif" ? "image/gif" : mime,
     name: safeName(file.name),
     width: 0,
     height: 0,
     preview: new Uint8Array(0),
   };
-  if (!["image/jpeg", "image/png", "image/webp"].includes(mime))
-    return original;
+}
 
+async function preparePicture(file, mime, draw) {
   let bitmap;
   try {
     bitmap = await draw.bitmap(file);
   } catch {
-    // The browser cannot read it as a picture: send it as a file.
-    return { ...original, mime: "application/octet-stream" };
+    // The browser cannot draw it, so it cannot take the place out.
+    throw new PrepareError("cannot_prepare");
   }
   try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -199,6 +269,128 @@ export async function prepare(file, draw = browserDraw) {
   } finally {
     bitmap.close?.();
   }
+}
+
+// Boxes that hold other boxes, where a place box can be.
+const CONTAINERS = new Set([
+  "moov",
+  "trak",
+  "mdia",
+  "minf",
+  "udta",
+  "meta",
+  "ilst",
+]);
+// Place boxes: QuickTime "\u00A9xyz", 3GPP "loci".
+const PLACE_BOXES = new Set(["\u00A9xyz", "loci"]);
+// An ISO 6709 place ("+35.6586+139.7454/") or an XMP GPS field, in clear.
+const PLACE_TEXT =
+  /[+-]\d{1,3}\.\d{3,}[+-]\d{1,3}\.\d{3,}|GPS(Latitude|Longitude|Coordinates)/;
+
+/**
+ * Blanks every place box of a movie (MP4, MOV, 3GP, M4A) in `bytes`, in
+ * place: the box keeps its length and becomes a "free" box of zeros, so the
+ * movie plays the same. Covers "\u00A9xyz" (Android, older iPhones), "loci" and
+ * the "com.apple.quicktime.location.*" items of a QuickTime "meta" box
+ * (iPhone). Then looks for any place text left outside the media data; if
+ * there is some, or the boxes cannot be read, gives false and the file is
+ * not sent.
+ */
+export function stripPlace(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = (at) => String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+  const blank = (at, size) => {
+    bytes.fill(0, at + 8, at + size);
+    bytes.set([0x66, 0x72, 0x65, 0x65], at + 4); // "free"
+  };
+  // The boxes from `start` to `end`, as [offset, size, type], or null.
+  const boxes = (start, end) => {
+    const found = [];
+    let at = start;
+    while (at + 8 <= end) {
+      let size = view.getUint32(at);
+      if (size === 1) {
+        if (at + 16 > end) return null;
+        size = Number(view.getBigUint64(at + 8));
+      } else if (size === 0) size = end - at;
+      if (size < 8 || at + size > end) return null;
+      found.push([at, size, type(at)]);
+      at += size;
+    }
+    return at === end ? found : null;
+  };
+
+  const walk = (start, end) => {
+    const children = boxes(start, end);
+    if (children === null) return false;
+    for (const [at, size, name] of children) {
+      if (PLACE_BOXES.has(name)) {
+        blank(at, size);
+        continue;
+      }
+      if (name === "meta") {
+        // ISO "meta" has 4 bytes of version and flags; QuickTime's has none.
+        const inner = view.getUint32(at + 8) === 0 ? at + 12 : at + 8;
+        if (!walkMeta(inner, at + size)) return false;
+        continue;
+      }
+      if (CONTAINERS.has(name) && !walk(at + 8, at + size)) return false;
+    }
+    return true;
+  };
+
+  // A QuickTime "meta": "keys" names each item of "ilst" by its number.
+  const walkMeta = (start, end) => {
+    const children = boxes(start, end);
+    if (children === null) return false;
+    const placeKeys = new Set();
+    const keys = children.find(([, , name]) => name === "keys");
+    if (keys) {
+      const [at, size] = keys;
+      const count = view.getUint32(at + 12);
+      let entry = at + 16;
+      for (let i = 1; i <= count; i++) {
+        if (entry + 8 > at + size) return false;
+        const length = view.getUint32(entry);
+        if (length < 8 || entry + length > at + size) return false;
+        const key = String.fromCharCode(
+          ...bytes.subarray(entry + 8, entry + length),
+        );
+        if (/location/i.test(key)) placeKeys.add(i);
+        entry += length;
+      }
+    }
+    for (const [at, size, name] of children) {
+      if (name !== "ilst") {
+        if (PLACE_BOXES.has(name)) blank(at, size);
+        continue;
+      }
+      const items = boxes(at + 8, at + size);
+      if (items === null) return false;
+      for (const [item, itemSize, itemName] of items) {
+        if (
+          placeKeys.has(view.getUint32(item + 4)) ||
+          PLACE_BOXES.has(itemName)
+        )
+          blank(item, itemSize);
+      }
+    }
+    return true;
+  };
+
+  const top = boxes(0, bytes.length);
+  if (top === null) return false;
+  for (const [at, size, name] of top) {
+    if (name === "moov" && !walk(at + 8, at + size)) return false;
+  }
+  // The safety net: no place text outside the media data.
+  const latin1 = new TextDecoder("latin1");
+  for (const [at, size, name] of top) {
+    if (name === "mdat" || name === "free") continue;
+    if (PLACE_TEXT.test(latin1.decode(bytes.subarray(at, at + size))))
+      return false;
+  }
+  return true;
 }
 
 function renamed(name, type) {

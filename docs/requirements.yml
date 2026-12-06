@@ -450,7 +450,7 @@ requirements:
     area: "Attachments"
     title: "Prepare a photo on the device"
     status: done
-    now: "attachments.js prepare: a JPEG, PNG or WebP photo is drawn again at most 2560 pixels long (Z's choice), which drops every metadata field and the place; a 24-pixel JPEG preview of at most 2 KB; GIF and other files go as they are. Browser check: the photo the other person opens is 2560 x 1920 and holds no Exif or place"
+    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A picture (JPEG, PNG, WebP, HEIC and any image the browser can draw) is drawn again at most 2560 pixels long, which drops every metadata field and the place; a picture the browser cannot draw is refused, never sent with its place. A movie (MP4, MOV, 3GP, M4A) is sent after its place boxes are blanked (stripPlace: \u00A9xyz, loci, QuickTime location items; refused when other place text is left). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
     api: "Chat page"
     must_hold: "The device makes a photo smaller and removes location data before it seals it, and makes a preview of at most 2 KB."
     who: encrypted
