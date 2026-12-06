@@ -87,9 +87,10 @@ fn file(caption: &str) -> Attachment {
             key: [5; 32],
             sha256: [6; 32],
             size: 99,
-            mime: "image/webp".into(),
+            mime: "image/jpeg".into(),
             width: 1600,
             height: 1200,
+            packing: Packing::Lepton,
         })),
         packing: Packing::Lepton,
         caption: caption.into(),
@@ -307,6 +308,15 @@ fn only_a_jpeg_is_packed_and_the_packing_flag_is_0_or_1() {
         ..file("")
     });
     assert_eq!(encode(&png), None, "a packed PNG has no bytes");
+    let mut webp_copy = file("");
+    if let Some(d) = webp_copy.display.as_mut() {
+        d.mime = "image/webp".into();
+    }
+    assert_eq!(
+        encode(&MessageEvent::Attachment(webp_copy)),
+        None,
+        "a packed WebP display copy has no bytes"
+    );
     let plain = MessageEvent::Attachment(Attachment {
         packing: Packing::None,
         ..file("")

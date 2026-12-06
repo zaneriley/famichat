@@ -20,7 +20,7 @@
  *
  * Shows at once (ATT-08, rule R4): each picture has a preview (a ThumbHash
  * of about 25 bytes in the message, drawn as a blur) and, when the file is
- * large, a display copy (at most 1600 pixels long, WebP or JPEG; the named
+ * large, a display copy (at most 1600 pixels long, JPEG; the named
  * lossy exception of R3) in a blob of its own. The receiver downloads both
  * when the message arrives: the display copy first.
  */
@@ -230,8 +230,9 @@ export function kindOf(head, mime, name) {
  * refused. A movie is sent after its place boxes are blanked
  * (`stripPlace`). A GIF or any other file is sent as it is.
  *
- * A JPEG is also packed (`pack`, see packing.js): `packed` is the smaller
- * blob that unpacks to `bytes`, or null when it is sent as it is.
+ * A JPEG and a display copy are also packed (`pack`, see packing.js):
+ * `packed` is the smaller blob that unpacks to `bytes`, or null when it is
+ * sent as it is.
  *
  * `core` is the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`,
  * `previewOf`). `draw` is the browser's drawing (stand-ins in tests):
@@ -262,7 +263,12 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
     // display copy.
     const [packed, shown] = await Promise.all([
       kind === "jpeg" ? pack(clean) : null,
-      describe(clean, type, core, draw),
+      describe(clean, type, core, draw).then(async (shown) => {
+        // The display copy is a JPEG too: it is packed as well.
+        if (shown.display)
+          shown.display.packed = await pack(shown.display.bytes);
+        return shown;
+      }),
     ]);
     return {
       bytes: clean,
@@ -325,12 +331,19 @@ async function describe(bytes, type, core, draw) {
   }
 }
 
-// WebP where the browser can make it; Safari gives PNG for WebP, so JPEG.
+// JPEG of quality 0.65: as close to the photo, seen at chat size, as WebP
+// of quality 0.8, 13% smaller, 6 times faster to make, the same in every
+// browser, and it packs (photo loop round 3, verification/media/loop.md).
+export const DISPLAY_QUALITY = 0.65;
+
 async function displayCopy(bitmap, width, height, draw) {
-  const webp = await draw.encode(bitmap, width, height, "image/webp", 0.8);
-  if (webp.type === "image/webp")
-    return { bytes: webp.bytes, mime: "image/webp" };
-  const jpeg = await draw.encode(bitmap, width, height, "image/jpeg", 0.82);
+  const jpeg = await draw.encode(
+    bitmap,
+    width,
+    height,
+    "image/jpeg",
+    DISPLAY_QUALITY,
+  );
   return { bytes: jpeg.bytes, mime: "image/jpeg" };
 }
 

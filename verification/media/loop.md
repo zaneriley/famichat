@@ -1,0 +1,82 @@
+# Photo loop: the measured rounds
+
+The media spec asks for the smallest file, no loss where possible, and no
+waiting. Each round tries one technique on the same photos and measures it
+before and after. A change is kept only when it is better and the checks
+still pass:
+
+- R2: no metadata.
+- R3: the pixels are identical, or the copy is the named lossy display copy.
+
+CI then locks the new number:
+
+- `sizes.json` and `real/sizes.json`, checked by `check.sh`.
+- `DISPLAY_BLOB_LIMIT` in `verification/blobs/browser/photo.js`.
+
+Photos: `real/fetch.sh` downloads them and pins each by SHA-256. There are 3
+phone-size photos of 7 to 12 MP and 1 flower of 3.4 MP. Each is a JPEG of
+quality 92 or 95 with a real Nikon EXIF block (GPS, serial, maker notes).
+The corpus (`corpus/`) holds the edge cases.
+
+Times are from headless Chromium in the cloud container. One core is used
+for the WebAssembly.
+
+## The original file (must stay byte for byte the same picture)
+
+| Round | Technique | Size (4 real photos) | Pixels identical | Time | Result |
+|---|---|---|---|---|---|
+| 0 | Old path: drawn again at 2560 px, q85 | −67% | no (lossy) | | replaced by PR 97 |
+| 0 | PR 97: metadata removed, coded picture kept | −0.2% | yes, byte for byte | | baseline |
+| 1 | jpegtran optimize + progressive | −4 to −7% | yes | | rejected: round 2b gains 3 to 4 times more |
+| 2 | JPEG XL, lossless recompression of the JPEG | −12 to −23% | yes | | rejected: Firefox cannot show JPEG XL |
+| 2a | WebP lossless, from the JPEG pixels | +214 to +308% | yes | 2 to 10 s | rejected: larger, because the JPEG noise must be stored |
+| 2b | **Lepton packing** (`infra/packing`), unpacked on arrival | **−19.4 to −25.5%** | yes, byte for byte | pack with check 0.25 to 0.85 s (worker); unpack 0.12 to 0.43 s | **kept** (ATT-09) |
+| 4a | HEIC: metadata items filled with zeros (PR 97) | −0.2 to −0.5% | yes | | baseline for HEIC |
+
+Note on 2b: a CMYK JPEG is not packed, because Lepton handles only 1 or 3
+colour components. It is sent as it is.
+
+## The display copy (the one named lossy exception)
+
+Score: SSIM on luminance (`bench/score.py`), using two measures:
+
+- **Seen:** the copy and the original are both scaled to 960 px. This is
+  the size of the chat bubble (20rem at 3x), where the copy is shown.
+- **Own:** the copy at its own size, against a lossless drawing of the
+  same size.
+
+The values in the table are the mean over the 4 photos.
+
+| Round | Technique | Mean size | Seen | Own | Encode | Result |
+|---|---|---|---|---|---|---|
+| 3.0 | Browser WebP q0.8, 1600 px (PR 97) | 263 kB | 0.9764 | 0.9600 | 204 ms | baseline |
+| 3a | AVIF (libaom wasm, speed 6) q60, 1600 px | 199 kB | 0.9746 | 0.9576 | 2.7 s | rejected: 13 times slower than the baseline |
+| 3b | AVIF speed 8 q50, 1600 px | 126 kB | 0.9515 | 0.9229 | 0.75 s | rejected: visibly softer, slow |
+| 3c | MozJPEG (wasm) q75, 1600 px | 224 kB | 0.9739 | 0.9377 | 297 ms | rejected: 3e is as small and 8 times faster |
+| 3d | libwebp wasm method 6, sharp YUV, q75 | 207 kB | 0.9681 | 0.9437 | 511 ms | rejected: lower seen score, slower |
+| 3e | **Browser JPEG q0.65, 1600 px** | **230 kB (−13%)** | **0.9764** | 0.9393 | **36 ms** | **kept** |
+| 3f | 3e, then packed with Lepton | **185 kB (−30% from 3.0)** | same (lossless) | same | +61 to 85 ms pack, +30 to 43 ms unpack | **kept** |
+| 3g | 1280 px, any encoder, at or near 150 kB | 135 to 152 kB | 0.946 to 0.953 | | | rejected: seen score drops by about 0.025 |
+
+Under the "own" measure (a full-screen view at 1600 px), JPEG q0.65 is
+softer than WebP q0.8 (0.939 against 0.960). A tap opens the full original,
+so the display copy is shown only in the bubble.
+
+In the browser check (photo.js, a synthetic 12 MP photo), the display copy
+B downloads went from 214,358 bytes (WebP) to a 159,760-byte blob (JPEG,
+packed, sealed and padded).
+
+## To run a round again
+
+```
+verification/media/real/fetch.sh /tmp/real            # the photos
+verification/media/check.sh --set /tmp/real --limits verification/media/real/sizes.json
+node verification/media/bench/packing.js /tmp/real/*.jpg        # needs the app on :8101
+node verification/media/bench/display.js /tmp/real/*.jpg        # writes /tmp/r3/rows.json
+python3 verification/media/bench/score.py /tmp/r3/rows.json DIR_OF_ORIGINALS
+```
+
+`bench/codecs.js` with `bench/codecs.html` runs the wasm encoders (AVIF,
+MozJPEG, libwebp from jSquash, Apache-2.0). It needs `npm install
+@jsquash/avif @jsquash/jpeg @jsquash/webp` in a folder that a static server
+serves on :8200. None of them is in the app.

@@ -370,11 +370,7 @@ fn attachment(given: &Value) -> Result<Attachment, String> {
             None | Some(Value::Null) => None,
             Some(display) => Some(Box::new(display_copy(display)?)),
         },
-        packing: match given.get("packing") {
-            None | Some(Value::Null) => Packing::None,
-            Some(Value::String(name)) if name == "lepton" => Packing::Lepton,
-            Some(_) => return Err("packing: not null or \"lepton\"".into()),
-        },
+        packing: packing(given)?,
         caption: text(given, "caption")?.to_owned(),
     })
 }
@@ -397,7 +393,24 @@ fn display_copy(given: &Value) -> Result<DisplayCopy, String> {
         mime: text(given, "mime")?.to_owned(),
         width: small("width")?,
         height: small("height")?,
+        packing: packing(given)?,
     })
+}
+
+/// The packing that the host gives: null (or none) or "lepton".
+fn packing(given: &Value) -> Result<Packing, String> {
+    match given.get("packing") {
+        None | Some(Value::Null) => Ok(Packing::None),
+        Some(Value::String(name)) if name == "lepton" => Ok(Packing::Lepton),
+        Some(_) => Err("packing: not null or \"lepton\"".into()),
+    }
+}
+
+fn packing_json(packing: Packing) -> Value {
+    match packing {
+        Packing::None => Value::Null,
+        Packing::Lepton => json!("lepton"),
+    }
 }
 
 fn attachment_json(attachment: &Attachment) -> Value {
@@ -420,11 +433,9 @@ fn attachment_json(attachment: &Attachment) -> Value {
             "mime": d.mime,
             "width": d.width,
             "height": d.height,
+            "packing": packing_json(d.packing),
         })),
-        "packing": match attachment.packing {
-            Packing::None => Value::Null,
-            Packing::Lepton => json!("lepton"),
-        },
+        "packing": packing_json(attachment.packing),
         "caption": attachment.caption,
     })
 }

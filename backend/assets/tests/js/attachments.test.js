@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   base64,
   blurOf,
+  DISPLAY_QUALITY,
   DISPLAY_SIDE,
   displayOf,
   download,
@@ -279,8 +280,8 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   // out as WebP; a copy of 9 bytes per 1000 pixels.
   const draw = {
     bitmap: async () => ({ width: 4000, height: 3000, close() {} }),
-    encode: async (_bitmap, width, height, type) => {
-      draws.push({ width, height, type });
+    encode: async (_bitmap, width, height, type, quality) => {
+      draws.push({ width, height, type, quality });
       return {
         bytes: new Uint8Array(Math.ceil((width * height) / 1000) * 9),
         type,
@@ -356,7 +357,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     expect(planted(ready.bytes)).toEqual([]);
     // The receiver's browser may not draw HEIC: it always gets a display copy.
     expect(ready.display).toMatchObject({
-      mime: "image/webp",
+      mime: "image/jpeg",
       width: 1600,
       height: 1200,
     });
@@ -393,7 +394,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     );
     expect(ready).toMatchObject({ width: 4000, height: 3000 });
     expect(ready.display).toMatchObject({
-      mime: "image/webp",
+      mime: "image/jpeg",
       width: 1600,
       height: 1200,
     });
@@ -402,25 +403,29 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     expect(draws).toContainEqual({
       width: 1600,
       height: 1200,
-      type: "image/webp",
+      type: "image/jpeg",
+      quality: DISPLAY_QUALITY,
     });
   });
 
-  // req: ATT-08
-  it("a browser that makes no WebP (Safari) gives a JPEG display copy", async () => {
-    const safari = {
-      ...draw,
-      encode: async (b, w, h, type) => {
-        const out = await draw.encode(b, w, h, type);
-        return { ...out, type: type === "image/webp" ? "image/png" : type };
-      },
+  // req: ATT-09
+  it("the photo and its display copy are both packed", async () => {
+    const packed = [];
+    const pack = async (bytes) => {
+      packed.push(bytes.length);
+      return bytes.subarray(1);
     };
     const ready = await prepare(
       file("image/jpeg", "a.jpg", corpus("jpeg-phone.jpg")),
       core,
-      safari,
+      draw,
+      pack,
     );
-    expect(ready.display.mime).toBe("image/jpeg");
+    expect(ready.packed.length).toBe(ready.bytes.length - 1);
+    expect(ready.display.packed.length).toBe(ready.display.bytes.length - 1);
+    expect(packed.sort()).toEqual(
+      [ready.bytes.length, ready.display.bytes.length].sort(),
+    );
   });
 
   // req: ATT-08
@@ -464,7 +469,11 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       width: MAX_SIDE,
       height: 1920,
     });
-    expect(draws[0]).toEqual({ width: 2560, height: 1920, type: "image/png" });
+    expect(draws[0]).toMatchObject({
+      width: 2560,
+      height: 1920,
+      type: "image/png",
+    });
     const broken = {
       ...draw,
       bitmap: async () => Promise.reject(new Error("no")),

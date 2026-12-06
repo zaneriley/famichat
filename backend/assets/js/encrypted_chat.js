@@ -282,7 +282,12 @@ export async function startEncryptedChat(page) {
         ready.packed ?? ready.bytes,
       );
       const display = ready.display
-        ? await sealAndUpload(core, tabApi(), id, ready.display.bytes)
+        ? await sealAndUpload(
+            core,
+            tabApi(),
+            id,
+            ready.display.packed ?? ready.display.bytes,
+          )
         : null;
       const attachment = {
         ...sent.ref,
@@ -297,6 +302,7 @@ export async function startEncryptedChat(page) {
           mime: ready.display.mime,
           width: ready.display.width,
           height: ready.display.height,
+          packing: ready.display.packed ? "lepton" : null,
         },
         packing: ready.packed ? "lepton" : null,
         caption,
