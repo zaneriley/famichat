@@ -230,6 +230,31 @@ fn packing_fits(packing: Packing, mime: &str) -> bool {
     packing == Packing::None || mime == "image/jpeg"
 }
 
+/// Puts what a follow brings on the attachment it follows (ATT-10): each
+/// part only if the attachment has none yet (the first follow wins), and a
+/// packed file only where packing fits the attachment's type. The caller
+/// checks that the follow and the attachment have the same author. True if
+/// the attachment changed. `fold` and the page (wasm `followInto`) both use
+/// this rule.
+pub fn follow_into(
+    attachment: &mut Attachment,
+    display: Option<&DisplayCopy>,
+    file: Option<&FileRef>,
+) -> bool {
+    let mut changed = false;
+    if let (None, Some(d)) = (&attachment.display, display) {
+        attachment.display = Some(Box::new(d.clone()));
+        changed = true;
+    }
+    if let (None, Some(f)) = (&attachment.file, file) {
+        if packing_fits(f.packing, &attachment.mime) {
+            attachment.file = Some(f.clone());
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// True for a media type that `decode` keeps.
 fn mime_ok(mime: &str) -> bool {
     !mime.is_empty()
@@ -753,16 +778,7 @@ pub fn fold(
                     .filter(|item| item.author == row.author)
                     .and_then(|item| item.attachment.as_mut());
                 if let Some(a) = waiting {
-                    if a.display.is_none() {
-                        a.display.clone_from(display);
-                    }
-                    if a.file.is_none()
-                        && file
-                            .as_ref()
-                            .is_some_and(|f| packing_fits(f.packing, &a.mime))
-                    {
-                        a.file.clone_from(file);
-                    }
+                    follow_into(a, display.as_deref(), file.as_ref());
                 }
             }
         }

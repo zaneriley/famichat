@@ -133,6 +133,17 @@ uploading take 100 ms. On B, the message shows 40 ms after the upload.
 Packing the photo was the longest step. Its check (unpack and compare)
 is about a third of it. Since round 6 it runs after the message has gone.
 
+## Verifiers for the photo path (after round 10)
+
+Each one fails when its rule is broken.
+
+| Verifier | What it checks | Found |
+|---|---|---|
+| TLA+ `verification/blobs/tla` (V1) | Follows in the blob model. New invariant `NoBlobOutlivesMessage`: unsend of a photo takes the blobs its follows brought. Planted bugs `bug_follow_own_entry` (the old tie) and `bug_follow_any_target` must fail. | The old tie broke it: each follow tied its blob to its own hidden entry, so unsend of the photo left the display copy and the full file on the server. Fixed: the post of a follow names the message (`follows`), and the server ties the blobs to it. A follow of an unsent message is kept and ties nothing (the sweep takes the blobs), so the outbox does not stop. |
+| Rust `host::follow_into`, wasm `followInto` (V2) | The page fills an attachment with the core's rule, not its own copy. | The page's copy put a packed (Lepton) file on any type, a PNG too; the core's fold refuses that. |
+| Rust one-byte-change search (V3) | Every one-byte change and every cut of 6 forms (whole, unpacked, inline first message, follow with display, with file, with both): no panic, one meaning. | Nothing. 0.3 s. |
+| cargo-fuzz (V4), `verification/media/fuzz.sh` | `content_decode`: any bytes decode to one meaning. `metadata`: JPEG, PNG, HEIF removal never panics; JPEG result clean; a second pass changes nothing. 60 s per target per PR, 20 min nightly. | Nothing in 3 min each: 28.3 M decode runs (571 edges), 230 k metadata runs (450 edges). |
+
 ## To run a round again
 
 ```

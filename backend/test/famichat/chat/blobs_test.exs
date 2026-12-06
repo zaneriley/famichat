@@ -151,6 +151,83 @@ defmodule Famichat.Chat.BlobsTest do
     assert Blobs.segment(ben.id, blob.id, 0) == {:error, :not_found}
   end
 
+  defp follow_with(conversation, person, blob_ids, target),
+    do:
+      send_encrypted(conversation.id, person,
+        fields: [blob_ids: blob_ids, follows: target.client_message_id]
+      )
+
+  @tag req: ["ATT-10", "RET-03", "MSG-09"]
+  test "a follow's blobs tie to its message, so unsend of the message erases them",
+       %{ann: ann, ben: ben, group: group} do
+    {:ok, message} = send_encrypted(group.id, ann)
+    {display, [copy]} = upload(group, ann, 300)
+    {file, _} = upload(group, ann, 900)
+    {:ok, _} = follow_with(group, ann, [display.id], message)
+    {:ok, last} = follow_with(group, ann, [file.id], message)
+
+    # Tied to the message, not to the follows.
+    assert Repo.get!(Blob, display.id).message_id == message.id
+    assert Repo.get!(Blob, file.id).message_id == message.id
+    assert Blobs.segment(ben.id, display.id, 0) == {:ok, copy}
+
+    # A third part for the same message is refused: an attachment has at
+    # most a file and a display copy, across its message and follows.
+    {extra, _} = upload(group, ann, 100)
+
+    assert {:error, {:invalid, :blob_ids, :rejected}} =
+             follow_with(group, ann, [extra.id], message)
+
+    # Unsend of a follow leaves the photo; unsend of the message takes it all.
+    assert {:ok, _} = MessageService.unsend(ann.id, group.id, last.message_seq)
+    assert kept?(file)
+
+    assert {:ok, _} =
+             MessageService.unsend(ann.id, group.id, message.message_seq)
+
+    refute kept?(display)
+    refute kept?(file)
+    assert segment_rows(file) == 0
+  end
+
+  @tag req: ["ATT-10", "ATT-01"]
+  test "a follow ties only to a message of its own device, in its conversation",
+       %{ann: ann, ben: ben, group: group, other: other} do
+    {:ok, bens} = send_encrypted(group.id, ben)
+    {:ok, elsewhere} = send_encrypted(other.id, ann)
+    {blob, _} = upload(group, ann, 100)
+    rejected = {:error, {:invalid, :blob_ids, :rejected}}
+
+    for target <- [
+          bens,
+          elsewhere,
+          %{client_message_id: Ecto.UUID.generate()}
+        ],
+        do: assert(follow_with(group, ann, [blob.id], target) == rejected)
+
+    # A follow brings at least one blob.
+    {:ok, message} = send_encrypted(group.id, ann)
+    assert follow_with(group, ann, [], message) == rejected
+
+    # Nothing was stored or tied; the blob is still loose (the sweep takes it).
+    assert Repo.get!(Blob, blob.id).message_id == nil
+    assert {:ok, _} = follow_with(group, ann, [blob.id], message)
+  end
+
+  @tag req: ["ATT-10", "ATT-04"]
+  test "a follow of an unsent message is kept but ties nothing, so the sweep takes its blob",
+       %{ann: ann, ben: ben, group: group} do
+    {:ok, message} = send_encrypted(group.id, ann)
+    {:ok, _} = MessageService.unsend(ann.id, group.id, message.message_seq)
+    {blob, _} = upload(group, ann, 100)
+
+    assert {:ok, _follow} = follow_with(group, ann, [blob.id], message)
+    assert Repo.get!(Blob, blob.id).message_id == nil
+    assert Blobs.segment(ben.id, blob.id, 0) == {:error, :not_found}
+    assert Blobs.sweep(DateTime.add(DateTime.utc_now(), 25, :hour)) >= 1
+    refute kept?(blob)
+  end
+
   @tag req: ["RET-03", "CNV-11"]
   test "closing the group erases every blob of its log", %{
     ann: ann,

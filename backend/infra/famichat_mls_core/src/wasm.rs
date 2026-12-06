@@ -129,6 +129,14 @@ pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Ve
 
 /// How many segments the blob of a file of `size` bytes has: a device
 /// downloads segments 0 to this number less one.
+/// What a follow brings, put on the attachment it follows (ATT-10): the
+/// same rule as the core's fold. Gives the new attachment JSON, or
+/// undefined when the follow adds nothing.
+#[wasm_bindgen(js_name = followInto)]
+pub fn follow_into(attachment: &str, follow: &str) -> Result<Option<String>, JsError> {
+    crate::host::follow_into(attachment, follow).map_err(js)
+}
+
 #[wasm_bindgen(js_name = blobSegments)]
 pub fn blob_segments(size: f64) -> Result<u32, JsError> {
     crate::blob::layout(whole(size)?)

@@ -92,7 +92,8 @@ defmodule Famichat.Chat.ConversationLog do
           optional(:group_info) => binary() | nil,
           optional(:welcome_device_ids) => [String.t()],
           optional(:removed_device_ids) => [String.t()],
-          optional(:blob_ids) => [String.t()]
+          optional(:blob_ids) => [String.t()],
+          optional(:follows) => String.t() | nil
         }
 
   @typedoc """
@@ -225,7 +226,8 @@ defmodule Famichat.Chat.ConversationLog do
          {:ok, conversation} <- member_conversation(conversation_id, user_id),
          {:ok, epoch} <- epoch_from_header(kind, ciphertext, conversation),
          {:ok, stated} <- stated_fields(kind, entry),
-         {:ok, blob_ids} <- blob_ids(kind, entry) do
+         {:ok, blob_ids} <- blob_ids(kind, entry),
+         {:ok, follows} <- follows(blob_ids, entry) do
       attrs =
         Map.merge(stated, %{
           conversation_id: conversation.id,
@@ -238,9 +240,14 @@ defmodule Famichat.Chat.ConversationLog do
         })
 
       case stored(conversation.id, user_id, client_message_id) do
-        %Message{} = row -> {:ok, row, :repeated}
-        nil when kind == :application -> insert(conversation, attrs, blob_ids)
-        nil -> append_commit(conversation, device, entry, attrs)
+        %Message{} = row ->
+          {:ok, row, :repeated}
+
+        nil when kind == :application ->
+          insert(conversation, attrs, {blob_ids, follows})
+
+        nil ->
+          append_commit(conversation, device, entry, attrs)
       end
     end
   end
@@ -457,10 +464,10 @@ defmodule Famichat.Chat.ConversationLog do
   # An application message that names blobs (ATT-01): the insert and the tie
   # are one transaction, so a refused tie leaves no message, and a message
   # never names a blob that is not tied to it.
-  defp insert(conversation, attrs, []), do: insert(conversation, attrs)
+  defp insert(conversation, attrs, {[], nil}), do: insert(conversation, attrs)
 
-  defp insert(conversation, attrs, blob_ids) do
-    fn -> conversation |> insert(attrs) |> tie(blob_ids) end
+  defp insert(conversation, attrs, blobs) do
+    fn -> conversation |> insert(attrs) |> tie(blobs) end
     |> Repo.transaction()
     |> case do
       {:ok, result} -> result
@@ -470,15 +477,15 @@ defmodule Famichat.Chat.ConversationLog do
     end
   end
 
-  defp tie({:ok, row, :appended} = appended, blob_ids) do
-    case Blobs.tie(row, blob_ids) do
+  defp tie({:ok, row, :appended} = appended, {blob_ids, follows}) do
+    case Blobs.tie(row, blob_ids, follows) do
       :ok -> appended
       {:error, reason} -> Repo.rollback(reason)
     end
   end
 
-  defp tie({:ok, _row, :repeated} = repeated, _blob_ids), do: repeated
-  defp tie(refused, _blob_ids), do: Repo.rollback(refused)
+  defp tie({:ok, _row, :repeated} = repeated, _blobs), do: repeated
+  defp tie(refused, _blobs), do: Repo.rollback(refused)
 
   defp insert(conversation, attrs) do
     case insert_row(attrs) do
@@ -587,6 +594,16 @@ defmodule Famichat.Chat.ConversationLog do
 
       _ ->
         {:error, {:invalid, :blob_ids, :rejected}}
+    end
+  end
+
+  # A follow (ATT-10) names the client message id of the message it follows
+  # and brings at least one blob.
+  defp follows(blob_ids, entry) do
+    case Map.get(entry, :follows) do
+      nil -> {:ok, nil}
+      id when is_binary(id) and blob_ids != [] -> {:ok, id}
+      _ -> {:error, {:invalid, :blob_ids, :rejected}}
     end
   end
 

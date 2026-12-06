@@ -1,0 +1,32 @@
+# Coverage-guided fuzzing of the parts of the client core that read bytes
+# from other people: the message codec and metadata removal. Not part of the
+# workspace (cargo-fuzz needs nightly). Run: verification/media/fuzz.sh.
+[package]
+name = "famichat_mls_core_fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+famichat_mls_core = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "content_decode"
+path = "fuzz_targets/content_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metadata"
+path = "fuzz_targets/metadata.rs"
+test = false
+doc = false
+bench = false

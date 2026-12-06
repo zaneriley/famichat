@@ -411,24 +411,36 @@ fn an_attachment_that_breaks_a_rule_has_no_bytes() {
     }
 }
 
-/// Every one-byte change of an attachment's bytes, to every value: no
-/// panic, and bytes that decode have one meaning. This walks each length
-/// byte, each field and the edge of the caption.
-// req: ATT-03
+/// Every one-byte change of each form of an attachment and of a follow, to
+/// every value, and every cut: no panic, and bytes that decode have one
+/// meaning. This walks each length byte, each optional part's flag, each
+/// field and the edge of the caption.
+// req: ATT-03, ATT-10, ATT-11
 #[test]
 fn every_change_of_one_byte_of_an_attachment_has_at_most_one_meaning() {
-    let bytes = encode(&attach("hi").unwrap()).unwrap();
-    let mut decoded = 0u32;
-    for at in 0..bytes.len() {
-        for value in 0..=255u8 {
-            let mut changed = bytes.clone();
-            changed[at] = value;
-            decoded += u32::from(decode(&changed).is_some());
-            one_meaning(&changed);
+    let forms = [
+        ("whole", attach("hi")),
+        ("unpacked", Some(MessageEvent::Attachment(unpacked("hi")))),
+        ("inline first", Some(MessageEvent::Attachment(first("hi")))),
+        ("follow: display", follow(1, true, false)),
+        ("follow: file", follow(1, false, true)),
+        ("follow: both", follow(1, true, true)),
+    ];
+    for (name, event) in forms {
+        let bytes = encode(&event.unwrap()).unwrap();
+        let mut decoded = 0u32;
+        for at in 0..bytes.len() {
+            for value in 0..=255u8 {
+                let mut changed = bytes.clone();
+                changed[at] = value;
+                decoded += u32::from(decode(&changed).is_some());
+                one_meaning(&changed);
+            }
+            one_meaning(&bytes[..at]);
         }
-        one_meaning(&bytes[..at]);
+        // Most changes of a key, a hash or a caption byte still decode.
+        assert!(decoded > 5_000, "{name}: {decoded}");
     }
-    assert!(decoded > 10_000, "{decoded}");
 }
 
 // req: ATT-03
@@ -545,6 +557,7 @@ fn small_events() -> Vec<Option<MessageEvent>> {
         Some(MessageEvent::Attachment(first(""))),
         follow(1, true, false),
         follow(1, false, true),
+        follow(1, true, true),
     ]
 }
 

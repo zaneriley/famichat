@@ -487,10 +487,10 @@ requirements:
     title: "A photo shows before its full file arrives (media spec R5, speed)"
     status: done
     now: "When a photo has a display copy, the sender sends the message with the display copy and no file, then packs and uploads the full file and sends a follow event that names the message by its client message id. Fold gives the author's attachment the first file that follows it; another person's follow, or one before the message, does nothing."
-    api: "Message event attachment {..., blob: null}; message event follow {target, display, file}"
-    must_hold: "Only the author's follow fills the message; an attachment with no file has a display copy; the full file the receiver keeps is the sender's file byte for byte."
+    api: "Message event attachment {..., blob: null}; message event follow {target, display, file}; the post of a follow names the message in follows (its client message id), and the server ties the follow's blobs to that message"
+    must_hold: "Only the author's follow fills the message; an attachment with no file has a display copy; the full file the receiver keeps is the sender's file byte for byte; unsend of the message erases the blobs its follows brought; a follow of an unsent message ties nothing; the page fills an attachment by the core's rule (wasm followInto)."
     who: encrypted
-    proof: [rust, browser]
+    proof: [rust, browser, tla, example]
   - id: ATT-11
     area: "Attachments"
     title: "A photo's message carries a small copy of the picture (media spec R5, speed)"

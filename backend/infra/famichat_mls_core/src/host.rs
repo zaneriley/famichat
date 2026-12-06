@@ -87,27 +87,38 @@ impl<P: OpenMlsProvider> Client<P> {
             .or_insert_with(|| device.open(&id.to_be_bytes()));
         let outputs = device.step(conversation, now, event);
         // A post of an attachment names its blobs: the file's, then the
-        // display copy's. The core keeps each unsent message until its row
-        // is read, so the bytes are there.
-        let blob_of = |id: &ClientMessageId| match conversation
+        // display copy's. A follow also names the message it follows, so
+        // the server ties its blobs to that message (ATT-10). The core keeps
+        // each unsent message until its row is read, so the bytes are there.
+        let ties_of = |id: &ClientMessageId| match conversation
             .texts
             .get(id)
             .and_then(|b| content::decode(b))
         {
-            Some(MessageEvent::Attachment(attachment)) => attachment
-                .file
-                .map(|f| f.blob)
-                .into_iter()
-                .chain(attachment.display.map(|d| d.blob))
-                .collect(),
-            Some(MessageEvent::Follow { display, file, .. }) => file
-                .map(|f| f.blob)
-                .into_iter()
-                .chain(display.map(|d| d.blob))
-                .collect(),
-            _ => Vec::new(),
+            Some(MessageEvent::Attachment(attachment)) => Ties {
+                blobs: attachment
+                    .file
+                    .map(|f| f.blob)
+                    .into_iter()
+                    .chain(attachment.display.map(|d| d.blob))
+                    .collect(),
+                follows: None,
+            },
+            Some(MessageEvent::Follow {
+                target,
+                display,
+                file,
+            }) => Ties {
+                blobs: file
+                    .map(|f| f.blob)
+                    .into_iter()
+                    .chain(display.map(|d| d.blob))
+                    .collect(),
+                follows: Some(target),
+            },
+            _ => Ties::default(),
         };
-        Ok(Value::Array(outputs.iter().map(|o| output(o, &blob_of)).collect()).to_string())
+        Ok(Value::Array(outputs.iter().map(|o| output(o, &ties_of)).collect()).to_string())
     }
 
     fn event(&self, event: &Value) -> Result<Event, String> {
@@ -138,17 +149,14 @@ impl<P: OpenMlsProvider> Client<P> {
                         mentions: Vec::new(),
                     },
                     (None, Some(given), None) => MessageEvent::Attachment(attachment(given)?),
-                    (None, None, Some(given)) => MessageEvent::Follow {
-                        target: ClientMessageId(uuid(text(given, "target")?)?),
-                        display: match given.get("display") {
-                            None | Some(Value::Null) => None,
-                            Some(display) => Some(Box::new(display_copy(display)?)),
-                        },
-                        file: match given.get("file") {
-                            None | Some(Value::Null) => None,
-                            Some(file) => Some(file_ref(file)?),
-                        },
-                    },
+                    (None, None, Some(given)) => {
+                        let (display, file) = follow_parts(given)?;
+                        MessageEvent::Follow {
+                            target: ClientMessageId(uuid(text(given, "target")?)?),
+                            display: display.map(Box::new),
+                            file,
+                        }
+                    }
                     _ => return Err("send: one of text, attachment or follow".to_owned()),
                 };
                 Event::Send {
@@ -238,19 +246,29 @@ fn row(row: &Value) -> Result<Event, String> {
     })
 }
 
-fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Vec<BlobId>) -> Value {
+/// What a post asks the server to tie: its blobs, and for a follow the
+/// message they belong to.
+#[derive(Default)]
+struct Ties {
+    blobs: Vec<BlobId>,
+    follows: Option<ClientMessageId>,
+}
+
+fn output(output: &Output, ties_of: &dyn Fn(&ClientMessageId) -> Ties) -> Value {
     match output {
         Output::PostMessage { id, bytes, .. } => {
-            let blob_ids: Vec<String> = blob_of(id).iter().map(|b| uuid_text(b.0)).collect();
-            json!({
-                "type": "post",
-                "body": {
-                    "kind": "application",
-                    "ciphertext": BASE64.encode(bytes),
-                    "client_message_id": uuid_text(id.0),
-                    "blob_ids": blob_ids,
-                },
-            })
+            let ties = ties_of(id);
+            let blob_ids: Vec<String> = ties.blobs.iter().map(|b| uuid_text(b.0)).collect();
+            let mut body = json!({
+                "kind": "application",
+                "ciphertext": BASE64.encode(bytes),
+                "client_message_id": uuid_text(id.0),
+                "blob_ids": blob_ids,
+            });
+            if let (Some(target), Some(body)) = (ties.follows, body.as_object_mut()) {
+                body.insert("follows".into(), uuid_text(target.0).into());
+            }
+            json!({ "type": "post", "body": body })
         }
         Output::PostCommit {
             id,
@@ -413,6 +431,37 @@ fn attachment(given: &Value) -> Result<Attachment, String> {
         },
         caption: text(given, "caption")?.to_owned(),
     })
+}
+
+/// The display copy and the file of a follow, as the host gives them (each
+/// may be null).
+fn follow_parts(given: &Value) -> Result<(Option<DisplayCopy>, Option<FileRef>), String> {
+    Ok((
+        match given.get("display") {
+            None | Some(Value::Null) => None,
+            Some(display) => Some(display_copy(display)?),
+        },
+        match given.get("file") {
+            None | Some(Value::Null) => None,
+            Some(file) => Some(file_ref(file)?),
+        },
+    ))
+}
+
+/// What a follow brings, put on the attachment it follows, by the rule of
+/// `content::follow_into`. Both are JSON as `step` shows them; the caller
+/// has checked that they have the same sender. The new attachment, or None
+/// when the follow adds nothing.
+pub fn follow_into(attachment: &str, follow: &str) -> Result<Option<String>, HostError> {
+    let parse = |text: &str| -> Result<Value, HostError> {
+        serde_json::from_str(text).map_err(|e| HostError::BadEvent(e.to_string()))
+    };
+    let mut attachment = self::attachment(&parse(attachment)?).map_err(HostError::BadEvent)?;
+    let (display, file) = follow_parts(&parse(follow)?).map_err(HostError::BadEvent)?;
+    Ok(
+        content::follow_into(&mut attachment, display.as_ref(), file.as_ref())
+            .then(|| attachment_json(&attachment).to_string()),
+    )
 }
 
 /// Where a file is, as the host gives it: blob, key, sha256, size, packing.
@@ -640,6 +689,75 @@ mod tests {
         assert!(uuid("db6ede30-6993-53f2-8266-30fe2bb9c37").is_err());
         assert!(uuid("db6ede30-6993-53f2-8266-30fe2bb9c37g").is_err());
         assert!(uuid("+b6ede30-6993-53f2-8266-30fe2bb9c372").is_err());
+    }
+
+    fn photo(mime: &str) -> Attachment {
+        Attachment {
+            file: None,
+            mime: mime.to_owned(),
+            name: "a".to_owned(),
+            width: 4,
+            height: 3,
+            duration_ms: 0,
+            preview: vec![1],
+            inline: vec![0xff, 0xd8, 0xff, 0xe0],
+            display: None,
+            caption: String::new(),
+        }
+    }
+
+    fn follow_json(display: bool, packing: Packing) -> String {
+        let file = FileRef {
+            blob: BlobId(7),
+            key: [1; 32],
+            sha256: [2; 32],
+            size: 100,
+            packing,
+        };
+        let copy = DisplayCopy {
+            blob: BlobId(8),
+            key: [3; 32],
+            sha256: [4; 32],
+            size: 50,
+            mime: "image/jpeg".to_owned(),
+            width: 2,
+            height: 1,
+            packing: Packing::None,
+        };
+        json!({
+            "target": uuid_text(1),
+            "display": display.then(|| display_json(&copy)),
+            "file": Value::Object(file_json(Some(&file))),
+        })
+        .to_string()
+    }
+
+    // req: ATT-10
+    #[test]
+    fn the_page_puts_a_follow_on_its_attachment_by_the_core_rule() {
+        let jpeg = attachment_json(&photo("image/jpeg")).to_string();
+        let filled = follow_into(&jpeg, &follow_json(true, Packing::Lepton))
+            .unwrap()
+            .expect("the first follow fills both parts");
+        let a = attachment(&serde_json::from_str(&filled).unwrap()).unwrap();
+        assert_eq!(a.file.as_ref().map(|f| f.blob), Some(BlobId(7)));
+        assert_eq!(a.display.as_ref().map(|d| d.blob), Some(BlobId(8)));
+        // A second follow adds nothing: the first wins.
+        assert_eq!(
+            follow_into(&filled, &follow_json(true, Packing::None)).unwrap(),
+            None
+        );
+
+        // A packed file never goes on a PNG, as in the fold.
+        let png = attachment_json(&photo("image/png")).to_string();
+        assert_eq!(
+            follow_into(&png, &follow_json(false, Packing::Lepton)).unwrap(),
+            None
+        );
+        assert!(follow_into(&png, &follow_json(false, Packing::None))
+            .unwrap()
+            .is_some());
+        assert!(follow_into("{}", &follow_json(false, Packing::None)).is_err());
     }
 
     #[test]

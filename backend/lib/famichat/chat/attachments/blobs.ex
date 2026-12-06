@@ -7,7 +7,9 @@ defmodule Famichat.Chat.Blobs do
     1. `create/4` makes a blob of the sealed size in a conversation;
     2. `put_segment/5` writes each segment, once;
     3. the device's next application message names the blob, and
-       `ConversationLog.append/3` calls `tie/2` in the same transaction;
+       `ConversationLog.append/3` calls `tie/3` in the same transaction.
+       A follow (ATT-10) brings the display copy or the file after its
+       message: its blobs tie to that message, not to the follow;
     4. members download with `segment/3`.
 
   The rules live in the database (migration 20261214100000) and in the design
@@ -15,7 +17,11 @@ defmodule Famichat.Chat.Blobs do
 
     * a blob is tied once, to an application message of its own conversation
       and device, when every segment is there (TieOwn);
-    * erasing the entry erases the blob (EraseBlob, RET-03);
+    * erasing the entry erases the blob (EraseBlob, RET-03), and so
+      unsend of a photo erases the blobs its follows brought (TieTarget);
+    * a follow ties only to a message of the same device; a follow of an
+      unsent message ties nothing, and the sweep takes its blobs
+      (FollowCheck);
     * `sweep/1` deletes only blobs that no entry names, after 24 hours
       (SweepLoose);
     * a download needs a tie to an entry that the person may read: a member,
@@ -116,24 +122,59 @@ defmodule Famichat.Chat.Blobs do
   end
 
   @doc """
-  Ties blobs to a just inserted application message (step 3). Call it in the
-  transaction of the insert. Each blob must be this message's device's,
+  Ties blobs to a just inserted application message (step 3), or, when
+  `follows` is a client message id, to that earlier message: an
+  application message of the same device in the same conversation. When
+  that message was unsent, the follow ties nothing. Call it
+  in the transaction of the insert. Each blob must be this message's device's,
   in its conversation, complete and not named before; at most two blobs per
   message (an attachment's file and its display copy), each once. Otherwise
   `{:error, {:invalid, :blob_ids, :rejected}}`, and the caller rolls back.
   """
-  @spec tie(Message.t(), [Ecto.UUID.t()]) ::
+  @spec tie(Message.t(), [Ecto.UUID.t()], Ecto.UUID.t() | nil) ::
           :ok | {:error, {:invalid, :blob_ids, atom()}}
-  def tie(_message, []), do: :ok
+  def tie(message, blob_ids, nil), do: tie(message, blob_ids)
 
-  def tie(%Message{kind: :application} = message, blob_ids)
-      when length(blob_ids) in 1..2 do
+  def tie(%Message{kind: :application} = follow, [_ | _] = blob_ids, follows) do
+    with {:ok, id} <- Ecto.UUID.cast(follows),
+         %Message{} = message <-
+           Repo.one(
+             from m in Message,
+               where:
+                 m.conversation_id == ^follow.conversation_id and
+                   m.client_message_id == ^id and m.id != ^follow.id
+           ) do
+      followed(message, follow, blob_ids)
+    else
+      _ -> {:error, {:invalid, :blob_ids, :rejected}}
+    end
+  end
+
+  def tie(_follow, _blob_ids, _follows),
+    do: {:error, {:invalid, :blob_ids, :rejected}}
+
+  defp tie(_message, []), do: :ok
+
+  # The followed message is the device's own: tie to it. It was unsent (a
+  # tombstone keeps only its id): keep the follow but tie nothing, so the
+  # sender's outbox goes on and the sweep takes the blobs (FollowCheck).
+  defp followed(%Message{kind: :application} = message, follow, blob_ids)
+       when message.sender_device_id == follow.sender_device_id,
+       do: tie(message, blob_ids)
+
+  defp followed(%Message{kind: :tombstone}, _follow, _blob_ids), do: :ok
+
+  defp followed(_message, _follow, _blob_ids),
+    do: {:error, {:invalid, :blob_ids, :rejected}}
+
+  defp tie(%Message{kind: :application} = message, blob_ids)
+       when length(blob_ids) in 1..2 do
     with {:ok, ids} <- distinct_uuids(blob_ids) do
       Enum.reduce_while(ids, :ok, fn id, :ok -> tie_next(message, id) end)
     end
   end
 
-  def tie(_message, _blob_ids), do: {:error, {:invalid, :blob_ids, :rejected}}
+  defp tie(_message, _blob_ids), do: {:error, {:invalid, :blob_ids, :rejected}}
 
   @doc """
   Deletes the blobs that no entry names, made before `now` minus 24 hours

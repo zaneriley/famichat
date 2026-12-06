@@ -17,6 +17,7 @@ defmodule FamichatWeb.RealCoreTest do
     Blobs,
     ConversationLog,
     Message,
+    MessageService,
     MessageRateLimiter
   }
 
@@ -225,14 +226,19 @@ defmodule FamichatWeb.RealCoreTest do
       assert first < second and second < third
       assert [_, _, _] = CoreHost.sent(host, phone)
 
-      # Each entry ties its own blob; the message names none.
-      for {seq, id} <- [{second, display.id}, {third, blob.id}] do
-        message = Repo.get_by!(Message, conversation_id: c.id, message_seq: seq)
-        assert Repo.get!(Blob, id).message_id == message.id
-      end
+      # The follows name their message, so both blobs tie to it.
+      message = Repo.get_by!(Message, conversation_id: c.id, message_seq: first)
+
+      for id <- [display.id, blob.id],
+          do: assert(Repo.get!(Blob, id).message_id == message.id)
 
       assert Blobs.segment(bob.id, blob.id, 0) == {:ok, sealed}
       refute_text_on_server(c, ["our cat", "cat.jpg"])
+
+      # Unsend of the photo takes the display copy and the file too.
+      {:ok, _} = MessageService.unsend(alice.id, c.id, first)
+      assert Repo.get(Blob, display.id) == nil
+      assert Repo.get(Blob, blob.id) == nil
     end
 
     @tag req: "MEM-09"

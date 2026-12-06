@@ -248,12 +248,14 @@ export async function startEncryptedChat(page) {
       if (waiting === null || waiting.sender !== sender) return;
       const value = await store.getText(seqKey(conversationId, waiting.seq));
       if (!value?.attachment) return;
-      let attachment = value.attachment;
-      if (display && !attachment.display)
-        attachment = { ...attachment, display };
-      if (file && attachment.blob === null)
-        attachment = { ...attachment, ...file };
-      if (attachment === value.attachment) return;
+      // The core's rule (ATT-10): each part once, the first that comes, and
+      // a packed file only where packing fits the type.
+      const filled = core.followInto(
+        JSON.stringify(value.attachment),
+        JSON.stringify({ display, file }),
+      );
+      if (filled === undefined) return;
+      const attachment = JSON.parse(filled);
       fetchAll(api, core, store, attachment).catch((error) =>
         console.error("[core] file", error),
       );

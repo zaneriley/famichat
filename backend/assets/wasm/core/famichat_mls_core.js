@@ -254,8 +254,6 @@ export class SealedFile {
 if (Symbol.dispose) SealedFile.prototype[Symbol.dispose] = SealedFile.prototype.free;
 
 /**
- * How many segments the blob of a file of `size` bytes has: a device
- * downloads segments 0 to this number less one.
  * @param {number} size
  * @returns {number}
  */
@@ -270,6 +268,49 @@ export function blobSegments(size) {
             throw takeFromExternrefTable0(r1);
         }
         return r0 >>> 0;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * How many segments the blob of a file of `size` bytes has: a device
+ * downloads segments 0 to this number less one.
+ * What a follow brings, put on the attachment it follows (ATT-10): the
+ * same rule as the core's fold. Gives the new attachment JSON, or
+ * undefined when the follow adds nothing.
+ * @param {string} attachment
+ * @param {string} follow
+ * @returns {string | undefined}
+ */
+export function followInto(attachment, follow) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(attachment, wasm.__wbindgen_export5, wasm.__wbindgen_export6);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(follow, wasm.__wbindgen_export5, wasm.__wbindgen_export6);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.followInto(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        let v3;
+        if (r0 !== 0) {
+            v3 = getStringFromWasm0(r0, r1);
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v3;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }
