@@ -836,15 +836,19 @@ const browserDraw = {
 /**
  * Uploads sealed bytes as a blob of a conversation and gives its id. `api`
  * is the device API (`deviceApi`); a segment is sent as raw bytes.
+ * `made(id)` runs once the blob exists, before the first segment: the page
+ * names the blob in a message then, so the receiver downloads each segment
+ * while the rest uploads (video loop V3).
  */
-export async function upload(api, conversationId, sealed) {
-  const made = await api(
+export async function upload(api, conversationId, sealed, made = noop) {
+  const created = await api(
     "POST",
     `/api/v1/conversations/${conversationId}/blobs`,
     { size: sealed.length },
   );
-  if (made.status !== 201) throw new Error(`blob: ${made.status}`);
-  const { id, segments, segment_bytes: step } = made.body.data;
+  if (created.status !== 201) throw new Error(`blob: ${created.status}`);
+  const { id, segments, segment_bytes: step } = created.body.data;
+  await made(id);
   for (let n = 0; n < segments; n++) {
     const part = sealed.subarray(
       n * step,
@@ -856,20 +860,30 @@ export async function upload(api, conversationId, sealed) {
   return id;
 }
 
-/** Downloads the `count` segments of a blob, as one array of bytes. */
-export async function download(api, blobId, count) {
+const noop = async () => {};
+
+// A segment that the sender has not uploaded yet: the server waits for it
+// (15 s), then answers 404, and the page asks again, this many times.
+const SEGMENT_TRIES = 8;
+
+/**
+ * Downloads the `count` segments of a blob, as one array of bytes, or,
+ * with `each`, gives each segment to `each(bytes, n)` as it comes and keeps
+ * none. A segment still to come is asked for again (`SEGMENT_TRIES`).
+ */
+export async function download(api, blobId, count, each = null) {
   const parts = [];
   for (let n = 0; n < count; n++) {
-    const got = await api(
-      "GET",
-      `/api/v1/blobs/${blobId}/segments/${n}`,
-      null,
-      {
+    let got;
+    for (let tries = 0; tries < SEGMENT_TRIES; tries++) {
+      got = await api("GET", `/api/v1/blobs/${blobId}/segments/${n}`, null, {
         bytes: true,
-      },
-    );
+      });
+      if (got.status !== 404) break;
+    }
     if (got.status !== 200) throw new Error(`segment ${n}: ${got.status}`);
-    parts.push(got.body);
+    if (each) await each(got.body, n);
+    else parts.push(got.body);
   }
   const all = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
   let at = 0;
@@ -942,6 +956,46 @@ export function render(slot, attachment, shown, url, original = null) {
     slot.append(fileLink(doc, attachment, original ?? shown, url, still));
   }
   appendCaption(doc, slot, attachment);
+}
+
+/** True for a movie this page may try to play (MP4, MOV, 3GP, M4V). */
+export function isMovie(mime) {
+  return ["video/mp4", "video/quicktime", "video/3gpp", "video/x-m4v"].includes(
+    mime,
+  );
+}
+
+/**
+ * Puts a movie that plays while it downloads in `slot` (video loop V4):
+ * a <video> on `src` (the play worker's `/play/<blob>`), with the first
+ * frame of the message as its poster, then the caption. Gives the video.
+ */
+export function renderMovie(slot, attachment, src, url) {
+  const doc = slot.ownerDocument;
+  slot.replaceChildren();
+  const video = doc.createElement("video");
+  video.className = "ac-attachment-movie";
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  const frame = attachment.inline ? base64.decode(attachment.inline) : null;
+  if (frame?.length > 0 && displayOf("image/jpeg", frame).kind === "picture")
+    video.poster = url(frame, "image/jpeg");
+  if (attachment.width > 0 && attachment.height > 0) {
+    video.width = attachment.width;
+    video.height = attachment.height;
+  }
+  video.src = src;
+  slot.append(video);
+  appendCaption(doc, slot, attachment);
+  return video;
+}
+
+/** Adds the link that saves the whole file, once it is here and checked. */
+export function appendSaveLink(slot, attachment, bytes, url) {
+  const link = fileLink(slot.ownerDocument, attachment, bytes, url, null);
+  const caption = slot.querySelector(".ac-attachment-caption");
+  slot.insertBefore(link, caption);
 }
 
 // A link that saves the file, as `application/octet-stream`: the browser

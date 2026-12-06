@@ -165,6 +165,16 @@ core posts from that thread: the first frame of the 46 MB movie reached B
 after 1,340 ms. The page now waits (at most 2 s) for the message to be in
 the log before it seals the file: 250 ms.
 
+| V3 | the file's follow (or message) goes as soon as the blob exists; the server ties a blob before it is complete and a download waits for a segment still to come; B downloads while A uploads (phone only below) | first frame unchanged | GoPro 5,903 → 4,689; Android 59,034 → 46,820; iPhone 71,726 → 56,557 | unchanged | kept |
+| V3b | B opens each segment as it comes (`seal::Opener`), hash checked at the end | unchanged | Android 46,820 → 44,436 (open after last byte 3.4 s → 0.4 s); iPhone 56,557 → 55,024; GoPro 4,689 → 4,760 (noise) | unchanged | kept |
+| V4 | B plays while it downloads: a play worker (service worker) answers the `<video>`'s ranges from opened segments; save link once the file is checked | movie playing on B (phone): GoPro 2,029, 0 stalls; Android 4,430, 6 stalls, 14.3 s stalled (12 Mbit/s movie on a 10 Mbit/s uplink: V5) | unchanged | unchanged | kept |
+
+New metrics (phone, V4): GoPro first byte on B 1,563, first frame shown
+(requestVideoFrameCallback) 2,031, all 379 frames shown. Android first
+byte 3,499, first frame 4,304, ended 48,839. The iPhone HEVC movie gives
+sound and no picture in the test Chromium (no HEVC decoder); the save link
+still comes. A display copy in H.264 (V5) fixes both the stalls and HEVC.
+
 V2 sizes: GoPro 4,402,730 → 4,264,473 (−3.1%: GPS, timecode and two
 other tracks gone); Android 46,233,602 → 46,232,984; iPhone 56,881,765 →
 56,880,313. Every video and sound packet is the same (ffmpeg framemd5,

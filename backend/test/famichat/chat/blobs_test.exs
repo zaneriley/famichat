@@ -245,7 +245,7 @@ defmodule Famichat.Chat.BlobsTest do
   end
 
   @tag req: "ATT-01"
-  test "a message names only a complete blob of its own device and conversation, once (R13)",
+  test "a message names only a blob of its own device and conversation, once (R13)",
        %{ann: ann, ben: ben, group: group, other: other} do
     {bens, _} = upload(group, ben, 100)
     {elsewhere, _} = upload(other, ann, 100)
@@ -268,7 +268,6 @@ defmodule Famichat.Chat.BlobsTest do
     for ids <- [
           [bens.id],
           [elsewhere.id],
-          [partial.id],
           [mine.id],
           [Ecto.UUID.generate()],
           ["x"]
@@ -298,6 +297,11 @@ defmodule Famichat.Chat.BlobsTest do
       assert Repo.get!(Blob, blob.id).message_id == nil
     end
 
+    # A blob that is not complete yet can be named (video loop V3): its
+    # device writes the rest after the tie.
+    {:ok, message} = send_with(group, ann, [partial.id])
+    assert Repo.get!(Blob, partial.id).message_id == message.id
+
     # A file and its display copy: two blobs, one message.
     {:ok, message} = send_with(group, ann, [two_a.id, two_b.id])
 
@@ -307,7 +311,7 @@ defmodule Famichat.Chat.BlobsTest do
   end
 
   @tag req: "ATT-01"
-  test "a segment is written once, with the length its number allows, before the tie",
+  test "a segment is written once, by its device, with the length its number allows, also after the tie",
        %{ann: ann, ben: ben, group: group} do
     device = sender_device(ann.id)
     {:ok, blob} = Blobs.create(ann.id, device, group.id, @segment + 10)
@@ -350,31 +354,83 @@ defmodule Famichat.Chat.BlobsTest do
            ) ==
              {:error, :not_found}
 
-    assert Blobs.put_segment(ann.id, device, blob.id, 1, <<1::80>>) == :ok
     {:ok, _} = send_with(group, ann, [blob.id])
 
-    # Tied: the bytes are fixed. A repeat of the same bytes is still fine.
+    # Tied before it is complete: the device writes the missing segment.
+    # Another device still cannot, and written bytes stay fixed.
+    assert Blobs.put_segment(
+             ben.id,
+             sender_device(ben.id),
+             blob.id,
+             1,
+             <<1::80>>
+           ) ==
+             {:error, :not_found}
+
+    assert Blobs.put_segment(ann.id, device, blob.id, 1, <<1::80>>) == :ok
+
     assert Blobs.put_segment(ann.id, device, blob.id, 1, <<2::80>>) ==
              {:error, :conflict}
 
     assert Blobs.put_segment(ann.id, device, blob.id, 1, <<1::80>>) == :ok
   end
 
+  @tag req: ["ATT-01", "ATT-11"]
+  test "a download waits for a segment that its device writes after the tie",
+       %{ann: ann, ben: ben, group: group} do
+    device = sender_device(ann.id)
+    {:ok, blob} = Blobs.create(ann.id, device, group.id, @segment + 10)
+    first = :crypto.strong_rand_bytes(@segment)
+    :ok = Blobs.put_segment(ann.id, device, blob.id, 0, first)
+    {:ok, _} = send_with(group, ann, [blob.id])
+
+    assert Blobs.segment(ben.id, blob.id, 0) == {:ok, first}
+    # Not written yet: a short wait ends in not_found (the client asks again).
+    assert Blobs.segment(ben.id, blob.id, 1, 50) == {:error, :not_found}
+    # No such segment: not_found at once, with no wait.
+    assert Blobs.segment(ben.id, blob.id, 2) == {:error, :not_found}
+
+    parent = self()
+
+    reader =
+      Task.async(fn ->
+        Ecto.Adapters.SQL.Sandbox.allow(Famichat.Repo, parent, self())
+        Blobs.segment(ben.id, blob.id, 1, 5_000)
+      end)
+
+    Process.sleep(100)
+    :ok = Blobs.put_segment(ann.id, device, blob.id, 1, <<7::80>>)
+    assert Task.await(reader) == {:ok, <<7::80>>}
+  end
+
   @tag req: "ATT-01"
-  test "the database refuses a segment after the tie, and any other change of a blob",
+  test "the database refuses a changed segment, a segment the size does not allow, and any other change of a blob",
        %{ann: ann, group: group} do
     {blob, _} = upload(group, ann, 100)
     {:ok, _} = send_with(group, ann, [blob.id])
     {:ok, id} = Ecto.UUID.dump(blob.id)
 
     assert {:error, %Postgrex.Error{postgres: %{pg_code: "BLB01"}}} =
-             Repo.query(
-               "INSERT INTO blob_segments (blob_id, n, bytes) VALUES ($1, 1, $2)",
-               [
-                 id,
-                 <<0::80>>
-               ]
-             )
+             Repo.transaction(fn ->
+               Repo.rollback(
+                 Repo.query(
+                   "UPDATE blob_segments SET bytes = $2 WHERE blob_id = $1",
+                   [id, <<0::800>>]
+                 )
+               )
+             end)
+             |> elem(1)
+
+    assert {:error, %Postgrex.Error{postgres: %{pg_code: "BLB02"}}} =
+             Repo.transaction(fn ->
+               Repo.rollback(
+                 Repo.query(
+                   "INSERT INTO blob_segments (blob_id, n, bytes) VALUES ($1, 1, $2)",
+                   [id, <<0::80>>]
+                 )
+               )
+             end)
+             |> elem(1)
 
     for sql <- [
           "UPDATE blobs SET size = size + 1 WHERE id = $1",
@@ -445,19 +501,37 @@ defmodule Famichat.Chat.BlobsTest do
   end
 
   @tag req: "ATT-04"
-  test "the sweep deletes only blobs that no message names, after 24 hours",
+  test "the sweep deletes blobs that no message names, or that are still not complete, after 24 hours",
        %{ann: ann, group: group} do
     {loose, _} = upload(group, ann, 100)
     {tied, _} = upload(group, ann, 100)
     {:ok, _} = send_with(group, ann, [tied.id])
+    # Tied before it was complete, and never completed.
+    {:ok, stuck} =
+      Blobs.create(ann.id, sender_device(ann.id), group.id, @segment + 10)
+
+    :ok =
+      Blobs.put_segment(
+        ann.id,
+        sender_device(ann.id),
+        stuck.id,
+        0,
+        :crypto.strong_rand_bytes(@segment)
+      )
+
+    {:ok, message} = send_with(group, ann, [stuck.id])
     now = DateTime.utc_now()
 
     assert Blobs.sweep(DateTime.add(now, 23, :hour)) == 0
-    assert kept?(loose)
+    assert kept?(loose) and kept?(stuck)
 
-    assert Blobs.sweep(DateTime.add(now, 25, :hour)) == 1
+    assert Blobs.sweep(DateTime.add(now, 25, :hour)) == 2
     refute kept?(loose)
+    refute kept?(stuck)
     assert segment_rows(loose) == 0
+    assert segment_rows(stuck) == 0
     assert kept?(tied)
+    # The message stays; its file is gone (the receiver shows it failed).
+    assert Repo.get(Famichat.Chat.Message, message.id) != nil
   end
 end

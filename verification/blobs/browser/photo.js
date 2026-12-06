@@ -16,7 +16,8 @@
 //     (verification/media/check.py --r2), or the photo's coded picture is
 //     not byte for byte the one A's camera made;
 //   - B waits more than the media spec's budgets (blur, display copy);
-//   - the movie B opened still holds its place;
+//   - the movie B opened still holds its place, or the real movie does
+//     not play in B's player with its first frame as poster (V4);
 //   - the real movie B opened does not have its index first, or exiftool
 //     finds metadata in it (video loop V2);
 //   - the SVG is drawn as a picture;
@@ -352,14 +353,25 @@ function r2(bytes, name) {
       if (still && !window.__movie.still) window.__movie.still = at();
       if (links.length && !window.__movie.link) window.__movie.link = at();
       if (links.some((l) => l.querySelector("img"))) window.__movie.face = true;
+      // Video loop V4: the movie plays while it downloads.
+      const video = [...document.querySelectorAll("video.ac-attachment-movie")].find((v) => v.poster);
+      if (video && !window.__movie.video) {
+        window.__movie.video = at();
+        window.__movie.poster = video.poster.startsWith("blob:");
+        video.muted = true;
+        video.play().catch(() => {});
+        video.requestVideoFrameCallback(() => { window.__movie.frame = at(); });
+      }
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await a.locator("#attach-input").setInputFiles({ name: "VID_0007.mp4", mimeType: "video/mp4", buffer: realMovie });
-  await b.waitForFunction(() => window.__movie.link && window.__movie.face, null, { timeout: 60000 }).catch(() => {});
+  await b.waitForFunction(() => window.__movie.link && window.__movie.frame, null, { timeout: 60000 }).catch(() => {});
   const moviePath = await b.evaluate(() => window.__movie);
   check(moviePath.still > 0, "B sees the movie's first frame from the message");
-  check(moviePath.still > 0 && moviePath.link > 0 && moviePath.still <= moviePath.link, `B sees the frame before the movie (${moviePath.still && moviePath.link ? Math.round(moviePath.link - moviePath.still) : "?"} ms before)`);
-  check(moviePath.face === true, "the first frame is the face of the movie's link");
+  check(moviePath.still > 0 && moviePath.video > 0 && moviePath.still <= moviePath.video, `B sees the frame before the movie (${moviePath.still && moviePath.video ? Math.round(moviePath.video - moviePath.still) : "?"} ms before)`);
+  check(moviePath.poster === true, "the first frame is the poster of the movie's player");
+  check(moviePath.frame > 0, "the movie plays on B: its player shows a frame (video loop V4)");
+  check(moviePath.link > 0, "B gets the link that saves the whole movie once it is checked");
 
   // Video loop V2 (ATT-06): the movie B opened was made again by the core:
   // its index first, video and sound only, and exiftool finds no metadata.

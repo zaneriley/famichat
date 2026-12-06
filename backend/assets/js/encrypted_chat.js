@@ -11,6 +11,7 @@
 import { base64, blurOf, download, prepare, upload } from "./attachments";
 import { openDevice } from "./core_client";
 import { pack, unpack, warm } from "./packing";
+import * as player from "./player";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;
@@ -144,6 +145,8 @@ export function memoryStore() {
 export async function startEncryptedChat(page) {
   // Photos are packed and unpacked in a worker: load it while the page opens.
   if (globalThis.Worker) warm();
+  // The play worker takes this page over now, not when a movie comes.
+  player.playWorker();
   const store = await openStore().catch(() => memoryStore());
   // Uploads and downloads run in the tab that asks: only the core's steps
   // go to the tab that leads.
@@ -355,26 +358,31 @@ export async function startEncryptedChat(page) {
       const inline = (ready.inline?.length ?? 0) > 0;
       if (!inline && !ready.display) {
         const packed = await ready.packed;
-        const sent = await sealAndUpload(
+        // The message goes as soon as the blob exists: the receiver
+        // downloads each segment while the rest uploads (video loop V3).
+        await sealAndUpload(
           core,
           tabApi(),
           id,
           packed ?? ready.bytes,
+          async (ref) => {
+            const attachment = {
+              ...ref,
+              ...fields,
+              display: null,
+              packing: packed ? "lepton" : null,
+            };
+            // The sender cannot open its own message: it keeps the file now.
+            await store.putFile(ref.blob, ready.bytes);
+            await store.putText(ownKey(id, clientMessageId), {
+              text: caption,
+              attachment,
+            });
+            ask({ type: "send_file", clientMessageId, attachment });
+            performance.mark("famichat:file:sent");
+          },
         );
         performance.mark("famichat:file:uploaded");
-        const attachment = {
-          ...sent.ref,
-          ...fields,
-          display: null,
-          packing: packed ? "lepton" : null,
-        };
-        // The sender cannot open its own message: it keeps the file now.
-        await store.putFile(sent.ref.blob, ready.bytes);
-        await store.putText(ownKey(id, clientMessageId), {
-          text: caption,
-          attachment,
-        });
-        ask({ type: "send_file", clientMessageId, attachment });
         return;
       }
       // A picture with a display copy. The message goes first, with the
@@ -431,10 +439,12 @@ export async function startEncryptedChat(page) {
       if (inline) await sentOf(clientMessageId, 2000);
       // A movie with a first frame is read and cleaned only now.
       const bytes = ready.bytes ?? (await ready.later());
-      const sent = await sealAndUpload(core, tabApi(), id, packed ?? bytes);
-      await store.putFile(sent.ref.blob, bytes);
-      await followUp({
-        file: { ...sent.ref, packing: packed ? "lepton" : null },
+      // The follow goes as soon as the blob exists: the receiver downloads
+      // each segment while the rest uploads (video loop V3).
+      await sealAndUpload(core, tabApi(), id, packed ?? bytes, async (ref) => {
+        await store.putFile(ref.blob, bytes);
+        await followUp({ file: { ...ref, packing: packed ? "lepton" : null } });
+        performance.mark("famichat:file:followed");
       });
       performance.mark("famichat:file:original");
     },
@@ -452,6 +462,11 @@ export async function startEncryptedChat(page) {
      * from this device, or downloaded and opened.
      */
     file: async (ref) => fetchFile(tabApi(), await loadCore(), store, ref),
+    /**
+     * The URL a <video> plays the movie `ref` from while it downloads
+     * (video loop V4), or null when this browser cannot.
+     */
+    play: (ref) => player.playUrl(ref, "video/mp4"),
     /** The blur of a preview (`{ width, height, rgba }`), or null. */
     blur: async (preview) => {
       const bytes = base64.decode(preview || "");
@@ -466,19 +481,24 @@ export async function startEncryptedChat(page) {
 }
 
 // Seals bytes with a new key and uploads them: the reference that goes in
-// the message ({ blob, key, sha256, size }).
-async function sealAndUpload(core, api, conversationId, bytes) {
+// the message ({ blob, key, sha256, size }). `made(ref)` runs once the blob
+// exists, before its segments go up (see `upload`).
+async function sealAndUpload(core, api, conversationId, bytes, made) {
   const sealed = core.sealFile(bytes);
   try {
-    const blob = await upload(api, conversationId, sealed.blob);
-    return {
-      ref: {
-        blob,
-        key: base64.encode(sealed.key),
-        sha256: base64.encode(sealed.sha256),
-        size: sealed.size,
-      },
-    };
+    const ref = (blob) => ({
+      blob,
+      key: base64.encode(sealed.key),
+      sha256: base64.encode(sealed.sha256),
+      size: sealed.size,
+    });
+    const blob = await upload(
+      api,
+      conversationId,
+      sealed.blob,
+      made && ((id) => made(ref(id))),
+    );
+    return { ref: ref(blob) };
   } finally {
     sealed.free?.();
   }
@@ -494,14 +514,36 @@ export function fetchFile(api, core, store, ref) {
   if (running) return running;
   const work = (async () => {
     const kept = await store.getFile(ref.blob);
-    if (kept) return kept;
-    const blob = await download(api, ref.blob, core.blobSegments(ref.size));
-    const opened = core.openFile(
+    if (kept) {
+      player.finished(ref.blob, true, kept);
+      return kept;
+    }
+    // Each segment is opened as it comes (video loop V3b): the whole
+    // blob's hash is checked at the end, before the file is used.
+    const opener = new core.FileOpener(
       base64.decode(ref.key),
       base64.decode(ref.sha256),
       ref.size,
-      blob,
     );
+    const opened = new Uint8Array(ref.size);
+    let at = 0;
+    try {
+      await download(api, ref.blob, core.blobSegments(ref.size), (part, n) => {
+        const plain = opener.push(part);
+        opened.set(plain, at);
+        at += plain.length;
+        // A player may show it now (Z decision DV2); see player.js.
+        if (plain.length > 0) player.opened(ref.blob, n, plain);
+      });
+      opener.finish();
+      player.finished(ref.blob, true);
+    } catch (error) {
+      // The player stops: a segment did not open, or the hash is wrong.
+      player.finished(ref.blob, false);
+      throw error;
+    } finally {
+      opener.free?.();
+    }
     // A packed blob is kept unpacked, so it shows at once next time.
     const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;
     if (bytes === null) throw new Error("the file cannot be unpacked");

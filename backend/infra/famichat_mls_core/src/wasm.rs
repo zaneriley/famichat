@@ -127,6 +127,39 @@ pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Ve
     crate::seal::open(key, sha256, whole(size)?, blob).ok_or_else(|| JsError::new("open"))
 }
 
+/// Opens a blob segment by segment as it downloads (`seal::Opener`, video
+/// loop V3). `push` gives the file bytes of the next segment or throws;
+/// `finish` throws unless every segment came and the whole blob has the
+/// message's SHA-256.
+#[wasm_bindgen]
+pub struct FileOpener(Option<crate::seal::Opener>);
+
+#[wasm_bindgen]
+impl FileOpener {
+    #[wasm_bindgen(constructor)]
+    pub fn new(key: &[u8], sha256: &[u8], size: f64) -> Result<FileOpener, JsError> {
+        let key: &[u8; 32] = key.try_into().map_err(|_| JsError::new("key"))?;
+        let sha256: &[u8; 32] = sha256.try_into().map_err(|_| JsError::new("sha256"))?;
+        crate::seal::Opener::new(key, sha256, whole(size)?)
+            .map(|o| FileOpener(Some(o)))
+            .ok_or_else(|| JsError::new("size"))
+    }
+
+    pub fn push(&mut self, segment: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0
+            .as_mut()
+            .and_then(|o| o.push(segment))
+            .ok_or_else(|| JsError::new("open"))
+    }
+
+    pub fn finish(&mut self) -> Result<(), JsError> {
+        match self.0.take().map(crate::seal::Opener::finish) {
+            Some(true) => Ok(()),
+            _ => Err(JsError::new("open")),
+        }
+    }
+}
+
 /// How many segments the blob of a file of `size` bytes has: a device
 /// downloads segments 0 to this number less one.
 /// What a follow brings, put on the attachment it follows (ATT-10): the

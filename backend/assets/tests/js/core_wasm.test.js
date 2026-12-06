@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   Core,
+  FileOpener,
   initSync,
   openFile,
   sealFile,
@@ -267,6 +268,26 @@ describe("a file sealed in the page", () => {
       openFile(sealed.key, sealed.sha256, sealed.size - 1, blob),
     ).toThrow();
     expect(() => openFile(sealed.key, sealed.sha256, 0.5, blob)).toThrow();
+  });
+
+  it("opens segment by segment to the same bytes, and finish checks the hash", () => {
+    const sealed = sealFile(file);
+    const step = SEGMENT + TAG;
+    const parts = [0, step].map((at) => sealed.blob.slice(at, at + step));
+    const opener = new FileOpener(sealed.key, sealed.sha256, sealed.size);
+    const out = [...opener.push(parts[0]), ...opener.push(parts[1])];
+    expect(Uint8Array.from(out)).toEqual(file);
+    opener.finish();
+
+    const otherHash = sealed.sha256.slice();
+    otherHash[0] ^= 1;
+    const wrong = new FileOpener(sealed.key, otherHash, sealed.size);
+    wrong.push(parts[0]);
+    wrong.push(parts[1]);
+    expect(() => wrong.finish()).toThrow();
+
+    const swapped = new FileOpener(sealed.key, sealed.sha256, sealed.size);
+    expect(() => swapped.push(parts[1])).toThrow();
   });
 
   it("uses a new key each time", () => {

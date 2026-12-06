@@ -148,13 +148,13 @@ defmodule FamichatWeb.API.BlobControllerTest do
 
   @tag req: "ATT-01"
   test "a message that names a blob it cannot tie is refused and stored nowhere",
-       %{ann: ann, conversation: c} do
+       %{ann: ann, ben: ben, conversation: c} do
     %{"data" => %{"id" => id}} =
-      ann
+      ben
       |> post("/api/v1/conversations/#{c.id}/blobs", %{"size" => 100})
       |> json_response(201)
 
-    # Not uploaded: incomplete.
+    # Another device's blob.
     body = Map.put(MlsFixtures.application_body(c.id), "blob_ids", [id])
 
     assert %{"error" => %{"code" => "invalid_request"}} =

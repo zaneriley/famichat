@@ -1,5 +1,11 @@
 import { Socket } from "phoenix";
-import { render, renderWaiting } from "../attachments";
+import {
+  appendSaveLink,
+  isMovie,
+  render,
+  renderMovie,
+  renderWaiting,
+} from "../attachments";
 import { startEncryptedChat } from "../encrypted_chat";
 import { initialState, isReady, ready, step } from "../outbox";
 
@@ -257,6 +263,28 @@ const MessageChannelHook = {
         const part =
           attachment.display ?? (attachment.blob ? attachment : null);
         if (!part) return;
+        // A movie plays while it downloads (video loop V4); the save link
+        // comes when the whole file is here and checked. A movie this
+        // browser cannot play falls back to the link.
+        if (part === attachment && isMovie(attachment.mime) && chat.play) {
+          const src = await chat.play(attachment);
+          let failed = false;
+          if (src && current()) {
+            const video = renderMovie(slot, attachment, src, this.objectUrl);
+            video.addEventListener("error", () => {
+              failed = true;
+            });
+            drawn = true;
+          }
+          const bytes = await chat.file(attachment);
+          slot.dataset.fileShown = "1";
+          if (src && current() && !failed) {
+            appendSaveLink(slot, attachment, bytes, this.objectUrl);
+            return;
+          }
+          show(bytes, "file");
+          return;
+        }
         const shown = await chat.file(part);
         drawn = show(shown, attachment.display ? "display" : "file");
         slot.dataset.fileShown = "1";
