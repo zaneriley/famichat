@@ -374,7 +374,7 @@ export async function startEncryptedChat(page) {
         core,
         tabApi(),
         id,
-        ready.display.packed ?? ready.display.bytes,
+        ready.display.bytes,
       );
       performance.mark("famichat:file:uploaded");
       const attachment = {
@@ -385,7 +385,7 @@ export async function startEncryptedChat(page) {
           mime: ready.display.mime,
           width: ready.display.width,
           height: ready.display.height,
-          packing: ready.display.packed ? "lepton" : null,
+          packing: null,
         },
       };
       await store.putFile(display.ref.blob, ready.display.bytes);

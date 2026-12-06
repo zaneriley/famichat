@@ -32,7 +32,7 @@ const CHECK = path.join(__dirname, "../../media/check.py");
 const BUDGET = { blur: 100, display: 1000 };
 // Photo loop ratchet (verification/media/loop.md): the display copy's blob
 // for this photo, sealed and padded.
-const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 165000);
+const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 250000);
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -227,9 +227,11 @@ function r2(bytes, name) {
     const [smallest, largest] = sql("select min(s) || ',' || max(s) from (select sum(octet_length(bytes)) s from blob_segments group by blob_id) t").split(",").map(Number);
     console.log(`     packing: photo ${full.length} -> blob ${largest} bytes (${(100 * (largest / full.length - 1)).toFixed(1)}%), display copy ${copy.length} -> blob ${smallest} bytes (${(100 * (smallest / copy.length - 1)).toFixed(1)}%)`);
     check(largest < full.length * 0.95, `the photo's blob is packed: at least 5% smaller than the JPEG (${largest} < ${full.length})`);
-    check(smallest < copy.length, `the display copy's blob is packed: smaller than its JPEG (${smallest} < ${copy.length})`);
-    // Round 3 ratchet: the display copy of this photo was 214,358 bytes as
-    // WebP 0.8; as JPEG 0.65, packed, its blob is 159,760 bytes.
+    check(smallest >= copy.length, `the display copy's blob is not packed (${smallest} >= ${copy.length})`);
+    // Ratchet: the display copy of this photo was 214,358 bytes as WebP 0.8
+    // (round 3); as JPEG 0.65, packed, its blob was 159,760 bytes. Round 6b
+    // (Z's choice): not packed, because packing it delayed the message more
+    // than its smaller upload saved.
     check(smallest <= DISPLAY_BLOB_LIMIT, `the display copy's blob is at most ${DISPLAY_BLOB_LIMIT} bytes (${smallest})`);
     // ATT-10 (round 6): the message goes with the display copy; the photo
     // follows in a later entry, which B does not show as a message.

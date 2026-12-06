@@ -410,7 +410,9 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   });
 
   // req: ATT-09
-  it("the photo and its display copy are both packed", async () => {
+  // The display copy is sent as it is: packing it cost more time than its
+  // smaller upload saved (photo loop round 6b).
+  it("the photo is packed and its display copy is not", async () => {
     const packed = [];
     const pack = async (bytes) => {
       packed.push(bytes.length);
@@ -423,10 +425,8 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       pack,
     );
     expect((await ready.packed).length).toBe(ready.bytes.length - 1);
-    expect(ready.display.packed.length).toBe(ready.display.bytes.length - 1);
-    expect(packed.sort()).toEqual(
-      [ready.bytes.length, ready.display.bytes.length].sort(),
-    );
+    expect(ready.display.packed).toBeUndefined();
+    expect(packed).toEqual([ready.bytes.length]);
   });
 
   // req: ATT-08

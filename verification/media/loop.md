@@ -92,6 +92,8 @@ the test making its own photo. The true times are below.
 | 5d | Two packing workers; the display copy uploads while the photo packs | **559 ms (−28%) / 1,200 to 1,251 ms (−17%)** | **623 / 1,339 to 1,388 ms** | kept |
 | 6 | The message goes as soon as the display copy is up; the full photo follows in its own entry (`original` event, ATT-10) | **381 to 411 ms (−30%) / 746 to 775 ms (−40%)** | **449 to 484 / 885 to 913 ms (−33%)** | kept |
 
+| 6b | Same, the display copy is not packed (Z chose speed over 86 kB) | **303 to 327 ms / 594 to 606 ms (−20%)** | **325 to 352 / 715 to 728 ms** | kept; copy blob 160 → 250 kB |
+
 Round 6 control, same day, same machine (round 5 code): message 540 / 1,213 to
 1,351 ms, display copy 600 / 1,350 to 1,490 ms, full photo on B 787 / 1,775 to
 1,877 ms. With round 6 the full photo lands on B at 757 to 804 / 1,737 to

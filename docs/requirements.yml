@@ -468,7 +468,7 @@ requirements:
     area: "Attachments"
     title: "A photo shows at once (media spec R4)"
     status: partial
-    now: "Each picture has a preview (ThumbHash in the attachment, preview.rs, drawn on a canvas) and, when larger than 1600 pixels or 300 kB or not drawable everywhere (HEIC), a display copy (JPEG quality 0.65, packed; photo loop round 3) in a second blob; a log entry names at most two blobs (Blobs.tie, trigger blobs_tie BLB03, design model). The receiving device downloads the display copy, then the file, when the message arrives. Browser check photo.js measures blur and display copy times against the spec budgets. Streaming video (per-segment hashes) is group 3"
+    now: "Each picture has a preview (ThumbHash in the attachment, preview.rs, drawn on a canvas) and, when larger than 1600 pixels or 300 kB or not drawable everywhere (HEIC), a display copy (JPEG quality 0.65, photo loop round 3; not packed since round 6b, for speed) in a second blob; a log entry names at most two blobs (Blobs.tie, trigger blobs_tie BLB03, design model). The receiving device downloads the display copy, then the file, when the message arrives. Browser check photo.js measures blur and display copy times against the spec budgets. Streaming video (per-segment hashes) is group 3"
     api: "Message event attachment {..., preview, display {blob, key, sha256, size, mime, width, height, packing}}; blob_ids of at most two"
     must_hold: "The blur shows within 100 ms and the display copy within 1 s of the message on the receiver (CI network)."
     who: encrypted

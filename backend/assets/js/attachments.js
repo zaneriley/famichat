@@ -231,10 +231,10 @@ export function kindOf(head, mime, name) {
  * refused. A movie is sent after its place boxes are blanked
  * (`stripPlace`). A GIF or any other file is sent as it is.
  *
- * A JPEG and a display copy are also packed (`pack`, see packing.js):
- * `display.packed` is the smaller blob that unpacks to `display.bytes`, or
- * null when it is sent as it is; `packed` is a promise of the same for the
- * file (null when not a JPEG).
+ * A JPEG is also packed (`pack`, see packing.js): `packed` is a promise of
+ * the smaller blob that unpacks to `bytes`, or null when it is sent as it is
+ * (always null when not a JPEG). The display copy is sent as it is: packing
+ * it cost more time than its smaller upload saved (photo loop round 6b).
  *
  * `core` is the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`,
  * `previewOf`). `draw` is the browser's drawing (stand-ins in tests):
@@ -259,12 +259,10 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
     }
     const type = kind === "heif" ? heifType(head) : `image/${kind}`;
     // Packing runs in a worker while the page draws the preview and the
-    // display copy. The display copy is a JPEG too: it is packed as well.
-    // The photo's packing is not waited for here, so that the display copy
-    // can go first.
+    // display copy. It is not waited for here, so that the display copy can
+    // go first.
     const packed = kind === "jpeg" ? pack(clean) : Promise.resolve(null);
     const shown = await describe(clean, type, core, draw);
-    if (shown.display) shown.display.packed = await pack(shown.display.bytes);
     return {
       bytes: clean,
       packed,
