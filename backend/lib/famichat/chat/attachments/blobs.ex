@@ -118,17 +118,18 @@ defmodule Famichat.Chat.Blobs do
   @doc """
   Ties blobs to a just inserted application message (step 3). Call it in the
   transaction of the insert. Each blob must be this message's device's,
-  in its conversation, complete and not named before; at most one blob per
-  message. Otherwise `{:error, {:invalid, :blob_ids, :rejected}}`.
+  in its conversation, complete and not named before; at most two blobs per
+  message (an attachment's file and its display copy), each once. Otherwise
+  `{:error, {:invalid, :blob_ids, :rejected}}`, and the caller rolls back.
   """
   @spec tie(Message.t(), [Ecto.UUID.t()]) ::
           :ok | {:error, {:invalid, :blob_ids, atom()}}
   def tie(_message, []), do: :ok
 
-  def tie(%Message{kind: :application} = message, [blob_id]) do
-    case Ecto.UUID.cast(blob_id) do
-      {:ok, blob_id} -> tie_one(message, blob_id)
-      :error -> {:error, {:invalid, :blob_ids, :rejected}}
+  def tie(%Message{kind: :application} = message, blob_ids)
+      when length(blob_ids) in 1..2 do
+    with {:ok, ids} <- distinct_uuids(blob_ids) do
+      Enum.reduce_while(ids, :ok, fn id, :ok -> tie_next(message, id) end)
     end
   end
 
@@ -179,6 +180,21 @@ defmodule Famichat.Chat.Blobs do
       device_id: device_id,
       size: size
     })
+  end
+
+  defp distinct_uuids(blob_ids) do
+    casts = Enum.map(blob_ids, &Ecto.UUID.cast/1)
+
+    if Enum.all?(casts, &match?({:ok, _}, &1)) and Enum.uniq(casts) == casts,
+      do: {:ok, Enum.map(casts, &elem(&1, 1))},
+      else: {:error, {:invalid, :blob_ids, :rejected}}
+  end
+
+  defp tie_next(message, blob_id) do
+    case tie_one(message, blob_id) do
+      :ok -> {:cont, :ok}
+      refused -> {:halt, refused}
+    end
   end
 
   defp tie_one(message, blob_id) do

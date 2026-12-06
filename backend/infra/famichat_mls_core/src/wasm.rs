@@ -136,6 +136,48 @@ pub fn blob_segments(size: f64) -> Result<u32, JsError> {
         .ok_or_else(|| JsError::new("size"))
 }
 
+// Photos (media spec R2, R4): remove metadata before sealing; make and
+// draw the preview.
+
+/// A JPEG without its metadata (`metadata::jpeg`). Throws `metadata` when
+/// the file is refused: the page then does not send it as a photo.
+#[wasm_bindgen(js_name = jpegWithoutMetadata)]
+pub fn jpeg_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::metadata::jpeg(file).map_err(|_| JsError::new("metadata"))
+}
+
+/// A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the
+/// same length. Throws `metadata` when the file is refused.
+#[wasm_bindgen(js_name = heifWithoutMetadata)]
+pub fn heif_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    let mut bytes = file.to_vec();
+    crate::metadata::heif(&mut bytes)
+        .map(|_| bytes)
+        .map_err(|_| JsError::new("metadata"))
+}
+
+/// The preview (ThumbHash) of a picture of at most 100 x 100 RGBA pixels.
+#[wasm_bindgen(js_name = previewOf)]
+pub fn preview_of(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, JsError> {
+    let size = |n: u32| usize::try_from(n).map_err(|_| JsError::new("preview"));
+    crate::preview::of(size(width)?, size(height)?, rgba).ok_or_else(|| JsError::new("preview"))
+}
+
+/// The blur of a preview as RGBA pixels: the first 4 bytes are its width
+/// and height (2 bytes each, big endian), then the pixels. Throws `preview`
+/// when the bytes are not a preview.
+#[wasm_bindgen(js_name = previewPixels)]
+pub fn preview_pixels(preview: &[u8]) -> Result<Vec<u8>, JsError> {
+    let (width, height, rgba) =
+        crate::preview::pixels(preview).ok_or_else(|| JsError::new("preview"))?;
+    let side = |n: usize| u16::try_from(n).map_err(|_| JsError::new("preview"));
+    let mut out = Vec::with_capacity(rgba.len().saturating_add(4));
+    out.extend_from_slice(&side(width)?.to_be_bytes());
+    out.extend_from_slice(&side(height)?.to_be_bytes());
+    out.extend_from_slice(&rgba);
+    Ok(out)
+}
+
 /// A JavaScript number that is a whole number of bytes.
 fn whole(size: f64) -> Result<u64, JsError> {
     if !(size.is_finite() && size >= 0.0 && size.fract() == 0.0 && size < 9_007_199_254_740_992.0) {

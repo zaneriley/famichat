@@ -377,18 +377,15 @@ body:has(.ac-chat) nav[role="banner"] {
   display: inline;
 }
 
-/* A received picture fits the bubble; it keeps its shape. */
+/* A received picture fits the bubble; it keeps its shape. The preview
+   (a blur of about 32 x 32 pixels) has the same width, so nothing moves
+   when the picture comes. */
 .ac-attachment-picture,
 .ac-attachment-preview {
   display: block;
-  max-width: 100%;
+  width: min(100%, 20rem);
   height: auto;
   border-radius: 0.75rem;
-}
-
-.ac-attachment-preview {
-  width: 12rem;
-  filter: blur(0.5rem);
 }
 
 .ac-send-button:hover {

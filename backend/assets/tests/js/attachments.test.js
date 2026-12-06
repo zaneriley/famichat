@@ -1,6 +1,10 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   base64,
+  blurOf,
+  DISPLAY_SIDE,
   displayOf,
   download,
   MAX_FILE_BYTES,
@@ -15,6 +19,7 @@ import {
   stripPlace,
   upload,
 } from "../../js/attachments.js";
+import * as core from "../../wasm/core/famichat_mls_core.js";
 import {
   blobSegments,
   initSync,
@@ -153,20 +158,38 @@ describe("safe display (ATT-05)", () => {
     expect(displayOf("image/webp", webpX(16384, 16384)).kind).toBe("file");
   });
 
-  // req: ATT-05
-  it("a preview is drawn only when it is a JPEG of at most 64 x 64", () => {
+  // req: ATT-08
+  it("a preview is a ThumbHash of at most 64 bytes, drawn as a blur on a canvas", () => {
+    const rgba = new Uint8Array(100 * 50 * 4).fill(200);
+    const preview = core.previewOf(100, 50, rgba);
+    expect(preview.length).toBeLessThanOrEqual(MAX_PREVIEW_BYTES);
+    const blur = blurOf(core.previewPixels(preview));
+    expect(blur.width).toBe(32);
+    expect(blur.rgba.length).toBe(blur.width * blur.height * 4);
+    // Bytes from another person that are not a preview: no blur, no throw
+    // that escapes (the page catches it), never a picture element.
+    expect(() => core.previewPixels(Uint8Array.from([1, 2]))).toThrow();
+    expect(blurOf(Uint8Array.from([0, 9, 0, 9, 1]))).toBe(null);
+
     const slot = document.createElement("span");
-    const att = (preview) => ({
-      name: "a.jpg",
-      size: 9,
-      caption: "",
-      preview: base64.encode(preview),
+    const put = [];
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = () => ({
+      putImageData: (data) => put.push(data),
     });
-    renderWaiting(slot, att(jpeg(24, 18)), fakeUrl);
-    expect(slot.querySelector("img")).not.toBe(null);
-    renderWaiting(slot, att(jpeg(30000, 30000)), fakeUrl);
-    expect(slot.querySelector("img")).toBe(null);
-    renderWaiting(slot, att(png(24, 18)), fakeUrl);
+    globalThis.ImageData ??= class {
+      constructor(data, width, height) {
+        Object.assign(this, { data, width, height });
+      }
+    };
+    try {
+      renderWaiting(slot, { name: "a.jpg", size: 9, caption: "" }, blur);
+    } finally {
+      HTMLCanvasElement.prototype.getContext = getContext;
+    }
+    const canvas = slot.querySelector("canvas");
+    expect(canvas.width).toBe(blur.width);
+    expect(put.length).toBe(1);
     expect(slot.querySelector("img")).toBe(null);
   });
 
@@ -192,7 +215,7 @@ describe("safe display (ATT-05)", () => {
     expect(link.download).toBe(attachment.name);
     expect(slot.textContent).toContain("<b>hi</b>");
 
-    renderWaiting(slot, attachment, fakeUrl);
+    renderWaiting(slot, attachment);
     expect(slot.querySelector("img")).toBe(null);
     expect(slot.textContent).toContain("<b>hi</b>");
   });
@@ -229,7 +252,18 @@ describe("safe display (ATT-05)", () => {
   });
 });
 
-describe("prepare a photo (ATT-06)", () => {
+// The photo corpus (verification/media/corpus): metadata planted in each.
+const corpus = (name) =>
+  new Uint8Array(
+    // Tests run in backend/assets.
+    readFileSync(resolve("../../verification/media/corpus", name)),
+  );
+const planted = (bytes) =>
+  ["PLANTED", "35.6586", "139.7454", "Tokyo", "iPhone"].filter((word) =>
+    new TextDecoder("latin1").decode(bytes).includes(word),
+  );
+
+describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   // A File stand-in: `size`, `slice` and `arrayBuffer` as the browser gives.
   const file = (type, name, bytes = JPEG, size = bytes.length) => ({
     type,
@@ -240,86 +274,196 @@ describe("prepare a photo (ATT-06)", () => {
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
   });
   const draws = [];
+  // The browser's drawing, standing in: a 4000 x 3000 photo; WebP comes
+  // out as WebP; a copy of 9 bytes per 1000 pixels.
   const draw = {
-    bitmap: async () => ({ width: 5000, height: 3000, close() {} }),
+    bitmap: async () => ({ width: 4000, height: 3000, close() {} }),
     encode: async (_bitmap, width, height, type) => {
       draws.push({ width, height, type });
-      // The drawing has only pixels: a new JPEG/PNG with no metadata.
-      return type === "image/png" ? PNG : JPEG;
+      return {
+        bytes: new Uint8Array(Math.ceil((width * height) / 1000) * 9),
+        type,
+      };
     },
+    rgba: (_bitmap, width, height) =>
+      new Uint8Array(width * height * 4).fill(90),
   };
-
-  // req: ATT-06
-  it("draws a photo again at most 2560 pixels long, with a small preview", async () => {
+  beforeEach(() => {
     draws.length = 0;
-    const ready = await prepare(file("image/jpeg", "IMG_0001.HEIC.jpeg"), draw);
-    expect(ready).toMatchObject({
-      mime: "image/jpeg",
-      name: "IMG_0001.HEIC.jpg",
-      width: MAX_SIDE,
-      height: 1536,
+  });
+
+  // req: ATT-07
+  it("a JPEG keeps its picture byte for byte and loses every planted field", async () => {
+    for (const name of [
+      "jpeg-phone.jpg",
+      "jpeg-progressive.jpg",
+      "jpeg-cmyk.jpg",
+    ]) {
+      const original = corpus(name);
+      expect(planted(original)).not.toEqual([]);
+      const ready = await prepare(
+        file("image/jpeg", name, original),
+        core,
+        draw,
+      );
+      expect(planted(ready.bytes)).toEqual([]);
+      expect(ready.mime).toBe("image/jpeg");
+      expect(ready.name).toBe(name);
+      // The same bytes as the Rust check (check.sh) gives: same code.
+      expect(ready.bytes).toEqual(core.jpegWithoutMetadata(original));
+      // Not drawn again: the only drawings are the preview and display copy.
+      expect(draws.every((d) => d.width <= DISPLAY_SIDE)).toBe(true);
+    }
+  });
+
+  // req: ATT-07
+  it("a HEIC keeps its length and picture and loses its EXIF and XMP", async () => {
+    const original = corpus("photo-phone.heic");
+    expect(planted(original)).not.toEqual([]);
+    // Chrome gives no type for HEIC: the first bytes decide.
+    const ready = await prepare(file("", "IMG_1.HEIC", original), core, draw);
+    expect(ready.mime).toBe("image/heic");
+    expect(ready.bytes.length).toBe(original.length);
+    expect(planted(ready.bytes)).toEqual([]);
+    // The receiver's browser may not draw HEIC: it always gets a display copy.
+    expect(ready.display).toMatchObject({
+      mime: "image/webp",
+      width: 1600,
+      height: 1200,
     });
-    expect(draws[0]).toEqual({ width: 2560, height: 1536, type: "image/jpeg" });
-    expect(Math.max(draws[1].width, draws[1].height)).toBe(24);
+  });
+
+  // req: ATT-07
+  it("a photo the core refuses is not sent (it could hold the place)", async () => {
+    const original = corpus("jpeg-phone.jpg");
+    // A part the core does not know, right after the start.
+    const odd = Uint8Array.from([
+      0xff,
+      0xd8,
+      0xff,
+      0xf0,
+      0,
+      4,
+      1,
+      2,
+      ...original.slice(2),
+    ]);
+    await expect(
+      prepare(file("image/jpeg", "a.jpg", odd), core, draw),
+    ).rejects.toMatchObject({
+      code: "cannot_prepare",
+    });
+  });
+
+  // req: ATT-08
+  it("a large photo gets a display copy of 1600 pixels and a preview", async () => {
+    const ready = await prepare(
+      file("image/jpeg", "a.jpg", corpus("jpeg-phone.jpg")),
+      core,
+      draw,
+    );
+    expect(ready).toMatchObject({ width: 4000, height: 3000 });
+    expect(ready.display).toMatchObject({
+      mime: "image/webp",
+      width: 1600,
+      height: 1200,
+    });
+    expect(ready.preview.length).toBeGreaterThan(4);
     expect(ready.preview.length).toBeLessThanOrEqual(MAX_PREVIEW_BYTES);
+    expect(draws).toContainEqual({
+      width: 1600,
+      height: 1200,
+      type: "image/webp",
+    });
+  });
+
+  // req: ATT-08
+  it("a browser that makes no WebP (Safari) gives a JPEG display copy", async () => {
+    const safari = {
+      ...draw,
+      encode: async (b, w, h, type) => {
+        const out = await draw.encode(b, w, h, type);
+        return { ...out, type: type === "image/webp" ? "image/png" : type };
+      },
+    };
+    const ready = await prepare(
+      file("image/jpeg", "a.jpg", corpus("jpeg-phone.jpg")),
+      core,
+      safari,
+    );
+    expect(ready.display.mime).toBe("image/jpeg");
+  });
+
+  // req: ATT-08
+  it("a small photo has no display copy: the file itself is shown", async () => {
+    const small = {
+      ...draw,
+      bitmap: async () => ({ width: 640, height: 480, close() {} }),
+    };
+    const ready = await prepare(
+      file("image/jpeg", "a.jpg", corpus("jpeg-progressive.jpg")),
+      core,
+      small,
+    );
+    expect(ready.display).toBe(null);
+    expect(ready).toMatchObject({ width: 640, height: 480 });
+  });
+
+  // req: ATT-07
+  it("a HEIC the browser cannot draw is still sent, without metadata, with no preview", async () => {
+    const chrome = {
+      ...draw,
+      bitmap: async () => {
+        throw new Error("no HEVC");
+      },
+    };
+    const ready = await prepare(
+      file("image/heic", "IMG_1.HEIC", corpus("photo-phone.heic")),
+      core,
+      chrome,
+    );
+    expect(planted(ready.bytes)).toEqual([]);
+    expect(ready).toMatchObject({ width: 0, display: null });
+    expect(ready.preview.length).toBe(0);
   });
 
   // req: ATT-06
-  it("never sends the original bytes of a photo (they hold the place)", async () => {
-    const withPlace = Uint8Array.from([
-      ...JPEG,
-      ...new TextEncoder().encode("GPSLatitude"),
-    ]);
-    const ready = await prepare(file("image/jpeg", "a.jpg", withPlace), draw);
-    expect(ready.bytes).toEqual(JPEG);
+  it("other pictures are still drawn again at most 2560 pixels long", async () => {
+    const ready = await prepare(file("image/png", "x.png", PNG), core, draw);
+    expect(ready).toMatchObject({
+      mime: "image/png",
+      width: MAX_SIDE,
+      height: 1920,
+    });
+    expect(draws[0]).toEqual({ width: 2560, height: 1920, type: "image/png" });
+    const broken = {
+      ...draw,
+      bitmap: async () => Promise.reject(new Error("no")),
+    };
+    await expect(
+      prepare(file("image/png", "x.png", PNG), core, broken),
+    ).rejects.toMatchObject({
+      code: "cannot_prepare",
+    });
   });
 
   it("sends a GIF or another file as it is", async () => {
-    draws.length = 0;
     const moving = gif(4, 3);
     const pdfBytes = Uint8Array.from(ascii("%PDF-1.7 ..."));
-    const sent = await prepare(file("image/gif", "x.gif", moving), draw);
-    const pdf = await prepare(file("application/pdf", "x.pdf", pdfBytes), draw);
+    const sent = await prepare(file("image/gif", "x.gif", moving), core, draw);
+    const pdf = await prepare(
+      file("application/pdf", "x.pdf", pdfBytes),
+      core,
+      draw,
+    );
     expect(draws).toEqual([]);
     expect(sent.bytes).toEqual(moving);
     expect(pdf.bytes).toEqual(pdfBytes);
-    expect(pdf).toMatchObject({ mime: "application/pdf", width: 0 });
-  });
-
-  // req: ATT-06
-  it("a picture the browser cannot draw (HEIC) is refused, never sent with its place", async () => {
-    const broken = {
-      ...draw,
-      bitmap: async () => {
-        throw new Error("no");
-      },
-    };
-    const heic = Uint8Array.from([
-      0,
-      0,
-      0,
-      24,
-      ...ascii("ftypheic"),
-      0,
-      0,
-      0,
-      0,
-      ...ascii("mif1heic"),
-    ]);
-    // With the browser's type, with no type (Chrome), and by the first bytes.
-    for (const f of [
-      file("image/heic", "IMG_1.HEIC", heic),
-      file("", "IMG_2.HEIC", heic),
-      file("application/octet-stream", "photo", heic),
-      file("image/png", "x.png"),
-    ]) {
-      await expect(prepare(f, broken)).rejects.toMatchObject({
-        code: "cannot_prepare",
-      });
-    }
-    // A browser that can draw HEIC (Safari) sends a new JPEG.
-    const ready = await prepare(file("image/heic", "IMG_1.HEIC", heic), draw);
-    expect(ready).toMatchObject({ mime: "image/jpeg", name: "IMG_1.jpg" });
+    expect(pdf).toMatchObject({
+      mime: "application/pdf",
+      width: 0,
+      display: null,
+    });
   });
 
   // req: ATT-04
@@ -334,9 +478,49 @@ describe("prepare a photo (ATT-06)", () => {
         throw new Error("read");
       },
     };
-    await expect(prepare(huge, draw)).rejects.toMatchObject({
+    await expect(prepare(huge, core, draw)).rejects.toMatchObject({
       code: "too_large",
     });
+  });
+});
+
+describe("show a photo with its display copy (ATT-08)", () => {
+  const attachment = {
+    mime: "image/jpeg",
+    name: "beach.jpg",
+    size: 5000,
+    caption: "",
+    width: 4000,
+    height: 3000,
+    display: { mime: "image/webp", width: 1600, height: 1200 },
+  };
+  const WEBP = webpX(1600, 1200);
+
+  // req: ATT-08
+  it("shows the display copy first, then links the full file to it", () => {
+    const slot = document.createElement("span");
+    render(slot, attachment, WEBP, fakeUrl);
+    const img = slot.querySelector("img");
+    expect(img.getAttribute("src")).toBe(`blob:image/webp:${WEBP.length}`);
+    expect(img.width).toBe(1600);
+    expect(slot.querySelector("a")).toBe(null);
+    render(slot, attachment, WEBP, fakeUrl, JPEG);
+    const link = slot.querySelector("a");
+    expect(link.getAttribute("href")).toBe(
+      `blob:application/octet-stream:${JPEG.length}`,
+    );
+    expect(link.download).toBe("beach.jpg");
+    expect(link.querySelector("img")).not.toBe(null);
+  });
+
+  // req: ATT-05
+  it("a display copy whose bytes are not its type is a download, not a picture", () => {
+    const slot = document.createElement("span");
+    render(slot, attachment, SVG, fakeUrl);
+    expect(slot.querySelector("img")).toBe(null);
+    expect(slot.querySelector("a").getAttribute("href")).toContain(
+      "octet-stream",
+    );
   });
 });
 
@@ -428,7 +612,7 @@ describe("a movie leaves without its place (ATT-06)", () => {
         }),
         arrayBuffer: async () => bytes.slice().buffer,
       };
-      const ready = await prepare(f);
+      const ready = await prepare(f, core);
       expect(text(ready.bytes)).not.toContain("+35.6586");
       expect(ready.bytes.length).toBe(bytes.length);
     }

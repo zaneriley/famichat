@@ -30,6 +30,10 @@ defmodule Famichat.Chat.BlobsPropertyTest do
     one_of([
       tuple({constant(:create), member_of([:ann, :ben])}),
       tuple({constant(:send), member_of([:ann, :ben]), integer(0..5)}),
+      tuple(
+        {constant(:send2), member_of([:ann, :ben]), integer(0..5),
+         integer(0..5)}
+      ),
       tuple({constant(:unsend), integer(0..5)}),
       constant(:add_cat),
       constant(:remove_cat),
@@ -86,35 +90,16 @@ defmodule Famichat.Chat.BlobsPropertyTest do
   # such blob.
   defp run({:send, who, i}, world, model) do
     blob = Enum.at(model.blobs, i)
-    ids = if blob, do: [blob.id], else: []
+    send_blobs(who, if(blob, do: [blob], else: []), world, model)
+  end
 
-    result =
-      send_encrypted(world.group.id, world.people[who], fields: [blob_ids: ids])
-
-    may_tie =
-      blob == nil or (blob.owner == who and blob.entry == nil and not blob.gone)
-
-    case result do
-      {:ok, message} ->
-        assert may_tie,
-               "the server tied a blob that the model refuses: #{inspect(step_info(who, blob))}"
-
-        sent =
-          model.sent ++
-            [%{id: message.id, seq: message.message_seq, by: who, live: true}]
-
-        blobs =
-          if blob,
-            do: set_blob(model.blobs, blob.id, &%{&1 | entry: message.id}),
-            else: model.blobs
-
-        %{model | sent: sent, blobs: blobs}
-
-      {:error, {:invalid, :blob_ids, :rejected}} ->
-        refute may_tie,
-               "the server refused a tie that the model allows: #{inspect(step_info(who, blob))}"
-
-        model
+  # A file and its display copy: two blobs in one message (the same blob
+  # twice must be refused).
+  defp run({:send2, who, i, j}, world, model) do
+    case {Enum.at(model.blobs, i), Enum.at(model.blobs, j)} do
+      {nil, _} -> model
+      {_, nil} -> model
+      {a, b} -> send_blobs(who, [a, b], world, model)
     end
   end
 
@@ -183,6 +168,49 @@ defmodule Famichat.Chat.BlobsPropertyTest do
   end
 
   defp run(_step, _world, model), do: model
+
+  defp send_blobs(who, blobs, world, model) do
+    ids = Enum.map(blobs, & &1.id)
+
+    result =
+      send_encrypted(world.group.id, world.people[who], fields: [blob_ids: ids])
+
+    may_tie = may_tie?(who, blobs)
+    info = inspect(Enum.map(blobs, &step_info(who, &1)))
+
+    case result do
+      {:ok, message} ->
+        assert may_tie, "the server tied a blob that the model refuses: #{info}"
+        record_sent(model, who, message, ids)
+
+      {:error, {:invalid, :blob_ids, :rejected}} ->
+        refute may_tie,
+               "the server refused a tie that the model allows: #{info}"
+
+        model
+    end
+  end
+
+  # The model: each blob once, the sender's own, untied and kept.
+  defp may_tie?(who, blobs) do
+    ids = Enum.map(blobs, & &1.id)
+
+    Enum.uniq(ids) == ids and
+      Enum.all?(blobs, &(&1.owner == who and &1.entry == nil and not &1.gone))
+  end
+
+  defp record_sent(model, who, message, ids) do
+    sent =
+      model.sent ++
+        [%{id: message.id, seq: message.message_seq, by: who, live: true}]
+
+    blobs =
+      Enum.reduce(ids, model.blobs, fn id, acc ->
+        set_blob(acc, id, &%{&1 | entry: message.id})
+      end)
+
+    %{model | sent: sent, blobs: blobs}
+  end
 
   defp step_info(who, blob),
     do: {who, blob && Map.take(blob, [:owner, :entry, :gone])}

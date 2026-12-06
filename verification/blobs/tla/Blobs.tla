@@ -72,7 +72,8 @@ Tieable(d) ==
 Send(d, t) ==
   /\ Len(log) < MaxSeq
   /\ t \subseteq Tieable(d)
-  /\ Cardinality(t) <= 1
+  \* One attachment: its file and its display copy.
+  /\ Cardinality(t) <= 2
   /\ LET s == Len(log) + 1 IN
      /\ log' = Append(log, [live |-> TRUE, sender |-> d])
      /\ state' = [b \in Blob |-> IF b \in t THEN "tied" ELSE state[b]]

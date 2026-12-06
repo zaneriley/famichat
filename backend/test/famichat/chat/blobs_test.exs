@@ -202,13 +202,30 @@ defmodule Famichat.Chat.BlobsTest do
 
     {two_a, _} = upload(group, ann, 100)
     {two_b, _} = upload(group, ann, 100)
+    {two_c, _} = upload(group, ann, 100)
 
-    assert {:error, {:invalid, :blob_ids, :rejected}} =
-             send_with(group, ann, [two_a.id, two_b.id])
+    # Three blobs, one blob twice, or a good blob with a bad one: refused,
+    # and the good one is not tied either (one transaction).
+    for ids <- [
+          [two_a.id, two_b.id, two_c.id],
+          [two_a.id, two_a.id],
+          [two_a.id, bens.id],
+          [two_a.id, mine.id]
+        ] do
+      assert {:error, {:invalid, :blob_ids, :rejected}} =
+               send_with(group, ann, ids)
+    end
 
     # A refused tie stores no message, and the blobs stay free.
-    for blob <- [bens, elsewhere, partial, two_a, two_b] do
+    for blob <- [bens, elsewhere, partial, two_a, two_b, two_c] do
       assert Repo.get!(Blob, blob.id).message_id == nil
+    end
+
+    # A file and its display copy: two blobs, one message.
+    {:ok, message} = send_with(group, ann, [two_a.id, two_b.id])
+
+    for blob <- [two_a, two_b] do
+      assert Repo.get!(Blob, blob.id).message_id == message.id
     end
   end
 
@@ -290,6 +307,28 @@ defmodule Famichat.Chat.BlobsTest do
                Repo.transaction(fn -> Repo.rollback(Repo.query(sql, [id])) end)
                |> elem(1)
     end
+  end
+
+  @tag req: "ATT-08"
+  test "the database refuses a third blob for one message, past the app check",
+       %{ann: ann, group: group} do
+    {a, _} = upload(group, ann, 100)
+    {b, _} = upload(group, ann, 100)
+    {c, _} = upload(group, ann, 100)
+    {:ok, message} = send_with(group, ann, [a.id, b.id])
+    {:ok, message_id} = Ecto.UUID.dump(message.id)
+    {:ok, third} = Ecto.UUID.dump(c.id)
+
+    assert {:error, %Postgrex.Error{postgres: %{pg_code: "BLB03"}}} =
+             Repo.transaction(fn ->
+               Repo.rollback(
+                 Repo.query("UPDATE blobs SET message_id = $1 WHERE id = $2", [
+                   message_id,
+                   third
+                 ])
+               )
+             end)
+             |> elem(1)
   end
 
   @tag req: "ATT-04"

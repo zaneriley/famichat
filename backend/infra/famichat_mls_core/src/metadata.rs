@@ -1,0 +1,859 @@
+//! Remove the metadata of a photo before it is sealed (ATT-07, media spec
+//! rule R2), and keep its picture exactly as it is (rule R3).
+//!
+//! Metadata is every part of a file that is not the picture: the place, the
+//! time, the camera and its serial number, names, comments, small copies of
+//! the picture made by the camera, and anything added after the end of the
+//! picture (a second picture, a motion clip).
+//!
+//! - `jpeg` makes a new file from the parts that a decoder needs to draw
+//!   the picture: the frame, tables and scans, byte for byte. It keeps the
+//!   colour profile (ICC), the Adobe colour flag and a JFIF header without
+//!   its small picture. It writes the orientation again as the only field
+//!   of a new EXIF block, so the photo stays the right way up. Anything it
+//!   does not know, it refuses: an unknown part could hold the place.
+//! - `heif` (HEIC, AVIF and other HEIF files) fills with zeros the data of
+//!   each EXIF, XMP and other metadata item, in place: the file keeps its
+//!   length, so no offset in it changes. Then no EXIF or XMP header may be
+//!   left anywhere in the file; if one is, it refuses.
+//! - `jpeg_clean` is the check that tests and proofs use on the output of
+//!   `jpeg`. It is written apart from `jpeg`, on the rule only.
+//!
+//! A refusal means the file is not sent as a photo: the page tells the
+//! person why. It never means "send it as it is".
+//!
+//! Like `blob` and `content`, this module is pure
+//! (scripts/lint/rust-decide-purity.sh).
+
+#![deny(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic
+)]
+
+/// Why the metadata of a file was not removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The file does not start the way the format says.
+    NotThisFormat,
+    /// The file ends inside a part, or a length points past the end.
+    Cut,
+    /// A part that this module does not know. It could hold metadata.
+    Unknown,
+    /// No frame or no scan before the end of the picture.
+    NoPicture,
+    /// Metadata that this module cannot remove (for example, an item made
+    /// from other items, or data in another file).
+    CannotRemove,
+}
+
+/// The EXIF header of a JPEG APP1 block.
+const EXIF: &[u8] = b"Exif\0\0";
+/// The colour profile header of a JPEG APP2 block.
+const ICC: &[u8] = b"ICC_PROFILE\0";
+/// The colour flag header of a JPEG APP14 block.
+const ADOBE: &[u8] = b"Adobe";
+/// The JFIF header of a JPEG APP0 block.
+const JFIF: &[u8] = b"JFIF\0";
+
+/// The new APP1 block for an orientation from 2 to 8: an EXIF block whose
+/// only field is the orientation. The last-but-four byte is the value.
+const ORIENTATION_BLOCK: [u8; 36] = [
+    0xFF, 0xE1, 0x00, 0x22, // APP1, length 34
+    b'E', b'x', b'i', b'f', 0, 0, // EXIF header
+    b'M', b'M', 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, // TIFF, big endian, IFD0 at 8
+    0x00, 0x01, // one field
+    0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, // Orientation, SHORT, 1 value
+    0x00, 0x01, 0x00, 0x00, // the value (byte 29), set below
+    0x00, 0x00, 0x00, 0x00, // no next IFD
+];
+/// Where the orientation value is in `ORIENTATION_BLOCK`.
+const ORIENTATION_AT: usize = 29;
+
+/// The JFIF block that `jpeg` writes: version, units and density of the
+/// original, and no small picture.
+const JFIF_LEN: u16 = 16;
+
+fn be16(bytes: &[u8], at: usize) -> Option<u16> {
+    let pair = bytes.get(at..at.checked_add(2)?)?;
+    Some(u16::from_be_bytes([*pair.first()?, *pair.get(1)?]))
+}
+
+fn starts(bytes: &[u8], prefix: &[u8]) -> bool {
+    bytes.get(..prefix.len()) == Some(prefix)
+}
+
+/// True for the start-of-frame markers (SOF0 to SOF15, not DHT, JPG, DAC).
+fn is_frame(marker: u8) -> bool {
+    (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC)
+}
+
+/// True for the parts that a decoder needs and that hold no metadata:
+/// frames, Huffman and arithmetic tables (DHT, DAC), quantization tables
+/// (DQT), number of lines (DNL) and restart interval (DRI).
+fn is_table_or_frame(marker: u8) -> bool {
+    (0xC0..=0xCF).contains(&marker) && marker != 0xC8 || matches!(marker, 0xDB..=0xDD)
+}
+
+/// The JPEG file without its metadata (see the module documentation).
+pub fn jpeg(input: &[u8]) -> Result<Vec<u8>, Refusal> {
+    if !starts(input, &[0xFF, 0xD8]) {
+        return Err(Refusal::NotThisFormat);
+    }
+    let mut body: Vec<u8> = Vec::with_capacity(input.len());
+    let mut jfif: Option<&[u8]> = None;
+    let mut orientation: Option<u8> = None;
+    let mut frame = false;
+    let mut scan = false;
+    let mut at: usize = 2;
+    loop {
+        let byte = *input.get(at).ok_or(Refusal::Cut)?;
+        if byte != 0xFF {
+            return Err(Refusal::Unknown);
+        }
+        let next = at.checked_add(1).ok_or(Refusal::Cut)?;
+        let marker = *input.get(next).ok_or(Refusal::Cut)?;
+        match marker {
+            // A fill byte before a marker.
+            0xFF => {
+                at = next;
+                continue;
+            }
+            0xD9 => {
+                if !(frame && scan) {
+                    return Err(Refusal::NoPicture);
+                }
+                body.extend_from_slice(&[0xFF, 0xD9]);
+                // Anything after the end of the picture is dropped.
+                break;
+            }
+            // A second start, a restart or TEM outside a scan, a stray 0x00.
+            0x00 | 0x01 | 0xD0..=0xD8 => return Err(Refusal::Unknown),
+            _ => {}
+        }
+        let length_at = at.checked_add(2).ok_or(Refusal::Cut)?;
+        let length = usize::from(be16(input, length_at).ok_or(Refusal::Cut)?);
+        if length < 2 {
+            return Err(Refusal::Cut);
+        }
+        let end = length_at.checked_add(length).ok_or(Refusal::Cut)?;
+        let part = input.get(at..end).ok_or(Refusal::Cut)?;
+        let payload = input
+            .get(length_at.checked_add(2).ok_or(Refusal::Cut)?..end)
+            .ok_or(Refusal::Cut)?;
+        match marker {
+            0xE0 => {
+                if jfif.is_none() && starts(payload, JFIF) {
+                    // Version (2), units (1), density (2 + 2).
+                    jfif = Some(payload.get(5..12).ok_or(Refusal::Cut)?);
+                }
+            }
+            0xE1 => {
+                if orientation.is_none() && starts(payload, EXIF) {
+                    orientation = Some(exif_orientation(payload.get(EXIF.len()..).unwrap_or(&[])));
+                }
+            }
+            0xE2 if starts(payload, ICC) => body.extend_from_slice(part),
+            0xEE if starts(payload, ADOBE) => body.extend_from_slice(part),
+            // Every other APP block and every comment is metadata.
+            0xE2..=0xEF | 0xFE => {}
+            0xDA => {
+                if !frame {
+                    return Err(Refusal::NoPicture);
+                }
+                body.extend_from_slice(part);
+                // The coded data runs to the next marker that is not a
+                // stuffed 0xFF00 or a restart marker.
+                let data_end = scan_end(input, end)?;
+                body.extend_from_slice(input.get(end..data_end).ok_or(Refusal::Cut)?);
+                scan = true;
+                at = data_end;
+                continue;
+            }
+            m if is_table_or_frame(m) => {
+                if is_frame(m) {
+                    frame = true;
+                }
+                body.extend_from_slice(part);
+            }
+            _ => return Err(Refusal::Unknown),
+        }
+        at = end;
+    }
+
+    let mut out = Vec::with_capacity(body.len().saturating_add(56));
+    out.extend_from_slice(&[0xFF, 0xD8]);
+    if let Some(fields) = jfif {
+        out.extend_from_slice(&[0xFF, 0xE0]);
+        out.extend_from_slice(&JFIF_LEN.to_be_bytes());
+        out.extend_from_slice(JFIF);
+        out.extend_from_slice(fields);
+        out.extend_from_slice(&[0, 0]);
+    }
+    if let Some(value @ 2..=8) = orientation {
+        let mut block = ORIENTATION_BLOCK;
+        if let Some(slot) = block.get_mut(ORIENTATION_AT) {
+            *slot = value;
+        }
+        out.extend_from_slice(&block);
+    }
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// Where the coded data of a scan that starts at `start` ends: the place of
+/// the next marker.
+fn scan_end(input: &[u8], start: usize) -> Result<usize, Refusal> {
+    let mut at = start;
+    loop {
+        let byte = *input.get(at).ok_or(Refusal::Cut)?;
+        let next = at.checked_add(1).ok_or(Refusal::Cut)?;
+        if byte == 0xFF {
+            let marker = *input.get(next).ok_or(Refusal::Cut)?;
+            if marker != 0x00 && !(0xD0..=0xD7).contains(&marker) {
+                return Ok(at);
+            }
+            at = next.checked_add(1).ok_or(Refusal::Cut)?;
+        } else {
+            at = next;
+        }
+    }
+}
+
+/// The orientation field (1 to 8) of an EXIF block, or 1 when it has none
+/// or it cannot be read. `tiff` starts at the TIFF header.
+fn exif_orientation(tiff: &[u8]) -> u8 {
+    let big = match tiff.get(..4) {
+        Some([b'M', b'M', 0x00, 0x2A]) => true,
+        Some([b'I', b'I', 0x2A, 0x00]) => false,
+        _ => return 1,
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        let pair = tiff.get(at..at.checked_add(2)?)?;
+        let pair = [*pair.first()?, *pair.get(1)?];
+        Some(if big {
+            u16::from_be_bytes(pair)
+        } else {
+            u16::from_le_bytes(pair)
+        })
+    };
+    let u32_at = |at: usize| -> Option<u32> {
+        let high = u32::from(u16_at(at)?);
+        let low = u32::from(u16_at(at.checked_add(2)?)?);
+        Some(if big {
+            high << 16 | low
+        } else {
+            low << 16 | high
+        })
+    };
+    let find = || -> Option<u8> {
+        let ifd = usize::try_from(u32_at(4)?).ok()?;
+        let count = usize::from(u16_at(ifd)?);
+        for i in 0..count {
+            let entry = ifd.checked_add(2)?.checked_add(i.checked_mul(12)?)?;
+            if u16_at(entry)? == 0x0112 && u16_at(entry.checked_add(2)?)? == 3 {
+                let value = u16_at(entry.checked_add(8)?)?;
+                return u8::try_from(value).ok().filter(|v| (1..=8).contains(v));
+            }
+        }
+        None
+    };
+    find().unwrap_or(1)
+}
+
+/// True when `out` has only what `jpeg` may keep: SOI; an optional JFIF
+/// block of 16 bytes with no small picture; an optional orientation block
+/// that is `ORIENTATION_BLOCK` with a value from 2 to 8; colour profile and
+/// Adobe blocks; frames, tables and scans; EOI; and nothing after EOI.
+pub fn jpeg_clean(out: &[u8]) -> bool {
+    clean_parts(out).is_some()
+}
+
+fn clean_parts(out: &[u8]) -> Option<()> {
+    if !starts(out, &[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut at: usize = 2;
+    let mut index: usize = 0;
+    loop {
+        if *out.get(at)? != 0xFF {
+            return None;
+        }
+        let marker = *out.get(at.checked_add(1)?)?;
+        if marker == 0xD9 {
+            return (at.checked_add(2)? == out.len()).then_some(());
+        }
+        let length = usize::from(be16(out, at.checked_add(2)?)?);
+        let end = at.checked_add(2)?.checked_add(length)?;
+        let part = out.get(at..end)?;
+        let payload = part.get(4..)?;
+        let ok = match marker {
+            0xE0 => {
+                index == 0
+                    && length == usize::from(JFIF_LEN)
+                    && starts(payload, JFIF)
+                    && payload.get(12..14) == Some(&[0, 0])
+            }
+            0xE1 => {
+                part.len() == ORIENTATION_BLOCK.len()
+                    && part.get(..ORIENTATION_AT) == ORIENTATION_BLOCK.get(..ORIENTATION_AT)
+                    && part.get(ORIENTATION_AT.checked_add(1)?..)
+                        == ORIENTATION_BLOCK.get(ORIENTATION_AT.checked_add(1)?..)
+                    && matches!(part.get(ORIENTATION_AT), Some(2..=8))
+            }
+            0xE2 => starts(payload, ICC),
+            0xEE => starts(payload, ADOBE),
+            0xDA => true,
+            m => is_table_or_frame(m),
+        };
+        if !ok {
+            return None;
+        }
+        at = if marker == 0xDA {
+            scan_end(out, end).ok()?
+        } else {
+            end
+        };
+        index = index.checked_add(1)?;
+    }
+}
+
+// -- HEIF --------------------------------------------------------------------
+
+/// One box: where its content starts and ends, and its type.
+#[derive(Clone, Copy)]
+struct Box4 {
+    kind: [u8; 4],
+    start: usize,
+    end: usize,
+}
+
+/// The boxes from `start` to `end` of `bytes`, or `Cut` when they do not
+/// fill it exactly.
+fn boxes(bytes: &[u8], start: usize, end: usize) -> Result<Vec<Box4>, Refusal> {
+    let mut found = Vec::new();
+    let mut at = start;
+    while at < end {
+        let size32 = u32_be(bytes, at).ok_or(Refusal::Cut)?;
+        let kind_at = at.checked_add(4).ok_or(Refusal::Cut)?;
+        let kind: [u8; 4] = bytes
+            .get(kind_at..kind_at.checked_add(4).ok_or(Refusal::Cut)?)
+            .and_then(|k| k.try_into().ok())
+            .ok_or(Refusal::Cut)?;
+        let (size, header) = match size32 {
+            0 => (end.checked_sub(at).ok_or(Refusal::Cut)?, 8_usize),
+            1 => {
+                let large =
+                    u64_be(bytes, at.checked_add(8).ok_or(Refusal::Cut)?).ok_or(Refusal::Cut)?;
+                (usize::try_from(large).map_err(|_| Refusal::Cut)?, 16)
+            }
+            n => (usize::try_from(n).map_err(|_| Refusal::Cut)?, 8),
+        };
+        let box_end = at.checked_add(size).ok_or(Refusal::Cut)?;
+        if size < header || box_end > end {
+            return Err(Refusal::Cut);
+        }
+        found.push(Box4 {
+            kind,
+            start: at.checked_add(header).ok_or(Refusal::Cut)?,
+            end: box_end,
+        });
+        at = box_end;
+    }
+    if at == end {
+        Ok(found)
+    } else {
+        Err(Refusal::Cut)
+    }
+}
+
+fn u32_be(bytes: &[u8], at: usize) -> Option<u32> {
+    let four = bytes.get(at..at.checked_add(4)?)?;
+    Some(u32::from_be_bytes(four.try_into().ok()?))
+}
+
+fn u64_be(bytes: &[u8], at: usize) -> Option<u64> {
+    let eight = bytes.get(at..at.checked_add(8)?)?;
+    Some(u64::from_be_bytes(eight.try_into().ok()?))
+}
+
+/// A number of `size` bytes (0, 4 or 8), big endian, at `*at`; moves `*at`.
+fn read_n(bytes: &[u8], at: &mut usize, size: u8) -> Option<u64> {
+    let value = match size {
+        0 => 0,
+        2 => u64::from(be16(bytes, *at)?),
+        4 => u64::from(u32_be(bytes, *at)?),
+        8 => u64_be(bytes, *at)?,
+        _ => return None,
+    };
+    *at = at.checked_add(usize::from(size))?;
+    Some(value)
+}
+
+/// Item types whose data is metadata: EXIF, a typed document (XMP is
+/// `application/rdf+xml`) and a URI item.
+const METADATA_ITEMS: [&[u8; 4]; 3] = [b"Exif", b"mime", b"uri "];
+
+/// Headers that must not be left anywhere in a HEIF file after `heif`.
+const LEFT_OVER: [&[u8]; 4] = [
+    b"Exif\0\0MM\0*",
+    b"Exif\0\0II*\0",
+    b"<x:xmpmeta",
+    b"<rdf:RDF",
+];
+
+/// Fills with zeros the data of every metadata item of a HEIF file (HEIC,
+/// AVIF), in place (see the module documentation). Gives how many items it
+/// filled.
+pub fn heif(bytes: &mut [u8]) -> Result<usize, Refusal> {
+    let top = boxes(bytes, 0, bytes.len())?;
+    if top.first().map(|b| &b.kind) != Some(b"ftyp") {
+        return Err(Refusal::NotThisFormat);
+    }
+    let mut metas = top.iter().filter(|b| &b.kind == b"meta");
+    let meta = *metas.next().ok_or(Refusal::NotThisFormat)?;
+    if metas.next().is_some() {
+        return Err(Refusal::Unknown);
+    }
+    // "meta" is a full box: version and flags first.
+    let children = boxes(
+        bytes,
+        meta.start.checked_add(4).ok_or(Refusal::Cut)?,
+        meta.end,
+    )?;
+    let child = |kind: &[u8; 4]| children.iter().find(|b| &b.kind == kind).copied();
+
+    let targets = match child(b"iinf") {
+        Some(iinf) => metadata_items(bytes, iinf)?,
+        None => Vec::new(),
+    };
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    if !targets.is_empty() {
+        let iloc = child(b"iloc").ok_or(Refusal::CannotRemove)?;
+        let idat = child(b"idat");
+        for (item, method, base, extents) in locations(bytes, iloc)? {
+            if !targets.contains(&item) {
+                continue;
+            }
+            for (offset, length) in extents {
+                if length == 0 {
+                    return Err(Refusal::CannotRemove);
+                }
+                let from = base.checked_add(offset).ok_or(Refusal::Cut)?;
+                let from = usize::try_from(from).map_err(|_| Refusal::Cut)?;
+                let length = usize::try_from(length).map_err(|_| Refusal::Cut)?;
+                let (origin, limit) = match (method, idat) {
+                    (0, _) => (0, bytes.len()),
+                    (1, Some(idat)) => (idat.start, idat.end),
+                    _ => return Err(Refusal::CannotRemove),
+                };
+                let start = origin.checked_add(from).ok_or(Refusal::Cut)?;
+                let end = start.checked_add(length).ok_or(Refusal::Cut)?;
+                if end > limit {
+                    return Err(Refusal::Cut);
+                }
+                ranges.push((start, end));
+            }
+        }
+    }
+    for (start, end) in &ranges {
+        bytes.get_mut(*start..*end).ok_or(Refusal::Cut)?.fill(0);
+    }
+    if LEFT_OVER
+        .iter()
+        .any(|header| bytes.windows(header.len()).any(|w| w == *header))
+    {
+        return Err(Refusal::CannotRemove);
+    }
+    Ok(targets.len())
+}
+
+/// The ids of the metadata items in an "iinf" box.
+fn metadata_items(bytes: &[u8], iinf: Box4) -> Result<Vec<u32>, Refusal> {
+    let version = *bytes.get(iinf.start).ok_or(Refusal::Cut)?;
+    let mut at = iinf.start.checked_add(4).ok_or(Refusal::Cut)?;
+    let _count = read_n(bytes, &mut at, if version == 0 { 2 } else { 4 }).ok_or(Refusal::Cut)?;
+    let mut ids = Vec::new();
+    for infe in boxes(bytes, at, iinf.end)? {
+        if &infe.kind != b"infe" {
+            continue;
+        }
+        let version = *bytes.get(infe.start).ok_or(Refusal::Cut)?;
+        let mut at = infe.start.checked_add(4).ok_or(Refusal::Cut)?;
+        // Versions 0 and 1 have no item type: they could be anything.
+        let id = match version {
+            2 => read_n(bytes, &mut at, 2),
+            3 => read_n(bytes, &mut at, 4),
+            _ => return Err(Refusal::Unknown),
+        }
+        .ok_or(Refusal::Cut)?;
+        at = at.checked_add(2).ok_or(Refusal::Cut)?; // protection index
+        let kind = bytes
+            .get(at..at.checked_add(4).ok_or(Refusal::Cut)?)
+            .ok_or(Refusal::Cut)?;
+        if METADATA_ITEMS.iter().any(|m| m.as_slice() == kind) {
+            ids.push(u32::try_from(id).map_err(|_| Refusal::Cut)?);
+        }
+    }
+    Ok(ids)
+}
+
+/// One item's place: id, construction method, base offset, extents.
+type Location = (u32, u16, u64, Vec<(u64, u64)>);
+
+/// The items of an "iloc" box.
+fn locations(bytes: &[u8], iloc: Box4) -> Result<Vec<Location>, Refusal> {
+    let cut = Refusal::Cut;
+    let version = *bytes.get(iloc.start).ok_or(cut)?;
+    if version > 2 {
+        return Err(Refusal::Unknown);
+    }
+    let sizes_at = iloc.start.checked_add(4).ok_or(cut)?;
+    let sizes = be16(bytes, sizes_at).ok_or(cut)?;
+    let field = |shift: u16| u8::try_from((sizes >> shift) & 0xF).unwrap_or(0);
+    let (offset_size, length_size, base_size) = (field(12), field(8), field(4));
+    let index_size = if version == 0 { 0 } else { field(0) };
+    let mut at = sizes_at.checked_add(2).ok_or(cut)?;
+    let count = read_n(bytes, &mut at, if version < 2 { 2 } else { 4 }).ok_or(cut)?;
+    let mut items = Vec::new();
+    for _ in 0..count {
+        let id = read_n(bytes, &mut at, if version < 2 { 2 } else { 4 }).ok_or(cut)?;
+        let method = if version == 0 {
+            0
+        } else {
+            be16(bytes, at).ok_or(cut)? & 0xF
+        };
+        if version > 0 {
+            at = at.checked_add(2).ok_or(cut)?;
+        }
+        let reference = be16(bytes, at).ok_or(cut)?;
+        at = at.checked_add(2).ok_or(cut)?;
+        if reference != 0 {
+            return Err(Refusal::CannotRemove);
+        }
+        let base = read_n(bytes, &mut at, base_size).ok_or(cut)?;
+        let extent_count = be16(bytes, at).ok_or(cut)?;
+        at = at.checked_add(2).ok_or(cut)?;
+        let mut extents = Vec::new();
+        for _ in 0..extent_count {
+            let _index = read_n(bytes, &mut at, index_size).ok_or(cut)?;
+            let offset = read_n(bytes, &mut at, offset_size).ok_or(cut)?;
+            let length = read_n(bytes, &mut at, length_size).ok_or(cut)?;
+            extents.push((offset, length));
+        }
+        if at > iloc.end {
+            return Err(cut);
+        }
+        items.push((u32::try_from(id).map_err(|_| cut)?, method, base, extents));
+    }
+    Ok(items)
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    reason = "tests"
+)]
+mod tests {
+    use super::*;
+
+    /// A JPEG part: marker and payload.
+    fn part(marker: u8, payload: &[u8]) -> Vec<u8> {
+        let mut out = vec![0xFF, marker];
+        out.extend_from_slice(&u16::try_from(payload.len() + 2).unwrap().to_be_bytes());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn exif(orientation: u16, extra: &[u8]) -> Vec<u8> {
+        let mut p = EXIF.to_vec();
+        p.extend_from_slice(b"II\x2A\x00\x08\x00\x00\x00");
+        p.extend_from_slice(&2_u16.to_le_bytes());
+        // Make (ASCII), then Orientation.
+        p.extend_from_slice(&[0x0F, 0x01, 0x02, 0x00, 0x04, 0, 0, 0]);
+        p.extend_from_slice(b"Cam\0");
+        p.extend_from_slice(&[0x12, 0x01, 0x03, 0x00, 0x01, 0, 0, 0]);
+        p.extend_from_slice(&orientation.to_le_bytes());
+        p.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+        p.extend_from_slice(extra);
+        p
+    }
+
+    /// A small JPEG with every kind of metadata, and its picture parts.
+    fn sample(orientation: u16) -> (Vec<u8>, Vec<u8>) {
+        let picture: Vec<u8> = [
+            part(0xDB, &[0; 65]),
+            part(0xC0, &[8, 0, 1, 0, 1, 1, 1, 0x11, 0]),
+            part(
+                0xC4,
+                &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ),
+            part(0xDD, &[0, 4]),
+            part(0xDA, &[1, 1, 0, 0, 0x3F, 0]),
+            vec![0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56],
+        ]
+        .concat();
+        let mut file = vec![0xFF, 0xD8];
+        file.extend(part(
+            0xE0,
+            b"JFIF\0\x01\x02\x01\x00\x48\x00\x48\x02\x01AAAAAA",
+        ));
+        file.extend(part(0xE1, &exif(orientation, b"GPS 35.6586 139.7454")));
+        file.extend(part(
+            0xE1,
+            b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>GPS</x:xmpmeta>",
+        ));
+        file.extend(part(0xE2, b"ICC_PROFILE\0\x01\x01profile"));
+        file.extend(part(0xE2, b"MPF\0secondimage"));
+        file.extend(part(0xED, b"Photoshop 3.0\0IPTC City"));
+        file.extend(part(0xEE, b"Adobe\0\x64\0\0\0\0\x01"));
+        file.extend(part(0xFE, b"a comment"));
+        file.extend(&picture);
+        file.extend([0xFF, 0xD9]);
+        file.extend(b"\xFF\xD8\xFF\xE1trailer with GPS\xFF\xD9MotionPhoto_Data");
+        (file, picture)
+    }
+
+    // req: ATT-07
+    #[test]
+    fn jpeg_keeps_the_picture_and_drops_every_metadata_part() {
+        let (file, picture) = sample(6);
+        let out = jpeg(&file).unwrap();
+        assert!(jpeg_clean(&out));
+        // The picture parts are there byte for byte, in order.
+        assert!(out.windows(picture.len()).any(|w| w == picture));
+        for gone in [
+            &b"GPS"[..],
+            b"Cam",
+            b"xmpmeta",
+            b"MPF",
+            b"IPTC",
+            b"comment",
+            b"AAAAAA",
+            b"trailer",
+            b"Motion",
+        ] {
+            assert!(
+                !out.windows(gone.len()).any(|w| w == gone),
+                "{:?} left",
+                String::from_utf8_lossy(gone)
+            );
+        }
+        assert!(out.ends_with(&[0xFF, 0xD9]));
+        // The orientation is kept as the only EXIF field.
+        let mut block = ORIENTATION_BLOCK;
+        block[ORIENTATION_AT] = 6;
+        assert!(out.windows(block.len()).any(|w| w == block));
+        // The colour profile and the Adobe flag are kept.
+        assert!(out.windows(ICC.len()).any(|w| w == ICC));
+        assert!(out.windows(ADOBE.len()).any(|w| w == ADOBE));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn jpeg_writes_no_exif_block_for_the_usual_orientation() {
+        let (file, _) = sample(1);
+        let out = jpeg(&file).unwrap();
+        assert!(jpeg_clean(&out));
+        assert!(!out.windows(EXIF.len()).any(|w| w == EXIF));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn jpeg_refuses_what_it_does_not_know() {
+        let (file, _) = sample(1);
+        // An unknown marker (JPG extension 0xF0) before the frame.
+        let mut odd = vec![0xFF, 0xD8];
+        odd.extend(part(0xF0, b"hidden"));
+        odd.extend_from_slice(&file[2..]);
+        assert_eq!(jpeg(&odd), Err(Refusal::Unknown));
+        // Cut in the middle.
+        assert_eq!(jpeg(&file[..40]), Err(Refusal::Cut));
+        // No end of picture.
+        let end = file.windows(2).position(|w| w == [0xFF, 0xD9]).unwrap();
+        assert_eq!(jpeg(&file[..end]), Err(Refusal::Cut));
+        // Not a JPEG.
+        assert_eq!(jpeg(b"\x89PNG"), Err(Refusal::NotThisFormat));
+        // A scan before a frame.
+        let mut early = vec![0xFF, 0xD8];
+        early.extend(part(0xDA, &[1, 1, 0, 0, 0x3F, 0]));
+        early.extend([0xFF, 0xD9]);
+        assert_eq!(jpeg(&early), Err(Refusal::NoPicture));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn jpeg_clean_refuses_each_metadata_part() {
+        let (file, _) = sample(6);
+        let out = jpeg(&file).unwrap();
+        // Put each metadata part back in after SOI: the check must fail.
+        for (marker, payload) in [
+            (0xE1, exif(6, b"")),
+            (0xE1, b"http://ns.adobe.com/xap/1.0/\0x".to_vec()),
+            (0xE2, b"MPF\0".to_vec()),
+            (0xED, b"Photoshop 3.0\0".to_vec()),
+            (0xFE, b"c".to_vec()),
+            (
+                0xE0,
+                b"JFIF\0\x01\x02\x01\x00\x48\x00\x48\x02\x01AAAAAA".to_vec(),
+            ),
+        ] {
+            let mut bad = out[..2].to_vec();
+            bad.extend(part(marker, &payload));
+            bad.extend_from_slice(&out[2..]);
+            assert!(!jpeg_clean(&bad), "marker {marker:#x} passed");
+        }
+        // Bytes after the end.
+        let mut tail = out.clone();
+        tail.push(0);
+        assert!(!jpeg_clean(&tail));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn jpeg_output_is_clean_for_cut_and_changed_samples() {
+        // Every cut and every one-byte change of the sample: `jpeg` either
+        // refuses or gives a clean file. It never panics.
+        let (file, _) = sample(3);
+        for n in 0..=file.len() {
+            if let Ok(out) = jpeg(&file[..n]) {
+                assert!(jpeg_clean(&out));
+            }
+        }
+        for i in 0..file.len() {
+            for value in [0x00, 0x01, 0x7F, 0xD9, 0xDA, 0xE1, 0xFE, 0xFF] {
+                let mut changed = file.clone();
+                changed[i] = value;
+                if let Ok(out) = jpeg(&changed) {
+                    assert!(jpeg_clean(&out), "byte {i} = {value:#x}");
+                }
+            }
+        }
+    }
+
+    /// A HEIF file: ftyp, meta (iinf with a picture, an EXIF and an XMP
+    /// item; iloc), mdat with the three items' data.
+    fn heif_sample() -> (
+        Vec<u8>,
+        std::ops::Range<usize>,
+        std::ops::Range<usize>,
+        std::ops::Range<usize>,
+    ) {
+        fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = u32::try_from(body.len() + 8)
+                .unwrap()
+                .to_be_bytes()
+                .to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        }
+        fn infe(id: u16, kind: &[u8; 4], extra: &[u8]) -> Vec<u8> {
+            let mut body = vec![2, 0, 0, 0];
+            body.extend_from_slice(&id.to_be_bytes());
+            body.extend_from_slice(&[0, 0]);
+            body.extend_from_slice(kind);
+            body.extend_from_slice(b"\0");
+            body.extend_from_slice(extra);
+            bx(b"infe", &body)
+        }
+        let picture = b"PICTUREDATA-hevc".to_vec();
+        let exif_data = b"\0\0\0\x06Exif\0\0MM\0*GPS35.6586".to_vec();
+        let xmp = b"<x:xmpmeta><rdf:RDF>GPS</rdf:RDF></x:xmpmeta>".to_vec();
+        let ftyp = bx(b"ftyp", b"heic\0\0\0\0mif1heic");
+        let mut iinf_body = vec![0, 0, 0, 0, 0, 3];
+        iinf_body.extend(infe(1, b"hvc1", b""));
+        iinf_body.extend(infe(2, b"Exif", b""));
+        iinf_body.extend(infe(3, b"mime", b"application/rdf+xml\0"));
+        let iinf = bx(b"iinf", &iinf_body);
+        // iloc version 1: offset 4, length 4, base 0, index 0.
+        let iloc_len = 8 + 4 + 2 + 2 + 3 * (2 + 2 + 2 + 2 + 8);
+        let meta_len = 8 + 4 + iinf.len() + iloc_len;
+        let mdat_start = ftyp.len() + meta_len + 8;
+        let places = [
+            (1_u16, mdat_start, picture.len()),
+            (2, mdat_start + picture.len(), exif_data.len()),
+            (3, mdat_start + picture.len() + exif_data.len(), xmp.len()),
+        ];
+        let mut iloc_body = vec![1, 0, 0, 0, 0x44, 0x00, 0, 3];
+        for (id, offset, length) in places {
+            iloc_body.extend_from_slice(&id.to_be_bytes());
+            iloc_body.extend_from_slice(&[0, 0, 0, 0, 0, 1]);
+            iloc_body.extend_from_slice(&u32::try_from(offset).unwrap().to_be_bytes());
+            iloc_body.extend_from_slice(&u32::try_from(length).unwrap().to_be_bytes());
+        }
+        let iloc = bx(b"iloc", &iloc_body);
+        assert_eq!(iloc.len(), iloc_len);
+        let mut meta_body = vec![0, 0, 0, 0];
+        meta_body.extend(iinf);
+        meta_body.extend(iloc);
+        let meta = bx(b"meta", &meta_body);
+        let mdat = bx(
+            b"mdat",
+            &[picture.clone(), exif_data.clone(), xmp.clone()].concat(),
+        );
+        let file = [ftyp, meta, mdat].concat();
+        assert_eq!(
+            &file[mdat_start..mdat_start + picture.len()],
+            picture.as_slice()
+        );
+        let p = mdat_start..mdat_start + picture.len();
+        let e = p.end..p.end + exif_data.len();
+        let x = e.end..e.end + xmp.len();
+        (file, p, e, x)
+    }
+
+    // req: ATT-07
+    #[test]
+    fn heif_fills_metadata_items_with_zeros_and_keeps_the_picture() {
+        let (mut file, picture, exif, xmp) = heif_sample();
+        let before = file.clone();
+        assert_eq!(heif(&mut file), Ok(2));
+        assert_eq!(file.len(), before.len());
+        assert_eq!(file[picture.clone()], before[picture]);
+        assert!(file[exif].iter().all(|b| *b == 0));
+        assert!(file[xmp].iter().all(|b| *b == 0));
+        assert!(!file.windows(3).any(|w| w == b"GPS"));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn heif_refuses_left_over_metadata_and_broken_files() {
+        let (file, ..) = heif_sample();
+        // An EXIF header that no item names (here: added at the end of mdat
+        // by making the box longer is not possible, so put it in a free box).
+        let mut extra = file.clone();
+        extra.extend_from_slice(b"\0\0\0\x14freeExif\0\0MM\0*\0\0");
+        assert_eq!(heif(&mut extra), Err(Refusal::CannotRemove));
+        // Every cut: refused or clean, never a panic.
+        for n in 0..file.len() {
+            let mut cut = file[..n].to_vec();
+            if heif(&mut cut).is_ok() {
+                assert!(!cut.windows(3).any(|w| w == b"GPS"), "cut {n}");
+            }
+        }
+        // Every one-byte change: never a panic; when it passes, no header
+        // of EXIF or XMP is left.
+        for i in 0..file.len() {
+            for value in [0x00, 0x01, 0x02, 0x03, 0x7F, 0xFF] {
+                let mut changed = file.clone();
+                changed[i] = value;
+                if heif(&mut changed).is_ok() {
+                    for header in LEFT_OVER {
+                        assert!(!changed.windows(header.len()).any(|w| w == header));
+                    }
+                }
+            }
+        }
+        // Not HEIF.
+        assert_eq!(
+            heif(&mut b"\0\0\0\x08free".to_vec()),
+            Err(Refusal::NotThisFormat)
+        );
+    }
+}

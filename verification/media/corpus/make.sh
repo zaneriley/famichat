@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Makes the photo corpus of the media checks (media spec, rule R1 and R2):
+# each file has metadata planted in it, the kinds that phones and cameras
+# write: place (EXIF GPS and XMP GPS), camera, serial number, time, names
+# (XMP creator, IPTC by-line), a comment, a picture after the end (a second
+# picture or a motion clip, as phones add) and orientation.
+#
+# Needs: ImageMagick (convert), exiftool, heif-enc (libheif with x265),
+# python3 with Pillow. The files are committed; run this only to change
+# them. Usage: verification/media/corpus/make.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+tags=(-Make=Apple -Model="iPhone 15 Pro" -Software=17.1
+  -DateTimeOriginal="2026:11:20 08:30:00" -SerialNumber=SN-PLANTED-123
+  -LensModel="PLANTED lens" -GPSLatitude=35.6586 -GPSLatitudeRef=N
+  -GPSLongitude=139.7454 -GPSLongitudeRef=E -GPSAltitude=40
+  -XMP:Creator="PLANTED Creator" -XMP:GPSLatitude=35.6586
+  -XMP:GPSLongitude=139.7454 -IPTC:By-line="PLANTED Byline" -IPTC:City=Tokyo
+  -Comment="PLANTED comment")
+
+convert -size 640x480 -seed 7 plasma:fractal -blur 0x1 "$work/base.png"
+convert -size 300x200 -seed 9 plasma:fractal "$work/small.png"
+
+# 1. A phone JPEG: baseline, rotated (orientation 6), with a second
+#    picture after the end (as a gain map or a "MotionPhoto" clip).
+convert "$work/base.png" -quality 90 jpeg-phone.jpg
+convert "$work/small.png" -resize 160x -quality 70 "$work/thumb.jpg"
+exiftool -q -overwrite_original "${tags[@]}" -Orientation#=6 \
+  "-ThumbnailImage<=$work/thumb.jpg" jpeg-phone.jpg
+convert "$work/small.png" -quality 70 "$work/second.jpg"
+exiftool -q -overwrite_original -GPSLatitude=35.6586 -GPSLatitudeRef=N \
+  -GPSLongitude=139.7454 -GPSLongitudeRef=E "$work/second.jpg"
+cat "$work/second.jpg" >>jpeg-phone.jpg
+printf 'MotionPhoto_Data PLANTED +35.6586+139.7454/' >>jpeg-phone.jpg
+
+# 2. A progressive JPEG with an sRGB colour profile (kept) and restart
+#    markers.
+python3 - "$work/base.png" jpeg-progressive.jpg <<'PY'
+import sys
+from PIL import Image, ImageCms
+icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+Image.open(sys.argv[1]).convert("RGB").save(
+    sys.argv[2], quality=85, progressive=True, icc_profile=icc,
+    subsampling="4:2:0")
+PY
+exiftool -q -overwrite_original "${tags[@]}" jpeg-progressive.jpg
+
+# 3. A CMYK JPEG with the Adobe colour flag (kept).
+convert "$work/base.png" -colorspace CMYK -quality 85 jpeg-cmyk.jpg
+exiftool -q -overwrite_original "${tags[@]}" jpeg-cmyk.jpg
+
+# 4. A HEIC like an iPhone's: EXIF and XMP items.
+heif-enc -q 60 jpeg-progressive.jpg -o photo-phone.heic >/dev/null
+exiftool -q -overwrite_original -XMP:Creator="PLANTED Creator" \
+  -XMP:GPSLatitude=35.6586 -XMP:GPSLongitude=139.7454 photo-phone.heic || true
+
+ls -l

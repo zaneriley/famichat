@@ -424,7 +424,7 @@ requirements:
     title: "Images, voice notes, video, files"
     status: partial
     now: "Message event attachment in content.rs (blob, key, sha256, size, mime, name, width, height, duration, preview, caption); fold shows it as a text whose words are the caption. The chat page sends and shows photos and files (host send/show of an attachment, attachments.js); voice notes and video are sent and kept as files, not played in the page yet"
-    api: "Message event attachment {blob, key, sha256, size, mime, name, width, height, duration_ms, preview, caption}"
+    api: "Message event attachment {blob, key, sha256, size, mime, name, width, height, duration_ms, preview, display, caption}"
     must_hold: "Key and thumbnail stay inside the message."
     who: encrypted
     proof: [rust, example]
@@ -450,11 +450,29 @@ requirements:
     area: "Attachments"
     title: "Prepare a photo on the device"
     status: done
-    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A picture (JPEG, PNG, WebP, HEIC and any image the browser can draw) is drawn again at most 2560 pixels long, which drops every metadata field and the place; a picture the browser cannot draw is refused, never sent with its place. A movie (MP4, MOV, 3GP, M4A) is sent after its place boxes are blanked (stripPlace: \u00A9xyz, loci, QuickTime location items; refused when other place text is left). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
+    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). Other pictures (PNG, WebP and any image the browser can draw) are still drawn again at most 2560 pixels long, which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is sent after its place boxes are blanked (stripPlace). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
     api: "Chat page"
-    must_hold: "The device makes a photo smaller and removes location data before it seals it, and makes a preview of at most 2 KB."
+    must_hold: "The device removes metadata (place first) before it seals a file, and never sends a photo it could not clean."
     who: encrypted
     proof: [example]
+  - id: ATT-07
+    area: "Attachments"
+    title: "Remove metadata, keep the picture (media spec R2, R3)"
+    status: partial
+    now: "metadata.rs (pure, Rust, wasm jpegWithoutMetadata/heifWithoutMetadata): a JPEG is rebuilt from its frame, tables and scans byte for byte (ICC profile, Adobe flag and a JFIF header kept; orientation kept as the only EXIF field; everything after the end dropped; unknown blocks refused); a HEIF file keeps its length and its EXIF, XMP and URI items are filled with zeros, then no EXIF or XMP header may be left. Corpus verification/media/corpus (planted place, camera, serial, time, names, trailer) checked by verification/media/check.sh with exiftool and Pillow: no field left, pixels equal, size ratchet; controls fail on the originals and on a lossy copy. PNG, WebP, video, audio and documents follow (media spec loop groups 2 to 8)"
+    api: "Chat page"
+    must_hold: "exiftool finds no place, time, device or person field in a sent file; the decoded picture is the same as the original's."
+    who: encrypted
+    proof: [rust, example]
+  - id: ATT-08
+    area: "Attachments"
+    title: "A photo shows at once (media spec R4)"
+    status: partial
+    now: "Each picture has a preview (ThumbHash in the attachment, preview.rs, drawn on a canvas) and, when larger than 1600 pixels or 300 kB or not drawable everywhere (HEIC), a display copy (WebP, JPEG where the browser makes no WebP) in a second blob; a log entry names at most two blobs (Blobs.tie, trigger blobs_tie BLB03, design model). The receiving device downloads the display copy, then the file, when the message arrives. Browser check photo.js measures blur and display copy times against the spec budgets. Streaming video (per-segment hashes) is group 3"
+    api: "Message event attachment {..., preview, display {blob, key, sha256, size, mime, width, height}}; blob_ids of at most two"
+    must_hold: "The blur shows within 100 ms and the display copy within 1 s of the message on the receiver (CI network)."
+    who: encrypted
+    proof: [rust, example, property]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

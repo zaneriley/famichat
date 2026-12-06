@@ -572,13 +572,21 @@ defmodule Famichat.Chat.ConversationLog do
 
   # -- Checks -----------------------------------------------------------------
 
-  # At most one blob, and only on an application message (one attachment
-  # per message).
+  # At most two blobs (one attachment: its file and its display copy), each
+  # once, and only on an application message.
   defp blob_ids(kind, entry) do
     case {kind, Map.get(entry, :blob_ids, [])} do
-      {_kind, []} -> {:ok, []}
-      {:application, [id]} when is_binary(id) -> {:ok, [id]}
-      _ -> {:error, {:invalid, :blob_ids, :rejected}}
+      {_kind, []} ->
+        {:ok, []}
+
+      {:application, [id]} when is_binary(id) ->
+        {:ok, [id]}
+
+      {:application, [a, b]} when is_binary(a) and is_binary(b) and a != b ->
+        {:ok, [a, b]}
+
+      _ ->
+        {:error, {:invalid, :blob_ids, :rejected}}
     end
   end
 
