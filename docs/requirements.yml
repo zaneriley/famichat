@@ -500,6 +500,15 @@ requirements:
     must_hold: "An inline copy starts FF D8 FF and is at most 60,000 bytes; a follow brings a display copy or a file; only the author's follow fills a message, each part once."
     who: encrypted
     proof: [rust, example, browser]
+  - id: ATT-12
+    area: "Attachments"
+    title: "Every video plays: a 720p H.264 copy goes first; unusual video is refused (media spec, Z decisions 2026-12-06)"
+    status: partial
+    now: "The movie worker (/js/movie_worker.js, Mediabunny over WebCodecs) looks at a picked movie while the page takes its first frame. A video file that is not MP4 or MOV, or whose video is in no codec a receiver plays (not H.264 or HEVC) and that the browser cannot decode, is refused before anything is sent (unusual_movie). A movie that is not already H.264 at most 720 pixels on the short side, 30 frames a second and 3 Mbit/s gets a display copy: H.264 at 2 Mbit/s, 720 pixels on the short side, at most 30 frames a second, a key frame each 2 s, the sound copied as it is, its index first, and then made again by the core without metadata. The copy goes in a follow after the message; the original follows it. The receiver plays the copy while it downloads and adds the save link of the original when that is checked. Partial: a browser that cannot decode the movie (HEVC in some browsers) sends the original alone."
+    api: "Message event follow {target, display: {mime: video/mp4, ...}}"
+    must_hold: "No unusual video is sent; a display copy is H.264 in MP4 with no metadata; the original is never changed by the copy."
+    who: encrypted
+    proof: [example, browser]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

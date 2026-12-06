@@ -161,7 +161,11 @@ export function safeMime(type) {
 /** The largest file a person can send (Z's choice; the server has the same). */
 export const MAX_FILE_BYTES = 100_000_000;
 
-/** Why a file is not sent: `too_large` or `cannot_prepare`. */
+/**
+ * Why a file is not sent: `too_large`, `cannot_prepare`, or `unusual_movie`
+ * (a video that is not MP4 or MOV, or whose video no browser plays: Z,
+ * 2026-12-06, "reject anything esoteric").
+ */
 export class PrepareError extends Error {
   constructor(code) {
     super(code);
@@ -189,10 +193,33 @@ function brandOf(head) {
   return String.fromCharCode(...head.subarray(8, 12));
 }
 
+// Video files that are not MP4 or MOV: refused (`unusual_movie`).
+const UNUSUAL_MOVIES = [
+  "webm",
+  "mkv",
+  "avi",
+  "wmv",
+  "flv",
+  "mpg",
+  "mpeg",
+  "ts",
+  "m2ts",
+  "mts",
+  "ogv",
+  "vob",
+  "rm",
+  "rmvb",
+  "asf",
+];
+
+/** Video codecs that the receivers' browsers play (the original is kept). */
+const PLAYED_CODECS = ["avc", "hevc"];
+
 /**
  * What a file to send is: `jpeg` and `heif` (metadata removed by the core,
  * picture kept), `picture` (drawn again), `gif` (sent as it is: no place
- * field), `movie` (sent after its place boxes are blanked) or `other`.
+ * field), `movie` (made again without metadata), `unusual_movie` (refused) or
+ * `other`.
  * The first bytes decide first, then the type and the name: a browser may
  * give no type for HEIC.
  */
@@ -217,6 +244,8 @@ export function kindOf(head, mime, name) {
   )
     return "movie";
   if (["mp4", "mov", "m4v", "3gp", "m4a"].includes(extension)) return "movie";
+  if (mime.startsWith("video/") || UNUSUAL_MOVIES.includes(extension))
+    return "unusual_movie";
   return "other";
 }
 
@@ -252,6 +281,7 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   const kind = kindOf(head, mime, file.name);
   if (kind === "picture") return preparePicture(file, mime, core, draw);
 
+  if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (kind === "jpeg" || kind === "png" || kind === "heif") {
@@ -294,12 +324,33 @@ const noPack = async () => null;
 // movie's bytes are read and cleaned only when `later()` is called: after
 // the message has gone (video loop V2: cleaning 46 MB first cost the
 // receiver's frame 100 ms). Without one, `bytes` is ready at once.
+//
+// Video loop V5 (Z decision 2026-12-06, "720p copy first"): the movie
+// worker looks at the movie while the page takes its frame. A movie whose
+// video is in no codec a receiver plays, and that this browser cannot
+// make a copy of, is refused (`unusual_movie`). A movie that is not
+// already small H.264 gets a display copy (`display`, a promise): H.264,
+// 720 pixels on the short side, made after the message has gone, and
+// without metadata (the core again). The receiver plays the copy; the
+// original follows for saving.
 async function prepareMovie(file, mime, core, draw) {
   const read = async () =>
     movieWithoutMetadata(new Uint8Array(await file.arrayBuffer()), core);
-  const frame = draw.movieFrame
-    ? await draw.movieFrame(file).catch(() => null)
-    : null;
+  const [frame, look] = await Promise.all([
+    draw.movieFrame ? draw.movieFrame(file).catch(() => null) : null,
+    draw.movieLook ? draw.movieLook(file).catch(() => "unreadable") : null,
+  ]);
+  if (
+    look === "unreadable" ||
+    (look?.video && !look.decodable && !PLAYED_CODECS.includes(look.codec))
+  ) {
+    frame?.bitmap.close?.();
+    throw new PrepareError("unusual_movie");
+  }
+  const display =
+    look?.needed && look.decodable && draw.movieCopy
+      ? displayMovie(file, look, core, draw)
+      : null;
   const name = safeName(file.name);
   if (!frame) {
     return {
@@ -309,7 +360,7 @@ async function prepareMovie(file, mime, core, draw) {
       width: 0,
       height: 0,
       preview: new Uint8Array(0),
-      display: null,
+      display,
     };
   }
   try {
@@ -323,10 +374,29 @@ async function prepareMovie(file, mime, core, draw) {
       duration_ms: frame.duration_ms,
       preview: previewOf(frame.bitmap, core, draw),
       inline: await inlineCopy(frame.bitmap, draw),
-      display: null,
+      display,
     };
   } finally {
     frame.bitmap.close?.();
+  }
+}
+
+// The display copy of a movie: { bytes, mime, width, height }, or null
+// when the browser cannot make one or the core cannot clean it, or when an
+// H.264 original is no larger (the original then plays alone).
+async function displayMovie(file, look, core, draw) {
+  try {
+    const copy = await draw.movieCopy(file);
+    if (look.codec === "avc" && copy.bytes.length >= file.size) return null;
+    return {
+      bytes: core.movieWithoutMetadata(copy.bytes),
+      mime: "video/mp4",
+      width: copy.width,
+      height: copy.height,
+    };
+  } catch (error) {
+    console.warn("[attachments] no display copy:", error);
+    return null;
   }
 }
 
@@ -705,6 +775,30 @@ function renamed(name, type) {
   return `${base || "photo"}${extension}`;
 }
 
+// One worker makes movie copies (video loop V5); it starts on first use.
+let movieWorker = null;
+let movieId = 0;
+const movieWaiting = new Map();
+
+function askMovieWorker(op, file) {
+  // No workers (a test page): no look and no copy.
+  if (typeof Worker === "undefined") return Promise.resolve(null);
+  if (!movieWorker) {
+    movieWorker = new Worker("/js/movie_worker.js");
+    movieWorker.onmessage = ({ data }) => {
+      movieWaiting.get(data.id)?.(data);
+      movieWaiting.delete(data.id);
+    };
+  }
+  const id = ++movieId;
+  return new Promise((done, failed) => {
+    movieWaiting.set(id, (answer) =>
+      answer.error ? failed(new Error(answer.error)) : done(answer[op]),
+    );
+    movieWorker.postMessage({ id, op, file });
+  });
+}
+
 // One worker draws display copies (`encodeApart`); it starts on first use.
 let drawWorker = null;
 let drawId = 0;
@@ -812,6 +906,8 @@ async function movieFrame(file, wait = 3000) {
 
 const browserDraw = {
   movieFrame,
+  movieLook: (file) => askMovieWorker("look", file),
+  movieCopy: (file) => askMovieWorker("copy", file),
   encodeApart,
   smallJpeg,
   jpegCopyApart,

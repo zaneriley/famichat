@@ -14,8 +14,13 @@ if (process.env.NODE_ENV === "production") {
 }
 
 const config = {
-  entryPoints: ["./js/app.js"],
-  outfile: `${copyDest}/js/app.js`,
+  // The movie worker (video loop V5) is its own file: only a person who
+  // sends a movie loads it.
+  entryPoints: {
+    app: "./js/app.js",
+    movie_worker: "./js/movie_worker.js",
+  },
+  outdir: `${copyDest}/js`,
   bundle: true,
   // The outbox (Rust, built as WebAssembly) is put inside app.js as bytes.
   loader: { ".wasm": "binary" },

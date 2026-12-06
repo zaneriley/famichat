@@ -915,3 +915,93 @@ describe("upload and download through the server's rules", () => {
     ).toThrow();
   });
 });
+
+describe("every video plays: a 720p copy first, unusual video refused (ATT-12, video loop V5)", () => {
+  const text = (bytes) => new TextDecoder("latin1").decode(bytes);
+  const file = (bytes, type = "video/quicktime", name = "IMG_0003.MOV") => ({
+    type,
+    name,
+    size: bytes.length,
+    slice: (a, b) => ({ arrayBuffer: async () => bytes.slice(a, b).buffer }),
+    arrayBuffer: async () => bytes.slice().buffer,
+  });
+  const frame = { width: 1920, height: 1080, duration_ms: 30000 };
+  const draw = ({ look, copy = null }) => ({
+    movieFrame: async () => ({ bitmap: { ...frame, close() {} }, ...frame }),
+    movieLook: async () => {
+      if (look === "throw") throw new Error("movie: unreadable");
+      return look;
+    },
+    movieCopy: async () => {
+      if (!copy) throw new Error("movie: no encoder");
+      return copy;
+    },
+    encode: async (_bitmap, width, height) => {
+      const bytes = new Uint8Array(Math.ceil((width * height) / 1000) * 9);
+      bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+      return { bytes, type: "image/jpeg" };
+    },
+    rgba: (_bitmap, width, height) =>
+      new Uint8Array(width * height * 4).fill(90),
+  });
+  const big = { video: true, codec: "hevc", decodable: true, needed: true };
+
+  // req: ATT-12
+  it("a WebM, MKV or AVI file is refused before anything is read or sent", async () => {
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+    for (const [type, name] of [
+      ["video/webm", "clip.webm"],
+      ["", "clip.mkv"],
+      ["video/x-msvideo", "clip.avi"],
+    ])
+      await expect(
+        prepare(file(webm, type, name), core, draw({ look: big })),
+      ).rejects.toMatchObject({ code: "unusual_movie" });
+  });
+
+  // req: ATT-12
+  it("a movie in a codec no receiver plays, which this browser cannot decode, is refused", async () => {
+    const look = { video: true, codec: "prores", decodable: false };
+    await expect(
+      prepare(file(movie()), core, draw({ look })),
+    ).rejects.toMatchObject({ code: "unusual_movie" });
+    await expect(
+      prepare(file(movie()), core, draw({ look: "throw" })),
+    ).rejects.toMatchObject({ code: "unusual_movie" });
+  });
+
+  // req: ATT-12
+  it("an HEVC movie this browser cannot decode still goes, as the original alone", async () => {
+    const look = { video: true, codec: "hevc", decodable: false, needed: true };
+    const ready = await prepare(file(movie()), core, draw({ look }));
+    expect(ready.display).toBe(null);
+    expect(text(await ready.later())).not.toContain("+35.6586");
+  });
+
+  // req: ATT-12
+  it("a large movie gets an MP4 display copy without metadata; the original is unchanged by it", async () => {
+    // The real corpus movie stands in for the copy: it has a place box.
+    const phone = corpus("movie-phone.mp4");
+    expect(text(phone)).toContain("loci");
+    const copy = { bytes: phone, width: 1280, height: 720 };
+    const ready = await prepare(file(movie()), core, draw({ look: big, copy }));
+    const shown = await ready.display;
+    expect(shown.mime).toBe("video/mp4");
+    expect([shown.width, shown.height]).toEqual([1280, 720]);
+    expect(text(shown.bytes)).not.toContain("loci");
+    expect(text(shown.bytes).indexOf("moov")).toBeLessThan(
+      text(shown.bytes).indexOf("mdat"),
+    );
+    expect(text(await ready.later())).not.toContain("+35.6586");
+  });
+
+  // req: ATT-12
+  it("a small H.264 movie needs no copy, and a failed copy leaves the original alone", async () => {
+    const small = { video: true, codec: "avc", decodable: true, needed: false };
+    expect(
+      (await prepare(file(movie()), core, draw({ look: small }))).display,
+    ).toBe(null);
+    const failed = await prepare(file(movie()), core, draw({ look: big }));
+    expect(await failed.display).toBe(null);
+  });
+});

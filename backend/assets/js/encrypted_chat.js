@@ -418,17 +418,33 @@ export async function startEncryptedChat(page) {
       if (inline) await sendMessage(null);
       const copy = await ready.display;
       if (copy) {
-        const uploaded = await sealAndUpload(core, tabApi(), id, copy.bytes);
-        await store.putFile(uploaded.ref.blob, copy.bytes);
-        const display = {
-          ...uploaded.ref,
+        const displayOf = (ref) => ({
+          ...ref,
           mime: copy.mime,
           width: copy.width,
           height: copy.height,
           packing: null,
-        };
-        if (inline) await followUp({ display });
-        else await sendMessage(display);
+        });
+        // With an inline copy, the display copy's follow goes as soon as its
+        // blob exists: the receiver plays a movie's copy while it uploads
+        // (video loop V5). The file waits for the copy: uploading both at
+        // once made the copy late and gave nothing measurable (V5b, V5c).
+        const uploaded = await sealAndUpload(
+          core,
+          tabApi(),
+          id,
+          copy.bytes,
+          inline
+            ? async (ref) => {
+                await store.putFile(ref.blob, copy.bytes);
+                await followUp({ display: displayOf(ref) });
+              }
+            : undefined,
+        );
+        if (!inline) {
+          await store.putFile(uploaded.ref.blob, copy.bytes);
+          await sendMessage(displayOf(uploaded.ref));
+        }
         performance.mark("famichat:file:uploaded");
       }
 

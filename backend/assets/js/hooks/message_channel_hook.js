@@ -263,26 +263,13 @@ const MessageChannelHook = {
         const part =
           attachment.display ?? (attachment.blob ? attachment : null);
         if (!part) return;
-        // A movie plays while it downloads (video loop V4); the save link
-        // comes when the whole file is here and checked. A movie this
-        // browser cannot play falls back to the link.
-        if (part === attachment && isMovie(attachment.mime) && chat.play) {
-          const src = await chat.play(attachment);
-          let failed = false;
-          if (src && current()) {
-            const video = renderMovie(slot, attachment, src, this.objectUrl);
-            video.addEventListener("error", () => {
-              failed = true;
-            });
-            drawn = true;
-          }
-          const bytes = await chat.file(attachment);
-          slot.dataset.fileShown = "1";
-          if (src && current() && !failed) {
-            appendSaveLink(slot, attachment, bytes, this.objectUrl);
-            return;
-          }
-          show(bytes, "file");
+        // A movie plays while it downloads (video loop V4): its display
+        // copy when it has one (V5), else the file. The save link comes
+        // when the whole file is here and checked. A movie this browser
+        // cannot play falls back to the link.
+        if (isMovie(attachment.mime) && chat.play) {
+          await this.showMovie(slot, attachment, part, current, chat);
+          drawn = true;
           return;
         }
         const shown = await chat.file(part);
@@ -298,6 +285,37 @@ const MessageChannelHook = {
         console.error("[MessageChannel] File did not open:", error);
         slot.dataset.fileFailed = "1";
       });
+  },
+
+  // A movie: plays `part` (the display copy or the file). A later call for
+  // the same slot (the file came) keeps the video that already plays.
+  async showMovie(slot, attachment, part, current, chat) {
+    const playing = slot.querySelector("video.ac-attachment-movie");
+    let video = playing?.dataset.blob === part.blob ? playing : null;
+    if (!video) {
+      const src = await chat.play(part);
+      if (src && current()) {
+        video = renderMovie(slot, attachment, src, this.objectUrl);
+        video.dataset.blob = part.blob;
+        video.addEventListener("error", () => {
+          video.dataset.failed = "1";
+        });
+      }
+    }
+    if (part !== attachment) {
+      // The copy is checked as a whole too; a bad copy stops its player.
+      await chat.file(part);
+      if (!attachment.blob) return;
+    }
+    const bytes = await chat.file(attachment);
+    slot.dataset.fileShown = "1";
+    if (!current()) return;
+    if (video && !video.dataset.failed) {
+      if (!slot.querySelector("a.ac-attachment-file"))
+        appendSaveLink(slot, attachment, bytes, this.objectUrl);
+      return;
+    }
+    render(slot, attachment, bytes, this.objectUrl);
   },
 
   // Object URLs live while the page lives; the page has few files.
@@ -336,8 +354,10 @@ const MessageChannelHook = {
       })
       .catch((error) => {
         console.error("[MessageChannel] File not sent:", error);
-        // too_large and cannot_prepare have their own words on the page.
-        const known = ["too_large", "cannot_prepare"].includes(error?.code);
+        // These refusals have their own words on the page.
+        const known = ["too_large", "cannot_prepare", "unusual_movie"].includes(
+          error?.code,
+        );
         if (status) status.dataset.state = known ? error.code : "failed";
         if (input && caption && input.value === "") input.value = caption;
       });

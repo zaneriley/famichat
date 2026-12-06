@@ -373,7 +373,8 @@ body:has(.ac-chat) nav[role="banner"] {
 .ac-attach-status[data-state="sending"] [data-when="sending"],
 .ac-attach-status[data-state="failed"] [data-when="failed"],
 .ac-attach-status[data-state="too_large"] [data-when="too_large"],
-.ac-attach-status[data-state="cannot_prepare"] [data-when="cannot_prepare"] {
+.ac-attach-status[data-state="cannot_prepare"] [data-when="cannot_prepare"],
+.ac-attach-status[data-state="unusual_movie"] [data-when="unusual_movie"] {
   display: inline;
 }
 

@@ -76,4 +76,12 @@ ffmpeg -v error -y -f lavfi -i "testsrc2=size=320x180:rate=15:duration=1" \
   -c:v libx264 -preset veryslow -crf 35 -pix_fmt yuv420p \
   -metadata "location=+35.6586+139.7454/" movie-phone.mp4
 
+# 7. A movie in a codec that not every receiver plays (video loop V5):
+#    1 s of VP9 with AAC sound and the place. The sender makes an H.264
+#    display copy of it; the original goes as it is, without metadata.
+ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=30:duration=1" \
+  -f lavfi -i "sine=frequency=440:duration=1" \
+  -c:v libvpx-vp9 -b:v 300k -pix_fmt yuv420p -c:a aac -b:a 64k -shortest \
+  -metadata "location=+35.6586+139.7454/" movie-vp9.mp4
+
 ls -l
