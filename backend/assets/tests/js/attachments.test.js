@@ -722,7 +722,30 @@ describe("a movie leaves without its place (ATT-06)", () => {
   });
 
   // req: ATT-06
-  it("prepare sends a phone movie with no place, by its type or its first bytes", async () => {
+  it("prepare makes a real phone movie again: index first, video and sound only, no place", async () => {
+    const bytes = corpus("movie-phone.mp4");
+    const f = {
+      type: "video/mp4",
+      name: "VID_0001.mp4",
+      size: bytes.length,
+      slice: (a, b) => ({ arrayBuffer: async () => bytes.slice(a, b).buffer }),
+      arrayBuffer: async () => bytes.slice().buffer,
+    };
+    const ready = await prepare(f, core);
+    expect(ready.bytes).toEqual(core.movieWithoutMetadata(bytes));
+    const kinds = [];
+    const view = new DataView(ready.bytes.buffer, ready.bytes.byteOffset);
+    for (let at = 0; at < ready.bytes.length; ) {
+      kinds.push(text(ready.bytes.subarray(at + 4, at + 8)));
+      at += view.getUint32(at);
+    }
+    expect(kinds).toEqual(["ftyp", "moov", "mdat"]);
+    expect(text(ready.bytes)).not.toContain("loci");
+    expect(ready.bytes.length).toBeLessThanOrEqual(bytes.length);
+  });
+
+  // req: ATT-06
+  it("a movie the core refuses still goes with its place boxes blanked, by its type or its first bytes", async () => {
     for (const [type, name] of [
       ["video/quicktime", "IMG_0001.MOV"],
       ["", "clip"],
@@ -771,7 +794,8 @@ describe("a movie's first frame goes in the message (ATT-11, video loop V1)", ()
   it("a movie the browser can decode goes with its first frame, blur, size and length", async () => {
     const frame = { width: 1920, height: 1080, duration_ms: 30000 };
     const ready = await prepare(movieFile(movie()), core, draw(frame));
-    expect(text(ready.bytes)).not.toContain("+35.6586");
+    expect(ready.bytes).toBe(null);
+    expect(text(await ready.later())).not.toContain("+35.6586");
     expect([ready.width, ready.height, ready.duration_ms]).toEqual([
       1920, 1080, 30000,
     ]);

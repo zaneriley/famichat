@@ -228,8 +228,11 @@ export function kindOf(head, mime, name) {
  * picture and loses its metadata (`core`); a file that the core refuses is
  * refused (`cannot_prepare`), never sent with its metadata. Other pictures
  * are drawn again (smaller, no metadata); one the browser cannot draw is
- * refused. A movie is sent after its place boxes are blanked
- * (`stripPlace`). A GIF or any other file is sent as it is.
+ * refused. A movie is made again by the core without its metadata
+ * (`movieWithoutMetadata`); one the core refuses is sent after its place
+ * boxes are blanked (`stripPlace`). A movie with a first frame gives
+ * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`). A
+ * GIF or any other file is sent as it is.
  *
  * A JPEG is also packed (`pack`, see packing.js): `packed` is a promise of
  * the smaller blob that unpacks to `bytes`, or null when it is sent as it is
@@ -249,12 +252,7 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   const kind = kindOf(head, mime, file.name);
   if (kind === "picture") return preparePicture(file, mime, core, draw);
 
-  // A movie's first frame is read from the picked file while its bytes are
-  // read and cleaned (the frame holds no metadata).
-  const framing =
-    kind === "movie" && draw.movieFrame
-      ? draw.movieFrame(file).catch(() => null)
-      : Promise.resolve(null);
+  if (kind === "movie") return prepareMovie(file, mime, core, draw);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (kind === "jpeg" || kind === "png" || kind === "heif") {
     let clean;
@@ -277,30 +275,6 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
       ...shown,
     };
   }
-  if (kind === "movie" && !stripPlace(bytes))
-    throw new PrepareError("cannot_prepare");
-  // Video loop V1: the first frame of a movie goes in the message (the
-  // inline copy and the blur), so the receiver sees it before the movie.
-  if (kind === "movie") {
-    const frame = await framing;
-    if (frame) {
-      try {
-        return {
-          bytes,
-          mime,
-          name: safeName(file.name),
-          width: frame.width,
-          height: frame.height,
-          duration_ms: frame.duration_ms,
-          preview: previewOf(frame.bitmap, core, draw),
-          inline: await inlineCopy(frame.bitmap, draw),
-          display: null,
-        };
-      } finally {
-        frame.bitmap.close?.();
-      }
-    }
-  }
   return {
     bytes,
     mime: kind === "gif" ? "image/gif" : mime,
@@ -313,6 +287,62 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
 }
 
 const noPack = async () => null;
+
+// Video loop V1: the first frame of a movie goes in the message (the inline
+// copy and the blur), so the receiver sees it before the movie. The frame
+// is read from the picked file (it holds no metadata). With a frame, the
+// movie's bytes are read and cleaned only when `later()` is called: after
+// the message has gone (video loop V2: cleaning 46 MB first cost the
+// receiver's frame 100 ms). Without one, `bytes` is ready at once.
+async function prepareMovie(file, mime, core, draw) {
+  const read = async () =>
+    movieWithoutMetadata(new Uint8Array(await file.arrayBuffer()), core);
+  const frame = draw.movieFrame
+    ? await draw.movieFrame(file).catch(() => null)
+    : null;
+  const name = safeName(file.name);
+  if (!frame) {
+    return {
+      bytes: await read(),
+      mime,
+      name,
+      width: 0,
+      height: 0,
+      preview: new Uint8Array(0),
+      display: null,
+    };
+  }
+  try {
+    return {
+      bytes: null,
+      later: read,
+      mime,
+      name,
+      width: frame.width,
+      height: frame.height,
+      duration_ms: frame.duration_ms,
+      preview: previewOf(frame.bitmap, core, draw),
+      inline: await inlineCopy(frame.bitmap, draw),
+      display: null,
+    };
+  } finally {
+    frame.bitmap.close?.();
+  }
+}
+
+// Video loop V2: the core makes the movie again with only its video and
+// sound, its index first (so it can play from its first bytes) and no
+// metadata. A movie the core refuses (a fragmented one, or samples in
+// another file) is sent with its place boxes blanked (`stripPlace`), or
+// refused when they cannot be found.
+function movieWithoutMetadata(bytes, core) {
+  try {
+    return core.movieWithoutMetadata(bytes);
+  } catch {
+    if (!stripPlace(bytes)) throw new PrepareError("cannot_prepare");
+    return bytes;
+  }
+}
 
 // The core's metadata removal per kind: each keeps the picture byte for
 // byte (a PNG keeps its pixels: photo loop round 4).

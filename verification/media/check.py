@@ -6,15 +6,20 @@ writes the file to send. Then:
 
   R2 (no metadata): exiftool, a reader we did not write, lists every field.
       Each field must be in an allowed group, no field name may say place,
-      camera, time or person, and no planted value may be left. The planted
+      camera, time or person, and no planted value may be left. A movie
+      (MP4, MOV) may keep only the fields that play it (ALLOWED_MOVIE), and
+      its dates must be zero. The planted
       words must not be anywhere in the bytes either.
   R3 (picture kept): the picture decoded from the sent file is the same,
       pixel for pixel, as the picture decoded from the original, and the
-      orientation is the same.
+      orientation is the same. For a movie: ffmpeg's MD5 of every video and
+      sound packet is the same, and the index (moov) comes before the
+      samples.
 
 Controls (each must FAIL, or this check proves nothing):
   - R2 on the original corpus file (it has the planted metadata).
-  - R3 against the original drawn again as a JPEG of quality 90.
+  - R3 against the original drawn again as a JPEG of quality 90; for a
+    movie, against the sent movie with one sample byte changed.
 
 Size ratchet (rule R3 smallest): sizes.json (or --limits) holds the bytes
 sent for each corpus file: the packed size (`<name>.packed`, Lepton) where
@@ -56,6 +61,36 @@ ALLOWED_PNG = {
     "Palette", "Transparency", "ProfileName", "AnimationFrames",
     "AnimationPlays", "SignificantBits",
 }
+# A movie (video loop V2, movie.rs) keeps only the fields that play it: the
+# movie and track headers (with zero times), the sample entries' shape and
+# colours, and the handler types. Nothing else in QuickTime or a track.
+MOVIE_TYPES = {"MP4", "MOV", "M4V", "3GP", "M4A"}
+ALLOWED_MOVIE = {
+    # movie header and file type
+    "MajorBrand", "MinorVersion", "CompatibleBrands", "MovieHeaderVersion",
+    "TimeScale", "Duration", "PreferredRate", "PreferredVolume",
+    "PreviewTime", "PreviewDuration", "PosterTime", "SelectionTime",
+    "SelectionDuration", "CurrentTime", "NextTrackID", "MatrixStructure",
+    "MediaDataSize", "MediaDataOffset",
+    # track and media headers
+    "TrackHeaderVersion", "TrackID", "TrackDuration", "TrackLayer",
+    "TrackVolume", "ImageWidth", "ImageHeight", "MediaHeaderVersion",
+    "MediaTimeScale", "MediaDuration", "MediaLanguageCode", "HandlerClass",
+    "HandlerType", "LayoutFlags",
+    # sample entries
+    "GraphicsMode", "OpColor", "Balance", "CompressorID", "SourceImageWidth",
+    "SourceImageHeight", "XResolution", "YResolution", "BitDepth",
+    "VideoFieldOrder", "ColorProfiles", "ColorPrimaries",
+    "TransferCharacteristics", "MatrixCoefficients", "VideoFullRangeFlag",
+    "PixelAspectRatio", "VideoFrameRate", "BufferSize", "MaxBitrate",
+    "AverageBitrate", "AudioFormat", "AudioChannels", "AudioBitsPerSample",
+    "AudioSampleRate", "PurchaseFileFormat",
+    # dates: only zero passes (below)
+    "CreateDate", "ModifyDate", "TrackCreateDate", "TrackModifyDate",
+    "MediaCreateDate", "MediaModifyDate",
+}
+ALLOWED_MOVIE_COMPOSITE = {"ImageSize", "Megapixels", "AvgBitrate", "Rotation"}
+ZERO_DATE = {"0000:00:00 00:00:00", "0"}
 FORBIDDEN_NAME = re.compile(
     r"GPS|Location|Make|Model|Serial|DateTimeOriginal|CreateDate|Creator|"
     r"By-line|City|Comment|Lens|Software|Thumbnail|Artist|Owner|Copyright$|XMP",
@@ -77,13 +112,23 @@ def fields(path):
 def r2(path):
     """The R2 failures of one file (empty when it passes)."""
     bad = []
-    for key, value in fields(path).items():
+    found = fields(path)
+    movie = found.get("File:FileType") in MOVIE_TYPES
+    for key, value in found.items():
         if key == "SourceFile":
             continue
         group, _, name = key.partition(":")
         if group in ("System", "ExifTool"):
             continue
-        if group == "PNG":
+        if movie and group != "File":
+            if group == "Composite":
+                if name not in ALLOWED_MOVIE_COMPOSITE:
+                    bad.append(f"composite {key}")
+            elif not re.match(r"^(QuickTime|Track\d+)$", group) or name not in ALLOWED_MOVIE:
+                bad.append(f"movie field {key}")
+            elif "Date" in name and str(value) not in ZERO_DATE:
+                bad.append(f"date {key}={value}")
+        elif group == "PNG":
             if name not in ALLOWED_PNG:
                 bad.append(f"field {key}")
         elif not ALLOWED_GROUPS.match(group):
@@ -121,20 +166,60 @@ def r3(original, sent_bytes, sent_path=None):
     return bad
 
 
+MOVIES = (".mp4", ".mov")
+
+
+def packets(path):
+    """The video and sound packets of a movie: ffmpeg's MD5 of each, with
+    its times (a reader we did not write)."""
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-map", "0:a?",
+         "-c", "copy", "-f", "framemd5", "-"],
+        check=True, capture_output=True,
+    ).stdout.decode()
+    return [line for line in out.splitlines() if not line.startswith("#")]
+
+
+def top_parts(data):
+    """The kinds of the top-level parts of a movie."""
+    kinds, at = [], 0
+    while at + 8 <= len(data):
+        size = int.from_bytes(data[at:at + 4], "big")
+        if size == 1:
+            size = int.from_bytes(data[at + 8:at + 16], "big")
+        kinds.append(data[at + 4:at + 8].decode("latin1"))
+        if size < 8:
+            break
+        at += size
+    return kinds
+
+
+def r3_movie(original, sent_path):
+    """R3 for a movie: every video and sound packet the same, byte for byte,
+    and the index (moov) before the samples (video loop V2)."""
+    bad = []
+    if packets(original) != packets(sent_path):
+        bad.append("packets differ")
+    if top_parts(Path(sent_path).read_bytes()) != ["ftyp", "moov", "mdat"]:
+        bad.append("parts are not ftyp, moov, mdat")
+    return bad
+
+
 def main(corpus, sent, save=False, limits_path=None):
     failed = False
     limits_path = Path(limits_path or Path(__file__).with_name("sizes.json"))
     limits = json.loads(limits_path.read_text()) if limits_path.exists() else {}
     sizes = {}
     for original in sorted(Path(corpus).glob("*")):
-        if original.suffix.lower() not in (".jpg", ".jpeg", ".png", ".heic"):
+        if original.suffix.lower() not in (".jpg", ".jpeg", ".png", ".heic") + MOVIES:
             continue
+        movie = original.suffix.lower() in MOVIES
         out = Path(sent) / original.name
         if not out.exists():
             print(f"FAIL {original.name}: refused, not sent")
             failed = True
             continue
-        problems = r2(out) + r3(original, out.read_bytes(), out)
+        problems = r2(out) + (r3_movie(original, out) if movie else r3(original, out.read_bytes(), out))
         print(
             f"{'FAIL' if problems else 'pass'} {original.name}: "
             f"{original.stat().st_size} -> {out.stat().st_size} bytes "
@@ -160,6 +245,18 @@ def main(corpus, sent, save=False, limits_path=None):
             failed = True
         else:
             print(f"pass control R2 {original.name}: original refused ({len(r2(original))} problems)")
+        if movie:
+            # One byte of the sent movie's last sample changed: R3 must see it.
+            changed = Path(sent) / f"changed-{original.name}"
+            data = bytearray(out.read_bytes())
+            data[-1] ^= 0xFF
+            changed.write_bytes(bytes(data))
+            refused = bool(r3_movie(original, changed))
+            changed.unlink()
+            print(f"{'pass' if refused else 'FAIL'} control R3 {original.name}: "
+                  f"{'changed byte refused' if refused else 'changed byte passed'}")
+            failed |= not refused
+            continue
         lossy = io.BytesIO()
         _image().open(original).convert("RGB").save(lossy, "JPEG", quality=90)
         if not r3(original, lossy.getvalue()):

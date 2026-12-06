@@ -17,6 +17,8 @@
 //     not byte for byte the one A's camera made;
 //   - B waits more than the media spec's budgets (blur, display copy);
 //   - the movie B opened still holds its place;
+//   - the real movie B opened does not have its index first, or exiftool
+//     finds metadata in it (video loop V2);
 //   - the SVG is drawn as a picture;
 //   - the server holds the caption, the file name or the photo bytes in
 //     the clear, or a blob that no message names.
@@ -358,6 +360,17 @@ function r2(bytes, name) {
   check(moviePath.still > 0, "B sees the movie's first frame from the message");
   check(moviePath.still > 0 && moviePath.link > 0 && moviePath.still <= moviePath.link, `B sees the frame before the movie (${moviePath.still && moviePath.link ? Math.round(moviePath.link - moviePath.still) : "?"} ms before)`);
   check(moviePath.face === true, "the first frame is the face of the movie's link");
+
+  // Video loop V2 (ATT-06): the movie B opened was made again by the core:
+  // its index first, video and sound only, and exiftool finds no metadata.
+  const realMovies = (await deviceFiles(b)).filter((f) => f.subarray(4, 8).toString("latin1") === "ftyp" && f.subarray(8, 12).toString("latin1") !== "qt  " && f.subarray(8, 12).toString("latin1") !== "heic");
+  check(realMovies.length === 1, "B gets the real movie");
+  if (realMovies.length === 1) {
+    const second = realMovies[0].readUInt32BE(0);
+    check(realMovies[0].subarray(second + 4, second + 8).toString("latin1") === "moov", "the movie B opened has its index (moov) right after ftyp");
+    const problems = r2(realMovies[0], "movie.mp4");
+    check(problems.length === 0, `exiftool finds no metadata in the movie B opened ${problems.length ? JSON.stringify(problems) : ""}`);
+  }
 
   // The server's side.
   check(sql("select count(*) from blobs") === "6", "the server keeps 6 blobs (photo and its display copy, SVG, HEIC, two movies)");

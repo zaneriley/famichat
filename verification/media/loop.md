@@ -158,11 +158,25 @@ Times are from the pick to B (ms), local / phone network (30/10 Mbit/s,
 |---|---|---|---|---|---|
 | R0 | today: the message waits for the whole upload | GoPro 762 / 5,696; Android 5,661 / 58,421; iPhone 7,297 / 71,674 (a link only) | same + 10 to 180 | GoPro: GPS track, serial, model. iPhone: make, model, software | baseline |
 | V1 | first frame (a `<video>` element on the picked file) is the inline copy; the message goes first; the file follows | first frame: GoPro 146 / 236; Android 250 / 311; iPhone: none (test Chromium has no HEVC decoder) | unchanged | unchanged (V2) | kept |
+| V2 | the core (movie.rs) makes the movie again: `ftyp`, `moov`, `mdat`; only video and sound tracks; times zero; handler names, encoder name and vendor zeroed; read and cleaned after the message goes | first frame: GoPro 154 / 255; Android 229 / 327 (same as V1) | GoPro 856 / 5,903; Android 5,960 / 59,034; iPhone 6,846 / 71,726 (same as R0: the upload is the cost) | none: exiftool finds only playing fields; GoPro GPS track, serials, model, iPhone make, model, software, vendor "appl" gone | kept |
 
 V1 also found that sealing a large file holds the page's thread, and the
 core posts from that thread: the first frame of the 46 MB movie reached B
 after 1,340 ms. The page now waits (at most 2 s) for the message to be in
 the log before it seals the file: 250 ms.
+
+V2 sizes: GoPro 4,402,730 → 4,264,473 (−3.1%: GPS, timecode and two
+other tracks gone); Android 46,233,602 → 46,232,984; iPhone 56,881,765 →
+56,880,313. Every video and sound packet is the same (ffmpeg framemd5,
+check.py). Offsets stay 32-bit (`stco`) below 4 GiB; 64-bit (`co64`)
+tables made the Android file 6.5 kB larger. A first try cleaned the movie
+before the message: the frame on B went from 250 to 348 ms (Android), so the
+page now cleans it after the message. A movie the core refuses (fragmented,
+or samples in another file) still goes with its place boxes blanked.
+
+V2 gives no speed by itself: the receiver still waits for the whole file.
+It is the base for playing while the file comes (V3, V4): a player needs
+`moov` first.
 
 ## To run a round again
 

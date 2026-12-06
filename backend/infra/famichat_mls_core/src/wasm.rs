@@ -161,6 +161,13 @@ pub fn png_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::metadata::png(file).map_err(|_| JsError::new("metadata"))
 }
 
+/// A movie (MP4, MOV, 3GP, M4A) without its metadata and with its index
+/// first (`movie::movie`). Throws `metadata` when the movie is refused.
+#[wasm_bindgen(js_name = movieWithoutMetadata)]
+pub fn movie_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::movie::movie(file).map_err(|_| JsError::new("metadata"))
+}
+
 /// A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the
 /// same length. Throws `metadata` when the file is refused.
 #[wasm_bindgen(js_name = heifWithoutMetadata)]

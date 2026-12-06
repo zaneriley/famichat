@@ -429,13 +429,10 @@ export async function startEncryptedChat(page) {
       // let the message reach the log first (video loop V1: sealing 46 MB
       // delayed the receiver's first frame by 1.1 s). At most 2 s.
       if (inline) await sentOf(clientMessageId, 2000);
-      const sent = await sealAndUpload(
-        core,
-        tabApi(),
-        id,
-        packed ?? ready.bytes,
-      );
-      await store.putFile(sent.ref.blob, ready.bytes);
+      // A movie with a first frame is read and cleaned only now.
+      const bytes = ready.bytes ?? (await ready.later());
+      const sent = await sealAndUpload(core, tabApi(), id, packed ?? bytes);
+      await store.putFile(sent.ref.blob, bytes);
       await followUp({
         file: { ...sent.ref, packing: packed ? "lepton" : null },
       });

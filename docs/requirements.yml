@@ -450,7 +450,7 @@ requirements:
     area: "Attachments"
     title: "Prepare a photo on the device"
     status: done
-    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). Other pictures (PNG, WebP and any image the browser can draw) are still drawn again at most 2560 pixels long, which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is sent after its place boxes are blanked (stripPlace). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
+    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). Other pictures (PNG, WebP and any image the browser can draw) are still drawn again at most 2560 pixels long, which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is made again by the client core (movie.rs, video loop V2): its index first, only its video and sound tracks with every sample byte kept, no udta/meta/other tracks, times zero, names and vendor zeroed; a movie the core refuses (fragmented, samples in another file) is sent after its place boxes are blanked (stripPlace). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
     api: "Chat page"
     must_hold: "The device removes metadata (place first) before it seals a file, and never sends a photo it could not clean."
     who: encrypted

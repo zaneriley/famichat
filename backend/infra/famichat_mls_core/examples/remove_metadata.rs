@@ -1,5 +1,6 @@
 //! Removes the metadata of each file named on the command line with the
-//! same code as the browser (`metadata::jpeg`, `metadata::png`, `metadata::heif`) and writes
+//! same code as the browser (`metadata::jpeg`, `metadata::png`, `metadata::heif`,
+//! `movie::movie`) and writes
 //! the result to the output folder under the same name. Used by
 //! verification/media/check.sh. A refused file is listed, not written.
 //!
@@ -7,7 +8,7 @@
 
 use std::path::Path;
 
-use famichat_mls_core::metadata;
+use famichat_mls_core::{metadata, movie};
 
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
@@ -17,6 +18,11 @@ fn main() -> std::io::Result<()> {
         let lower = name.to_lowercase();
         let result = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
             metadata::jpeg(&bytes)
+        } else if [".mp4", ".mov", ".m4v", ".3gp"]
+            .iter()
+            .any(|e| lower.ends_with(e))
+        {
+            movie::movie(&bytes)
         } else if lower.ends_with(".png") {
             metadata::png(&bytes)
         } else {
