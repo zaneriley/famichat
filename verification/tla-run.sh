@@ -21,7 +21,7 @@ table="$(cat)"
 
 jar="${TLA_JAR:-$root/.cache/tla2tools.jar}"
 jar_url="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-jar_sha="05d7411488abe0abaa2a9f6c8cbb2a1cfa5003e25775b3b8e4c80999bb32f63e"
+jar_sha="28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b"
 
 if [ ! -f "$jar" ]; then
   mkdir -p "$(dirname "$jar")"
