@@ -306,6 +306,20 @@ function heifType(head) {
 // `display` is the display copy, null, or (when an inline copy goes first)
 // a promise of one of those.
 async function describe(bytes, type, core, draw) {
+  // A JPEG is decoded at a smaller scale inside the decoder (photo loop
+  // round 10): the full photo is never decoded on the page.
+  if (type === "image/jpeg" && draw.smallJpeg) {
+    const small = await draw
+      .smallJpeg(bytes, INLINE_SIDES[0])
+      .catch(() => null);
+    if (small) {
+      try {
+        return await describeSmall(bytes, core, draw, small);
+      } finally {
+        small.bitmap.close?.();
+      }
+    }
+  }
   let bitmap;
   try {
     bitmap = await draw.bitmap(new Blob([bytes], { type }));
@@ -354,6 +368,72 @@ async function describe(bytes, type, core, draw) {
   } finally {
     if (closeNow) bitmap.close?.();
   }
+}
+
+// `small`: a bitmap at least `INLINE_SIDES[0]` long (or the whole photo),
+// and the photo's own width and height. The display copy is decoded and
+// drawn in a worker (`draw.jpegCopyApart`).
+async function describeSmall(bytes, core, draw, { bitmap, width, height }) {
+  const preview = previewOf(bitmap, core, draw);
+  const long = Math.max(width, height);
+  if (long <= DISPLAY_SIDE && bytes.length <= DISPLAY_MIN_BYTES)
+    return { width, height, preview, inline: new Uint8Array(0), display: null };
+  const scale = Math.min(1, DISPLAY_SIDE / long);
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const display = draw
+    .jpegCopyApart(bytes, w, h, DISPLAY_QUALITY)
+    .then((copy) =>
+      copy.bytes.length < bytes.length
+        ? { bytes: copy.bytes, mime: "image/jpeg", width: w, height: h }
+        : null,
+    );
+  const inline = await inlineCopy(bitmap, draw);
+  return {
+    width,
+    height,
+    preview,
+    inline,
+    display: inline.length > 0 ? display : await display,
+  };
+}
+
+/**
+ * The width and height in the frame header of a JPEG (before its
+ * orientation turns it), or null.
+ */
+export function jpegSize(bytes) {
+  let at = 2;
+  while (at + 9 < bytes.length) {
+    if (bytes[at] !== 0xff) return null;
+    const marker = bytes[at + 1];
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    const isFrame =
+      marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
+    if (isFrame)
+      return {
+        height: (bytes[at + 5] << 8) | bytes[at + 6],
+        width: (bytes[at + 7] << 8) | bytes[at + 8],
+      };
+    at += 2 + ((bytes[at + 2] << 8) | bytes[at + 3]);
+  }
+  return null;
+}
+
+/**
+ * The size to ask a JPEG decoder for, so that it decodes at the smallest
+ * scale of n/8 that keeps the long side at least `side`.
+ */
+export function jpegScale(size, side) {
+  const long = Math.max(size.width, size.height);
+  const eighths = Math.min(8, Math.ceil((side * 8) / long));
+  return {
+    desiredWidth: Math.ceil((size.width * eighths) / 8),
+    desiredHeight: Math.ceil((size.height * eighths) / 8),
+  };
 }
 
 // JPEG of quality 0.65: as close to the photo, seen at chat size, as WebP
@@ -572,7 +652,7 @@ let drawWorker = null;
 let drawId = 0;
 const drawWaiting = new Map();
 
-function encodeApart(bitmap, width, height, type, quality) {
+function askDrawWorker(job, moved) {
   if (!drawWorker) {
     drawWorker = new Worker("/js/draw_worker.js");
     drawWorker.onmessage = ({ data }) => {
@@ -587,15 +667,64 @@ function encodeApart(bitmap, width, height, type, quality) {
         ? failed(new Error("draw"))
         : done({ bytes: answer.bytes, type: answer.type }),
     );
-    // The bitmap moves to the worker: the page has no more use for it.
-    drawWorker.postMessage({ id, bitmap, width, height, type, quality }, [
-      bitmap,
-    ]);
+    drawWorker.postMessage({ id, ...job }, moved);
+  });
+}
+
+function encodeApart(bitmap, width, height, type, quality) {
+  // The bitmap moves to the worker: the page has no more use for it.
+  return askDrawWorker({ bitmap, width, height, type, quality }, [bitmap]);
+}
+
+// A JPEG decoded at a smaller scale (`ImageDecoder`, which also turns it as
+// its orientation says), as a bitmap, with the photo's own size; or null
+// when the browser has no `ImageDecoder` or the header has no size.
+async function smallJpeg(bytes, side) {
+  if (!globalThis.ImageDecoder) return null;
+  const size = jpegSize(bytes);
+  if (!size) return null;
+  const decoder = new ImageDecoder({
+    data: bytes,
+    type: "image/jpeg",
+    ...jpegScale(size, side),
+  });
+  try {
+    const { image } = await decoder.decode();
+    try {
+      const bitmap = await createImageBitmap(image);
+      const turned = image.rotation % 180 !== 0;
+      return {
+        bitmap,
+        width: turned ? size.height : size.width,
+        height: turned ? size.width : size.height,
+      };
+    } finally {
+      image.close();
+    }
+  } finally {
+    decoder.close();
+  }
+}
+
+// The display copy of a JPEG, decoded at a smaller scale and drawn in the
+// worker. `width` and `height` are the copy's, turned.
+function jpegCopyApart(bytes, width, height, quality) {
+  const size = jpegSize(bytes);
+  const desired = size ? jpegScale(size, Math.max(width, height)) : {};
+  return askDrawWorker({
+    bytes,
+    ...desired,
+    width,
+    height,
+    type: "image/jpeg",
+    quality,
   });
 }
 
 const browserDraw = {
   encodeApart,
+  smallJpeg,
+  jpegCopyApart,
   bitmap: (file) =>
     globalThis.createImageBitmap(file, { imageOrientation: "from-image" }),
   encode: async (bitmap, width, height, type, quality) => {

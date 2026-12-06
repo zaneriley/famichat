@@ -9,6 +9,8 @@ import {
   displayOf,
   download,
   INLINE_QUALITY,
+  jpegScale,
+  jpegSize,
   MAX_FILE_BYTES,
   MAX_INLINE_BYTES,
   MAX_PREVIEW_BYTES,
@@ -408,6 +410,34 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       height: 1200,
       type: "image/jpeg",
       quality: DISPLAY_QUALITY,
+    });
+  });
+
+  // req: ATT-11
+  it("reads a JPEG's size from its frame header and asks the decoder for the smallest scale that is long enough", () => {
+    // The corpus JPEGs are 640 x 480; the phone one has an EXIF thumbnail
+    // (a second frame header inside APP1) that must be skipped.
+    for (const name of [
+      "jpeg-phone.jpg",
+      "jpeg-progressive.jpg",
+      "jpeg-cmyk.jpg",
+    ])
+      expect(jpegSize(corpus(name))).toEqual({ width: 640, height: 480 });
+    expect(jpegSize(new Uint8Array([0xff, 0xd8, 0x00]))).toBe(null);
+    // 3992 x 2992 for 800: 2/8 (998 x 748); for 1600: 4/8.
+    const photo = { width: 3992, height: 2992 };
+    expect(jpegScale(photo, 800)).toEqual({
+      desiredWidth: 998,
+      desiredHeight: 748,
+    });
+    expect(jpegScale(photo, 1600)).toEqual({
+      desiredWidth: 1996,
+      desiredHeight: 1496,
+    });
+    // A small photo is decoded whole.
+    expect(jpegScale({ width: 640, height: 480 }, 800)).toEqual({
+      desiredWidth: 640,
+      desiredHeight: 480,
     });
   });
 

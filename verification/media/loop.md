@@ -101,6 +101,13 @@ the test making its own photo. The true times are below.
 | 8c | Inline copy 640 px (about 34 kB) | 439 to 529 ms phone | | rejected: no gain beyond noise |
 | 9 | The display copy is drawn in a worker; on the page it blocked the message for 30 ms | first picture **257 to 267 / 386 to 400 ms** | 361 to 400 / 766 ms | kept |
 
+| 10a | Decode at a smaller size with `createImageBitmap` resize options | decode 59 → 86 ms (Chromium decodes whole, then shrinks) | | rejected |
+| 10 | Decode the JPEG at 1/4 or 1/2 scale inside the decoder (`ImageDecoder` with a requested size); the 1600 px copy is decoded and drawn in the worker; the page never decodes the whole photo | first picture **211 to 239 / 339 to 389 ms** | 300 to 352 / 691 to 798 ms | kept |
+
+Round 10 quality (real set, SSIM at chat size, mean): inline copy 0.835 → 0.842
+(60 → 49 kB); display copy 0.9757 → 0.9743 (249 → 223 kB). Browsers without
+`ImageDecoder` keep the round 9 path.
+
 Round 9 timeline on the sender (local): the page gets the file at 107 ms;
 removing metadata 8 ms, decoding the 12 MP photo 43 ms, blur 2 ms, inline
 copy 24 ms; the message goes at 190 ms. The core encrypts it (6 ms), saves

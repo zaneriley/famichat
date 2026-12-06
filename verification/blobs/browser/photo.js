@@ -32,7 +32,7 @@ const CHECK = path.join(__dirname, "../../media/check.py");
 const BUDGET = { blur: 100, display: 1000 };
 // Photo loop ratchet (verification/media/loop.md): the display copy's blob
 // for this photo, sealed and padded.
-const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 250000);
+const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 245000);
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
