@@ -8,7 +8,7 @@
  * shows them again from there. The server and the LiveView never get them.
  */
 
-import { base64, download, prepare, upload } from "./attachments";
+import { base64, blurOf, download, prepare, upload } from "./attachments";
 import { openDevice } from "./core_client";
 
 const DB_NAME = "famichat-device";
@@ -183,6 +183,12 @@ export async function startEncryptedChat(page) {
           const value = shown.attachment
             ? { text: shown.text, attachment: shown.attachment }
             : shown.text;
+          // A file is downloaded when its message arrives, not when it is
+          // seen (media spec R4): the display copy first.
+          if (shown.attachment)
+            fetchAll(api, core, store, shown.attachment).catch((error) =>
+              console.error("[core] file", error),
+            );
           await store.putText(seqKey(conversationId, shown.message_seq), value);
           tell({
             type: "fill",
@@ -259,32 +265,38 @@ export async function startEncryptedChat(page) {
       ask({ type: "send", clientMessageId, text });
     },
     /**
-     * Sends a file with an optional caption: prepares it (a photo is drawn
-     * again, smaller, with no place in it), seals it with a new key in the
-     * core, uploads the sealed bytes, then sends the message that holds the
-     * key. The server never gets the key or the file.
+     * Sends a file with an optional caption: prepares it (metadata removed;
+     * a preview and, for a large picture, a display copy), seals the file
+     * and the display copy each with a new key in the core, uploads the
+     * sealed bytes, then sends the message that holds the keys. The server
+     * never gets a key or a file.
      */
     sendFile: async (clientMessageId, file, caption = "") => {
       const core = await loadCore();
-      const ready = await prepare(file);
-      const sealed = core.sealFile(ready.bytes);
-      const blob = await upload(tabApi(), id, sealed.blob);
+      const ready = await prepare(file, core);
+      const sent = await sealAndUpload(core, tabApi(), id, ready.bytes);
+      const display = ready.display
+        ? await sealAndUpload(core, tabApi(), id, ready.display.bytes)
+        : null;
       const attachment = {
-        blob,
-        key: base64.encode(sealed.key),
-        sha256: base64.encode(sealed.sha256),
-        size: sealed.size,
+        ...sent.ref,
         mime: ready.mime,
         name: ready.name,
         width: ready.width,
         height: ready.height,
         duration_ms: 0,
         preview: base64.encode(ready.preview),
+        display: display && {
+          ...display.ref,
+          mime: ready.display.mime,
+          width: ready.display.width,
+          height: ready.display.height,
+        },
         caption,
       };
-      sealed.free?.();
-      // The sender cannot open its own message: it keeps the file now.
-      await store.putFile(blob, ready.bytes);
+      // The sender cannot open its own message: it keeps the files now.
+      await store.putFile(sent.ref.blob, ready.bytes);
+      if (display) await store.putFile(display.ref.blob, ready.display.bytes);
       await store.putText(ownKey(id, clientMessageId), {
         text: caption,
         attachment,
@@ -298,26 +310,73 @@ export async function startEncryptedChat(page) {
      * `{ text, attachment }` for a file, or null.
      */
     text: (seq) => store.getText(seqKey(id, seq)),
-    /** The bytes of a file: from this device, or downloaded and opened. */
-    file: async (attachment) => {
-      const kept = await store.getFile(attachment.blob);
-      if (kept) return kept;
-      const core = await loadCore();
-      const blob = await download(
-        tabApi(),
-        attachment.blob,
-        core.blobSegments(attachment.size),
-      );
-      const bytes = core.openFile(
-        base64.decode(attachment.key),
-        base64.decode(attachment.sha256),
-        attachment.size,
-        blob,
-      );
-      await store.putFile(attachment.blob, bytes);
-      return bytes;
+    /**
+     * The bytes of a file or a display copy (`{ blob, key, sha256, size }`):
+     * from this device, or downloaded and opened.
+     */
+    file: async (ref) => fetchFile(tabApi(), await loadCore(), store, ref),
+    /** The blur of a preview (`{ width, height, rgba }`), or null. */
+    blur: async (preview) => {
+      const bytes = base64.decode(preview || "");
+      if (bytes.length === 0) return null;
+      try {
+        return blurOf((await loadCore()).previewPixels(bytes));
+      } catch {
+        return null;
+      }
     },
   };
+}
+
+// Seals bytes with a new key and uploads them: the reference that goes in
+// the message ({ blob, key, sha256, size }).
+async function sealAndUpload(core, api, conversationId, bytes) {
+  const sealed = core.sealFile(bytes);
+  try {
+    const blob = await upload(api, conversationId, sealed.blob);
+    return {
+      ref: {
+        blob,
+        key: base64.encode(sealed.key),
+        sha256: base64.encode(sealed.sha256),
+        size: sealed.size,
+      },
+    };
+  } finally {
+    sealed.free?.();
+  }
+}
+
+// One download at a time per blob: the arrival and the page can ask for the
+// same file together.
+const fetching = new Map();
+
+/** The bytes of a file: kept on this device, or downloaded and opened. */
+export function fetchFile(api, core, store, ref) {
+  const running = fetching.get(ref.blob);
+  if (running) return running;
+  const work = (async () => {
+    const kept = await store.getFile(ref.blob);
+    if (kept) return kept;
+    const blob = await download(api, ref.blob, core.blobSegments(ref.size));
+    const bytes = core.openFile(
+      base64.decode(ref.key),
+      base64.decode(ref.sha256),
+      ref.size,
+      blob,
+    );
+    await store.putFile(ref.blob, bytes);
+    return bytes;
+  })();
+  fetching.set(ref.blob, work);
+  work.finally(() => fetching.delete(ref.blob)).catch(() => {});
+  return work;
+}
+
+// The display copy, then the file.
+async function fetchAll(api, core, store, attachment) {
+  if (attachment.display) await fetchFile(api, core, store, attachment.display);
+  await fetchFile(api, core, store, attachment);
 }
 
 // The binding is small and is in app.js; the WebAssembly comes from the

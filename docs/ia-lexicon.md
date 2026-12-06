@@ -143,8 +143,11 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `hide` | A person removes a message from their own view only. It lives on the device; the server never learns it (MSG-08). |
 | `erase` | The server removes an entry's bytes, for any reason: unsent, delivered to all devices, past the cap, conversation closed. |
 | `tombstone` | What remains of an erased entry: its seq, its time, and the random client message id that the device chose, so that a retry stays a repeat. No content, size, sender or device. |
-| `attachment` | A file in a message: a message event with the blob id, the file's own key, the SHA-256 of the blob, size, media type, name, a `preview` (a small picture of at most 2 KB) and a caption. Only devices read it (ATT-03). |
-| `blob` | The encrypted bytes of one attachment on the server. It belongs to one conversation, then to the one log entry that names it, and is erased with that entry (ADR 014, RET-03). The server never has its key. |
+| `attachment` | A file in a message: a message event with the blob id, the file's own key, the SHA-256 of the blob, size, media type, name, a `preview`, an optional `display copy` and a caption. Only devices read it (ATT-03). |
+| `preview` | A ThumbHash of a picture (about 25 bytes, at most 64) inside the attachment. The receiver draws it as a blur before any file arrives (ATT-08). |
+| `display copy` | A smaller copy of a picture (at most 1600 pixels long, WebP or JPEG) in a blob of its own, with its own key, shown before the full file arrives. The one named lossy exception of the media spec (ATT-08). |
+| `metadata` | Every part of a file that is not its picture or sound: place, time, camera, serial number, names, comments, camera thumbnails, data after the end. The sender's device removes it before it seals the file (ATT-07, `metadata.rs`). |
+| `blob` | The encrypted bytes of one file or display copy on the server. It belongs to one conversation, then to the one log entry that names it (an entry names at most two: a file and its display copy), and is erased with that entry (ADR 014, RET-03). The server never has its key. |
 | `segment` | One encrypted piece of a blob: 1 MiB of the padded file and its 16-byte tag (`blob.rs`). Uploads and downloads go by segment. |
 | `seal`, `open` | Encrypt a file into a blob with a new random key, and check and decrypt a blob back into the file (`seal.rs`). |
 

@@ -27,7 +27,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};
 
-use crate::content::{self, Attachment, BlobId, MessageEvent};
+use crate::content::{self, Attachment, BlobId, DisplayCopy, MessageEvent};
 use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
 use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use crate::store::DeviceProvider;
@@ -86,15 +86,18 @@ impl<P: OpenMlsProvider> Client<P> {
             .entry(id)
             .or_insert_with(|| device.open(&id.to_be_bytes()));
         let outputs = device.step(conversation, now, event);
-        // A post of an attachment names its blob. The core keeps each
-        // unsent message until its row is read, so the bytes are there.
+        // A post of an attachment names its blobs: the file's, then the
+        // display copy's. The core keeps each unsent message until its row
+        // is read, so the bytes are there.
         let blob_of = |id: &ClientMessageId| match conversation
             .texts
             .get(id)
             .and_then(|b| content::decode(b))
         {
-            Some(MessageEvent::Attachment(attachment)) => Some(attachment.blob),
-            _ => None,
+            Some(MessageEvent::Attachment(attachment)) => std::iter::once(attachment.blob)
+                .chain(attachment.display.map(|d| d.blob))
+                .collect(),
+            _ => Vec::new(),
         };
         Ok(Value::Array(outputs.iter().map(|o| output(o, &blob_of)).collect()).to_string())
     }
@@ -212,10 +215,10 @@ fn row(row: &Value) -> Result<Event, String> {
     })
 }
 
-fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Option<BlobId>) -> Value {
+fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Vec<BlobId>) -> Value {
     match output {
         Output::PostMessage { id, bytes, .. } => {
-            let blob_ids: Vec<String> = blob_of(id).map(|b| uuid_text(b.0)).into_iter().collect();
+            let blob_ids: Vec<String> = blob_of(id).iter().map(|b| uuid_text(b.0)).collect();
             json!({
                 "type": "post",
                 "body": {
@@ -363,7 +366,32 @@ fn attachment(given: &Value) -> Result<Attachment, String> {
         height: small("height")?,
         duration_ms: small("duration_ms")?,
         preview: base64(text(given, "preview")?)?,
+        display: match given.get("display") {
+            None | Some(Value::Null) => None,
+            Some(display) => Some(Box::new(display_copy(display)?)),
+        },
         caption: text(given, "caption")?.to_owned(),
+    })
+}
+
+/// The display copy of an attachment as the host gives it.
+fn display_copy(given: &Value) -> Result<DisplayCopy, String> {
+    let bytes32 = |name: &str| -> Result<[u8; 32], String> {
+        base64(text(given, name)?)?
+            .try_into()
+            .map_err(|_| format!("display.{name}: not 32 bytes"))
+    };
+    let small = |name: &str| -> Result<u32, String> {
+        u32::try_from(number(given, name)?).map_err(|_| format!("display.{name}: too large"))
+    };
+    Ok(DisplayCopy {
+        blob: BlobId(uuid(text(given, "blob")?)?),
+        key: bytes32("key")?,
+        sha256: bytes32("sha256")?,
+        size: number(given, "size")?,
+        mime: text(given, "mime")?.to_owned(),
+        width: small("width")?,
+        height: small("height")?,
     })
 }
 
@@ -379,6 +407,15 @@ fn attachment_json(attachment: &Attachment) -> Value {
         "height": attachment.height,
         "duration_ms": attachment.duration_ms,
         "preview": BASE64.encode(&attachment.preview),
+        "display": attachment.display.as_ref().map(|d| json!({
+            "blob": uuid_text(d.blob.0),
+            "key": BASE64.encode(d.key),
+            "sha256": BASE64.encode(d.sha256),
+            "size": d.size,
+            "mime": d.mime,
+            "width": d.width,
+            "height": d.height,
+        })),
         "caption": attachment.caption,
     })
 }

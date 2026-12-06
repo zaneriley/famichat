@@ -205,10 +205,21 @@ const MessageChannelHook = {
       return;
     }
     const { attachment } = value;
-    renderWaiting(slot, attachment, this.objectUrl);
+    // The blur at once, then the display copy (or the file), then the file.
+    renderWaiting(slot, attachment);
+    let shown = null;
     this.secure
-      .then((chat) => chat.file(attachment))
-      .then((bytes) => render(slot, attachment, bytes, this.objectUrl))
+      .then(async (chat) => {
+        const blur = await chat.blur(attachment.preview);
+        if (blur && shown === null) renderWaiting(slot, attachment, blur);
+        shown = await chat.file(attachment.display ?? attachment);
+        render(slot, attachment, shown, this.objectUrl);
+        if (attachment.display) {
+          const original = await chat.file(attachment);
+          render(slot, attachment, shown, this.objectUrl, original);
+        }
+        slot.dataset.fileShown = "1";
+      })
       .catch((error) => {
         console.error("[MessageChannel] File did not open:", error);
         slot.dataset.fileFailed = "1";

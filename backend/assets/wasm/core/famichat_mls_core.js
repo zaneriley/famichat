@@ -276,6 +276,60 @@ export function blobSegments(size) {
 }
 
 /**
+ * A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the
+ * same length. Throws `metadata` when the file is refused.
+ * @param {Uint8Array | number[]} file
+ * @returns {Uint8Array}
+ */
+export function heifWithoutMetadata(file) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passArray8ToWasm0(file, wasm.__wbindgen_export5);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.heifWithoutMetadata(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v2 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * A JPEG without its metadata (`metadata::jpeg`). Throws `metadata` when
+ * the file is refused: the page then does not send it as a photo.
+ * @param {Uint8Array | number[]} file
+ * @returns {Uint8Array}
+ */
+export function jpegWithoutMetadata(file) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passArray8ToWasm0(file, wasm.__wbindgen_export5);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.jpegWithoutMetadata(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v2 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * The file in a downloaded blob, or an error when the blob is not the one
  * the message names.
  * @param {Uint8Array | number[]} key
@@ -313,6 +367,64 @@ export function openFile(key, sha256, size, blob) {
         var v5 = getArrayU8FromWasm0(r0, r1).slice();
         wasm.__wbindgen_export4(r0, r1 * 1, 1);
         return v5;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * The preview (ThumbHash) of a picture of at most 100 x 100 RGBA pixels.
+ * @param {number} width
+ * @param {number} height
+ * @param {Uint8Array | number[]} rgba
+ * @returns {Uint8Array}
+ */
+export function previewOf(width, height, rgba) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val2 = +width;
+        const val3 = +height;
+        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_export5);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.previewOf(retptr, val2, val3, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v4 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        return v4;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * The blur of a preview as RGBA pixels: the first 4 bytes are its width
+ * and height (2 bytes each, big endian), then the pixels. Throws `preview`
+ * when the bytes are not a preview.
+ * @param {Uint8Array | number[]} preview
+ * @returns {Uint8Array}
+ */
+export function previewPixels(preview) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passArray8ToWasm0(preview, wasm.__wbindgen_export5);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.previewPixels(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v2 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        return v2;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }

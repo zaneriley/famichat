@@ -26,6 +26,9 @@ openmls_memory_storage = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-
 # the versions already in Cargo.lock through openmls_rust_crypto.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
 sha2 = "0.11.2"
+# The preview of a picture (`preview`): a ThumbHash of about 25 bytes in
+# the message, drawn as a blur before any file arrives (media spec R4).
+thumbhash = "0.1.0"
 
 # getrandom is only there to turn on its `wasm_js` feature (see above), so no
 # code names it. cargo-machete (`./run rust:deps:unused`) cannot see that.

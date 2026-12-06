@@ -52,8 +52,9 @@ pub const MAX_EMOJI_BYTES: usize = 32;
 pub const MAX_MIME_BYTES: usize = 127;
 /// The most bytes in the name of an attached file.
 pub const MAX_NAME_BYTES: usize = 255;
-/// The most bytes in the preview of an attachment.
-pub const MAX_PREVIEW_BYTES: usize = 2048;
+/// The most bytes in the preview of an attachment: a ThumbHash (about 25
+/// bytes) of the picture.
+pub const MAX_PREVIEW_BYTES: usize = 64;
 
 /// The id of a blob: the encrypted bytes of a file on the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -84,11 +85,46 @@ pub struct Attachment {
     pub height: u32,
     /// Milliseconds of sound or video, or 0.
     pub duration_ms: u32,
-    /// A small picture to show before the file arrives, or empty: at most
-    /// `MAX_PREVIEW_BYTES`.
+    /// A ThumbHash of the picture (`preview`), drawn as a blur before any
+    /// file arrives, or empty: at most `MAX_PREVIEW_BYTES`.
     pub preview: Vec<u8>,
+    /// The display copy of a picture (media spec R3, the named lossy
+    /// exception): a smaller copy in its own blob, shown first, or `None`
+    /// when the file itself is small enough to show.
+    pub display: Option<Box<DisplayCopy>>,
     /// Words with the file, or empty.
     pub caption: String,
+}
+
+/// The display copy of an attachment: a smaller picture in a blob of its
+/// own, sealed with its own key. Its blob is never the file's blob.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct DisplayCopy {
+    /// The blob on the server.
+    pub blob: BlobId,
+    /// The key of this copy only (`seal`).
+    pub key: [u8; 32],
+    /// The SHA-256 of the blob.
+    pub sha256: [u8; 32],
+    /// The size of the copy.
+    pub size: u64,
+    /// The media type of the copy, with the rules of `Attachment::mime`.
+    pub mime: String,
+    /// Pixels across.
+    pub width: u32,
+    /// Pixels down.
+    pub height: u32,
+}
+
+impl std::fmt::Debug for DisplayCopy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The key never goes to a log.
+        f.debug_struct("DisplayCopy")
+            .field("blob", &self.blob)
+            .field("size", &self.size)
+            .field("mime", &self.mime)
+            .finish_non_exhaustive()
+    }
 }
 
 impl std::fmt::Debug for Attachment {
@@ -214,6 +250,20 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
             out.extend_from_slice(a.name.as_bytes());
             out.extend_from_slice(&u16::try_from(a.preview.len()).ok()?.to_be_bytes());
             out.extend_from_slice(&a.preview);
+            match &a.display {
+                None => out.push(0),
+                Some(d) => {
+                    out.push(1);
+                    out.extend_from_slice(&d.blob.0.to_be_bytes());
+                    out.extend_from_slice(&d.key);
+                    out.extend_from_slice(&d.sha256);
+                    out.extend_from_slice(&d.size.to_be_bytes());
+                    out.extend_from_slice(&d.width.to_be_bytes());
+                    out.extend_from_slice(&d.height.to_be_bytes());
+                    out.push(u8::try_from(d.mime.len()).ok()?);
+                    out.extend_from_slice(d.mime.as_bytes());
+                }
+            }
             out.extend_from_slice(a.caption.as_bytes());
         }
     }
@@ -296,6 +346,32 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 return None;
             }
             let preview = reader.take(preview_len)?.to_vec();
+            let display = match reader.byte()? {
+                0 => None,
+                1 => {
+                    let d_blob = BlobId(reader.id()?);
+                    let d_key = reader.array()?;
+                    let d_sha256 = reader.array()?;
+                    let d_size = u64::from_be_bytes(reader.array()?);
+                    let d_width = u32::from_be_bytes(reader.array()?);
+                    let d_height = u32::from_be_bytes(reader.array()?);
+                    let d_mime_len = usize::from(reader.byte()?);
+                    let d_mime = reader.string(d_mime_len)?;
+                    if d_blob == blob || !mime_ok(&d_mime) {
+                        return None;
+                    }
+                    Some(Box::new(DisplayCopy {
+                        blob: d_blob,
+                        key: d_key,
+                        sha256: d_sha256,
+                        size: d_size,
+                        mime: d_mime,
+                        width: d_width,
+                        height: d_height,
+                    }))
+                }
+                _ => return None,
+            };
             let caption = String::from_utf8(std::mem::take(&mut reader.0).to_vec()).ok()?;
             Some(MessageEvent::Attachment(Attachment {
                 blob,
@@ -308,6 +384,7 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 height,
                 duration_ms,
                 preview,
+                display,
                 caption,
             }))
         }

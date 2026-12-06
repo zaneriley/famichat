@@ -11,17 +11,29 @@
  * `application/octet-stream`, so the browser never opens it in the page.
  * Names and captions go in as text, never as HTML.
  *
- * Prepare (ATT-06, Z's choice): a photo is drawn again at most 2560 pixels
- * on its long side. Drawing again keeps only the pixels, so the place where
- * the photo was taken (and every other metadata field) is gone. A GIF is
- * sent as it is (drawing it again would stop it moving; GIF has no place
- * field).
+ * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG or HEIC
+ * photo is sent as it is, picture byte for byte, with its metadata removed
+ * by the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`); a
+ * file the core refuses is not sent. Other pictures (PNG, WebP, ...) are
+ * still drawn again at most 2560 pixels long until their own rules land
+ * (media spec loop, group 2). A GIF is sent as it is.
+ *
+ * Shows at once (ATT-08, rule R4): each picture has a preview (a ThumbHash
+ * of about 25 bytes in the message, drawn as a blur) and, when the file is
+ * large, a display copy (at most 1600 pixels long, WebP or JPEG; the named
+ * lossy exception of R3) in a blob of its own. The receiver downloads both
+ * when the message arrives: the display copy first.
  */
 
 export const MAX_SIDE = 2560;
-export const MAX_PREVIEW_BYTES = 2048;
-const PREVIEW_SIDE = 24;
-const PREVIEW_MAX_PIXELS = 64 * 64;
+/** The most bytes of a preview (content.rs MAX_PREVIEW_BYTES). */
+export const MAX_PREVIEW_BYTES = 64;
+// The picture that a preview is made from: at most 100 x 100 (ThumbHash).
+const PREVIEW_SIDE = 100;
+/** The long side of a display copy. */
+export const DISPLAY_SIDE = 1600;
+/** A picture at most this large and at most DISPLAY_SIDE long has no display copy. */
+export const DISPLAY_MIN_BYTES = 300_000;
 const MAX_NAME_BYTES = 255;
 
 const PICTURES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -178,8 +190,9 @@ function brandOf(head) {
 }
 
 /**
- * What a file to send is: `picture` (drawn again), `gif` (sent as it is: no
- * place field), `movie` (sent after its place boxes are blanked) or `other`.
+ * What a file to send is: `jpeg` and `heif` (metadata removed by the core,
+ * picture kept), `picture` (drawn again), `gif` (sent as it is: no place
+ * field), `movie` (sent after its place boxes are blanked) or `other`.
  * The first bytes decide first, then the type and the name: a browser may
  * give no type for HEIC.
  */
@@ -191,8 +204,9 @@ export function kindOf(head, mime, name) {
       .toLowerCase()
       .match(/\.([a-z0-9]+)$/)?.[1] ?? "";
   if (found === "image/gif") return "gif";
+  if (found === "image/jpeg") return "jpeg";
   if (found) return "picture";
-  if (brand !== null) return IMAGE_BRANDS.includes(brand) ? "picture" : "movie";
+  if (brand !== null) return IMAGE_BRANDS.includes(brand) ? "heif" : "movie";
   if (mime === "image/gif") return "gif";
   if (mime.startsWith("image/") && mime !== "image/svg+xml") return "picture";
   if (["heic", "heif", "avif", "tif", "tiff", "dng", "bmp"].includes(extension))
@@ -206,23 +220,44 @@ export function kindOf(head, mime, name) {
 }
 
 /**
- * The bytes and fields of a file to send. A file over `MAX_FILE_BYTES` is
- * refused before it is read. A picture is drawn again (smaller, no
- * metadata) with a small preview; a picture the browser cannot draw (HEIC
- * on most browsers) is refused, never sent with its place. A movie is sent
- * after its place boxes are blanked (`stripPlace`). A GIF or any other file
- * is sent as it is. `draw` is the browser's drawing (stand-ins in tests):
- *   draw.bitmap(file)                       => { width, height, close() }
- *   draw.encode(bitmap, width, height, type, quality) => Promise<Uint8Array>
+ * The bytes and fields of a file to send:
+ *   { bytes, mime, name, width, height, preview, display }
+ * where `display` is null or { bytes, mime, width, height }. A file over
+ * `MAX_FILE_BYTES` is refused before it is read. A JPEG or HEIC keeps its
+ * picture and loses its metadata (`core`); a file that the core refuses is
+ * refused (`cannot_prepare`), never sent with its metadata. Other pictures
+ * are drawn again (smaller, no metadata); one the browser cannot draw is
+ * refused. A movie is sent after its place boxes are blanked
+ * (`stripPlace`). A GIF or any other file is sent as it is.
+ *
+ * `core` is the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`,
+ * `previewOf`). `draw` is the browser's drawing (stand-ins in tests):
+ *   draw.bitmap(blob)                         => { width, height, close() }
+ *   draw.encode(bitmap, width, height, type, quality) => { bytes, type }
+ *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
  */
-export async function prepare(file, draw = browserDraw) {
+export async function prepare(file, core, draw = browserDraw) {
   if (file.size > MAX_FILE_BYTES) throw new PrepareError("too_large");
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
   const kind = kindOf(head, mime, file.name);
-  if (kind === "picture") return preparePicture(file, mime, draw);
+  if (kind === "picture") return preparePicture(file, mime, core, draw);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (kind === "jpeg" || kind === "heif") {
+    let clean;
+    try {
+      clean =
+        kind === "jpeg"
+          ? core.jpegWithoutMetadata(bytes)
+          : core.heifWithoutMetadata(bytes);
+    } catch {
+      throw new PrepareError("cannot_prepare");
+    }
+    const type = kind === "jpeg" ? "image/jpeg" : heifType(head);
+    const shown = await describe(clean, type, core, draw);
+    return { bytes: clean, mime: type, name: safeName(file.name), ...shown };
+  }
   if (kind === "movie" && !stripPlace(bytes))
     throw new PrepareError("cannot_prepare");
   return {
@@ -232,10 +267,72 @@ export async function prepare(file, draw = browserDraw) {
     width: 0,
     height: 0,
     preview: new Uint8Array(0),
+    display: null,
   };
 }
 
-async function preparePicture(file, mime, draw) {
+function heifType(head) {
+  return ["avif", "avis"].includes(brandOf(head)) ? "image/avif" : "image/heic";
+}
+
+/**
+ * The size, preview and display copy of a picture whose bytes are sent as
+ * they are. A browser that cannot draw it (HEIC outside Safari) gives no
+ * preview and no display copy: the file is still sent, without metadata.
+ */
+async function describe(bytes, type, core, draw) {
+  let bitmap;
+  try {
+    bitmap = await draw.bitmap(new Blob([bytes], { type }));
+  } catch {
+    return { width: 0, height: 0, preview: new Uint8Array(0), display: null };
+  }
+  try {
+    const { width, height } = bitmap;
+    const preview = previewOf(bitmap, core, draw);
+    let display = null;
+    const long = Math.max(width, height);
+    const drawable = PICTURES.includes(type);
+    if (long > DISPLAY_SIDE || bytes.length > DISPLAY_MIN_BYTES || !drawable) {
+      const scale = Math.min(1, DISPLAY_SIDE / long);
+      const w = Math.max(1, Math.round(width * scale));
+      const h = Math.max(1, Math.round(height * scale));
+      const copy = await displayCopy(bitmap, w, h, draw);
+      // A copy that is not smaller is no help, unless the receiver cannot
+      // draw the file itself.
+      if (copy.bytes.length < bytes.length || !drawable)
+        display = { ...copy, width: w, height: h };
+    }
+    return { width, height, preview, display };
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+// WebP where the browser can make it; Safari gives PNG for WebP, so JPEG.
+async function displayCopy(bitmap, width, height, draw) {
+  const webp = await draw.encode(bitmap, width, height, "image/webp", 0.8);
+  if (webp.type === "image/webp")
+    return { bytes: webp.bytes, mime: "image/webp" };
+  const jpeg = await draw.encode(bitmap, width, height, "image/jpeg", 0.82);
+  return { bytes: jpeg.bytes, mime: "image/jpeg" };
+}
+
+function previewOf(bitmap, core, draw) {
+  const scale = Math.min(
+    1,
+    PREVIEW_SIDE / Math.max(bitmap.width, bitmap.height),
+  );
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  try {
+    return core.previewOf(w, h, draw.rgba(bitmap, w, h));
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+async function preparePicture(file, mime, core, draw) {
   let bitmap;
   try {
     bitmap = await draw.bitmap(file);
@@ -248,23 +345,15 @@ async function preparePicture(file, mime, draw) {
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
     const type = mime === "image/png" ? "image/png" : "image/jpeg";
-    const bytes = await draw.encode(bitmap, width, height, type, 0.85);
-    const small = PREVIEW_SIDE / Math.max(width, height);
-    const preview = await draw.encode(
-      bitmap,
-      Math.max(1, Math.round(width * small)),
-      Math.max(1, Math.round(height * small)),
-      "image/jpeg",
-      0.5,
-    );
+    const { bytes } = await draw.encode(bitmap, width, height, type, 0.85);
     return {
       bytes,
       mime: type,
       name: safeName(renamed(file.name, type)),
       width,
       height,
-      preview:
-        preview.length <= MAX_PREVIEW_BYTES ? preview : new Uint8Array(0),
+      preview: previewOf(bitmap, core, draw),
+      display: null,
     };
   } finally {
     bitmap.close?.();
@@ -406,7 +495,15 @@ const browserDraw = {
     const canvas = new OffscreenCanvas(width, height);
     canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
     const blob = await canvas.convertToBlob({ type, quality });
-    return new Uint8Array(await blob.arrayBuffer());
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), type: blob.type };
+  },
+  rgba: (bitmap, width, height) => {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    context.drawImage(bitmap, 0, 0, width, height);
+    return new Uint8Array(
+      context.getImageData(0, 0, width, height).data.buffer,
+    );
   },
 };
 
@@ -469,67 +566,99 @@ const base64 = {
 export { base64 };
 
 /**
- * Puts a received file in `slot`: the caption as text, then the picture or
- * a download link. `url(bytes, type)` makes an object URL (stand-in in
- * tests). Only text nodes and attributes are set: never HTML.
+ * Puts a received file in `slot`: the picture (the display copy when there
+ * is one) or a download link, then the caption. `shown` is the bytes of the
+ * display copy, or of the file when there is no display copy. `original`
+ * is the bytes of the file once it is here: with a display copy, the
+ * picture becomes a link that saves the full file. `url(bytes, type)` makes
+ * an object URL (stand-in in tests). Only text nodes and attributes are
+ * set: never HTML.
  */
-export function render(slot, attachment, bytes, url) {
+export function render(slot, attachment, shown, url, original = null) {
   const doc = slot.ownerDocument;
   slot.replaceChildren();
-  const shown = displayOf(attachment.mime, bytes);
-  if (shown.kind === "picture") {
+  const display = attachment.display ?? null;
+  const picture = displayOf(display?.mime ?? attachment.mime, shown);
+  if (picture.kind === "picture") {
     const img = doc.createElement("img");
-    img.src = url(bytes, shown.type);
+    img.src = url(shown, picture.type);
     img.alt = attachment.name || "Photo";
     img.className = "ac-attachment-picture";
-    if (attachment.width > 0 && attachment.height > 0) {
-      img.width = attachment.width;
-      img.height = attachment.height;
+    const width = display?.width ?? attachment.width;
+    const height = display?.height ?? attachment.height;
+    if (width > 0 && height > 0) {
+      img.width = width;
+      img.height = height;
     }
-    slot.append(img);
+    if (display && original) {
+      slot.append(fileLink(doc, attachment, original, url, img));
+    } else {
+      slot.append(img);
+    }
   } else {
-    const link = doc.createElement("a");
-    link.href = url(bytes, shown.type);
-    link.download = attachment.name || "file";
-    link.rel = "noopener";
-    link.className = "ac-attachment-file";
-    link.textContent = `${attachment.name || "file"} (${sizeText(attachment.size)})`;
-    slot.append(link);
+    slot.append(fileLink(doc, attachment, original ?? shown, url, null));
   }
-  if (attachment.caption) {
-    const caption = doc.createElement("span");
-    caption.className = "ac-attachment-caption";
-    caption.textContent = attachment.caption;
-    slot.append(caption);
-  }
+  appendCaption(doc, slot, attachment);
 }
 
-/** Before the file arrives: the preview (if it is a safe picture) and the caption. */
-export function renderWaiting(slot, attachment, url) {
+// A link that saves the file, as `application/octet-stream`: the browser
+// never opens it in the page.
+function fileLink(doc, attachment, bytes, url, inside) {
+  const link = doc.createElement("a");
+  link.href = url(bytes, "application/octet-stream");
+  link.download = attachment.name || "file";
+  link.rel = "noopener";
+  link.className = "ac-attachment-file";
+  if (inside) link.append(inside);
+  else
+    link.textContent = `${attachment.name || "file"} (${sizeText(attachment.size)})`;
+  return link;
+}
+
+function appendCaption(doc, slot, attachment) {
+  if (!attachment.caption) return;
+  const caption = doc.createElement("span");
+  caption.className = "ac-attachment-caption";
+  caption.textContent = attachment.caption;
+  slot.append(caption);
+}
+
+/**
+ * Before any file arrives: the blur of the preview when `blur` is given
+ * ({ width, height, rgba }, from the core's `previewPixels`), else the name
+ * and size, then the caption.
+ */
+export function renderWaiting(slot, attachment, blur = null) {
   const doc = slot.ownerDocument;
   slot.replaceChildren();
-  const preview = base64.decode(attachment.preview || "");
-  // The preview is a tiny JPEG: anything larger than 64 x 64 is not drawn.
-  if (
-    preview.length > 0 &&
-    displayOf("image/jpeg", preview, PREVIEW_MAX_PIXELS).kind === "picture"
-  ) {
-    const img = doc.createElement("img");
-    img.src = url(preview, "image/jpeg");
-    img.alt = "";
-    img.className = "ac-attachment-preview";
-    slot.append(img);
+  const canvas = blur ? doc.createElement("canvas") : null;
+  const context = canvas?.getContext?.("2d");
+  if (canvas && context && blur.width > 0 && blur.height > 0) {
+    canvas.width = blur.width;
+    canvas.height = blur.height;
+    canvas.className = "ac-attachment-preview";
+    canvas.setAttribute("aria-hidden", "true");
+    context.putImageData(
+      new ImageData(new Uint8ClampedArray(blur.rgba), blur.width, blur.height),
+      0,
+      0,
+    );
+    slot.append(canvas);
   } else {
     const note = doc.createElement("span");
     note.textContent = `${attachment.name || "file"} (${sizeText(attachment.size)})`;
     slot.append(note);
   }
-  if (attachment.caption) {
-    const caption = doc.createElement("span");
-    caption.className = "ac-attachment-caption";
-    caption.textContent = attachment.caption;
-    slot.append(caption);
-  }
+  appendCaption(doc, slot, attachment);
+}
+
+/** The `{ width, height, rgba }` of the core's `previewPixels` bytes. */
+export function blurOf(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  const width = (bytes[0] << 8) | bytes[1];
+  const height = (bytes[2] << 8) | bytes[3];
+  const rgba = bytes.subarray(4);
+  return rgba.length === width * height * 4 ? { width, height, rgba } : null;
 }
 
 function sizeText(size) {

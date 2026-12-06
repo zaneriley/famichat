@@ -82,6 +82,15 @@ fn file(caption: &str) -> Attachment {
         height: 1920,
         duration_ms: 0,
         preview: vec![9; 40],
+        display: Some(Box::new(DisplayCopy {
+            blob: BlobId(78),
+            key: [5; 32],
+            sha256: [6; 32],
+            size: 99,
+            mime: "image/webp".into(),
+            width: 1600,
+            height: 1200,
+        })),
         caption: caption.into(),
     }
 }
@@ -247,6 +256,7 @@ fn each_event_has_one_encoding() {
         MessageEvent::Attachment(Attachment {
             name: String::new(),
             preview: vec![],
+            display: None,
             mime: "x/y".into(),
             ..file("é")
         }),
@@ -310,6 +320,9 @@ fn an_attachment_that_breaks_a_rule_has_no_bytes() {
         bad(|a| a.name = "line\nbreak".into()),
         bad(|a| a.name = "n".repeat(MAX_NAME_BYTES + 1)),
         bad(|a| a.preview = vec![0; MAX_PREVIEW_BYTES + 1]),
+        // The display copy is its own blob, with a type like the file's.
+        bad(|a| a.display.as_mut().unwrap().blob = a.blob),
+        bad(|a| a.display.as_mut().unwrap().mime = "webp".into()),
     ] {
         assert_eq!(encode(&event), None, "{event:?}");
     }

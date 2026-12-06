@@ -1,20 +1,33 @@
-// A real browser check of files in messages (ATT-01, ATT-05, ATT-06), on
-// the real app. Two people in two browsers: A sends a photo with a caption
-// and an SVG file; B sees the photo as a picture and the SVG as a download.
+// A real browser check of files in messages (ATT-01, ATT-05, ATT-06,
+// ATT-07, ATT-08), on the real app. Two people in two browsers: A sends a
+// phone photo with a caption, a HEIC photo, an SVG file and a movie; B
+// sees the photo (its display copy, then a link to the full file), the
+// HEIC and SVG as downloads.
 //
 //   PSQL="docker exec pg psql -U famichat -d browser_test" \
-//     node photo.js --base http://localhost:8101
+//     node photo.js --base http://localhost:8101 [--times times.json]
 //
 // It fails (exit 1) when:
-//   - B does not see the photo, or sees it larger than 2560 pixels;
-//   - the bytes B opened still hold the photo's place (the GPS field);
-//   - a HEIC photo the browser cannot draw is sent (with its place);
+//   - B does not see the display copy (1600 pixels long, turned as the
+//     photo's orientation says) or never gets the full file;
+//   - exiftool finds any metadata field in the photo or HEIC B opened
+//     (verification/media/check.py --r2), or the photo's coded picture is
+//     not byte for byte the one A's camera made;
+//   - B waits more than the media spec's budgets (blur, display copy);
 //   - the movie B opened still holds its place;
 //   - the SVG is drawn as a picture;
 //   - the server holds the caption, the file name or the photo bytes in
 //     the clear, or a blob that no message names.
 const { chromium } = require("playwright");
-const { execSync } = require("node:child_process");
+const { execSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const CORPUS = path.join(__dirname, "../../media/corpus");
+const CHECK = path.join(__dirname, "../../media/check.py");
+// Media spec R4 budgets, in milliseconds after B's page shows the message.
+const BUDGET = { blur: 100, display: 1000 };
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -25,7 +38,6 @@ const PSQL = process.env.PSQL || "docker exec pg psql -U famichat -d browser_tes
 const sql = (q) => execSync(`${PSQL} -At -c "${q}"`, { encoding: "utf8" }).trim();
 
 const CAPTION = "grandma at the lake";
-const PLACE = "GPSLatitude=35.6586N";
 const PLACE_TEXT = "+35.6586+139.7454";
 
 // A phone movie's boxes, with the place as an Android "\u00A9xyz" box and as an
@@ -76,19 +88,60 @@ async function signIn(browser, who, invite) {
   return p;
 }
 
-// A 4000 x 3000 JPEG with a made-up place field after its start marker.
-async function photoWithPlace(page) {
-  const jpeg = Buffer.from(await page.evaluate(async () => {
+// A 4000 x 3000 JPEG as a phone makes it: the camera's picture (drawn here
+// by the browser), then the metadata blocks of the corpus phone photo (place,
+// camera, serial, time, names, orientation 6) and its trailer (a second
+// picture and a motion clip after the end).
+async function phonePhoto(page) {
+  const camera = Buffer.from(await page.evaluate(async () => {
     const c = new OffscreenCanvas(4000, 3000);
     const g = c.getContext("2d");
-    g.fillStyle = "#3a7"; g.fillRect(0, 0, 4000, 3000);
-    g.fillStyle = "#fff"; g.fillRect(1000, 1000, 800, 600);
+    const sky = g.createLinearGradient(0, 0, 4000, 3000);
+    sky.addColorStop(0, "#3a7"); sky.addColorStop(1, "#27c");
+    g.fillStyle = sky; g.fillRect(0, 0, 4000, 3000);
+    for (let i = 0; i < 4000; i++) {
+      g.fillStyle = `hsl(${(i * 37) % 360} 60% 50%)`;
+      g.fillRect((i * 997) % 4000, (i * 613) % 3000, 40, 30);
+    }
     const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.9 });
     return [...new Uint8Array(await blob.arrayBuffer())];
   }));
-  const body = Buffer.concat([Buffer.from("Exif\0\0"), Buffer.from(PLACE)]);
-  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
-  return Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]);
+  const phone = fs.readFileSync(path.join(CORPUS, "jpeg-phone.jpg"));
+  // Where the first table (DQT) is, walking the blocks: a small picture
+  // inside the EXIF block has tables of its own.
+  const firstTable = (jpeg) => {
+    let at = 2;
+    while (jpeg[at + 1] !== 0xdb) at += 2 + jpeg.readUInt16BE(at + 2);
+    return at;
+  };
+  const metadata = phone.subarray(2, firstTable(phone));
+  // The trailer: the second picture and the motion clip after the end.
+  const trailer = phone.subarray(phone.indexOf(Buffer.from([0xff, 0xd9, 0xff, 0xd8])) + 2);
+  // The coded picture: from the first table to the end marker.
+  const picture = camera.subarray(firstTable(camera));
+  return { photo: Buffer.concat([camera.subarray(0, 2), metadata, picture, trailer]), picture };
+}
+
+// The files B's device opened (IndexedDB "files"), as arrays of bytes.
+const deviceFiles = (page) => page.evaluate(async () => {
+  const files = await new Promise((done, fail) => {
+    const open = indexedDB.open("famichat-device");
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const all = open.result.transaction("files").objectStore("files").getAll();
+      all.onsuccess = () => done(all.result);
+      all.onerror = () => fail(all.error);
+    };
+  });
+  return files.map((f) => [...f]);
+}).then((files) => files.map((f) => Buffer.from(f)));
+
+// exiftool's R2 check on bytes: the list of problems ([] passes).
+function r2(bytes, name) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "r2-")), name);
+  fs.writeFileSync(file, bytes);
+  const run = spawnSync("python3", [CHECK, "--r2", file], { encoding: "utf8" });
+  try { return JSON.parse(run.stdout); } catch { return [`check.py: ${run.stdout}${run.stderr}`]; }
 }
 
 (async () => {
@@ -106,42 +159,62 @@ async function photoWithPlace(page) {
   }
   await b.waitForFunction(() => [...document.querySelectorAll("[data-encrypted-seq]")].some((s) => s.textContent === "hi from ann"), null, { timeout: 30000 }).catch(async () => { for (const p of [a, b]) console.log(p.url(), await p.evaluate(() => [...document.querySelectorAll("[data-encrypted-seq]")].map((s) => s.dataset.encryptedSeq + ":" + s.textContent))); });
 
-  const photo = await photoWithPlace(a);
+  // B notes when each part of a file message shows (media spec R4).
+  await b.evaluate(() => {
+    window.__times = {};
+    const t0 = performance.now();
+    const note = (name) => { window.__times[name] ??= performance.now() - t0; };
+    new MutationObserver(() => {
+      const slot = [...document.querySelectorAll("[data-encrypted-seq][data-filled]")]
+        .find((s) => s.querySelector("canvas, img, .ac-attachment-caption"));
+      if (!slot) return;
+      note("message");
+      if (slot.querySelector("canvas.ac-attachment-preview")) note("blur");
+      if (slot.querySelector("img.ac-attachment-picture")) note("display");
+      if (slot.querySelector("a.ac-attachment-file img")) note("full");
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+
+  const { photo, picture } = await phonePhoto(a);
   await a.locator("#message-input").fill(CAPTION);
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: photo });
-  await b.waitForSelector("img.ac-attachment-picture", { timeout: 60000 }).catch(() => {});
+  await b.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 60000 }).catch(() => {});
 
   const seen = await b.evaluate(async () => {
     const img = document.querySelector("img.ac-attachment-picture");
     if (!img) return null;
     await img.decode().catch(() => {});
-    // The page's rules forbid fetch() of a blob: URL, so read the bytes the
-    // device opened from its store (the same bytes the picture shows).
-    const files = await new Promise((done, fail) => {
-      const open = indexedDB.open("famichat-device");
-      open.onerror = () => fail(open.error);
-      open.onsuccess = () => {
-        const all = open.result.transaction("files").objectStore("files").getAll();
-        all.onsuccess = () => done(all.result);
-        all.onerror = () => fail(all.error);
-      };
-    });
-    const bytes = files.find((f) => f[0] === 0xff && f[1] === 0xd8) ?? new Uint8Array(0);
-    const text = new TextDecoder("latin1").decode(bytes);
     return {
       width: img.naturalWidth, height: img.naturalHeight,
-      found: bytes.length > 0,
-      exif: text.includes("Exif"), gps: text.includes("GPSLatitude"),
+      linked: img.closest("a.ac-attachment-file") !== null,
       caption: img.closest("[data-encrypted-seq]").textContent,
     };
   });
   check(seen !== null, "B sees the photo as a picture");
   if (seen) {
-    check(seen.width === 2560 && seen.height === 1920, `photo is 2560 x 1920 (got ${seen.width} x ${seen.height})`);
-    check(seen.found, "B's device keeps the opened photo");
-    check(!seen.gps && !seen.exif, "the photo B opened holds no place and no metadata");
+    check(seen.width === 1200 && seen.height === 1600, `B sees the display copy, 1200 x 1600, turned as the photo says (got ${seen.width} x ${seen.height})`);
+    check(seen.linked, "the display copy links to the full file");
     check(seen.caption.includes(CAPTION), "B sees the caption");
   }
+  const files = await deviceFiles(b);
+  const webp = files.filter((f) => f.subarray(0, 4).toString("latin1") === "RIFF" && f.subarray(8, 12).toString("latin1") === "WEBP");
+  const jpegs = files.filter((f) => f[0] === 0xff && f[1] === 0xd8);
+  check(webp.length === 1, `B's device holds one WebP display copy (${webp.map((f) => f.length)} bytes)`);
+  check(jpegs.length === 1, "B's device holds the full photo");
+  if (jpegs.length === 1) {
+    const full = jpegs[0];
+    const problems = r2(full, "photo.jpg");
+    check(problems.length === 0, `exiftool finds no metadata in the photo B opened ${problems.length ? JSON.stringify(problems) : ""}`);
+    check(full.includes(picture), `the photo B opened has the camera's coded picture byte for byte (${picture.length} bytes)`);
+    check(!full.includes(Buffer.from("MotionPhoto")), "nothing after the end of the picture is left");
+    check(full.length < photo.length, `the photo is smaller without its metadata (${photo.length} -> ${full.length} bytes)`);
+  }
+  const times = await b.evaluate(() => window.__times);
+  console.log(`     times after the message shows (ms): ${JSON.stringify(times)}`);
+  check(times.blur !== undefined && times.blur - times.message <= BUDGET.blur, `blur within ${BUDGET.blur} ms of the message`);
+  check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
+  const timesOut = arg("times", null);
+  if (timesOut) fs.writeFileSync(timesOut, JSON.stringify({ ...times, budget: BUDGET }, null, 2));
   const own = await a.waitForSelector("img.ac-attachment-picture", { timeout: 30000 }).then(() => true, () => false);
   check(own, "A sees its own photo");
 
@@ -154,17 +227,22 @@ async function photoWithPlace(page) {
   const href = await b.evaluate(() => document.querySelector("a.ac-attachment-file")?.href);
   check(href?.startsWith("blob:"), "the download is a local blob: link (attachments.js gives it the type application/octet-stream)");
 
-  // An iPhone HEIC photo: Chromium cannot draw it, so it cannot take the
-  // place out. The page refuses it and nothing goes to the server.
-  const heic = Buffer.from([0, 0, 0, 24, ...Buffer.from("ftypheic"), 0, 0, 0, 0, ...Buffer.from("mif1heic"), ...Buffer.from(PLACE)]);
+  // An iPhone HEIC photo (corpus): Chromium cannot draw it, but the core
+  // takes its metadata out without drawing it. B gets it as a download.
+  const heic = fs.readFileSync(path.join(CORPUS, "photo-phone.heic"));
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2042.HEIC", mimeType: "image/heic", buffer: heic });
-  const refused = await a.waitForSelector('#attach-status[data-state="cannot_prepare"]', { timeout: 30000 }).then(() => true, () => false);
-  check(refused, "a HEIC photo the browser cannot draw is refused with a message");
-  check(sql("select count(*) from blobs") === "2", "the refused HEIC sent nothing to the server");
+  await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 3, null, { timeout: 60000 }).catch(() => {});
+  const heics = (await deviceFiles(b)).filter((f) => f.subarray(4, 12).toString("latin1") === "ftypheic");
+  check(heics.length === 1, "B gets the HEIC photo");
+  if (heics.length === 1) {
+    check(heics[0].length === heic.length, "the HEIC keeps its length (metadata filled with zeros)");
+    const problems = r2(heics[0], "photo.heic");
+    check(problems.length === 0, `exiftool finds no metadata in the HEIC B opened ${problems.length ? JSON.stringify(problems) : ""}`);
+  }
 
   // A phone movie with its place: it goes, and the copy Ben opens has none.
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2043.MOV", mimeType: "video/quicktime", buffer: phoneMovie() });
-  await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 2, null, { timeout: 60000 }).catch(() => {});
+  await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 4, null, { timeout: 60000 }).catch(() => {});
   const movieSeen = await b.evaluate(async (place) => {
     const files = await new Promise((done, fail) => {
       const open = indexedDB.open("famichat-device");
@@ -182,14 +260,15 @@ async function photoWithPlace(page) {
   check(movieSeen.length === 1 && movieSeen[0] === false, "the movie Ben opened holds no place");
 
   // The server's side.
-  check(sql("select count(*) from blobs") === "3", "the server keeps 3 blobs (photo, SVG, movie)");
+  check(sql("select count(*) from blobs") === "5", "the server keeps 5 blobs (photo and its display copy, SVG, HEIC, movie)");
+  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "1", "one message names two blobs (the photo and its display copy)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
-  for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", PLACE], ["SVG", "onload"]]) {
+  for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {
     const n = sql(`select (select count(*) from blob_segments where position('\\x${hex(needle)}'::bytea in bytes) > 0) + (select count(*) from messages where position('\\x${hex(needle)}'::bytea in coalesce(ciphertext, '')) > 0 or content like '%${needle}%')`);
     check(n === "0", `the server holds no ${what} in the clear`);
   }
-  const jpegStart = photo.subarray(0, 64).toString("hex");
+  const jpegStart = picture.subarray(0, 64).toString("hex");
   check(sql(`select count(*) from blob_segments where position('\\x${jpegStart}'::bytea in bytes) > 0`) === "0", "the server holds no photo bytes in the clear");
 
   const shot = arg("shot", null);

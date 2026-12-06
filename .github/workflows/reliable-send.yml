@@ -60,6 +60,17 @@ jobs:
       - name: Blobs design model (TLA+)
         run: verification/blobs/tla/check.sh
 
+      # Media spec R2, R3 (ATT-07): the photo corpus loses its metadata and
+      # keeps its pixels; exiftool and Pillow judge it; size ratchet.
+      - name: Install media check tools (exiftool, Pillow)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libimage-exiftool-perl
+          python3 -m pip install --break-system-packages pillow==13.0.0 pillow-heif==1.9.0
+
+      - name: Media checks (photos)
+        run: verification/media/check.sh
+
   browser-history:
     name: Browser history check (real app, faults)
     runs-on: ubuntu-latest
@@ -172,12 +183,17 @@ jobs:
           verification/reliable-send/browser/run-seeds.sh \
             http://localhost:8101 browser-history/random 1 2 3 4 5 6 7 8
 
-      # ATT-01, ATT-05, ATT-06: a photo and an SVG between two real browsers.
+      # ATT-07 in the browser: exiftool reads the files the receiver opened.
+      - name: Install exiftool
+        run: sudo apt-get update -q && sudo apt-get install -y -q libimage-exiftool-perl
+
+      # ATT-01, ATT-05 to ATT-08: photos, HEIC, SVG, movie between two real
+      # browsers.
       - name: Photo check (real app)
         run: |
           $RESET
           node verification/blobs/browser/photo.js --base http://localhost:8101 \
-            --shot browser-history/photo.png
+            --shot browser-history/photo.png --times browser-history/photo-times.json
 
       - name: Upload histories
         if: always()
