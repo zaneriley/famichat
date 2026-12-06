@@ -41,7 +41,25 @@ pub fn fold(
                 reply_to,
                 mentions,
             }) => (text, *reply_to, mentions.clone(), None),
-            Some(MessageEvent::Attachment(a)) => (&a.caption, None, Vec::new(), Some(a.clone())),
+            Some(MessageEvent::Attachment(a)) => {
+                let mut a = a.clone();
+                // A file that follows: the first `Original` after it by the
+                // author that names its display copy.
+                if a.file.is_none() {
+                    a.file = rows[at + 1..]
+                        .iter()
+                        .filter(|r| r.author == row.author)
+                        .find_map(|r| match &r.event {
+                            Some(MessageEvent::Original { display, file })
+                                if a.display.as_ref().is_some_and(|d| d.blob == *display) =>
+                            {
+                                Some(file.clone())
+                            }
+                            _ => None,
+                        });
+                }
+                (&a.caption.clone(), None, Vec::new(), Some(a))
+            }
             _ => continue,
         };
         let before = &rows[..at];

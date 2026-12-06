@@ -482,6 +482,15 @@ requirements:
     must_hold: "Unpacking gives the sender's JPEG byte for byte; a file that does not unpack is not shown; a packed blob is never larger than the JPEG."
     who: encrypted
     proof: [rust, example]
+  - id: ATT-10
+    area: "Attachments"
+    title: "A photo shows before its full file arrives (media spec R5, speed)"
+    status: done
+    now: "When a photo has a display copy, the sender sends the message with the display copy and no file, then packs and uploads the full file and sends an original event that names the display copy blob. Fold gives each of the author's waiting attachments the first original after it that names its display copy; another person's original, or one before the message, does nothing."
+    api: "Message event attachment {..., blob: null}; message event original {display, blob, key, sha256, size, packing}"
+    must_hold: "Only the author's original fills the message; an attachment with no file has a display copy; the full file the receiver keeps is the sender's file byte for byte."
+    who: encrypted
+    proof: [rust, browser]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

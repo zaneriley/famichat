@@ -140,6 +140,80 @@ defmodule FamichatWeb.RealCoreTest do
       refute_text_on_server(c, ["our cat", "cat.jpg"])
     end
 
+    @tag req: ["ATT-10"]
+    test "#{mode} a photo's message goes with its display copy; the full file follows in its own entry",
+         %{conversation: c, alice: alice, bob: bob} do
+      {host, phone} =
+        CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
+
+      {host, laptop} = CoreHost.add_device(host, bob)
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+
+      copy = :crypto.strong_rand_bytes(60)
+      {:ok, display} = Blobs.create(alice.id, phone, c.id, byte_size(copy))
+      :ok = Blobs.put_segment(alice.id, phone, display.id, 0, copy)
+
+      attachment = %{
+        "blob" => nil,
+        "key" => nil,
+        "sha256" => nil,
+        "size" => nil,
+        "packing" => nil,
+        "mime" => "image/jpeg",
+        "name" => "cat.jpg",
+        "width" => 640,
+        "height" => 480,
+        "duration_ms" => 0,
+        "preview" => Base.encode64("tiny"),
+        "display" => %{
+          "blob" => display.id,
+          "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
+          "sha256" => Base.encode64(:crypto.hash(:sha256, copy)),
+          "size" => 44,
+          "mime" => "image/jpeg",
+          "width" => 320,
+          "height" => 240,
+          "packing" => "lepton"
+        },
+        "caption" => "our cat"
+      }
+
+      {host, _} = CoreHost.send_attachment(host, phone, attachment)
+      host = CoreHost.settle(host)
+
+      # The full file, uploaded after the message went.
+      sealed = :crypto.strong_rand_bytes(100)
+      {:ok, blob} = Blobs.create(alice.id, phone, c.id, byte_size(sealed))
+      :ok = Blobs.put_segment(alice.id, phone, blob.id, 0, sealed)
+
+      original = %{
+        "display" => display.id,
+        "blob" => blob.id,
+        "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
+        "sha256" => Base.encode64(:crypto.hash(:sha256, sealed)),
+        "size" => 84,
+        "packing" => "lepton"
+      }
+
+      {host, _} = CoreHost.send_original(host, phone, original)
+      host = CoreHost.settle(host)
+
+      assert [{first, ^phone, ^attachment}, {second, ^phone, ^original}] =
+               CoreHost.attachments(host, laptop)
+
+      assert first < second
+      assert [_, _] = CoreHost.sent(host, phone)
+
+      # Each entry ties its own blob.
+      for {seq, id} <- [{first, display.id}, {second, blob.id}] do
+        message = Repo.get_by!(Message, conversation_id: c.id, message_seq: seq)
+        assert Repo.get!(Blob, id).message_id == message.id
+      end
+
+      assert Blobs.segment(bob.id, blob.id, 0) == {:ok, sealed}
+      refute_text_on_server(c, ["our cat", "cat.jpg"])
+    end
+
     @tag req: "MEM-09"
     test "#{mode} a revoked device leaves the group, and a new device joins it",
          %{conversation: c, alice: alice, bob: bob} do

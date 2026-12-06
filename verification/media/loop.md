@@ -90,13 +90,20 @@ the test making its own photo. The true times are below.
 | 5b | Packing worker started when the chat opens | 732 ms (−6%) | 811 ms | kept |
 | 5c | Lepton built with wasm SIMD | pack −10 to −20% (bench/packing.js) | | kept |
 | 5d | Two packing workers; the display copy uploads while the photo packs | **559 ms (−28%) / 1,200 to 1,251 ms (−17%)** | **623 / 1,339 to 1,388 ms** | kept |
+| 6 | The message goes as soon as the display copy is up; the full photo follows in its own entry (`original` event, ATT-10) | **381 to 411 ms (−30%) / 746 to 775 ms (−40%)** | **449 to 484 / 885 to 913 ms (−33%)** | kept |
+
+Round 6 control, same day, same machine (round 5 code): message 540 / 1,213 to
+1,351 ms, display copy 600 / 1,350 to 1,490 ms, full photo on B 787 / 1,775 to
+1,877 ms. With round 6 the full photo lands on B at 757 to 804 / 1,737 to
+1,765 ms: no later than before. The photo's own packing (about 200 ms local,
+600 ms on the phone network) no longer delays the message.
 
 Where the time goes now (local): reading and removing metadata takes 10 ms,
 decoding the photo 50 ms, the preview 2 ms and the display copy 46 ms.
 Packing the photo with its check takes 465 ms, in a worker. Sealing and
 uploading take 100 ms. On B, the message shows 40 ms after the upload.
-Packing the photo is now the longest step. Its check (unpack and compare)
-is about a third of it.
+Packing the photo was the longest step. Its check (unpack and compare)
+is about a third of it. Since round 6 it runs after the message has gone.
 
 ## To run a round again
 

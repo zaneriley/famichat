@@ -72,10 +72,13 @@ fn react(target: u128, emoji: &str, on: bool) -> Option<MessageEvent> {
 
 fn file(caption: &str) -> Attachment {
     Attachment {
-        blob: BlobId(77),
-        key: [3; 32],
-        sha256: [4; 32],
-        size: 1234,
+        file: Some(FileRef {
+            blob: BlobId(77),
+            key: [3; 32],
+            sha256: [4; 32],
+            size: 1234,
+            packing: Packing::Lepton,
+        }),
         mime: "image/jpeg".into(),
         name: "beach.jpg".into(),
         width: 2560,
@@ -92,9 +95,17 @@ fn file(caption: &str) -> Attachment {
             height: 1200,
             packing: Packing::Lepton,
         })),
-        packing: Packing::Lepton,
         caption: caption.into(),
     }
+}
+
+/// `file(caption)` whose file is not packed, so its type may be any type.
+fn unpacked(caption: &str) -> Attachment {
+    let mut a = file(caption);
+    if let Some(f) = a.file.as_mut() {
+        f.packing = Packing::None;
+    }
+    a
 }
 
 fn attach(caption: &str) -> Option<MessageEvent> {
@@ -259,17 +270,24 @@ fn each_event_has_one_encoding() {
             name: String::new(),
             preview: vec![],
             display: None,
-            packing: Packing::None,
             mime: "x/y".into(),
-            ..file("é")
+            ..unpacked("é")
         }),
         MessageEvent::Attachment(Attachment {
             name: "n".repeat(MAX_NAME_BYTES),
             preview: vec![1; MAX_PREVIEW_BYTES],
             mime: format!("a/{}", "b".repeat(MAX_MIME_BYTES - 2)),
-            packing: Packing::None,
-            ..file("")
+            ..unpacked("")
         }),
+        // The message goes before its file; the file follows.
+        MessageEvent::Attachment(Attachment {
+            file: None,
+            ..file("soon")
+        }),
+        MessageEvent::Original {
+            display: BlobId(78),
+            file: file("").file.unwrap(),
+        },
     ];
     for event in events {
         let bytes = encode(&event).unwrap();
@@ -317,22 +335,18 @@ fn only_a_jpeg_is_packed_and_the_packing_flag_is_0_or_1() {
         None,
         "a packed WebP display copy has no bytes"
     );
-    let plain = MessageEvent::Attachment(Attachment {
-        packing: Packing::None,
-        ..file("")
-    });
-    let mut bytes = encode(&plain).unwrap();
-    // The flag is the byte before the caption (empty here): the last byte.
-    let last = bytes.len() - 1;
-    assert_eq!(bytes[last], 0);
-    bytes[last] = 2;
-    assert_eq!(decode(&bytes), None, "flag 2 is not a packing");
-    bytes[last] = 1;
-    assert_eq!(
-        decode(&bytes),
-        Some(MessageEvent::Attachment(file(""))),
-        "flag 1 is Lepton"
-    );
+    // The file's flag follows version, kind, the file flag, blob (16), key
+    // (32), hash (32) and size (8). The display copy's flag is the byte
+    // before the caption (empty here): the last byte.
+    let bytes = encode(&attach("").unwrap()).unwrap();
+    for at in [2 + 1 + 16 + 32 + 32 + 8, bytes.len() - 1] {
+        assert_eq!(bytes[at], 1, "Lepton at {at}");
+        let mut changed = bytes.clone();
+        changed[at] = 2;
+        assert_eq!(decode(&changed), None, "flag 2 is not a packing");
+        changed[at] = 0;
+        assert!(decode(&changed).is_some(), "flag 0 is no packing");
+    }
 }
 
 // req: ATT-03
@@ -360,7 +374,12 @@ fn an_attachment_that_breaks_a_rule_has_no_bytes() {
         bad(|a| a.name = "n".repeat(MAX_NAME_BYTES + 1)),
         bad(|a| a.preview = vec![0; MAX_PREVIEW_BYTES + 1]),
         // The display copy is its own blob, with a type like the file's.
-        bad(|a| a.display.as_mut().unwrap().blob = a.blob),
+        bad(|a| a.display.as_mut().unwrap().blob = a.file.as_ref().unwrap().blob),
+        // A message whose file follows shows its display copy meanwhile.
+        bad(|a| {
+            a.file = None;
+            a.display = None;
+        }),
         bad(|a| a.display.as_mut().unwrap().mime = "webp".into()),
     ] {
         assert_eq!(encode(&event), None, "{event:?}");
@@ -405,6 +424,55 @@ fn an_attachment_is_a_text_whose_words_are_its_caption() {
     assert_eq!(shown[1].attachment, None);
 }
 
+// req: ATT-10
+#[test]
+fn a_file_that_follows_fills_only_its_authors_waiting_message() {
+    let waiting = || {
+        Some(MessageEvent::Attachment(Attachment {
+            file: None,
+            ..file("")
+        }))
+    };
+    let original = |blob| {
+        Some(MessageEvent::Original {
+            display: BlobId(blob),
+            file: file("").file.unwrap(),
+        })
+    };
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, BEN, original(78)),
+        row(3, 3, ANN, original(79)),
+    ]);
+    assert_eq!(shown.len(), 1, "an Original is not a text");
+    assert_eq!(
+        shown[0].attachment.as_ref().unwrap().file,
+        None,
+        "wrong author or copy"
+    );
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, ANN, original(78)),
+        row(
+            3,
+            3,
+            ANN,
+            Some(MessageEvent::Original {
+                display: BlobId(78),
+                file: unpacked("").file.unwrap(),
+            }),
+        ),
+    ]);
+    assert_eq!(
+        shown[0].attachment,
+        Some(file("")),
+        "the first Original wins"
+    );
+    // An Original before its message does nothing.
+    let shown = checked(&[row(1, 2, ANN, original(78)), row(2, 1, ANN, waiting())]);
+    assert_eq!(shown[0].attachment.as_ref().unwrap().file, None);
+}
+
 /// The events that the search uses: each rule has an event that keeps it and
 /// one that tests it.
 fn small_events() -> Vec<Option<MessageEvent>> {
@@ -420,6 +488,14 @@ fn small_events() -> Vec<Option<MessageEvent>> {
         react(2, "+", true),
         react(1, "*", true),
         attach(""),
+        Some(MessageEvent::Attachment(Attachment {
+            file: None,
+            ..file("")
+        })),
+        Some(MessageEvent::Original {
+            display: BlobId(78),
+            file: file("").file.unwrap(),
+        }),
     ]
 }
 

@@ -678,7 +678,8 @@ export function renderWaiting(slot, attachment, blur = null) {
     slot.append(canvas);
   } else {
     const note = doc.createElement("span");
-    note.textContent = `${attachment.name || "file"} (${sizeText(attachment.size)})`;
+    const size = attachment.size ?? attachment.display?.size ?? 0;
+    note.textContent = `${attachment.name || "file"} (${sizeText(size)})`;
     slot.append(note);
   }
   appendCaption(doc, slot, attachment);

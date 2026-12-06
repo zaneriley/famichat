@@ -231,6 +231,12 @@ function r2(bytes, name) {
     // Round 3 ratchet: the display copy of this photo was 214,358 bytes as
     // WebP 0.8; as JPEG 0.65, packed, its blob is 159,760 bytes.
     check(smallest <= DISPLAY_BLOB_LIMIT, `the display copy's blob is at most ${DISPLAY_BLOB_LIMIT} bytes (${smallest})`);
+    // ATT-10 (round 6): the message goes with the display copy; the photo
+    // follows in a later entry, which B does not show as a message.
+    const [copySeq, photoSeq] = sql("select string_agg(m.message_seq::text, ',' order by t.s) from (select blob_id, sum(octet_length(bytes)) s from blob_segments group by blob_id) t join blobs b on b.id = t.blob_id join messages m on m.id = b.message_id").split(",").map(Number);
+    check(copySeq < photoSeq, `the display copy's message (seq ${copySeq}) goes before the photo's entry (seq ${photoSeq})`);
+    const hidden = await b.evaluate((seq) => document.querySelector(`[data-encrypted-seq="${seq}"]`)?.closest(".ac-chat-item")?.hidden ?? null, photoSeq);
+    check(hidden === true, "B shows no message for the entry that brings the photo");
   }
   const absolute = await b.evaluate(() => window.__times);
   const marks = await a.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
@@ -241,8 +247,8 @@ function r2(bytes, name) {
   check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
   const timesOut = arg("times", null);
   if (timesOut) fs.writeFileSync(timesOut, JSON.stringify({ ...times, budget: BUDGET }, null, 2));
-  const own = await a.waitForSelector("img.ac-attachment-picture", { timeout: 30000 }).then(() => true, () => false);
-  check(own, "A sees its own photo");
+  const own = await a.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 30000 }).then(() => true, () => false);
+  check(own, "A sees its own photo, linked to the full file");
 
   // An SVG that says it is a picture: B gets a download, not a picture.
   await a.locator("#attach-input").setInputFiles({ name: "cute.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') });
@@ -287,7 +293,7 @@ function r2(bytes, name) {
 
   // The server's side.
   check(sql("select count(*) from blobs") === "5", "the server keeps 5 blobs (photo and its display copy, SVG, HEIC, movie)");
-  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "1", "one message names two blobs (the photo and its display copy)");
+  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "0", "no entry names two blobs (the photo follows its display copy)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {

@@ -139,6 +139,11 @@ defmodule Famichat.CoreHost do
   def send_attachment(host, device_id, attachment),
     do: send_message(host, device_id, %{"attachment" => attachment})
 
+  @doc "Sends the full file of an earlier attachment (named by its display copy's blob)."
+  @spec send_original(t(), Ecto.UUID.t(), map()) :: {t(), Ecto.UUID.t()}
+  def send_original(host, device_id, original),
+    do: send_message(host, device_id, %{"original" => original})
+
   defp send_message(host, device_id, message) do
     id = Ecto.UUID.generate()
 
@@ -321,7 +326,8 @@ defmodule Famichat.CoreHost do
       entry = {shown["message_seq"], shown["sender_device_id"], shown["text"]}
       d = %{d | shown: [entry | d.shown]}
 
-      case shown["attachment"] do
+      # An attachment, or the `original` (full file) of an earlier one.
+      case shown["attachment"] || shown["original"] do
         nil ->
           d
 
