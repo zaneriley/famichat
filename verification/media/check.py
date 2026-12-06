@@ -16,11 +16,12 @@ Controls (each must FAIL, or this check proves nothing):
   - R2 on the original corpus file (it has the planted metadata).
   - R3 against the original drawn again as a JPEG of quality 90.
 
-Size ratchet (rule R3 smallest): sizes.json holds the bytes sent for each
-corpus file. A file that is now larger fails; a smaller one is printed, to
-be saved as the new limit with --save.
+Size ratchet (rule R3 smallest): sizes.json (or --limits) holds the bytes
+sent for each corpus file: the packed size (`<name>.packed`, Lepton) where
+the file was packed. A file that is now larger fails; a smaller one is
+printed, to be saved as the new limit with --save.
 
-Usage: check.py <corpus dir> <sent dir> [--save]   (exit 1 when a check fails)
+Usage: check.py <corpus dir> <sent dir> [--limits FILE] [--save]   (exit 1 when a check fails)
        check.py --r2 <file>                         (R2 on one file)
 """
 import io
@@ -51,7 +52,7 @@ FORBIDDEN_NAME = re.compile(
     r"By-line|City|Comment|Lens|Software|Thumbnail|Artist|Owner|Copyright$|XMP",
     re.I,
 )
-PLANTED = [b"PLANTED", b"35.6586", b"139.7454", b"Tokyo", b"iPhone", b"SN-"]
+PLANTED = [b"PLANTED", b"35.6586", b"139.7454", b"Tokyo", b"iPhone"]  # The serial is "SN-PLANTED..."; "SN-" alone is found by chance in large pictures.
 PLANTED_TEXT = re.compile(r"PLANTED|35\.65|139\.74|Tokyo|iPhone|Apple$")
 
 
@@ -108,9 +109,9 @@ def r3(original, sent_bytes, sent_path=None):
     return bad
 
 
-def main(corpus, sent, save=False):
+def main(corpus, sent, save=False, limits_path=None):
     failed = False
-    limits_path = Path(__file__).with_name("sizes.json")
+    limits_path = Path(limits_path or Path(__file__).with_name("sizes.json"))
     limits = json.loads(limits_path.read_text()) if limits_path.exists() else {}
     sizes = {}
     for original in sorted(Path(corpus).glob("*")):
@@ -128,7 +129,12 @@ def main(corpus, sent, save=False):
             f"{problems or ''}"
         )
         failed |= bool(problems)
-        sizes[original.name] = out.stat().st_size
+        packed = out.with_name(out.name + ".packed")
+        sent_size = (packed if packed.exists() else out).stat().st_size
+        if packed.exists():
+            print(f"     packed {original.name}: {out.stat().st_size} -> {sent_size} bytes "
+                  f"({100 * (sent_size / out.stat().st_size - 1):.1f}%)")
+        sizes[original.name] = sent_size
         limit = limits.get(original.name)
         if limit is not None and sizes[original.name] > limit:
             print(f"FAIL ratchet {original.name}: {sizes[original.name]} > {limit}")
@@ -160,4 +166,6 @@ if __name__ == "__main__":
         problems = r2(sys.argv[2])
         print(json.dumps(problems))
         sys.exit(1 if problems else 0)
-    sys.exit(main(sys.argv[1], sys.argv[2], "--save" in sys.argv[3:]))
+    rest = sys.argv[3:]
+    limits = rest[rest.index("--limits") + 1] if "--limits" in rest else None
+    sys.exit(main(sys.argv[1], sys.argv[2], "--save" in rest, limits))

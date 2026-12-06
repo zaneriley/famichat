@@ -27,6 +27,7 @@ import {
   sealFile,
 } from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
+import { load as loadPacking } from "../../wasm/packing/run.js";
 
 beforeAll(() => {
   initSync({ module: wasmBytes });
@@ -314,6 +315,34 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       // Not drawn again: the only drawings are the preview and display copy.
       expect(draws.every((d) => d.width <= DISPLAY_SIDE)).toBe(true);
     }
+  });
+
+  // req: ATT-09
+  it("a JPEG is packed smaller and unpacks to the same bytes; a HEIC is not packed", async () => {
+    const packing = await loadPacking(
+      readFileSync("wasm/packing/famichat_packing.wasm"),
+    );
+    const pack = async (bytes) => packing.pack(bytes);
+    for (const name of ["jpeg-phone.jpg", "jpeg-progressive.jpg"]) {
+      const ready = await prepare(
+        file("image/jpeg", name, corpus(name)),
+        core,
+        draw,
+        pack,
+      );
+      expect(ready.packed).not.toBeNull();
+      expect(ready.packed.length).toBeLessThan(ready.bytes.length);
+      expect(packing.unpack(ready.packed)).toEqual(ready.bytes);
+    }
+    const heic = await prepare(
+      file("", "IMG_1.HEIC", corpus("photo-phone.heic")),
+      core,
+      draw,
+      pack,
+    );
+    expect(heic.packed).toBeNull();
+    // Bytes that are not a packed file are refused, not shown.
+    expect(packing.unpack(corpus("jpeg-phone.jpg"))).toBeNull();
   });
 
   // req: ATT-07

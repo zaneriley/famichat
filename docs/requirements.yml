@@ -473,6 +473,15 @@ requirements:
     must_hold: "The blur shows within 100 ms and the display copy within 1 s of the message on the receiver (CI network)."
     who: encrypted
     proof: [rust, example, property]
+  - id: ATT-09
+    area: "Attachments"
+    title: "A JPEG travels packed without loss (media spec R3, size)"
+    status: done
+    now: "The sender packs each JPEG (after metadata removal) with Lepton (infra/packing, own WebAssembly module in a worker, apart from the core) and checks that unpacking gives the same bytes; the blob holds the packed file, the attachment says packing lepton (only for image/jpeg). The receiver unpacks it to the same JPEG and keeps that. Measured 19 to 26% smaller on the real set (verification/media/sizes.json)."
+    api: "Message event attachment {..., packing: null | \"lepton\"}"
+    must_hold: "Unpacking gives the sender's JPEG byte for byte; a file that does not unpack is not shown; a packed blob is never larger than the JPEG."
+    who: encrypted
+    proof: [rust, example]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

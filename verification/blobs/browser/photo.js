@@ -8,6 +8,8 @@
 //     node photo.js --base http://localhost:8101 [--times times.json]
 //
 // It fails (exit 1) when:
+//   - the photo's blob is not packed (ATT-09: at least 5% smaller than the
+//     JPEG, after sealing and padding);
 //   - B does not see the display copy (1600 pixels long, turned as the
 //     photo's orientation says) or never gets the full file;
 //   - exiftool finds any metadata field in the photo or HEIC B opened
@@ -208,6 +210,11 @@ function r2(bytes, name) {
     check(full.includes(picture), `the photo B opened has the camera's coded picture byte for byte (${picture.length} bytes)`);
     check(!full.includes(Buffer.from("MotionPhoto")), "nothing after the end of the picture is left");
     check(full.length < photo.length, `the photo is smaller without its metadata (${photo.length} -> ${full.length} bytes)`);
+    // ATT-09: the photo travels packed (Lepton), so its blob, sealed and
+    // padded, is smaller than the JPEG that B opened.
+    const largest = Number(sql("select max(s) from (select sum(octet_length(bytes)) s from blob_segments group by blob_id) t"));
+    console.log(`     packing: JPEG ${full.length} bytes, its blob on the server ${largest} bytes (${(100 * (largest / full.length - 1)).toFixed(1)}%)`);
+    check(largest < full.length * 0.95, `the photo's blob is packed: at least 5% smaller than the JPEG (${largest} < ${full.length})`);
   }
   const times = await b.evaluate(() => window.__times);
   console.log(`     times after the message shows (ms): ${JSON.stringify(times)}`);

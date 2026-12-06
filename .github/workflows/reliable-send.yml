@@ -39,7 +39,7 @@ jobs:
           # rustup adds them on first use, and two NIF crates that compile in
           # parallel race to install them (see ci-test.yml).
           components: rustfmt, clippy, rust-analyzer
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown, wasm32-wasip1
 
       - name: Install JS dependencies
         working-directory: backend/assets
@@ -70,6 +70,13 @@ jobs:
 
       - name: Media checks (photos)
         run: verification/media/check.sh
+
+      # The same checks and a size ratchet on real photos at phone sizes
+      # (downloaded, pinned by SHA-256): JPEGs are packed (ATT-09).
+      - name: Media checks (real photos)
+        run: |
+          verification/media/real/fetch.sh "${RUNNER_TEMP}/real"
+          verification/media/check.sh --set "${RUNNER_TEMP}/real" --limits verification/media/real/sizes.json
 
   browser-history:
     name: Browser history check (real app, faults)
@@ -129,7 +136,7 @@ jobs:
           # rustup adds them on first use, and two NIF crates that compile in
           # parallel race to install them (see ci-test.yml).
           components: rustfmt, clippy, rust-analyzer
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown, wasm32-wasip1
 
       - name: Set up Node.js
         uses: actions/setup-node@v7

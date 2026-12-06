@@ -10,6 +10,7 @@
 
 import { base64, blurOf, download, prepare, upload } from "./attachments";
 import { openDevice } from "./core_client";
+import { pack, unpack } from "./packing";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;
@@ -273,8 +274,13 @@ export async function startEncryptedChat(page) {
      */
     sendFile: async (clientMessageId, file, caption = "") => {
       const core = await loadCore();
-      const ready = await prepare(file, core);
-      const sent = await sealAndUpload(core, tabApi(), id, ready.bytes);
+      const ready = await prepare(file, core, undefined, pack);
+      const sent = await sealAndUpload(
+        core,
+        tabApi(),
+        id,
+        ready.packed ?? ready.bytes,
+      );
       const display = ready.display
         ? await sealAndUpload(core, tabApi(), id, ready.display.bytes)
         : null;
@@ -292,6 +298,7 @@ export async function startEncryptedChat(page) {
           width: ready.display.width,
           height: ready.display.height,
         },
+        packing: ready.packed ? "lepton" : null,
         caption,
       };
       // The sender cannot open its own message: it keeps the files now.
@@ -359,12 +366,15 @@ export function fetchFile(api, core, store, ref) {
     const kept = await store.getFile(ref.blob);
     if (kept) return kept;
     const blob = await download(api, ref.blob, core.blobSegments(ref.size));
-    const bytes = core.openFile(
+    const opened = core.openFile(
       base64.decode(ref.key),
       base64.decode(ref.sha256),
       ref.size,
       blob,
     );
+    // A packed blob is kept unpacked, so it shows at once next time.
+    const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;
+    if (bytes === null) throw new Error("the file cannot be unpacked");
     await store.putFile(ref.blob, bytes);
     return bytes;
   })();

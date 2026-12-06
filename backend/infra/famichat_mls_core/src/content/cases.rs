@@ -91,6 +91,7 @@ fn file(caption: &str) -> Attachment {
             width: 1600,
             height: 1200,
         })),
+        packing: Packing::Lepton,
         caption: caption.into(),
     }
 }
@@ -257,6 +258,7 @@ fn each_event_has_one_encoding() {
             name: String::new(),
             preview: vec![],
             display: None,
+            packing: Packing::None,
             mime: "x/y".into(),
             ..file("é")
         }),
@@ -264,6 +266,7 @@ fn each_event_has_one_encoding() {
             name: "n".repeat(MAX_NAME_BYTES),
             preview: vec![1; MAX_PREVIEW_BYTES],
             mime: format!("a/{}", "b".repeat(MAX_MIME_BYTES - 2)),
+            packing: Packing::None,
             ..file("")
         }),
     ];
@@ -294,6 +297,32 @@ fn an_event_that_breaks_a_rule_has_no_bytes() {
     for bytes in [flag, vec![2, 1, 0, 0, b'x'], vec![1, 4, b'x'], vec![0xff]] {
         assert_eq!(decode(&bytes), None, "{bytes:?}");
     }
+}
+
+// req: ATT-09
+#[test]
+fn only_a_jpeg_is_packed_and_the_packing_flag_is_0_or_1() {
+    let png = MessageEvent::Attachment(Attachment {
+        mime: "image/png".into(),
+        ..file("")
+    });
+    assert_eq!(encode(&png), None, "a packed PNG has no bytes");
+    let plain = MessageEvent::Attachment(Attachment {
+        packing: Packing::None,
+        ..file("")
+    });
+    let mut bytes = encode(&plain).unwrap();
+    // The flag is the byte before the caption (empty here): the last byte.
+    let last = bytes.len() - 1;
+    assert_eq!(bytes[last], 0);
+    bytes[last] = 2;
+    assert_eq!(decode(&bytes), None, "flag 2 is not a packing");
+    bytes[last] = 1;
+    assert_eq!(
+        decode(&bytes),
+        Some(MessageEvent::Attachment(file(""))),
+        "flag 1 is Lepton"
+    );
 }
 
 // req: ATT-03

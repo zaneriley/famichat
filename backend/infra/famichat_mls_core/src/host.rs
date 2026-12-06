@@ -27,7 +27,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};
 
-use crate::content::{self, Attachment, BlobId, DisplayCopy, MessageEvent};
+use crate::content::{self, Attachment, BlobId, DisplayCopy, MessageEvent, Packing};
 use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
 use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use crate::store::DeviceProvider;
@@ -370,6 +370,11 @@ fn attachment(given: &Value) -> Result<Attachment, String> {
             None | Some(Value::Null) => None,
             Some(display) => Some(Box::new(display_copy(display)?)),
         },
+        packing: match given.get("packing") {
+            None | Some(Value::Null) => Packing::None,
+            Some(Value::String(name)) if name == "lepton" => Packing::Lepton,
+            Some(_) => return Err("packing: not null or \"lepton\"".into()),
+        },
         caption: text(given, "caption")?.to_owned(),
     })
 }
@@ -416,6 +421,10 @@ fn attachment_json(attachment: &Attachment) -> Value {
             "width": d.width,
             "height": d.height,
         })),
+        "packing": match attachment.packing {
+            Packing::None => Value::Null,
+            Packing::Lepton => json!("lepton"),
+        },
         "caption": attachment.caption,
     })
 }

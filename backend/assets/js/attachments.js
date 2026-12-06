@@ -230,13 +230,16 @@ export function kindOf(head, mime, name) {
  * refused. A movie is sent after its place boxes are blanked
  * (`stripPlace`). A GIF or any other file is sent as it is.
  *
+ * A JPEG is also packed (`pack`, see packing.js): `packed` is the smaller
+ * blob that unpacks to `bytes`, or null when it is sent as it is.
+ *
  * `core` is the client core (`jpegWithoutMetadata`, `heifWithoutMetadata`,
  * `previewOf`). `draw` is the browser's drawing (stand-ins in tests):
  *   draw.bitmap(blob)                         => { width, height, close() }
  *   draw.encode(bitmap, width, height, type, quality) => { bytes, type }
  *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
  */
-export async function prepare(file, core, draw = browserDraw) {
+export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   if (file.size > MAX_FILE_BYTES) throw new PrepareError("too_large");
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
@@ -255,8 +258,19 @@ export async function prepare(file, core, draw = browserDraw) {
       throw new PrepareError("cannot_prepare");
     }
     const type = kind === "jpeg" ? "image/jpeg" : heifType(head);
-    const shown = await describe(clean, type, core, draw);
-    return { bytes: clean, mime: type, name: safeName(file.name), ...shown };
+    // Packing runs in its worker while the page draws the preview and the
+    // display copy.
+    const [packed, shown] = await Promise.all([
+      kind === "jpeg" ? pack(clean) : null,
+      describe(clean, type, core, draw),
+    ]);
+    return {
+      bytes: clean,
+      packed,
+      mime: type,
+      name: safeName(file.name),
+      ...shown,
+    };
   }
   if (kind === "movie" && !stripPlace(bytes))
     throw new PrepareError("cannot_prepare");
@@ -270,6 +284,8 @@ export async function prepare(file, core, draw = browserDraw) {
     display: null,
   };
 }
+
+const noPack = async () => null;
 
 function heifType(head) {
   return ["avif", "avis"].includes(brandOf(head)) ? "image/avif" : "image/heic";

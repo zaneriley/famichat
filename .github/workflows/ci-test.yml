@@ -60,7 +60,7 @@ jobs:
           # now. Otherwise rustup adds them on first use, and mix compiles the
           # two NIF crates in parallel, so two installs race and one fails.
           components: rustfmt, clippy, rust-analyzer
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown, wasm32-wasip1
 
       - name: Cache Mix dependencies
         uses: actions/cache@v6

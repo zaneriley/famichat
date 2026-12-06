@@ -1,0 +1,16 @@
+[package]
+name = "famichat_packing"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Famichat packing: a JPEG made smaller without loss (Lepton), and made again byte for byte"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+lepton_jpeg = "=0.5.9"
+
+[lints]
+workspace = true

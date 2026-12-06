@@ -92,8 +92,23 @@ pub struct Attachment {
     /// exception): a smaller copy in its own blob, shown first, or `None`
     /// when the file itself is small enough to show.
     pub display: Option<Box<DisplayCopy>>,
+    /// How the blob holds the file: as it is, or packed. The receiver
+    /// unpacks a packed blob to the file before it shows or keeps it.
+    pub packing: Packing,
     /// Words with the file, or empty.
     pub caption: String,
+}
+
+/// How a blob holds its file. `size` and `sha256` of an attachment are
+/// always of the blob.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Packing {
+    /// The blob is the file.
+    #[default]
+    None,
+    /// The blob is a JPEG packed with Lepton (`infra/packing`), which gives
+    /// the same JPEG again byte for byte. Only `image/jpeg` is packed.
+    Lepton,
 }
 
 /// The display copy of an attachment: a smaller picture in a blob of its
@@ -264,6 +279,10 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
                     out.extend_from_slice(d.mime.as_bytes());
                 }
             }
+            out.push(match a.packing {
+                Packing::None => 0,
+                Packing::Lepton => 1,
+            });
             out.extend_from_slice(a.caption.as_bytes());
         }
     }
@@ -372,6 +391,11 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 }
                 _ => return None,
             };
+            let packing = match reader.byte()? {
+                0 => Packing::None,
+                1 if mime == "image/jpeg" => Packing::Lepton,
+                _ => return None,
+            };
             let caption = String::from_utf8(std::mem::take(&mut reader.0).to_vec()).ok()?;
             Some(MessageEvent::Attachment(Attachment {
                 blob,
@@ -385,6 +409,7 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 duration_ms,
                 preview,
                 display,
+                packing,
                 caption,
             }))
         }
