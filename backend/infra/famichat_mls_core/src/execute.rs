@@ -185,6 +185,8 @@ pub enum Output {
     Show {
         position: LogPosition,
         sender: DeviceId,
+        /// The client message id of the row, which later events name.
+        id: ClientMessageId,
         text: Vec<u8>,
     },
     /// A message of this device is in the log.
@@ -259,7 +261,7 @@ struct Held {
     group: Option<MlsGroup>,
     staged_commit: Option<StagedCommit>,
     welcome: Option<StagedWelcome>,
-    text: Option<(DeviceId, Vec<u8>)>,
+    text: Option<(DeviceId, ClientMessageId, Vec<u8>)>,
     own_message: Option<ClientMessageId>,
     key_packages: BTreeMap<DeviceId, KeyPackage>,
 }
@@ -653,7 +655,7 @@ impl<P: OpenMlsProvider> Device<P> {
         let epoch = Epoch::new(processed.epoch().as_u64());
         let kind = match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(message) => {
-                held.text = Some((sender, message.into_bytes()));
+                held.text = Some((sender, row.id, message.into_bytes()));
                 RowKind::Message
             }
             ProcessedMessageContent::OwnPrivateMessage => {
@@ -830,10 +832,11 @@ impl<P: OpenMlsProvider> Device<P> {
                 });
             }
             Effect::Decrypt { position } => {
-                let (sender, text) = held.text.take().ok_or(Report::LocalError)?;
+                let (sender, id, text) = held.text.take().ok_or(Report::LocalError)?;
                 outputs.push(Output::Show {
                     position,
                     sender,
+                    id,
                     text,
                 });
             }

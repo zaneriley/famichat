@@ -209,12 +209,12 @@ export async function openDevice({
         client_message_id: clientMessageId,
         attachment,
       }),
-    /** Sends the full file of an earlier attachment (its display copy's blob). */
-    sendOriginal: (conversationId, clientMessageId, original) =>
+    /** Sends what follows an earlier attachment: its display copy or file. */
+    sendFollow: (conversationId, clientMessageId, follow) =>
       enqueue(conversationId, {
         type: "send",
         client_message_id: clientMessageId,
-        original,
+        follow,
       }),
     /** A log row that the channel pushed. */
     row: (conversationId, row) => run(() => giveRow(conversationId, row)),

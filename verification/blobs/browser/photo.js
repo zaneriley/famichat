@@ -190,7 +190,10 @@ function r2(bytes, name) {
       if (!slot) return;
       note("message");
       if (slot.querySelector("canvas.ac-attachment-preview")) note("blur");
-      if (slot.querySelector("img.ac-attachment-picture")) note("display");
+      // The inline copy (inside the message), then the display copy.
+      if (slot.querySelector("img.ac-attachment-picture")) note("picture");
+      if (slot.querySelector("img.ac-attachment-picture[data-copy=inline]")) note("inline");
+      if (slot.querySelector("img.ac-attachment-picture[data-copy=display]")) note("display");
       if (slot.querySelector("a.ac-attachment-file img")) note("full");
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
@@ -251,17 +254,24 @@ function r2(bytes, name) {
     // ATT-10 (round 6): the message goes with the display copy; the photo
     // follows in a later entry, which B does not show as a message.
     const [copySeq, photoSeq] = sql("select string_agg(m.message_seq::text, ',' order by t.s) from (select blob_id, sum(octet_length(bytes)) s from blob_segments group by blob_id) t join blobs b on b.id = t.blob_id join messages m on m.id = b.message_id").split(",").map(Number);
-    check(copySeq < photoSeq, `the display copy's message (seq ${copySeq}) goes before the photo's entry (seq ${photoSeq})`);
-    const hidden = await b.evaluate((seq) => document.querySelector(`[data-encrypted-seq="${seq}"]`)?.closest(".ac-chat-item")?.hidden ?? null, photoSeq);
-    check(hidden === true, "B shows no message for the entry that brings the photo");
+    check(copySeq < photoSeq, `the display copy's entry (seq ${copySeq}) goes before the photo's entry (seq ${photoSeq})`);
+    const hidden = await b.evaluate((seqs) => seqs.map((seq) => document.querySelector(`[data-encrypted-seq="${seq}"]`)?.closest(".ac-chat-item")?.hidden ?? null), [copySeq, photoSeq]);
+    check(hidden.every((h) => h === true), `B shows no message for the entries that bring the display copy and the photo (${hidden})`);
   }
   const absolute = await b.evaluate(() => window.__times);
-  const marks = await a.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
+  const marksOf = (p) => p.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
+  const marks = await marksOf(a);
+  // The receiver's own marks (the core's steps), named "B.<mark>".
+  for (const [k, v] of Object.entries(await marksOf(b))) marks[`B.${k}`] = v;
   // Each time in ms after A picked the file (round 5 measures these).
   const times = Object.fromEntries(Object.entries({ ...marks, ...absolute }).map(([k, v]) => [k, Math.round(v - picked)]));
   console.log(`     times after A picks the photo (ms): ${JSON.stringify(times)}`);
-  check(times.blur !== undefined && times.blur - times.message <= BUDGET.blur, `blur within ${BUDGET.blur} ms of the message`);
+  // The blur, or the inline copy that takes its place (ATT-11).
+  const firstDrawn = Math.min(times.blur ?? Infinity, times.inline ?? Infinity);
+  check(firstDrawn - times.message <= BUDGET.blur, `blur or inline copy within ${BUDGET.blur} ms of the message`);
   check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
+  // ATT-11: the message carries its inline copy, drawn before any blob.
+  check(times.inline !== undefined && times.inline <= times.display, `B draws the inline copy (${times.inline} ms) before the display copy (${times.display} ms)`);
   const traceOut = arg("trace", null);
   if (traceOut) {
     const lines = [];

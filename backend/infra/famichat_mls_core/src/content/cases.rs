@@ -85,6 +85,7 @@ fn file(caption: &str) -> Attachment {
         height: 1920,
         duration_ms: 0,
         preview: vec![9; 40],
+        inline: Vec::new(),
         display: Some(Box::new(DisplayCopy {
             blob: BlobId(78),
             key: [5; 32],
@@ -106,6 +107,26 @@ fn unpacked(caption: &str) -> Attachment {
         f.packing = Packing::None;
     }
     a
+}
+
+/// The first message of a photo (photo loop round 8): blur and inline copy;
+/// the display copy and the file follow.
+fn first(caption: &str) -> Attachment {
+    Attachment {
+        file: None,
+        display: None,
+        inline: vec![0xff, 0xd8, 0xff, 0xe0, 1, 2],
+        ..file(caption)
+    }
+}
+
+fn follow(target: u128, display: bool, file_too: bool) -> Option<MessageEvent> {
+    let whole = file("");
+    Some(MessageEvent::Follow {
+        target: id(target),
+        display: if display { whole.display } else { None },
+        file: if file_too { whole.file } else { None },
+    })
 }
 
 fn attach(caption: &str) -> Option<MessageEvent> {
@@ -284,10 +305,14 @@ fn each_event_has_one_encoding() {
             file: None,
             ..file("soon")
         }),
-        MessageEvent::Original {
-            display: BlobId(78),
-            file: file("").file.unwrap(),
-        },
+        MessageEvent::Attachment(first("")),
+        MessageEvent::Attachment(Attachment {
+            inline: [&[0xff, 0xd8, 0xff][..], &[7; MAX_INLINE_BYTES - 3]].concat(),
+            ..first("")
+        }),
+        follow(7, true, false).unwrap(),
+        follow(7, false, true).unwrap(),
+        follow(7, true, true).unwrap(),
     ];
     for event in events {
         let bytes = encode(&event).unwrap();
@@ -426,51 +451,80 @@ fn an_attachment_is_a_text_whose_words_are_its_caption() {
 
 // req: ATT-10
 #[test]
-fn a_file_that_follows_fills_only_its_authors_waiting_message() {
-    let waiting = || {
-        Some(MessageEvent::Attachment(Attachment {
-            file: None,
-            ..file("")
-        }))
-    };
-    let original = |blob| {
-        Some(MessageEvent::Original {
-            display: BlobId(blob),
-            file: file("").file.unwrap(),
-        })
+fn what_follows_fills_only_its_authors_attachment_once() {
+    let waiting = || Some(MessageEvent::Attachment(first("")));
+    // Another person's follow, or one for another message, does nothing.
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, BEN, follow(1, true, true)),
+        row(3, 3, ANN, follow(2, true, true)),
+    ]);
+    assert_eq!(shown.len(), 1, "a follow is not a text");
+    assert_eq!(shown[0].attachment, Some(first("")));
+    // The display copy, then the file: each fills its part.
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, ANN, follow(1, true, false)),
+        row(3, 3, ANN, follow(1, false, true)),
+    ]);
+    let whole = file("");
+    let a = shown[0].attachment.as_ref().unwrap();
+    assert_eq!((&a.display, &a.file), (&whole.display, &whole.file));
+    // The first part that comes wins.
+    let other = MessageEvent::Follow {
+        target: id(1),
+        display: None,
+        file: unpacked("").file,
     };
     let shown = checked(&[
         row(1, 1, ANN, waiting()),
-        row(2, 2, BEN, original(78)),
-        row(3, 3, ANN, original(79)),
+        row(2, 2, ANN, follow(1, false, true)),
+        row(3, 3, ANN, Some(other)),
     ]);
-    assert_eq!(shown.len(), 1, "an Original is not a text");
-    assert_eq!(
-        shown[0].attachment.as_ref().unwrap().file,
-        None,
-        "wrong author or copy"
-    );
+    assert_eq!(shown[0].attachment.as_ref().unwrap().file, whole.file);
+    // A follow before its message does nothing.
     let shown = checked(&[
-        row(1, 1, ANN, waiting()),
-        row(2, 2, ANN, original(78)),
-        row(
-            3,
-            3,
-            ANN,
-            Some(MessageEvent::Original {
-                display: BlobId(78),
-                file: unpacked("").file.unwrap(),
-            }),
-        ),
+        row(1, 2, ANN, follow(1, true, true)),
+        row(2, 1, ANN, waiting()),
     ]);
-    assert_eq!(
-        shown[0].attachment,
-        Some(file("")),
-        "the first Original wins"
-    );
-    // An Original before its message does nothing.
-    let shown = checked(&[row(1, 2, ANN, original(78)), row(2, 1, ANN, waiting())]);
+    assert_eq!(shown[0].attachment, Some(first("")));
+    // A packed file follows only a JPEG.
+    let png = MessageEvent::Attachment(Attachment {
+        mime: "image/png".into(),
+        ..first("")
+    });
+    let shown = checked(&[
+        row(1, 1, ANN, Some(png)),
+        row(2, 2, ANN, follow(1, false, true)),
+    ]);
     assert_eq!(shown[0].attachment.as_ref().unwrap().file, None);
+}
+
+// req: ATT-11
+#[test]
+fn an_inline_copy_is_a_small_jpeg_and_a_follow_brings_something() {
+    for event in [
+        MessageEvent::Attachment(Attachment {
+            inline: [&[0xff, 0xd8, 0xff][..], &[7; MAX_INLINE_BYTES - 2]].concat(),
+            ..first("")
+        }),
+        MessageEvent::Attachment(Attachment {
+            inline: b"<svg>".to_vec(),
+            ..first("")
+        }),
+        // Nothing to show while the file follows.
+        MessageEvent::Attachment(Attachment {
+            inline: Vec::new(),
+            ..first("")
+        }),
+        MessageEvent::Follow {
+            target: id(1),
+            display: None,
+            file: None,
+        },
+    ] {
+        assert_eq!(encode(&event), None, "{event:?}");
+    }
 }
 
 /// The events that the search uses: each rule has an event that keeps it and
@@ -488,14 +542,9 @@ fn small_events() -> Vec<Option<MessageEvent>> {
         react(2, "+", true),
         react(1, "*", true),
         attach(""),
-        Some(MessageEvent::Attachment(Attachment {
-            file: None,
-            ..file("")
-        })),
-        Some(MessageEvent::Original {
-            display: BlobId(78),
-            file: file("").file.unwrap(),
-        }),
+        Some(MessageEvent::Attachment(first(""))),
+        follow(1, true, false),
+        follow(1, false, true),
     ]
 }
 

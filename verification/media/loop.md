@@ -96,6 +96,19 @@ the test making its own photo. The true times are below.
 
 | 7 | The receiver opens the row that the server pushes (`new_msg` now has the log row's shape) instead of reading the log again | **293 to 307 / 560 to 561 ms** | 331 to 335 / 679 to 681 ms | kept; text messages gain the same |
 
+| 8 | The message carries an inline copy (JPEG 800 px, quality 0.5, about 50 kB, SSIM 0.85 at chat size) with the blur; the display copy and the file follow in `follow` entries (ATT-11) | first picture **307 to 323 / 413 to 455 ms** | 366 to 388 / 704 to 746 ms | kept |
+| 8b | Hold the display copy's upload until the message is in, so the message has the upload line alone | first picture 433 to 437 ms phone | 894 to 967 ms phone | rejected: 10 to 20 ms sooner, sharp copy 200 ms later |
+| 8c | Inline copy 640 px (about 34 kB) | 439 to 529 ms phone | | rejected: no gain beyond noise |
+| 9 | The display copy is drawn in a worker; on the page it blocked the message for 30 ms | first picture **257 to 267 / 386 to 400 ms** | 361 to 400 / 766 ms | kept |
+
+Round 9 timeline on the sender (local): the page gets the file at 107 ms;
+removing metadata 8 ms, decoding the 12 MP photo 43 ms, blur 2 ms, inline
+copy 24 ms; the message goes at 190 ms. The core encrypts it (6 ms), saves
+its state (3 to 16 ms, before it posts: a crash must not reuse a key), and
+posts it (18 ms). The receiver gets it at 223 ms, opens it (7 ms), saves
+(9 ms), and draws the inline copy at 255 ms. From the moment the page has the
+file: 148 ms local, about 280 ms on the phone network.
+
 The test hands the photo to the page through Playwright: the page gets the
 file 109 to 111 ms after the pick. A person's file picker does not have this
 step, so pick to shown on a phone would be about 110 ms less.

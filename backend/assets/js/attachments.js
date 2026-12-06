@@ -303,32 +303,56 @@ function heifType(head) {
  * they are. A browser that cannot draw it (HEIC outside Safari) gives no
  * preview and no display copy: the file is still sent, without metadata.
  */
+// `display` is the display copy, null, or (when an inline copy goes first)
+// a promise of one of those.
 async function describe(bytes, type, core, draw) {
   let bitmap;
   try {
     bitmap = await draw.bitmap(new Blob([bytes], { type }));
   } catch {
-    return { width: 0, height: 0, preview: new Uint8Array(0), display: null };
+    return {
+      width: 0,
+      height: 0,
+      preview: new Uint8Array(0),
+      inline: new Uint8Array(0),
+      display: null,
+    };
   }
+  let closeNow = true;
   try {
     const { width, height } = bitmap;
     const preview = previewOf(bitmap, core, draw);
-    let display = null;
     const long = Math.max(width, height);
     const drawable = PICTURES.includes(type);
-    if (long > DISPLAY_SIDE || bytes.length > DISPLAY_MIN_BYTES || !drawable) {
-      const scale = Math.min(1, DISPLAY_SIDE / long);
-      const w = Math.max(1, Math.round(width * scale));
-      const h = Math.max(1, Math.round(height * scale));
+    if (!(long > DISPLAY_SIDE || bytes.length > DISPLAY_MIN_BYTES || !drawable))
+      return {
+        width,
+        height,
+        preview,
+        inline: new Uint8Array(0),
+        display: null,
+      };
+    const scale = Math.min(1, DISPLAY_SIDE / long);
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    // A copy that is not smaller is no help, unless the receiver cannot
+    // draw the file itself.
+    const makeDisplay = async () => {
       const copy = await displayCopy(bitmap, w, h, draw);
-      // A copy that is not smaller is no help, unless the receiver cannot
-      // draw the file itself.
-      if (copy.bytes.length < bytes.length || !drawable)
-        display = { ...copy, width: w, height: h };
-    }
-    return { width, height, preview, display };
+      return copy.bytes.length < bytes.length || !drawable
+        ? { ...copy, width: w, height: h }
+        : null;
+    };
+    const inline = await inlineCopy(bitmap, draw);
+    if (inline.length === 0)
+      return { width, height, preview, inline, display: await makeDisplay() };
+    // The display copy is drawn in a worker while the message goes
+    // (photo loop round 9): `display` is then a promise.
+    closeNow = false;
+    const display = makeDisplay().finally(() => bitmap.close?.());
+    return { width, height, preview, inline, display };
   } finally {
-    bitmap.close?.();
+    if (closeNow) bitmap.close?.();
   }
 }
 
@@ -338,7 +362,9 @@ async function describe(bytes, type, core, draw) {
 export const DISPLAY_QUALITY = 0.65;
 
 async function displayCopy(bitmap, width, height, draw) {
-  const jpeg = await draw.encode(
+  // In a worker when the browser has one (the page then keeps working).
+  const encode = draw.encodeApart ?? draw.encode;
+  const jpeg = await encode(
     bitmap,
     width,
     height,
@@ -346,6 +372,29 @@ async function displayCopy(bitmap, width, height, draw) {
     DISPLAY_QUALITY,
   );
   return { bytes: jpeg.bytes, mime: "image/jpeg" };
+}
+
+// The inline copy goes inside the message, so it shows before any blob
+// arrives (photo loop round 8): 800 pixels long at JPEG quality 0.5 is about
+// 50 kB (SSIM 0.85 at chat size); the display copy sharpens it after.
+export const INLINE_SIDES = [800, 640, 480];
+export const INLINE_QUALITY = 0.5;
+/** The core's MAX_INLINE_BYTES: a message is at most 64 KiB. */
+export const MAX_INLINE_BYTES = 60_000;
+
+async function inlineCopy(bitmap, draw) {
+  const long = Math.max(bitmap.width, bitmap.height);
+  for (const side of INLINE_SIDES) {
+    const scale = Math.min(1, side / long);
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const jpeg = await draw.encode(bitmap, w, h, "image/jpeg", INLINE_QUALITY);
+    const bytes = jpeg.bytes;
+    // The core takes only a JPEG (it starts FF D8 FF) of at most this size.
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (isJpeg && bytes.length <= MAX_INLINE_BYTES) return bytes;
+  }
+  return new Uint8Array(0);
 }
 
 function previewOf(bitmap, core, draw) {
@@ -518,7 +567,35 @@ function renamed(name, type) {
   return `${base || "photo"}${extension}`;
 }
 
+// One worker draws display copies (`encodeApart`); it starts on first use.
+let drawWorker = null;
+let drawId = 0;
+const drawWaiting = new Map();
+
+function encodeApart(bitmap, width, height, type, quality) {
+  if (!drawWorker) {
+    drawWorker = new Worker("/js/draw_worker.js");
+    drawWorker.onmessage = ({ data }) => {
+      drawWaiting.get(data.id)?.(data);
+      drawWaiting.delete(data.id);
+    };
+  }
+  const id = ++drawId;
+  return new Promise((done, failed) => {
+    drawWaiting.set(id, (answer) =>
+      answer.failed
+        ? failed(new Error("draw"))
+        : done({ bytes: answer.bytes, type: answer.type }),
+    );
+    // The bitmap moves to the worker: the page has no more use for it.
+    drawWorker.postMessage({ id, bitmap, width, height, type, quality }, [
+      bitmap,
+    ]);
+  });
+}
+
 const browserDraw = {
+  encodeApart,
   bitmap: (file) =>
     globalThis.createImageBitmap(file, { imageOrientation: "from-image" }),
   encode: async (bitmap, width, height, type, quality) => {

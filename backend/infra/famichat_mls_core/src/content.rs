@@ -56,6 +56,10 @@ pub const MAX_NAME_BYTES: usize = 255;
 /// bytes) of the picture.
 pub const MAX_PREVIEW_BYTES: usize = 64;
 
+/// The most bytes in the inline copy of an attachment: it goes inside the
+/// message, and an application message is at most 64 KiB on the server.
+pub const MAX_INLINE_BYTES: usize = 60_000;
+
 /// The id of a blob: the encrypted bytes of a file on the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlobId(pub u128);
@@ -64,10 +68,10 @@ pub struct BlobId(pub u128);
 /// the encrypted message, like a text.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Attachment {
-    /// Where the file is, or `None` when it follows in an `Original` event
-    /// of the same device: the message then goes as soon as its display
-    /// copy is uploaded, and shows before the file is packed and uploaded
-    /// (photo loop round 6). `None` needs a display copy.
+    /// Where the file is, or `None` when it follows in a `Follow` event of
+    /// the same person: the message then goes before the file is packed
+    /// and uploaded (photo loop round 6). `None` needs a display copy or an
+    /// inline copy to show meanwhile.
     pub file: Option<FileRef>,
     /// The media type that the sender gives, for example `image/jpeg`:
     /// 1 to `MAX_MIME_BYTES` printable ASCII bytes with one `/`. A device
@@ -85,6 +89,10 @@ pub struct Attachment {
     /// A ThumbHash of the picture (`preview`), drawn as a blur before any
     /// file arrives, or empty: at most `MAX_PREVIEW_BYTES`.
     pub preview: Vec<u8>,
+    /// A small JPEG of the picture inside the message itself, shown before
+    /// any blob arrives (photo loop round 8), or empty: at most
+    /// `MAX_INLINE_BYTES`, and it starts with the JPEG start bytes.
+    pub inline: Vec<u8>,
     /// The display copy of a picture (media spec R3, the named lossy
     /// exception): a smaller copy in its own blob, shown first, or `None`
     /// when the file itself is small enough to show.
@@ -186,6 +194,19 @@ fn put_file(out: &mut Vec<u8>, file: &FileRef) {
     out.push(packing_byte(file.packing));
 }
 
+fn put_display(out: &mut Vec<u8>, d: &DisplayCopy) -> Option<()> {
+    out.extend_from_slice(&d.blob.0.to_be_bytes());
+    out.extend_from_slice(&d.key);
+    out.extend_from_slice(&d.sha256);
+    out.extend_from_slice(&d.size.to_be_bytes());
+    out.extend_from_slice(&d.width.to_be_bytes());
+    out.extend_from_slice(&d.height.to_be_bytes());
+    out.push(u8::try_from(d.mime.len()).ok()?);
+    out.extend_from_slice(d.mime.as_bytes());
+    out.push(packing_byte(d.packing));
+    Some(())
+}
+
 fn packing_byte(packing: Packing) -> u8 {
     match packing {
         Packing::None => 0,
@@ -201,6 +222,12 @@ fn packing_of(byte: u8, mime: &str) -> Option<Packing> {
         1 if mime == "image/jpeg" => Some(Packing::Lepton),
         _ => None,
     }
+}
+
+/// True when a file of this media type may be held so: Lepton packs only a
+/// JPEG.
+fn packing_fits(packing: Packing, mime: &str) -> bool {
+    packing == Packing::None || mime == "image/jpeg"
 }
 
 /// True for a media type that `decode` keeps.
@@ -254,14 +281,17 @@ pub enum MessageEvent {
     },
     /// A file, with words or none.
     Attachment(Attachment),
-    /// The file of an earlier attachment of the same device that was sent
-    /// with its display copy only (`Attachment::file` is `None`). It names
-    /// that attachment by its display copy's blob.
-    Original {
-        /// The blob of the display copy of the attachment.
-        display: BlobId,
-        /// Where the file is. Its blob is not the display copy's.
-        file: FileRef,
+    /// What follows an earlier attachment of the same person: its display
+    /// copy, its file, or both, uploaded after the message went (photo loop
+    /// rounds 6 and 8). Each part fills only a part that the attachment does
+    /// not have yet.
+    Follow {
+        /// The client message id of the attachment.
+        target: ClientMessageId,
+        /// The display copy, or `None`.
+        display: Option<Box<DisplayCopy>>,
+        /// Where the file is, or `None`. Not both `None`.
+        file: Option<FileRef>,
     },
 }
 
@@ -270,7 +300,7 @@ const TEXT: u8 = 1;
 const EDIT: u8 = 2;
 const REACT: u8 = 3;
 const ATTACH: u8 = 4;
-const ORIGINAL: u8 = 5;
+const FOLLOW: u8 = 5;
 
 /// The bytes of an event, or `None` when the event breaks a rule of `decode`
 /// (empty words, a long emoji, too many mentions or one person twice).
@@ -326,27 +356,38 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
             out.extend_from_slice(a.name.as_bytes());
             out.extend_from_slice(&u16::try_from(a.preview.len()).ok()?.to_be_bytes());
             out.extend_from_slice(&a.preview);
+            out.extend_from_slice(&u32::try_from(a.inline.len()).ok()?.to_be_bytes());
+            out.extend_from_slice(&a.inline);
             match &a.display {
                 None => out.push(0),
                 Some(d) => {
                     out.push(1);
-                    out.extend_from_slice(&d.blob.0.to_be_bytes());
-                    out.extend_from_slice(&d.key);
-                    out.extend_from_slice(&d.sha256);
-                    out.extend_from_slice(&d.size.to_be_bytes());
-                    out.extend_from_slice(&d.width.to_be_bytes());
-                    out.extend_from_slice(&d.height.to_be_bytes());
-                    out.push(u8::try_from(d.mime.len()).ok()?);
-                    out.extend_from_slice(d.mime.as_bytes());
-                    out.push(packing_byte(d.packing));
+                    put_display(&mut out, d)?;
                 }
             }
             out.extend_from_slice(a.caption.as_bytes());
         }
-        MessageEvent::Original { display, file } => {
-            out.push(ORIGINAL);
-            out.extend_from_slice(&display.0.to_be_bytes());
-            put_file(&mut out, file);
+        MessageEvent::Follow {
+            target,
+            display,
+            file,
+        } => {
+            out.push(FOLLOW);
+            out.extend_from_slice(&target.0.to_be_bytes());
+            match display {
+                None => out.push(0),
+                Some(d) => {
+                    out.push(1);
+                    put_display(&mut out, d)?;
+                }
+            }
+            match file {
+                None => out.push(0),
+                Some(f) => {
+                    out.push(1);
+                    put_file(&mut out, f);
+                }
+            }
         }
     }
     // The rules are in one place: `decode`.
@@ -412,11 +453,7 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
             Some(MessageEvent::Reaction { target, emoji, on })
         }
         ATTACH => {
-            let file = match reader.byte()? {
-                0 => None,
-                1 => Some(reader.file()?),
-                _ => return None,
-            };
+            let file = reader.optional(Reader::file)?;
             let width = u32::from_be_bytes(reader.array()?);
             let height = u32::from_be_bytes(reader.array()?);
             let duration_ms = u32::from_be_bytes(reader.array()?);
@@ -429,39 +466,27 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 return None;
             }
             let preview = reader.take(preview_len)?.to_vec();
-            let display = match reader.byte()? {
-                0 => None,
-                1 => {
-                    let d_blob = BlobId(reader.id()?);
-                    let d_key = reader.array()?;
-                    let d_sha256 = reader.array()?;
-                    let d_size = u64::from_be_bytes(reader.array()?);
-                    let d_width = u32::from_be_bytes(reader.array()?);
-                    let d_height = u32::from_be_bytes(reader.array()?);
-                    let d_mime_len = usize::from(reader.byte()?);
-                    let d_mime = reader.string(d_mime_len)?;
-                    let d_packing = packing_of(reader.byte()?, &d_mime)?;
-                    if file.as_ref().is_some_and(|f| f.blob == d_blob) || !mime_ok(&d_mime) {
-                        return None;
-                    }
-                    Some(Box::new(DisplayCopy {
-                        blob: d_blob,
-                        key: d_key,
-                        sha256: d_sha256,
-                        size: d_size,
-                        mime: d_mime,
-                        width: d_width,
-                        height: d_height,
-                        packing: d_packing,
-                    }))
-                }
-                _ => return None,
-            };
-            // Lepton packs only a JPEG; a file that follows needs a display
-            // copy to show meanwhile.
+            let inline_len = usize::try_from(u32::from_be_bytes(reader.array()?)).ok()?;
+            if inline_len > MAX_INLINE_BYTES {
+                return None;
+            }
+            let inline = reader.take(inline_len)?.to_vec();
+            if !inline.is_empty() && !inline.starts_with(&[0xff, 0xd8, 0xff]) {
+                return None;
+            }
+            let display = reader.optional(Reader::display)?;
+            if file
+                .as_ref()
+                .zip(display.as_ref())
+                .is_some_and(|(f, d)| f.blob == d.blob)
+            {
+                return None;
+            }
+            // Lepton packs only a JPEG; a file that follows needs a copy to
+            // show meanwhile.
             match &file {
-                Some(f) if f.packing == Packing::Lepton && mime != "image/jpeg" => return None,
-                None if display.is_none() => return None,
+                Some(f) if !packing_fits(f.packing, &mime) => return None,
+                None if display.is_none() && inline.is_empty() => return None,
                 _ => {}
             }
             let caption = String::from_utf8(std::mem::take(&mut reader.0).to_vec()).ok()?;
@@ -473,15 +498,25 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                 height,
                 duration_ms,
                 preview,
+                inline,
                 display,
                 caption,
             }))
         }
-        ORIGINAL => {
-            let display = BlobId(reader.id()?);
-            let file = reader.file()?;
-            (reader.0.is_empty() && file.blob != display)
-                .then_some(MessageEvent::Original { display, file })
+        FOLLOW => {
+            let target = ClientMessageId(reader.id()?);
+            let display = reader.optional(Reader::display)?;
+            let file = reader.optional(Reader::file)?;
+            let blobs_differ = file
+                .as_ref()
+                .zip(display.as_ref())
+                .is_none_or(|(f, d)| f.blob != d.blob);
+            (reader.0.is_empty() && (display.is_some() || file.is_some()) && blobs_differ)
+                .then_some(MessageEvent::Follow {
+                    target,
+                    display,
+                    file,
+                })
         }
         _ => None,
     }
@@ -504,6 +539,39 @@ impl Reader<'_> {
                 _ => return None,
             },
         })
+    }
+
+    /// A flag byte, then the part when the flag is 1: `Some(None)` for 0,
+    /// `None` for a flag that is not 0 or 1 or a part that breaks a rule.
+    fn optional<T>(&mut self, part: fn(&mut Self) -> Option<T>) -> Option<Option<T>> {
+        match self.byte()? {
+            0 => Some(None),
+            1 => part(self).map(Some),
+            _ => None,
+        }
+    }
+
+    /// A display copy (`put_display`), with a packing that fits its type.
+    fn display(&mut self) -> Option<Box<DisplayCopy>> {
+        let blob = BlobId(self.id()?);
+        let key = self.array()?;
+        let sha256 = self.array()?;
+        let size = u64::from_be_bytes(self.array()?);
+        let width = u32::from_be_bytes(self.array()?);
+        let height = u32::from_be_bytes(self.array()?);
+        let mime_len = usize::from(self.byte()?);
+        let mime = self.string(mime_len)?;
+        let packing = packing_of(self.byte()?, &mime)?;
+        mime_ok(&mime).then_some(Box::new(DisplayCopy {
+            blob,
+            key,
+            sha256,
+            size,
+            mime,
+            width,
+            height,
+            packing,
+        }))
     }
 
     fn take(&mut self, len: usize) -> Option<&[u8]> {
@@ -673,16 +741,27 @@ pub fn fold(
                     }
                 }
             }
-            Some(MessageEvent::Original { display, file }) => {
-                // Each of the author's attachments that waits for the file
-                // of this display copy takes the first one that comes.
-                for item in shown.iter_mut().filter(|item| item.author == row.author) {
-                    if let Some(a) = item.attachment.as_mut() {
-                        if a.file.is_none()
-                            && a.display.as_ref().is_some_and(|d| d.blob == *display)
-                        {
-                            a.file = Some(file.clone());
-                        }
+            Some(MessageEvent::Follow {
+                target,
+                display,
+                file,
+            }) => {
+                // Only the author's own attachment takes what follows, and
+                // each part only once: the first that comes.
+                let waiting = text_of(target)
+                    .and_then(|i| shown.get_mut(i))
+                    .filter(|item| item.author == row.author)
+                    .and_then(|item| item.attachment.as_mut());
+                if let Some(a) = waiting {
+                    if a.display.is_none() {
+                        a.display.clone_from(display);
+                    }
+                    if a.file.is_none()
+                        && file
+                            .as_ref()
+                            .is_some_and(|f| packing_fits(f.packing, &a.mime))
+                    {
+                        a.file.clone_from(file);
                     }
                 }
             }

@@ -8,7 +8,9 @@ import {
   DISPLAY_SIDE,
   displayOf,
   download,
+  INLINE_QUALITY,
   MAX_FILE_BYTES,
+  MAX_INLINE_BYTES,
   MAX_PREVIEW_BYTES,
   MAX_SIDE,
   pictureSize,
@@ -407,6 +409,39 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       type: "image/jpeg",
       quality: DISPLAY_QUALITY,
     });
+  });
+
+  // req: ATT-11
+  it("a large photo gets an inline copy: a JPEG of at most 60,000 bytes, 800 pixels long when it fits", async () => {
+    const jpegDraw = (perPixel) => ({
+      ...draw,
+      encode: async (bitmap, width, height, type, quality) => {
+        const out = await draw.encode(bitmap, width, height, type, quality);
+        const bytes = new Uint8Array(Math.ceil(width * height * perPixel));
+        bytes.set([0xff, 0xd8, 0xff]);
+        return { ...out, bytes };
+      },
+    });
+    const photo = () => file("image/jpeg", "a.jpg", corpus("jpeg-phone.jpg"));
+    const small = await prepare(photo(), core, jpegDraw(0.1));
+    expect(small.inline.length).toBe(800 * 600 * 0.1);
+    expect(draws).toContainEqual({
+      width: 800,
+      height: 600,
+      type: "image/jpeg",
+      quality: INLINE_QUALITY,
+    });
+    // With an inline copy, the display copy comes as a promise.
+    expect(small.display).toBeInstanceOf(Promise);
+    await small.display;
+    // 800 and 640 pixels are too large at this many bytes; 480 fits.
+    const dense = await prepare(photo(), core, jpegDraw(0.2));
+    expect(dense.inline.length).toBe(480 * 360 * 0.2);
+    expect(dense.inline.length).toBeLessThanOrEqual(MAX_INLINE_BYTES);
+    // Nothing fits: no inline copy, and the message waits for the display copy.
+    const none = await prepare(photo(), core, jpegDraw(1));
+    expect(none.inline.length).toBe(0);
+    expect(none.display).not.toBeInstanceOf(Promise);
   });
 
   // req: ATT-09

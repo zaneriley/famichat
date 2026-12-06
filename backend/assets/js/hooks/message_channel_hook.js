@@ -25,6 +25,12 @@ import { initialState, isReady, ready, step } from "../outbox";
 
 const TICK_MS = 10_000;
 
+// The inline copy (a small JPEG inside the message) is drawn as a picture.
+const INLINE = { mime: "image/jpeg" };
+const partsOf = (a) => `${a.display ? "d" : ""}${a.blob ? "f" : ""}`;
+const base64Bytes = (text) =>
+  Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
 const SEND_TIMEOUT_MS = 10_000;
 const STORAGE_PREFIX = "famichat:outbox";
 
@@ -199,54 +205,66 @@ const MessageChannelHook = {
 
   fillSlot(slot, value) {
     if (value === null) return;
-    // The full file of a message that showed its display copy first.
-    if (slot.dataset.fileFollows && value.attachment?.blob) {
-      delete slot.dataset.fileFollows;
-      this.showOriginal(slot, value.attachment);
+    if (slot.dataset.filled) {
+      // More of a photo came (its display copy or its file): show it.
+      if (value.attachment && slot.dataset.parts !== partsOf(value.attachment))
+        this.showAttachment(slot, value.attachment, false);
       return;
     }
-    if (slot.dataset.filled) return;
     slot.dataset.filled = "1";
     if (typeof value === "string") {
       slot.textContent = value;
       return;
     }
-    // An `original` event: its file went on its message.
+    // A `follow` event: what it brought went on its message.
     if (value.hidden) {
       const item = slot.closest(".ac-chat-item");
       if (item) item.hidden = true;
       return;
     }
-    const { attachment } = value;
-    if (attachment.blob === null) slot.dataset.fileFollows = "1";
-    // The blur at once, then the display copy (or the file), then the file.
-    renderWaiting(slot, attachment);
-    let shown = null;
-    this.secure
-      .then(async (chat) => {
-        const blur = await chat.blur(attachment.preview);
-        if (blur && shown === null) renderWaiting(slot, attachment, blur);
-        shown = await chat.file(attachment.display ?? attachment);
-        render(slot, attachment, shown, this.objectUrl);
-        if (attachment.display && attachment.blob !== null) {
-          const original = await chat.file(attachment);
-          render(slot, attachment, shown, this.objectUrl, original);
-        }
-        slot.dataset.fileShown = "1";
-      })
-      .catch((error) => {
-        console.error("[MessageChannel] File did not open:", error);
-        slot.dataset.fileFailed = "1";
-      });
+    this.showAttachment(slot, value.attachment, true);
   },
 
-  showOriginal(slot, attachment) {
+  // The blur at once, then the inline copy, then the display copy (or the
+  // file), then the file: each as soon as this device has it. A later call
+  // (more parts) takes over from an earlier one.
+  showAttachment(slot, attachment, first) {
+    slot.dataset.parts = partsOf(attachment);
+    if (!this.runs) this.runs = new WeakMap();
+    const run = (this.runs.get(slot) ?? 0) + 1;
+    this.runs.set(slot, run);
+    const current = () => this.runs.get(slot) === run;
+    const show = (bytes, copy, original = null) => {
+      if (!current()) return false;
+      const as =
+        copy === "inline" ? { ...attachment, display: INLINE } : attachment;
+      render(slot, as, bytes, this.objectUrl, original);
+      const img = slot.querySelector("img.ac-attachment-picture");
+      if (img) img.dataset.copy = copy;
+      return true;
+    };
+    if (first) renderWaiting(slot, attachment);
+    let drawn = false;
     this.secure
       .then(async (chat) => {
-        const shown = await chat.file(attachment.display);
-        const original = await chat.file(attachment);
-        render(slot, attachment, shown, this.objectUrl, original);
-        slot.dataset.originalShown = "1";
+        if (first) {
+          const blur = await chat.blur(attachment.preview);
+          if (blur && current() && !drawn)
+            renderWaiting(slot, attachment, blur);
+        }
+        if (attachment.inline && !attachment.display && !attachment.blob)
+          drawn = show(base64Bytes(attachment.inline), "inline");
+        const part =
+          attachment.display ?? (attachment.blob ? attachment : null);
+        if (!part) return;
+        const shown = await chat.file(part);
+        drawn = show(shown, attachment.display ? "display" : "file");
+        slot.dataset.fileShown = "1";
+        if (attachment.display && attachment.blob) {
+          const original = await chat.file(attachment);
+          if (show(shown, "display", original))
+            slot.dataset.originalShown = "1";
+        }
       })
       .catch((error) => {
         console.error("[MessageChannel] File did not open:", error);

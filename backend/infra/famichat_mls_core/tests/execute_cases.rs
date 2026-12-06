@@ -84,6 +84,7 @@ fn only_what_the_person_sees_is_saved_with_the_state() {
         Output::Show {
             position,
             sender: A,
+            id,
             text: Vec::new(),
         },
         Output::Sent { position, id },

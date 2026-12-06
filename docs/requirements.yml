@@ -486,11 +486,20 @@ requirements:
     area: "Attachments"
     title: "A photo shows before its full file arrives (media spec R5, speed)"
     status: done
-    now: "When a photo has a display copy, the sender sends the message with the display copy and no file, then packs and uploads the full file and sends an original event that names the display copy blob. Fold gives each of the author's waiting attachments the first original after it that names its display copy; another person's original, or one before the message, does nothing."
-    api: "Message event attachment {..., blob: null}; message event original {display, blob, key, sha256, size, packing}"
-    must_hold: "Only the author's original fills the message; an attachment with no file has a display copy; the full file the receiver keeps is the sender's file byte for byte."
+    now: "When a photo has a display copy, the sender sends the message with the display copy and no file, then packs and uploads the full file and sends a follow event that names the message by its client message id. Fold gives the author's attachment the first file that follows it; another person's follow, or one before the message, does nothing."
+    api: "Message event attachment {..., blob: null}; message event follow {target, display, file}"
+    must_hold: "Only the author's follow fills the message; an attachment with no file has a display copy; the full file the receiver keeps is the sender's file byte for byte."
     who: encrypted
     proof: [rust, browser]
+  - id: ATT-11
+    area: "Attachments"
+    title: "A photo's message carries a small copy of the picture (media spec R5, speed)"
+    status: done
+    now: "A large photo's message holds an inline copy (JPEG, 800 pixels long at quality 0.5, then 640 or 480 if needed, at most 60,000 bytes) with the blur, and goes before any blob is uploaded. The display copy and the file follow in follow events that name the message by its client message id. The receiver draws the inline copy at once from the message, then the display copy, then links the file."
+    api: "Message event attachment {..., inline: base64}; message event follow {target, display, file}"
+    must_hold: "An inline copy starts FF D8 FF and is at most 60,000 bytes; a follow brings a display copy or a file; only the author's follow fills a message, each part once."
+    who: encrypted
+    proof: [rust, example, browser]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"
