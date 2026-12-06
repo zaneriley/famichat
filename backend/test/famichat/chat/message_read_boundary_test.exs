@@ -14,6 +14,8 @@ defmodule Famichat.Chat.MessageReadBoundaryTest do
       "a retry finds the sender's own message by client_message_id",
     "lib/famichat/chat/conversation_log.ex" =>
       "a retry finds the sender's own log entry by client_message_id",
+    "lib/famichat/chat/attachments/blobs.ex" =>
+      "a follow finds the message it follows by client_message_id, to tie blobs to it; it ties only to the same device's message and returns no content",
     "lib/famichat/chat.ex" =>
       "the read position turns a message id into its seq; no content"
   }
