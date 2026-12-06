@@ -37,6 +37,8 @@
 
 use crate::metadata::Refusal;
 
+mod sei;
+
 /// One part (box) of the file: its type, where its body starts and ends.
 #[derive(Clone, Copy, Debug)]
 struct Part {
@@ -155,18 +157,82 @@ fn without_name(bytes: &[u8], part: &Part) -> Result<(Vec<u8>, [u8; 4]), Refusal
     Ok((body, handler))
 }
 
+/// The bytes of `sample` that `sei::kept` keeps.
+fn kept_len(sample: &[u8], nal: sei::Nal) -> Result<u64, Refusal> {
+    sei::kept(sample, nal)?
+        .iter()
+        .try_fold(0u64, |a, r| {
+            a.checked_add(u64::try_from(r.end.checked_sub(r.start)?).ok()?)
+        })
+        .ok_or(Refusal::Cut)
+}
+
+/// How to walk the samples of a video track with one H.264 or HEVC sample
+/// entry: its unit length size from `avcC` or `hvcC`. None for any other
+/// coding (its samples are kept as they are).
+fn sample_nal(bytes: &[u8], stbl: &[Part]) -> Result<Option<sei::Nal>, Refusal> {
+    let stsd = find(stbl, b"stsd").ok_or(Refusal::Unknown)?;
+    let entries = parts(
+        bytes,
+        stsd.body.checked_add(8).ok_or(Refusal::Cut)?,
+        stsd.end,
+    )?;
+    let [entry] = entries.as_slice() else {
+        return Ok(None);
+    };
+    let (codec, config, at) = match &entry.kind {
+        b"avc1" | b"avc3" => (sei::Codec::Avc, b"avcC", 4usize),
+        b"hvc1" | b"hev1" => (sei::Codec::Hevc, b"hvcC", 21usize),
+        _ => return Ok(None),
+    };
+    // The children of a visual sample entry start after its 78 fixed bytes.
+    let children = parts(
+        bytes,
+        entry.body.checked_add(78).ok_or(Refusal::Cut)?,
+        entry.end,
+    )?;
+    let Some(config) = find(&children, config) else {
+        return Ok(None);
+    };
+    let byte = *bytes
+        .get(config.body.checked_add(at).ok_or(Refusal::Cut)?)
+        .ok_or(Refusal::Cut)?;
+    Ok(Some(sei::Nal {
+        codec,
+        length_size: usize::from(byte & 3).checked_add(1).ok_or(Refusal::Cut)?,
+    }))
+}
+
 /// What a kept track needs to move its chunks: where each chunk is, how
 /// long, and where its offset table is in the new `moov`.
 struct Track {
-    /// (old offset, length) of each chunk, in chunk order.
-    chunks: Vec<(u64, u64)>,
+    /// (old offset, old length, new length) of each chunk, in chunk order.
+    chunks: Vec<(u64, u64, u64)>,
     /// Where the new offset table's first entry is, in the new `moov` body.
     table: usize,
+    /// For a video track whose samples lose their user data units: how to
+    /// walk a sample, and the old sizes of the samples of each chunk.
+    cleaned: Option<(sei::Nal, Vec<Vec<u64>>)>,
 }
 
 /// The lengths of the chunks of a track, from `stsc` (samples per chunk)
 /// and `stsz` (sample sizes).
+#[cfg(test)]
 fn chunk_lengths(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<u64>, Refusal> {
+    chunk_samples(bytes, stbl, count)?
+        .iter()
+        .map(|sizes| {
+            sizes
+                .iter()
+                .try_fold(0u64, |a, b| a.checked_add(*b))
+                .ok_or(Refusal::Cut)
+        })
+        .collect()
+}
+
+/// The sizes of the samples of each chunk of a track, from `stsc`
+/// (samples per chunk) and `stsz` (sample sizes).
+fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Vec<u64>>, Refusal> {
     let stsz = find(stbl, b"stsz").ok_or(Refusal::Unknown)?;
     let fixed = be32(bytes, stsz.body.checked_add(4).ok_or(Refusal::Cut)?).ok_or(Refusal::Cut)?;
     let samples =
@@ -213,15 +279,15 @@ fn chunk_lengths(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<u64>, 
             }
         }
         let per = per.ok_or(Refusal::Unknown)?;
-        let mut length = 0u64;
+        let mut sizes = Vec::with_capacity(per.min(4096));
         for _ in 0..per {
             if sample >= samples {
                 return Err(Refusal::Cut);
             }
-            length = length.checked_add(size_of(sample)?).ok_or(Refusal::Cut)?;
+            sizes.push(size_of(sample)?);
             sample = sample.checked_add(1).ok_or(Refusal::Cut)?;
         }
-        lengths.push(length);
+        lengths.push(sizes);
     }
     if sample != samples {
         return Err(Refusal::Unknown);
@@ -255,31 +321,45 @@ fn self_contained(bytes: &[u8], minf: &[Part]) -> Result<bool, Refusal> {
 
 /// The `stsd` body with the vendor (4 bytes at 20: "appl" on an iPhone) and
 /// the encoder name (32 bytes at 50) of each visual sample entry set to
-/// zeros.
+/// zeros, and an `hvcC` without its user data units.
 fn stsd_without_names(bytes: &[u8], stsd: &Part, video: bool) -> Result<Vec<u8>, Refusal> {
-    let mut body = slice(bytes, stsd.body, stsd.end)?.to_vec();
-    if video {
-        let entries = parts(
-            bytes,
-            stsd.body.checked_add(8).ok_or(Refusal::Cut)?,
-            stsd.end,
-        )?;
-        for entry in entries {
-            // The name, inside this body: after size+type (8), 6 reserved,
-            // data reference (2), 16 pre-defined, width, height (4),
-            // resolutions (8), reserved (4), frame count (2).
-            let at = entry
-                .start
-                .checked_sub(stsd.body)
-                .ok_or(Refusal::Cut)?
-                .checked_add(50)
-                .ok_or(Refusal::Cut)?;
-            if entry.start.checked_add(82).ok_or(Refusal::Cut)? > entry.end {
-                return Err(Refusal::Cut);
-            }
-            zero(&mut body, at, 32)?;
-            zero(&mut body, at.checked_sub(30).ok_or(Refusal::Cut)?, 4)?;
+    if !video {
+        return Ok(slice(bytes, stsd.body, stsd.end)?.to_vec());
+    }
+    let head = stsd.body.checked_add(8).ok_or(Refusal::Cut)?;
+    let mut body = slice(bytes, stsd.body, head)?.to_vec();
+    for entry in parts(bytes, head, stsd.end)? {
+        // The fixed part of a visual sample entry: size+type (8), 6
+        // reserved, data reference (2), version, revision, vendor (4 at
+        // 20), ..., the encoder name (32 at 50); 86 bytes in all.
+        let fixed = entry.start.checked_add(86).ok_or(Refusal::Cut)?;
+        if fixed > entry.end {
+            return Err(Refusal::Cut);
         }
+        let mut new = slice(bytes, entry.start, fixed)?.to_vec();
+        zero(&mut new, 50, 32)?;
+        zero(&mut new, 20, 4)?;
+        // Its children: an `hvcC` loses its user data units (sei.rs); the
+        // rest as it is. Children that do not read as parts stay as bytes.
+        match parts(bytes, fixed, entry.end) {
+            Ok(children) => {
+                for child in children {
+                    if &child.kind == b"hvcC" {
+                        let clean =
+                            sei::hvcc_without_user_data(slice(bytes, child.body, child.end)?)?;
+                        put(&mut new, b"hvcC", &clean)?;
+                    } else {
+                        new.extend_from_slice(slice(bytes, child.start, child.end)?);
+                    }
+                }
+            }
+            Err(_) => new.extend_from_slice(slice(bytes, fixed, entry.end)?),
+        }
+        let size = u32::try_from(new.len()).map_err(|_| Refusal::Cut)?;
+        new.get_mut(0..4)
+            .ok_or(Refusal::Cut)?
+            .copy_from_slice(&size.to_be_bytes());
+        body.extend_from_slice(&new);
     }
     Ok(body)
 }
@@ -323,9 +403,13 @@ fn track(
     if table_end > offsets.end {
         return Err(Refusal::Cut);
     }
-    let lengths = chunk_lengths(bytes, &stbl_parts, count)?;
+    let per_chunk = chunk_samples(bytes, &stbl_parts, count)?;
     let mut chunks = Vec::with_capacity(count);
-    for (i, length) in lengths.into_iter().enumerate() {
+    for (i, sizes) in per_chunk.iter().enumerate() {
+        let length = sizes
+            .iter()
+            .try_fold(0u64, |a, b| a.checked_add(*b))
+            .ok_or(Refusal::Cut)?;
         let at = i
             .checked_mul(step)
             .and_then(|n| n.checked_add(offsets.body.checked_add(8)?))
@@ -336,7 +420,38 @@ fn track(
             be32(bytes, at).map(u64::from)
         }
         .ok_or(Refusal::Cut)?;
-        chunks.push((offset, length));
+        chunks.push((offset, length, length));
+    }
+
+    // A video track's samples lose their user data units (sei.rs): new
+    // sample sizes and chunk lengths. The bytes are copied in `written`.
+    let nal = if video {
+        sample_nal(bytes, &stbl_parts)?
+    } else {
+        None
+    };
+    let mut new_sizes = None;
+    if let Some(nal) = nal {
+        let mut sizes = Vec::new();
+        let mut changed = false;
+        for (chunk, old) in chunks.iter_mut().zip(&per_chunk) {
+            let mut at = usize::try_from(chunk.0).map_err(|_| Refusal::Cut)?;
+            let mut total = 0u64;
+            for size in old {
+                let end = at
+                    .checked_add(usize::try_from(*size).map_err(|_| Refusal::Cut)?)
+                    .ok_or(Refusal::Cut)?;
+                let kept = kept_len(slice(bytes, at, end)?, nal)?;
+                changed |= kept != *size;
+                sizes.push(u32::try_from(kept).map_err(|_| Refusal::Cut)?);
+                total = total.checked_add(kept).ok_or(Refusal::Cut)?;
+                at = end;
+            }
+            chunk.2 = total;
+        }
+        if changed {
+            new_sizes = Some(sizes);
+        }
     }
 
     // stbl: every table as it is, but the offsets as a new table (filled
@@ -373,6 +488,19 @@ fn track(
                 b"stsd",
                 &stsd_without_names(bytes, p, video)?,
             )?,
+            b"stsz" if new_sizes.is_some() => {
+                let sizes = new_sizes.as_deref().unwrap_or_default();
+                let mut body = vec![0u8; 8];
+                body.extend_from_slice(
+                    &u32::try_from(sizes.len())
+                        .map_err(|_| Refusal::Cut)?
+                        .to_be_bytes(),
+                );
+                for size in sizes {
+                    body.extend_from_slice(&size.to_be_bytes());
+                }
+                put(&mut stbl_body, b"stsz", &body)?;
+            }
             kind => put(&mut stbl_body, kind, slice(bytes, p.body, p.end)?)?,
         }
     }
@@ -433,7 +561,15 @@ fn track(
         .into_iter()
         .try_fold(0usize, |a, b| a.checked_add(b))
         .ok_or(Refusal::Cut)?;
-    Ok(Some(Track { chunks, table }))
+    let cleaned = match (nal, new_sizes) {
+        (Some(nal), Some(_)) => Some((nal, per_chunk)),
+        _ => None,
+    };
+    Ok(Some(Track {
+        chunks,
+        table,
+        cleaned,
+    }))
 }
 
 /// The movie without its metadata, with `moov` first (see the module
@@ -487,15 +623,15 @@ fn written(input: &[u8], wide: bool) -> Result<Option<Vec<u8>>, Refusal> {
 
     // Every chunk of the kept tracks, in file order: inside an mdat body,
     // with no overlap.
-    let mut all: Vec<(u64, u64, usize, usize)> = Vec::new();
+    let mut all: Vec<(u64, u64, u64, usize, usize)> = Vec::new();
     for (t, track) in tracks.iter().enumerate() {
-        for (c, (offset, length)) in track.chunks.iter().enumerate() {
-            all.push((*offset, *length, t, c));
+        for (c, (offset, length, new)) in track.chunks.iter().enumerate() {
+            all.push((*offset, *length, *new, t, c));
         }
     }
     all.sort_unstable();
     let mut last_end = 0u64;
-    for (offset, length, _, _) in &all {
+    for (offset, length, _, _, _) in &all {
         let end = offset.checked_add(*length).ok_or(Refusal::Cut)?;
         let inside = mdats.iter().any(|m| {
             u64::try_from(m.body).is_ok_and(|b| b <= *offset)
@@ -517,8 +653,8 @@ fn written(input: &[u8], wide: bool) -> Result<Option<Vec<u8>>, Refusal> {
         .ok_or(Refusal::Cut)?;
     let total = all
         .iter()
-        .try_fold(u64::try_from(data_start).ok(), |a, (_, length, _, _)| {
-            Some(a?.checked_add(*length))
+        .try_fold(u64::try_from(data_start).ok(), |a, (_, _, new, _, _)| {
+            Some(a?.checked_add(*new))
         })
         .flatten()
         .ok_or(Refusal::Cut)?;
@@ -526,7 +662,7 @@ fn written(input: &[u8], wide: bool) -> Result<Option<Vec<u8>>, Refusal> {
         return Ok(None);
     }
     let mut at = u64::try_from(data_start).map_err(|_| Refusal::Cut)?;
-    for (_, length, t, c) in &all {
+    for (_, _, new, t, c) in &all {
         let track = tracks.get(*t).ok_or(Refusal::Cut)?;
         let entry = c
             .checked_mul(step)
@@ -539,7 +675,7 @@ fn written(input: &[u8], wide: bool) -> Result<Option<Vec<u8>>, Refusal> {
         } else {
             field.copy_from_slice(&u32::try_from(at).map_err(|_| Refusal::Cut)?.to_be_bytes());
         }
-        at = at.checked_add(*length).ok_or(Refusal::Cut)?;
+        at = at.checked_add(*new).ok_or(Refusal::Cut)?;
     }
 
     let data_len = at
@@ -563,12 +699,29 @@ fn written(input: &[u8], wide: bool) -> Result<Option<Vec<u8>>, Refusal> {
         );
         out.extend_from_slice(b"mdat");
     }
-    for (offset, length, _, _) in &all {
+    for (offset, length, _, t, c) in &all {
         let from = usize::try_from(*offset).map_err(|_| Refusal::Cut)?;
         let to = from
             .checked_add(usize::try_from(*length).map_err(|_| Refusal::Cut)?)
             .ok_or(Refusal::Cut)?;
-        out.extend_from_slice(slice(input, from, to)?);
+        let chunk = slice(input, from, to)?;
+        let cleaned = tracks.get(*t).and_then(|track| track.cleaned.as_ref());
+        match cleaned {
+            None => out.extend_from_slice(chunk),
+            Some((nal, per_chunk)) => {
+                let mut at = 0usize;
+                for size in per_chunk.get(*c).ok_or(Refusal::Cut)? {
+                    let end = at
+                        .checked_add(usize::try_from(*size).map_err(|_| Refusal::Cut)?)
+                        .ok_or(Refusal::Cut)?;
+                    let sample = slice(chunk, at, end)?;
+                    for range in sei::kept(sample, *nal)? {
+                        out.extend_from_slice(slice(sample, range.start, range.end)?);
+                    }
+                    at = end;
+                }
+            }
+        }
     }
     Ok(Some(out))
 }

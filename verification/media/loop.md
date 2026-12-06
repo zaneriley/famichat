@@ -168,6 +168,7 @@ the log before it seals the file: 250 ms.
 | V3 | the file's follow (or message) goes as soon as the blob exists; the server ties a blob before it is complete and a download waits for a segment still to come; B downloads while A uploads (phone only below) | first frame unchanged | GoPro 5,903 → 4,689; Android 59,034 → 46,820; iPhone 71,726 → 56,557 | unchanged | kept |
 | V3b | B opens each segment as it comes (`seal::Opener`), hash checked at the end | unchanged | Android 46,820 → 44,436 (open after last byte 3.4 s → 0.4 s); iPhone 56,557 → 55,024; GoPro 4,689 → 4,760 (noise) | unchanged | kept |
 | V4 | B plays while it downloads: a play worker (service worker) answers the `<video>`'s ranges from opened segments; save link once the file is checked | movie playing on B (phone): GoPro 2,029, 0 stalls; Android 4,430, 6 stalls, 14.3 s stalled (12 Mbit/s movie on a 10 Mbit/s uplink: V5) | unchanged | unchanged | kept |
+| M1 | remove SEI user data (payload type 5: x264/x265 settings strings, vendor UUIDs) from H.264/HEVC samples and from hvcC parameter sets; stsz rewritten | unchanged | unchanged | Android 46,232,984 → 46,232,220; iPhone 56,880,313 → 56,877,832; corpus 8,766 → 8,074. Decoded frames (framemd5) and audio packets identical; no x264/x265 string left | kept |
 
 New metrics (phone, V4): GoPro first byte on B 1,563, first frame shown
 (requestVideoFrameCallback) 2,031, all 379 frames shown. Android first

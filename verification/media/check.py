@@ -12,9 +12,10 @@ writes the file to send. Then:
       words must not be anywhere in the bytes either.
   R3 (picture kept): the picture decoded from the sent file is the same,
       pixel for pixel, as the picture decoded from the original, and the
-      orientation is the same. For a movie: ffmpeg's MD5 of every video and
-      sound packet is the same, and the index (moov) comes before the
-      samples.
+      orientation is the same. For a movie: ffmpeg's MD5 of every decoded
+      video frame and of every sound packet is the same, and the index
+      (moov) comes before the samples. The encoder's user data inside the
+      video (SEI) is planted text that R2 looks for ("x264 - core").
 
 Controls (each must FAIL, or this check proves nothing):
   - R2 on the original corpus file (it has the planted metadata).
@@ -96,7 +97,7 @@ FORBIDDEN_NAME = re.compile(
     r"By-line|City|Comment|Lens|Software|Thumbnail|Artist|Owner|Copyright$|XMP",
     re.I,
 )
-PLANTED = [b"PLANTED", b"35.6586", b"139.7454", b"Tokyo", b"iPhone"]  # The serial is "SN-PLANTED..."; "SN-" alone is found by chance in large pictures.
+PLANTED = [b"PLANTED", b"35.6586", b"139.7454", b"Tokyo", b"iPhone", b"x264 - core", b"x265 ("]  # The serial is "SN-PLANTED..."; "SN-" alone is found by chance in large pictures.
 PLANTED_TEXT = re.compile(r"PLANTED|35\.65|139\.74|Tokyo|iPhone|Apple$")
 
 
@@ -170,14 +171,23 @@ MOVIES = (".mp4", ".mov")
 
 
 def packets(path):
-    """The video and sound packets of a movie: ffmpeg's MD5 of each, with
-    its times (a reader we did not write)."""
-    out = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-map", "0:a?",
-         "-c", "copy", "-f", "framemd5", "-"],
+    """What a movie plays: ffmpeg's MD5 of each decoded video frame, and of
+    each sound packet as it is, with times (a reader we did not write). The
+    video is compared decoded: the user data units that movie.rs takes out
+    of the samples change no frame."""
+    sound = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+         "stream=index", "-of", "csv=p=0", str(path)],
         check=True, capture_output=True,
-    ).stdout.decode()
-    return [line for line in out.splitlines() if not line.startswith("#")]
+    ).stdout.strip()
+    out = []
+    for args in (["-map", "0:v"], ["-map", "0:a", "-c", "copy"])[: 2 if sound else 1]:
+        run = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(path), *args, "-f", "framemd5", "-"],
+            check=True, capture_output=True,
+        ).stdout.decode()
+        out += [line for line in run.splitlines() if not line.startswith("#")]
+    return out
 
 
 def top_parts(data):
