@@ -251,11 +251,15 @@ function r2(bytes, name) {
     // (Z's choice): not packed, because packing it delayed the message more
     // than its smaller upload saved.
     check(smallest <= DISPLAY_BLOB_LIMIT, `the display copy's blob is at most ${DISPLAY_BLOB_LIMIT} bytes (${smallest})`);
-    // ATT-10 (round 6): the message goes with the display copy; the photo
-    // follows in a later entry, which B does not show as a message.
-    const [copySeq, photoSeq] = sql("select string_agg(m.message_seq::text, ',' order by t.s) from (select blob_id, sum(octet_length(bytes)) s from blob_segments group by blob_id) t join blobs b on b.id = t.blob_id join messages m on m.id = b.message_id").split(",").map(Number);
-    check(copySeq < photoSeq, `the display copy's entry (seq ${copySeq}) goes before the photo's entry (seq ${photoSeq})`);
-    const hidden = await b.evaluate((seqs) => seqs.map((seq) => document.querySelector(`[data-encrypted-seq="${seq}"]`)?.closest(".ac-chat-item")?.hidden ?? null), [copySeq, photoSeq]);
+    // ATT-10: the message goes first; the display copy and the photo follow
+    // in later entries, which B does not show as messages. Each follow names
+    // the message, so the server ties both blobs to the message: unsend of
+    // the message erases them too.
+    const tiedTo = sql("select string_agg(distinct m.message_seq::text, ',') from blobs b join messages m on m.id = b.message_id").split(",").map(Number);
+    check(tiedTo.length === 1, `the display copy and the photo tie to one entry, the message (seq ${tiedTo})`);
+    const follows = sql(`select string_agg(message_seq::text, ',' order by message_seq) from messages where kind = 'application' and message_seq > ${tiedTo[0]}`).split(",").filter(Boolean).map(Number);
+    check(follows.length === 2, `two entries follow the message (seq ${follows})`);
+    const hidden = await b.evaluate((seqs) => seqs.map((seq) => document.querySelector(`[data-encrypted-seq="${seq}"]`)?.closest(".ac-chat-item")?.hidden ?? null), follows);
     check(hidden.every((h) => h === true), `B shows no message for the entries that bring the display copy and the photo (${hidden})`);
   }
   const absolute = await b.evaluate(() => window.__times);
@@ -335,7 +339,7 @@ function r2(bytes, name) {
 
   // The server's side.
   check(sql("select count(*) from blobs") === "5", "the server keeps 5 blobs (photo and its display copy, SVG, HEIC, movie)");
-  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "0", "no entry names two blobs (the photo follows its display copy)");
+  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "1", "one entry has two blobs: the photo's message (its display copy and the file)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {

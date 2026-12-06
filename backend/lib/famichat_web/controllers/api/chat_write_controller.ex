@@ -27,6 +27,11 @@ defmodule FamichatWeb.API.ChatWriteController do
       made by this device in this conversation, with every segment uploaded
       (ATT-01). The message and the tie are one step; a blob that cannot be
       tied gets 422 and stores no message.
+    * for a follow (the display copy or the file that comes after a photo
+      message, ATT-10): also `follows`, the `client_message_id` of that
+      message. Its blobs then tie to that message, so unsend of the message
+      erases them too. The message must be live and sent by this device;
+      otherwise 422.
 
   A message or commit for an old epoch gets 409 `stale`, with the current
   epoch, the roster, its `roster_version` and `group_orphaned`.
@@ -141,7 +146,8 @@ defmodule FamichatWeb.API.ChatWriteController do
          group_info: group_info,
          welcome_device_ids: params["welcome_device_ids"] || [],
          removed_device_ids: params["removed_device_ids"] || [],
-         blob_ids: params["blob_ids"] || []
+         blob_ids: params["blob_ids"] || [],
+         follows: params["follows"]
        }}
     end
   end
