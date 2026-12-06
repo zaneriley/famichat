@@ -8,6 +8,8 @@ defmodule Famichat.Chat.BlobsTest do
 
   import Famichat.MlsFixtures
 
+  alias Ecto.Adapters.SQL.Sandbox
+
   alias Famichat.Chat.{
     Blob,
     Blobs,
@@ -394,7 +396,7 @@ defmodule Famichat.Chat.BlobsTest do
 
     reader =
       Task.async(fn ->
-        Ecto.Adapters.SQL.Sandbox.allow(Famichat.Repo, parent, self())
+        Sandbox.allow(Famichat.Repo, parent, self())
         Blobs.segment(ben.id, blob.id, 1, 5_000)
       end)
 

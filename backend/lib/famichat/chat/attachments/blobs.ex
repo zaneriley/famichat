@@ -98,13 +98,7 @@ defmodule Famichat.Chat.Blobs do
           :ok
 
         nil ->
-          with :ok <- insert_segment(blob.id, n, bytes) do
-            Phoenix.PubSub.broadcast(
-              Famichat.PubSub,
-              topic(blob.id),
-              {:blob_segment, blob.id, n}
-            )
-          end
+          write_new(blob.id, n, bytes)
 
         _other ->
           {:error, :conflict}
@@ -161,6 +155,17 @@ defmodule Famichat.Chat.Blobs do
   end
 
   defp topic(blob_id), do: "blob_segments:" <> blob_id
+
+  # Writes a segment, then wakes the downloads that wait for it.
+  defp write_new(blob_id, n, bytes) do
+    with :ok <- insert_segment(blob_id, n, bytes) do
+      Phoenix.PubSub.broadcast(
+        Famichat.PubSub,
+        topic(blob_id),
+        {:blob_segment, blob_id, n}
+      )
+    end
+  end
 
   defp segment_count(size), do: div(size + @segment - 1, @segment)
 
