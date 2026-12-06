@@ -73,6 +73,8 @@ ALLOWED_MOVIE = {
     "PreviewTime", "PreviewDuration", "PosterTime", "SelectionTime",
     "SelectionDuration", "CurrentTime", "NextTrackID", "MatrixStructure",
     "MediaDataSize", "MediaDataOffset",
+    # the number of a fragment (a movie in pieces, video loop V7)
+    "MovieFragmentSequence",
     # track and media headers
     "TrackHeaderVersion", "TrackID", "TrackDuration", "TrackLayer",
     "TrackVolume", "ImageWidth", "ImageHeight", "MediaHeaderVersion",
@@ -210,8 +212,16 @@ def r3_movie(original, sent_path):
     bad = []
     if packets(original) != packets(sent_path):
         bad.append("packets differ")
-    if top_parts(Path(sent_path).read_bytes()) != ["ftyp", "moov", "mdat"]:
-        bad.append("parts are not ftyp, moov, mdat")
+    kinds = top_parts(Path(sent_path).read_bytes())
+    # A display copy in pieces (video loop V7, movie/pieces.rs): the tracks,
+    # then each fragment's index and samples, and no other part.
+    rest = kinds[2:]
+    in_pieces = (
+        kinds[:2] == ["ftyp", "moov"] and len(rest) >= 2
+        and rest == ["moof", "mdat"] * (len(rest) // 2)
+    )
+    if kinds != ["ftyp", "moov", "mdat"] and not in_pieces:
+        bad.append("parts are not ftyp, moov, mdat (or moof and mdat pairs)")
     return bad
 
 

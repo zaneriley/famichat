@@ -402,6 +402,7 @@ function r2(bytes, name) {
         video.muted = true;
         video.play().catch(() => {});
         window.__copy.blob = video.dataset.blob;
+        video.addEventListener("ended", () => { window.__copy.ended = video.currentTime; });
         video.requestVideoFrameCallback((_now, meta) => {
           window.__copy.frame = at();
           window.__copy.size = [meta.width, meta.height];
@@ -414,6 +415,11 @@ function r2(bytes, name) {
   const copyPath = await b.evaluate(() => window.__copy);
   check(copyPath.frame > 0, `the VP9 movie plays on B (${copyPath.size ?? "no frame"})`);
   check(copyPath.link > 0, "B gets the link that saves the original VP9 movie");
+  // Video loop V7: the copy comes in pieces (here 2); B plays them as one
+  // movie, to the end of the last piece.
+  await b.waitForFunction(() => window.__copy.ended, null, { timeout: 15000 }).catch(() => {});
+  const copyEnd = await b.evaluate(() => window.__copy.ended ?? 0);
+  check(copyEnd > 0.9 && copyEnd < 1.2, `the copy plays to its end on B across its pieces (${copyEnd.toFixed(2)} s of 1 s)`);
   const played = await b.evaluate((blob) => new Promise((done) => {
     const open = indexedDB.open("famichat-device");
     open.onsuccess = () => {
@@ -437,8 +443,8 @@ function r2(bytes, name) {
   }
 
   // The server's side.
-  check(sql("select count(*) from blobs") === "7", "the server keeps 7 blobs (photo and its display copy, SVG, HEIC, the real movie, the VP9 movie and its copy)");
-  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "2", "two entries have two blobs: the photo's and the VP9 movie's (display copy and file)");
+  check(sql("select count(*) from blobs") === "8", "the server keeps 8 blobs (photo and its display copy, SVG, HEIC, the real movie, the VP9 movie and its copy in 2 pieces)");
+  check(sql("select string_agg(n::text, ',' order by n) from (select count(*) n from blobs group by message_id having count(*) > 1) t") === "2,3", "one entry has two blobs (the photo: display copy and file) and one has three (the VP9 movie: 2 pieces of its copy and the file)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {

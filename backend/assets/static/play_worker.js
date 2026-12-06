@@ -11,6 +11,10 @@
 // `stop` and every request after it fails, so the player stops.
 
 const files = new Map();
+// Movies in pieces (video loop V7): the id of the first blob -> { blobs:
+// [blob ids, in order], done: every piece is listed, type, waiters }. Each
+// blob is also in `files`.
+const chains = new Map();
 // A range that waits longer than this for its segment fails (the <video>
 // asks again, or shows an error).
 const WAIT_MS = 30000;
@@ -24,6 +28,15 @@ self.addEventListener("message", (event) => {
   if (event.origin && event.origin !== self.location.origin) return;
   const message = event.data ?? {};
   if (typeof message.id !== "string") return;
+  if (message.type === "chain") {
+    const chain = chains.get(message.id) ?? { waiters: new Set() };
+    chain.blobs = message.blobs.filter((id) => typeof id === "string");
+    chain.done = message.done === true;
+    chain.type = message.mime;
+    chains.set(message.id, chain);
+    for (const wake of chain.waiters) wake();
+    return;
+  }
   if (message.type === "play") {
     if (!files.has(message.id))
       files.set(message.id, {
@@ -53,9 +66,9 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith("/play/")) return;
-  event.respondWith(
-    serve(url.pathname.slice(6), event.request.headers.get("range")),
-  );
+  const id = url.pathname.slice(6);
+  const range = event.request.headers.get("range");
+  event.respondWith(chains.has(id) ? serveChain(id, range) : serve(id, range));
 });
 
 // The first and last byte asked for, or null for a range this worker does
@@ -116,5 +129,103 @@ async function serve(id, header) {
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
     },
+  });
+}
+
+// A movie in pieces. While pieces are still to come, its length is not
+// known: the answer is the whole movie as one stream (no ranges), each
+// segment as soon as it is here. Once every piece is listed, the answer is
+// a range of the pieces put end to end, like `serve`.
+function serveChain(id, header) {
+  const chain = chains.get(id);
+  const known = chain.blobs.map((blob) => files.get(blob));
+  if (known.some((file) => !file || file.stopped))
+    return new Response(null, { status: 404 });
+  return chain.done ? rangeOfChain(chain, known, header) : stream(chain);
+}
+
+async function rangeOfChain(chain, known, header) {
+  const size = known.reduce((n, file) => n + file.size, 0);
+  const range = rangeOf(header, size);
+  if (!range || range[0] >= size)
+    return new Response(null, {
+      status: 416,
+      headers: { "Content-Range": `bytes */${size}` },
+    });
+  const [start, end] = range;
+  // The piece that holds `start`, and one segment of it at most.
+  let before = 0;
+  let file = known[0];
+  for (const next of known) {
+    file = next;
+    if (start < before + next.size) break;
+    before += next.size;
+  }
+  const n = Math.floor((start - before) / file.step);
+  const part = await partOf(file, n);
+  if (!part) return new Response(null, { status: 404 });
+  const from = start - before - n * file.step;
+  const to = Math.min(end - before - n * file.step + 1, part.length);
+  const body = part.slice(from, to);
+  return new Response(body, {
+    status: 206,
+    headers: {
+      "Content-Type": chain.type,
+      "Content-Length": String(body.length),
+      "Content-Range": `bytes ${start}-${start + body.length - 1}/${size}`,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+// The next piece of a chain, when it is listed; null at the end.
+function pieceOf(chain, at) {
+  if (at < chain.blobs.length)
+    return Promise.resolve(files.get(chain.blobs[at]));
+  if (chain.done) return Promise.resolve(null);
+  return new Promise((done, failed) => {
+    const wake = () => {
+      if (at >= chain.blobs.length && !chain.done) return;
+      chain.waiters.delete(wake);
+      clearTimeout(timer);
+      done(at < chain.blobs.length ? files.get(chain.blobs[at]) : null);
+    };
+    const timer = setTimeout(() => {
+      chain.waiters.delete(wake);
+      failed(new Error("no piece in time"));
+    }, WAIT_MS);
+    chain.waiters.add(wake);
+  });
+}
+
+function stream(chain) {
+  let at = 0;
+  let n = 0;
+  const body = new ReadableStream({
+    async pull(controller) {
+      try {
+        for (;;) {
+          const file = await pieceOf(chain, at);
+          if (file === null) return controller.close();
+          if (!file) throw new Error("piece not known");
+          if (n * file.step >= file.size) {
+            at += 1;
+            n = 0;
+            continue;
+          }
+          const part = await partOf(file, n);
+          if (!part) throw new Error("no segment in time");
+          n += 1;
+          return controller.enqueue(part);
+        }
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+  return new Response(body, {
+    status: 200,
+    headers: { "Content-Type": chain.type, "Cache-Control": "no-store" },
   });
 }

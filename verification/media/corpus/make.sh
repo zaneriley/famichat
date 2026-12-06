@@ -84,4 +84,11 @@ ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=30:duration=1" \
   -c:v libvpx-vp9 -b:v 300k -pix_fmt yuv420p -c:a aac -b:a 64k -shortest \
   -metadata "location=+35.6586+139.7454/" movie-vp9.mp4
 
+# 8. A movie in fragments (video loop V7), as the sender's encoder writes
+#    the display copy: the tracks, then the samples of each 0.3 s. Made
+#    from the phone movie, so it has the place and the encoder's name too.
+ffmpeg -v error -y -i movie-phone.mp4 -c copy \
+  -movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 300000 \
+  movie-pieces.mp4
+
 ls -l

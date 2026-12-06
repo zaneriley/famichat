@@ -37,6 +37,7 @@
 
 use crate::metadata::Refusal;
 
+pub mod pieces;
 mod sei;
 
 /// One part (box) of the file: its type, where its body starts and ends.

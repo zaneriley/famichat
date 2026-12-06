@@ -170,6 +170,34 @@ pub fn follow_into(attachment: &str, follow: &str) -> Result<Option<String>, JsE
     crate::host::follow_into(attachment, follow).map_err(js)
 }
 
+/// A piece of a display copy put with the pieces of its attachment (ATT-12):
+/// the same rule as the core's fold. Gives the new JSON list of pieces, or
+/// undefined when the piece adds nothing.
+#[wasm_bindgen(js_name = pieceInto)]
+pub fn piece_into(pieces: &str, piece: &str) -> Result<Option<String>, JsError> {
+    crate::host::piece_into(pieces, piece).map_err(js)
+}
+
+/// Cleans the pieces of a movie that is still being made (`movie::pieces`).
+#[wasm_bindgen]
+pub struct MoviePieces(crate::movie::pieces::Pieces);
+
+#[wasm_bindgen]
+impl MoviePieces {
+    /// A new movie of `duration_ms` milliseconds (0: not known).
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(duration_ms: u32) -> Self {
+        Self(crate::movie::pieces::Pieces::new(duration_ms))
+    }
+
+    /// The next piece (whole top-level parts, in order) without metadata.
+    /// Throws `metadata` when the piece is refused.
+    pub fn piece(&mut self, bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0.piece(bytes).map_err(|_| JsError::new("metadata"))
+    }
+}
+
 #[wasm_bindgen(js_name = blobSegments)]
 pub fn blob_segments(size: f64) -> Result<u32, JsError> {
     crate::blob::layout(whole(size)?)

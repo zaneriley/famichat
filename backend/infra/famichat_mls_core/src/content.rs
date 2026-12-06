@@ -60,6 +60,11 @@ pub const MAX_PREVIEW_BYTES: usize = 64;
 /// message, and an application message is at most 64 KiB on the server.
 pub const MAX_INLINE_BYTES: usize = 60_000;
 
+/// The most pieces of one display copy (video loop V7). A sender makes each
+/// piece at least twice as large as the one before when few are left, so
+/// 16 pieces hold any movie.
+pub const MAX_PIECES: u8 = 16;
+
 /// The id of a blob: the encrypted bytes of a file on the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlobId(pub u128);
@@ -139,6 +144,36 @@ pub enum Packing {
     /// The blob is a JPEG packed with Lepton (`infra/packing`), which gives
     /// the same JPEG again byte for byte. Only `image/jpeg` is packed.
     Lepton,
+}
+
+/// One more piece of a movie's display copy (video loop V7): the copy
+/// leaves the sender in pieces while its encoder runs. The display copy
+/// itself is the first piece; the bytes of piece 1, 2, ... go after it, in
+/// that order, each in a blob of its own with its own key and SHA-256.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Piece {
+    /// 1 to `MAX_PIECES`: its place after the display copy.
+    pub index: u8,
+    /// True for the last piece: the copy is whole when this piece and each
+    /// piece before it are here.
+    pub last: bool,
+    /// Where the piece is. It is never packed.
+    pub file: FileRef,
+}
+
+/// Puts a piece with the pieces of its attachment: only if no piece with
+/// its index is there yet (the first wins). The pieces stay in index order.
+/// The caller checks that the piece and the attachment have the same
+/// author. True if the pieces changed. `fold` and the page (wasm
+/// `pieceInto`) both use this rule.
+pub fn piece_into(pieces: &mut Vec<Piece>, piece: &Piece) -> bool {
+    match pieces.binary_search_by_key(&piece.index, |p| p.index) {
+        Ok(_) => false,
+        Err(at) => {
+            pieces.insert(at, piece.clone());
+            true
+        }
+    }
 }
 
 /// The display copy of an attachment: a smaller picture in a blob of its
@@ -318,6 +353,14 @@ pub enum MessageEvent {
         /// Where the file is, or `None`. Not both `None`.
         file: Option<FileRef>,
     },
+    /// One more piece of the display copy of an earlier attachment of the
+    /// same person (video loop V7).
+    Piece {
+        /// The client message id of the attachment.
+        target: ClientMessageId,
+        /// The piece.
+        piece: Piece,
+    },
 }
 
 const VERSION: u8 = 1;
@@ -326,6 +369,7 @@ const EDIT: u8 = 2;
 const REACT: u8 = 3;
 const ATTACH: u8 = 4;
 const FOLLOW: u8 = 5;
+const PIECE: u8 = 6;
 
 /// The bytes of an event, or `None` when the event breaks a rule of `decode`
 /// (empty words, a long emoji, too many mentions or one person twice).
@@ -413,6 +457,13 @@ pub fn encode(event: &MessageEvent) -> Option<Vec<u8>> {
                     put_file(&mut out, f);
                 }
             }
+        }
+        MessageEvent::Piece { target, piece } => {
+            out.push(PIECE);
+            out.extend_from_slice(&target.0.to_be_bytes());
+            out.push(piece.index);
+            out.push(u8::from(piece.last));
+            put_file(&mut out, &piece.file);
         }
     }
     // The rules are in one place: `decode`.
@@ -541,6 +592,23 @@ pub fn decode(bytes: &[u8]) -> Option<MessageEvent> {
                     target,
                     display,
                     file,
+                })
+        }
+        PIECE => {
+            let target = ClientMessageId(reader.id()?);
+            let index = reader.byte()?;
+            let last = match reader.byte()? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
+            let file = reader.file()?;
+            (reader.0.is_empty()
+                && (1..=MAX_PIECES).contains(&index)
+                && file.packing == Packing::None)
+                .then_some(MessageEvent::Piece {
+                    target,
+                    piece: Piece { index, last, file },
                 })
         }
         _ => None,
@@ -681,6 +749,9 @@ pub struct Shown {
     pub reactions: BTreeMap<String, BTreeSet<PersonId>>,
     /// The file, for an attachment; `text` is then its caption.
     pub attachment: Option<Attachment>,
+    /// The pieces after the display copy of the attachment, in index order
+    /// (video loop V7), or empty.
+    pub pieces: Vec<Piece>,
 }
 
 /// The texts that a person sees, in log order.
@@ -729,6 +800,7 @@ pub fn fold(
                     mentions: mentions.iter().copied().filter(|p| is_member(*p)).collect(),
                     reactions: BTreeMap::new(),
                     attachment: None,
+                    pieces: Vec::new(),
                 });
             }
             Some(MessageEvent::Attachment(attachment)) => {
@@ -743,6 +815,7 @@ pub fn fold(
                     mentions: Vec::new(),
                     reactions: BTreeMap::new(),
                     attachment: Some(attachment.clone()),
+                    pieces: Vec::new(),
                 });
             }
             Some(MessageEvent::Edit { target, text }) => {
@@ -779,6 +852,16 @@ pub fn fold(
                     .and_then(|item| item.attachment.as_mut());
                 if let Some(a) = waiting {
                     follow_into(a, display.as_deref(), file.as_ref());
+                }
+            }
+            Some(MessageEvent::Piece { target, piece }) => {
+                // Only the author's own attachment takes a piece, and each
+                // index only once: the first that comes.
+                let waiting = text_of(target)
+                    .and_then(|i| shown.get_mut(i))
+                    .filter(|item| item.author == row.author && item.attachment.is_some());
+                if let Some(item) = waiting {
+                    piece_into(&mut item.pieces, piece);
                 }
             }
         }

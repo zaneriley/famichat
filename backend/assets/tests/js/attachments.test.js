@@ -15,6 +15,7 @@ import {
   MAX_INLINE_BYTES,
   MAX_PREVIEW_BYTES,
   MAX_SIDE,
+  moviePicture,
   pictureSize,
   prepare,
   render,
@@ -974,34 +975,82 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
   it("an HEVC movie this browser cannot decode still goes, as the original alone", async () => {
     const look = { video: true, codec: "hevc", decodable: false, needed: true };
     const ready = await prepare(file(movie()), core, draw({ look }));
+    expect(ready.copy).toBe(null);
+    expect(text(await ready.later())).not.toContain("+35.6586");
+  });
+
+  // The top-level parts of a fragmented MP4, as the movie worker gives
+  // them: the tracks first, then each `moof` with its `mdat`.
+  const chunksOf = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const chunks = [];
+    let from = 0;
+    for (let at = 0; at < bytes.length; ) {
+      const kind = text(bytes.subarray(at + 4, at + 8));
+      at += view.getUint32(at);
+      if (kind === "moov" || kind === "mdat" || at >= bytes.length) {
+        chunks.push(bytes.slice(from, at));
+        from = at;
+      }
+    }
+    return chunks;
+  };
+
+  // req: ATT-12
+  it("a large movie gets a display copy in parts, each without metadata; the original is unchanged by it", async () => {
+    // The corpus movie in pieces stands in for the encoder's output: it
+    // has a place box, handler names and x264's settings in its samples.
+    const made = corpus("movie-pieces.mp4");
+    for (const planted of ["loci", "VideoHandler", "x264"])
+      expect(text(made)).toContain(planted);
+    const chunks = chunksOf(made);
+    expect(chunks.length).toBeGreaterThan(2);
+    const drawn = {
+      ...draw({ look: { ...big, duration_ms: 1000 } }),
+      movieCopy: async (_file, each) => {
+        for (const chunk of chunks) each(chunk);
+        return { bytes: made.length };
+      },
+    };
+    const ready = await prepare(file(movie()), core, drawn);
     expect(ready.display).toBe(null);
+    const parts = [];
+    expect(await ready.copy((bytes) => parts.push(bytes))).toBe(true);
+    // The index at the end (`mfra`) is dropped: it is not needed to play.
+    expect(text(chunks.at(-1)).slice(4, 8)).toBe("mfra");
+    expect(parts.length).toBe(chunks.length - 1);
+    const copy = new Uint8Array(parts.flatMap((part) => [...part]));
+    for (const planted of ["loci", "VideoHandler", "x264", "Lavf"])
+      expect(text(copy)).not.toContain(planted);
+    expect(text(parts[0]).indexOf("moov")).toBeGreaterThan(0);
+    expect(text(parts[0])).toContain("mehd");
+    expect(text(parts[1]).slice(4, 8)).toBe("moof");
+    expect(moviePicture(parts[0])).toEqual({ width: 320, height: 180 });
     expect(text(await ready.later())).not.toContain("+35.6586");
   });
 
   // req: ATT-12
-  it("a large movie gets an MP4 display copy without metadata; the original is unchanged by it", async () => {
-    // The real corpus movie stands in for the copy: it has a place box.
-    const phone = corpus("movie-phone.mp4");
-    expect(text(phone)).toContain("loci");
-    const copy = { bytes: phone, width: 1280, height: 720 };
-    const ready = await prepare(file(movie()), core, draw({ look: big, copy }));
-    const shown = await ready.display;
-    expect(shown.mime).toBe("video/mp4");
-    expect([shown.width, shown.height]).toEqual([1280, 720]);
-    expect(text(shown.bytes)).not.toContain("loci");
-    expect(text(shown.bytes).indexOf("moov")).toBeLessThan(
-      text(shown.bytes).indexOf("mdat"),
-    );
-    expect(text(await ready.later())).not.toContain("+35.6586");
-  });
-
-  // req: ATT-12
-  it("a small H.264 movie needs no copy, and a failed copy leaves the original alone", async () => {
+  it("a low bit rate H.264 movie needs no copy, and a copy that stops says so", async () => {
     const small = { video: true, codec: "avc", decodable: true, needed: false };
-    expect(
-      (await prepare(file(movie()), core, draw({ look: small }))).display,
-    ).toBe(null);
+    const plain = await prepare(file(movie()), core, draw({ look: small }));
+    expect(plain.copy).toBe(null);
+    // The encoder fails: no parts, and the answer is false.
     const failed = await prepare(file(movie()), core, draw({ look: big }));
-    expect(await failed.display).toBe(null);
+    const parts = [];
+    expect(await failed.copy((bytes) => parts.push(bytes))).toBe(false);
+    expect(parts).toHaveLength(0);
+    // The core refuses a part (a movie part before the tracks): the copy
+    // stops there.
+    const chunks = chunksOf(corpus("movie-pieces.mp4"));
+    const wrong = {
+      ...draw({ look: big }),
+      movieCopy: async (_file, each) => {
+        each(chunks[1]);
+        each(chunks[0]);
+      },
+    };
+    const stopped = await prepare(file(movie()), core, wrong);
+    expect(await stopped.copy((bytes) => parts.push(bytes))).toBe(false);
+    expect(parts).toHaveLength(0);
   });
 });

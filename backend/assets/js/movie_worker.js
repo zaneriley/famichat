@@ -4,23 +4,28 @@
 // copied as it is. It runs apart from the page, so the page stays smooth
 // while the browser's encoder works. Mediabunny (MPL-2.0) reads the movie,
 // gives its frames to the browser's decoder and encoder (WebCodecs), and
-// writes an MP4 with its index first. The page then gives the copy to the
-// core, which removes any metadata, as for every movie.
+// writes a fragmented MP4: its tracks first, then the samples of each next
+// 2 seconds. Each part goes to the page as soon as it is written (video
+// loop V7), so the copy uploads while the encoder still runs. The page
+// gives each part to the core, which removes any metadata.
 //
 // Messages in:  { id, op: "look", file }  then  { id, op: "copy", file }
-// Messages out: { id, look } or { id, copy } or { id, error }
-//   look = { video, codec, width, height, bitrate, fps, needed } where
-//          `needed` is false when the movie already plays everywhere.
-//   copy = { bytes, width, height } (bytes transferred).
+// Messages out: { id, look }, or for a copy { id, chunk } many times (whole
+//               top-level MP4 parts, in file order, bytes transferred) and
+//               then { id, copy }; or { id, error }
+//   look = { video, codec, width, height, bitrate, fps, duration_ms,
+//            needed } where `needed` is false when the movie already plays
+//            everywhere.
+//   copy = { bytes } (how many bytes went in chunks).
 
 import {
   ALL_FORMATS,
   BlobSource,
-  BufferTarget,
   Conversion,
   Input,
   Mp4OutputFormat,
   Output,
+  StreamTarget,
 } from "mediabunny";
 
 /** The short side of the copy, in pixels. */
@@ -45,9 +50,9 @@ async function look(file) {
     const height = track.displayHeight;
     const fps = stats.averagePacketRate;
     const bitrate = stats.averageBitrate;
+    // H.264 at a low bit rate plays everywhere, whatever its size.
     const needed = !(
       track.codec === "avc" &&
-      Math.min(width, height) <= COPY_SIDE &&
       fps <= COPY_FPS + 1 &&
       bitrate <= PLAYS_EVERYWHERE_BITRATE
     );
@@ -59,6 +64,7 @@ async function look(file) {
       height,
       bitrate,
       fps,
+      duration_ms: Math.round((await input.computeDuration()) * 1000),
       needed,
     };
   } finally {
@@ -66,12 +72,25 @@ async function look(file) {
   }
 }
 
-async function copy(file, seen, bitrate = COPY_BITRATE) {
+async function copy(file, seen, each, bitrate = COPY_BITRATE) {
   const input = inputOf(file);
-  const target = new BufferTarget();
+  let end = 0;
+  const writable = new WritableStream({
+    write({ data, position }) {
+      // The parts come in file order; anything else cannot be streamed.
+      if (position !== end) throw new Error("movie: copy not in order");
+      end += data.length;
+      // Mediabunny reads the length of `data` after this call, and giving
+      // the bytes to the page empties `data`: give them a moment later.
+      queueMicrotask(() => each(data));
+    },
+  });
   const output = new Output({
-    format: new Mp4OutputFormat({ fastStart: "in-memory" }),
-    target,
+    format: new Mp4OutputFormat({
+      fastStart: "fragmented",
+      minimumFragmentDuration: 1,
+    }),
+    target: new StreamTarget(writable),
   });
   const landscape = seen.width >= seen.height;
   const side = Math.min(COPY_SIDE, landscape ? seen.height : seen.width);
@@ -96,15 +115,7 @@ async function copy(file, seen, bitrate = COPY_BITRATE) {
       `movie: no copy (${conversion.discardedTracks.map((d) => d.reason)})`,
     );
   await conversion.execute();
-  const video = await new Input({
-    source: new BlobSource(new Blob([target.buffer])),
-    formats: ALL_FORMATS,
-  }).getPrimaryVideoTrack();
-  return {
-    bytes: new Uint8Array(target.buffer),
-    width: video.displayWidth,
-    height: video.displayHeight,
-  };
+  return { bytes: end };
 }
 
 self.onmessage = async ({ data }) => {
@@ -114,8 +125,9 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, look: await look(file) });
     } else if (op === "copy") {
       // A File posted again is a new object here: look again (~25 ms).
-      const made = await copy(file, await look(file), bitrate);
-      self.postMessage({ id, copy: made }, [made.bytes.buffer]);
+      const each = (chunk) => self.postMessage({ id, chunk }, [chunk.buffer]);
+      const made = await copy(file, await look(file), each, bitrate);
+      self.postMessage({ id, copy: made });
     }
   } catch (error) {
     self.postMessage({ id, error: String(error?.message ?? error) });

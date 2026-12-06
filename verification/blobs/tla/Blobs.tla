@@ -114,8 +114,10 @@ Send(d, t, f) ==
          \* With FollowCheck, a follow of an unsent message ties nothing.
          tie == IF FollowCheck /\ f # 0 /\ ~log[f].live THEN {} ELSE t
      IN
-     \* One attachment, across its message and follows: its file and its
-     \* display copy (the database counts the blobs of an entry).
+     \* One attachment, across its message and follows: the database counts
+     \* the blobs of an entry and allows 18 (its file, its display copy and
+     \* 16 more pieces of a movie's copy, video loop V7). The model has few
+     \* blobs, so 2 stands for that limit here.
      /\ Cardinality(tie \cup TiedTo(at)) <= 2
      /\ log' = Append(log, [live |-> TRUE, sender |-> d, follows |-> f])
      /\ state' = [b \in Blob |-> IF b \in tie THEN "tied" ELSE state[b]]

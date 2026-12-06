@@ -261,6 +261,59 @@ export class FileOpener {
 if (Symbol.dispose) FileOpener.prototype[Symbol.dispose] = FileOpener.prototype.free;
 
 /**
+ * Cleans the pieces of a movie that is still being made (`movie::pieces`).
+ */
+export class MoviePieces {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        MoviePiecesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_moviepieces_free(ptr, 0);
+    }
+    /**
+     * A new movie of `duration_ms` milliseconds (0: not known).
+     * @param {number} duration_ms
+     */
+    constructor(duration_ms) {
+        const ret = wasm.moviepieces_new(duration_ms);
+        this.__wbg_ptr = ret;
+        MoviePiecesFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * The next piece (whole top-level parts, in order) without metadata.
+     * Throws `metadata` when the piece is refused.
+     * @param {Uint8Array | number[]} bytes
+     * @returns {Uint8Array}
+     */
+    piece(bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.moviepieces_piece(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v2 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) MoviePieces.prototype[Symbol.dispose] = MoviePieces.prototype.free;
+
+/**
  * One sealed file (`seal::Sealed`): `key`, `sha256` and `size` go in the
  * message, `blob` goes to the server.
  */
@@ -532,6 +585,47 @@ export function openFile(key, sha256, size, blob) {
 }
 
 /**
+ * A piece of a display copy put with the pieces of its attachment (ATT-12):
+ * the same rule as the core's fold. Gives the new JSON list of pieces, or
+ * undefined when the piece adds nothing.
+ * @param {string} pieces
+ * @param {string} piece
+ * @returns {string | undefined}
+ */
+export function pieceInto(pieces, piece) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(pieces, wasm.__wbindgen_export5, wasm.__wbindgen_export6);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(piece, wasm.__wbindgen_export5, wasm.__wbindgen_export6);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.pieceInto(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        let v3;
+        if (r0 !== 0) {
+            v3 = getStringFromWasm0(r0, r1);
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v3;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * A PNG without its metadata (`metadata::png`). Throws `metadata` when the
  * file is refused.
  * @param {Uint8Array | number[]} file
@@ -676,6 +770,9 @@ const CoreFinalization = (typeof FinalizationRegistry === 'undefined')
 const FileOpenerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_fileopener_free(ptr, 1));
+const MoviePiecesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_moviepieces_free(ptr, 1));
 const SealedFileFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_sealedfile_free(ptr, 1));

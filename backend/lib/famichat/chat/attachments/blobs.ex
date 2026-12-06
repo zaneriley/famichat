@@ -175,8 +175,9 @@ defmodule Famichat.Chat.Blobs do
   application message of the same device in the same conversation. When
   that message was unsent, the follow ties nothing. Call it
   in the transaction of the insert. Each blob must be this message's device's,
-  in its conversation, complete and not named before; at most two blobs per
-  message (an attachment's file and its display copy), each once. Otherwise
+  in its conversation and not named before; at most two blobs per post and
+  18 per message (an attachment's file, its display copy and 16 more pieces
+  of a movie's display copy), each once. Otherwise
   `{:error, {:invalid, :blob_ids, :rejected}}`, and the caller rolls back.
   """
   @spec tie(Message.t(), [Ecto.UUID.t()], Ecto.UUID.t() | nil) ::

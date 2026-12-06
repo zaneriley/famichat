@@ -173,8 +173,14 @@ defmodule Famichat.Chat.BlobsTest do
     assert Repo.get!(Blob, file.id).message_id == message.id
     assert Blobs.segment(ben.id, display.id, 0) == {:ok, copy}
 
-    # A third part for the same message is refused: an attachment has at
-    # most a file and a display copy, across its message and follows.
+    # 16 more pieces of the display copy tie to the message too (video
+    # loop V7); a blob past them is refused: a message holds at most 18.
+    for _ <- 1..16 do
+      {piece, _} = upload(group, ann, 100)
+      assert {:ok, _} = follow_with(group, ann, [piece.id], message)
+      assert Repo.get!(Blob, piece.id).message_id == message.id
+    end
+
     {extra, _} = upload(group, ann, 100)
 
     assert {:error, {:invalid, :blob_ids, :rejected}} =
@@ -445,7 +451,7 @@ defmodule Famichat.Chat.BlobsTest do
   end
 
   @tag req: "ATT-08"
-  test "the database refuses a third blob for one message, past the app check",
+  test "the database refuses a 19th blob for one message, past the app check",
        %{ann: ann, group: group} do
     {a, _} = upload(group, ann, 100)
     {b, _} = upload(group, ann, 100)
@@ -453,6 +459,11 @@ defmodule Famichat.Chat.BlobsTest do
     {:ok, message} = send_with(group, ann, [a.id, b.id])
     {:ok, message_id} = Ecto.UUID.dump(message.id)
     {:ok, third} = Ecto.UUID.dump(c.id)
+
+    for _ <- 1..16 do
+      {piece, _} = upload(group, ann, 100)
+      assert {:ok, _} = follow_with(group, ann, [piece.id], message)
+    end
 
     assert {:error, %Postgrex.Error{postgres: %{pg_code: "BLB03"}}} =
              Repo.transaction(fn ->

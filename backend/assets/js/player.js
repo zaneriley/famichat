@@ -56,21 +56,64 @@ const downloads = new Map();
 export async function playUrl(ref, mime) {
   const worker = await playWorker();
   if (!worker) return null;
-  if (!playing.has(ref.blob)) {
-    worker.postMessage({
-      type: "play",
-      id: ref.blob,
-      size: ref.size,
-      step: PLAIN_SEGMENT,
-      mime,
-    });
-    playing.set(ref.blob, worker);
-    const parts = downloads.get(ref.blob)?.parts ?? [];
-    parts.forEach((bytes, n) => {
-      post(ref.blob, n, bytes);
-    });
-  }
+  track(worker, ref, mime);
   return `/play/${ref.blob}`;
+}
+
+// Tells the worker of a blob once, and gives it what came before. True
+// when the blob is new to the worker.
+function track(worker, ref, mime) {
+  if (playing.has(ref.blob)) return false;
+  worker.postMessage({
+    type: "play",
+    id: ref.blob,
+    size: ref.size,
+    step: PLAIN_SEGMENT,
+    mime,
+  });
+  playing.set(ref.blob, worker);
+  const parts = downloads.get(ref.blob)?.parts ?? [];
+  parts.forEach((bytes, n) => {
+    post(ref.blob, n, bytes);
+  });
+  return true;
+}
+
+/**
+ * The pieces that play now: those with index 1, 2, ... without a gap, and
+ * true when the last of them is the last piece of the copy.
+ */
+export function chainOf(pieces) {
+  const inOrder = [];
+  for (const piece of [...pieces].sort((a, b) => a.index - b.index)) {
+    if (piece.index !== inOrder.length + 1) break;
+    inOrder.push(piece);
+  }
+  return { inOrder, done: inOrder.at(-1)?.last === true };
+}
+
+/**
+ * The URL a <video> plays a movie's display copy from while its pieces
+ * come (video loop V7): `first` (the display copy) and then each of
+ * `pieces` ({ index, last, blob, size }) as one movie. Call it again when
+ * a piece came. Gives { url, fresh }: `fresh` are the blobs the worker
+ * did not know (the caller fetches them, so the worker gets their bytes).
+ * Null when this browser has no play worker.
+ */
+export async function playChain(first, pieces, mime) {
+  const worker = await playWorker();
+  if (!worker) return null;
+  const { inOrder, done } = chainOf(pieces);
+  const refs = [first, ...inOrder];
+  const fresh = refs.filter((ref) => track(worker, ref, mime));
+  worker.postMessage({
+    type: "chain",
+    id: first.blob,
+    mime,
+    blobs: refs.map((ref) => ref.blob),
+    done,
+  });
+  return { url: `/play/${first.blob}`, fresh };
 }
 
 function post(blob, n, bytes) {

@@ -260,8 +260,9 @@ export function kindOf(head, mime, name) {
  * refused. A movie is made again by the core without its metadata
  * (`movieWithoutMetadata`); one the core refuses is sent after its place
  * boxes are blanked (`stripPlace`). A movie with a first frame gives
- * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`). A
- * GIF or any other file is sent as it is.
+ * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`), and
+ * `copy(each)` when it gets a display copy (`movieCopy`). A GIF or any
+ * other file is sent as it is.
  *
  * A JPEG is also packed (`pack`, see packing.js): `packed` is a promise of
  * the smaller blob that unpacks to `bytes`, or null when it is sent as it is
@@ -329,10 +330,10 @@ const noPack = async () => null;
 // worker looks at the movie while the page takes its frame. A movie whose
 // video is in no codec a receiver plays, and that this browser cannot
 // make a copy of, is refused (`unusual_movie`). A movie that is not
-// already small H.264 gets a display copy (`display`, a promise): H.264,
-// 720 pixels on the short side, made after the message has gone, and
-// without metadata (the core again). The receiver plays the copy; the
-// original follows for saving.
+// already low bit rate H.264 gets a display copy (`copy`): H.264, 720
+// pixels on the short side, made after the message has gone, and without
+// metadata (the core again). The receiver plays the copy; the original
+// follows for saving.
 async function prepareMovie(file, mime, core, draw) {
   const read = async () =>
     movieWithoutMetadata(new Uint8Array(await file.arrayBuffer()), core);
@@ -347,9 +348,11 @@ async function prepareMovie(file, mime, core, draw) {
     frame?.bitmap.close?.();
     throw new PrepareError("unusual_movie");
   }
-  const display =
-    look?.needed && look.decodable && draw.movieCopy
-      ? displayMovie(file, look, core, draw)
+  // The copy is made only with a frame: the message goes first with the
+  // frame, and the copy's pieces follow it.
+  const copy =
+    frame && look?.needed && look.decodable && draw.movieCopy
+      ? movieCopy(file, look, core, draw)
       : null;
   const name = safeName(file.name);
   if (!frame) {
@@ -360,13 +363,14 @@ async function prepareMovie(file, mime, core, draw) {
       width: 0,
       height: 0,
       preview: new Uint8Array(0),
-      display,
+      display: null,
     };
   }
   try {
     return {
       bytes: null,
       later: read,
+      copy,
       mime,
       name,
       width: frame.width,
@@ -374,30 +378,63 @@ async function prepareMovie(file, mime, core, draw) {
       duration_ms: frame.duration_ms,
       preview: previewOf(frame.bitmap, core, draw),
       inline: await inlineCopy(frame.bitmap, draw),
-      display,
+      display: null,
     };
   } finally {
     frame.bitmap.close?.();
   }
 }
 
-// The display copy of a movie: { bytes, mime, width, height }, or null
-// when the browser cannot make one or the core cannot clean it, or when an
-// H.264 original is no larger (the original then plays alone).
-async function displayMovie(file, look, core, draw) {
-  try {
-    const copy = await draw.movieCopy(file);
-    if (look.codec === "avc" && copy.bytes.length >= file.size) return null;
-    return {
-      bytes: core.movieWithoutMetadata(copy.bytes),
-      mime: "video/mp4",
-      width: copy.width,
-      height: copy.height,
-    };
-  } catch (error) {
-    console.warn("[attachments] no display copy:", error);
-    return null;
+// The display copy of a movie, made while it is sent (video loop V7):
+// `copy(each)` runs the movie worker and gives each part of the copy, as
+// soon as the encoder wrote it and the core removed its metadata
+// (`MoviePieces`), to `each(bytes)`: whole MP4 parts, in file order. Its
+// promise gives true at the end, or false when the browser or the core
+// could not finish the copy (no more parts come).
+function movieCopy(file, look, core, draw) {
+  return async (each) => {
+    const pieces = new core.MoviePieces(look.duration_ms ?? 0);
+    let refused = null;
+    try {
+      await draw.movieCopy(file, (chunk) => {
+        if (refused) return;
+        try {
+          const clean = pieces.piece(chunk);
+          if (clean.length > 0) each(clean);
+        } catch (error) {
+          refused = error;
+        }
+      });
+      if (refused) throw refused;
+      return true;
+    } catch (error) {
+      console.warn("[attachments] the display copy stopped:", error);
+      return false;
+    } finally {
+      pieces.free?.();
+    }
+  };
+}
+
+/**
+ * The size of the picture of an MP4 whose tracks are in `bytes`: the width
+ * and height of its H.264 sample entry (`avc1`: 24 bytes after its type, 2
+ * bytes each), or zeros.
+ */
+export function moviePicture(bytes) {
+  for (let at = 0; at + 32 <= bytes.length; at++) {
+    if (
+      bytes[at] === 0x61 &&
+      bytes[at + 1] === 0x76 &&
+      bytes[at + 2] === 0x63 &&
+      bytes[at + 3] === 0x31
+    )
+      return {
+        width: (bytes[at + 28] << 8) | bytes[at + 29],
+        height: (bytes[at + 30] << 8) | bytes[at + 31],
+      };
   }
+  return { width: 0, height: 0 };
 }
 
 // Video loop V2: the core makes the movie again with only its video and
@@ -780,21 +817,24 @@ let movieWorker = null;
 let movieId = 0;
 const movieWaiting = new Map();
 
-function askMovieWorker(op, file) {
+function askMovieWorker(op, file, each = noop) {
   // No workers (a test page): no look and no copy.
   if (typeof Worker === "undefined") return Promise.resolve(null);
   if (!movieWorker) {
     movieWorker = new Worker("/js/movie_worker.js");
     movieWorker.onmessage = ({ data }) => {
       movieWaiting.get(data.id)?.(data);
-      movieWaiting.delete(data.id);
     };
   }
   const id = ++movieId;
   return new Promise((done, failed) => {
-    movieWaiting.set(id, (answer) =>
-      answer.error ? failed(new Error(answer.error)) : done(answer[op]),
-    );
+    movieWaiting.set(id, (answer) => {
+      // A copy comes as chunks, then its end.
+      if (answer.chunk) return each(answer.chunk);
+      movieWaiting.delete(id);
+      if (answer.error) failed(new Error(answer.error));
+      else done(answer[op]);
+    });
     movieWorker.postMessage({ id, op, file });
   });
 }
@@ -907,7 +947,7 @@ async function movieFrame(file, wait = 3000) {
 const browserDraw = {
   movieFrame,
   movieLook: (file) => askMovieWorker("look", file),
-  movieCopy: (file) => askMovieWorker("copy", file),
+  movieCopy: (file, each) => askMovieWorker("copy", file, each),
   encodeApart,
   smallJpeg,
   jpegCopyApart,

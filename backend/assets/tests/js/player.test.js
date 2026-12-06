@@ -71,3 +71,53 @@ describe("a movie plays while it downloads (ATT-11, video loop V4)", () => {
     expect(await none.playUrl({ blob: "b4", size: 1 }, "video/mp4")).toBe(null);
   });
 });
+
+describe("a movie's display copy plays from its pieces in order (ATT-12, video loop V7)", () => {
+  const piece = (index, last = false) => ({ index, last, blob: `b${index}` });
+
+  // req: ATT-12
+  it("only pieces 1, 2, ... without a gap play, and the copy is whole at the last piece", async () => {
+    const { chainOf } = await freshPlayer(fakeNavigator().nav);
+    expect(chainOf([])).toEqual({ inOrder: [], done: false });
+    expect(chainOf([piece(2), piece(1)])).toEqual({
+      inOrder: [piece(1), piece(2)],
+      done: false,
+    });
+    // Piece 3 is here before piece 2: it waits.
+    expect(chainOf([piece(1), piece(3, true)])).toEqual({
+      inOrder: [piece(1)],
+      done: false,
+    });
+    expect(chainOf([piece(1), piece(3, true), piece(2)]).done).toBe(true);
+  });
+
+  // req: ATT-12
+  it("the play worker learns each blob once and the chain each time a piece came", async () => {
+    const { posted, nav } = fakeNavigator();
+    const player = await freshPlayer(nav);
+    const first = { blob: "copy", size: 500 };
+    const one = { index: 1, last: false, blob: "b1", size: 300 };
+    const two = { index: 2, last: true, blob: "b2", size: 200 };
+    // A segment of the copy that came before the player asked.
+    player.opened("copy", 0, new Uint8Array([1]));
+    const start = await player.playChain(first, [], "video/mp4");
+    expect(start.url).toBe("/play/copy");
+    expect(start.fresh).toEqual([first]);
+    const next = await player.playChain(first, [two, one], "video/mp4");
+    expect(next.fresh.map((ref) => ref.blob)).toEqual(["b1", "b2"]);
+    const kinds = posted.map((m) => `${m.type}:${m.id}`);
+    expect(kinds).toEqual([
+      "play:copy",
+      "part:copy",
+      "chain:copy",
+      "play:b1",
+      "play:b2",
+      "chain:copy",
+    ]);
+    expect(posted[2]).toMatchObject({ blobs: ["copy"], done: false });
+    expect(posted[5]).toMatchObject({
+      blobs: ["copy", "b1", "b2"],
+      done: true,
+    });
+  });
+});

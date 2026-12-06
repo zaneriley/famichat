@@ -33,7 +33,8 @@ const TICK_MS = 10_000;
 
 // The inline copy (a small JPEG inside the message) is drawn as a picture.
 const INLINE = { mime: "image/jpeg" };
-const partsOf = (a) => `${a.display ? "d" : ""}${a.blob ? "f" : ""}`;
+const partsOf = (a) =>
+  `${a.display ? "d" : ""}${a.blob ? "f" : ""}${a.pieces?.length ?? ""}`;
 const base64Bytes = (text) =>
   Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
@@ -288,12 +289,20 @@ const MessageChannelHook = {
   },
 
   // A movie: plays `part` (the display copy or the file). A later call for
-  // the same slot (the file came) keeps the video that already plays.
+  // the same slot (a piece or the file came) keeps the video that already
+  // plays.
   async showMovie(slot, attachment, part, current, chat) {
     const playing = slot.querySelector("video.ac-attachment-movie");
     let video = playing?.dataset.blob === part.blob ? playing : null;
+    // A display copy comes in pieces (video loop V7): each call tells the
+    // player of the pieces that came.
+    const copy = part !== attachment;
+    const src = copy
+      ? await chat.playCopy(attachment)
+      : video
+        ? null
+        : await chat.play(part);
     if (!video) {
-      const src = await chat.play(part);
       if (src && current()) {
         video = renderMovie(slot, attachment, src, this.objectUrl);
         video.dataset.blob = part.blob;
@@ -302,11 +311,7 @@ const MessageChannelHook = {
         });
       }
     }
-    if (part !== attachment) {
-      // The copy is checked as a whole too; a bad copy stops its player.
-      await chat.file(part);
-      if (!attachment.blob) return;
-    }
+    if (!attachment.blob) return;
     const bytes = await chat.file(attachment);
     slot.dataset.fileShown = "1";
     if (!current()) return;

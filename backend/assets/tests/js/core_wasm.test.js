@@ -4,6 +4,7 @@ import {
   FileOpener,
   initSync,
   openFile,
+  pieceInto,
   sealFile,
 } from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
@@ -295,5 +296,39 @@ describe("a file sealed in the page", () => {
     const b = sealFile(file);
     expect(a.key).not.toEqual(b.key);
     expect(a.blob).not.toEqual(b.blob);
+  });
+});
+
+describe("the pieces of a movie's display copy (ATT-12, video loop V7)", () => {
+  const b64 = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+  const piece = (index, last, blob) => ({
+    index,
+    last,
+    file: {
+      blob: `00000000-0000-4000-8000-0000000000${blob}`,
+      key: b64,
+      sha256: b64,
+      size: 100,
+      packing: null,
+    },
+  });
+  const into = (pieces, given) => {
+    const out = pieceInto(JSON.stringify(pieces), JSON.stringify(given));
+    return out === undefined ? undefined : JSON.parse(out);
+  };
+
+  // req: ATT-12
+  it("the page keeps pieces by the core's rule: in index order, the first of an index wins", () => {
+    const two = into([], piece(2, true, "02"));
+    expect(two).toEqual([piece(2, true, "02")]);
+    const both = into(two, piece(1, false, "01"));
+    expect(both.map((p) => p.index)).toEqual([1, 2]);
+    expect(into(both, piece(1, true, "09"))).toBe(undefined);
+    // An index past the most, or a packed piece, is refused.
+    expect(() => into([], piece(17, false, "03"))).toThrow();
+    expect(() => into([], piece(0, false, "03"))).toThrow();
+    const packed = piece(3, false, "03");
+    packed.file.packing = "lepton";
+    expect(() => into([], packed)).toThrow();
   });
 });
