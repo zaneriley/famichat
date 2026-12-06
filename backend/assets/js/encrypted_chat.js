@@ -286,6 +286,7 @@ export async function startEncryptedChat(page) {
       text,
       attachment,
       original,
+      row,
     }) => {
       await open(conversationId);
       if (type === "send")
@@ -294,6 +295,7 @@ export async function startEncryptedChat(page) {
         await device.sendFile(conversationId, clientMessageId, attachment);
       if (type === "send_original")
         await device.sendOriginal(conversationId, clientMessageId, original);
+      if (type === "row") await device.row(conversationId, row);
       if (type === "pull") await device.pull(conversationId);
       if (type === "tick") await device.tick(conversationId);
     };
@@ -413,6 +415,8 @@ export async function startEncryptedChat(page) {
       ask({ type: "send_original", clientMessageId: followId, original });
       performance.mark("famichat:file:original");
     },
+    /** A log row that the channel pushed. */
+    row: (row) => ask({ type: "row", row }),
     pull: () => ask({ type: "pull" }),
     tick: () => ask({ type: "tick" }),
     /**

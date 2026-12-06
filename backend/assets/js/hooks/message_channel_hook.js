@@ -13,9 +13,9 @@ import { initialState, isReady, ready, step } from "../outbox";
  * message is never lost and never stored twice. The LiveView and the channel
  * are not in the send path: the channel takes no text.
  *
- * Receive path: the channel pushes `new_msg` with the seq of a new log row
- * and no text; the hook tells the LiveView, which reads the log and shows
- * messages in `message_seq` order.
+ * Receive path: the channel pushes `new_msg` with a new log row (its
+ * ciphertext, no text); the hook gives the row to the core and tells the
+ * LiveView, which reads the log and shows messages in `message_seq` order.
  *
  * Encryption: the text goes to the client core of this device
  * (`../encrypted_chat.js`), never to the channel. The LiveView shows each
@@ -558,10 +558,15 @@ const MessageChannelHook = {
     if (this.seenMessageIds.has(messageId)) return;
     this.seenMessageIds.add(messageId);
 
-    // Every row is encrypted or a change to the group: the core reads it
-    // from the log, and the LiveView reads its frame (sender, time) from the
-    // log too. The server sends no text.
-    if (this.secure) this.secure.then((chat) => chat.pull()).catch(() => {});
+    // Every row is encrypted or a change to the group. The push holds the
+    // row, so the core opens it at once (a row it misses, it reads from the
+    // log). The LiveView reads its frame (sender, time) from the log. The
+    // server sends no text.
+    const row = typeof payload.ciphertext === "string" ? payload : null;
+    if (this.secure)
+      this.secure
+        .then((chat) => (row ? chat.row(row) : chat.pull()))
+        .catch(() => {});
     if (Number.isInteger(payload.message_seq)) {
       this.tell("message_stored", { message_seq: payload.message_seq });
     }

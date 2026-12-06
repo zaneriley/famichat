@@ -94,6 +94,12 @@ the test making its own photo. The true times are below.
 
 | 6b | Same, the display copy is not packed (Z chose speed over 86 kB) | **303 to 327 ms / 594 to 606 ms (−20%)** | **325 to 352 / 715 to 728 ms** | kept; copy blob 160 → 250 kB |
 
+| 7 | The receiver opens the row that the server pushes (`new_msg` now has the log row's shape) instead of reading the log again | **293 to 307 / 560 to 561 ms** | 331 to 335 / 679 to 681 ms | kept; text messages gain the same |
+
+The test hands the photo to the page through Playwright: the page gets the
+file 109 to 111 ms after the pick. A person's file picker does not have this
+step, so pick to shown on a phone would be about 110 ms less.
+
 Round 6 control, same day, same machine (round 5 code): message 540 / 1,213 to
 1,351 ms, display copy 600 / 1,350 to 1,490 ms, full photo on B 787 / 1,775 to
 1,877 ms. With round 6 the full photo lands on B at 757 to 804 / 1,737 to

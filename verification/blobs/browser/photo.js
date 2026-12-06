@@ -70,6 +70,21 @@ const check = (ok, what) => {
 
 async function signIn(browser, who, invite) {
   const ctx = await browser.newContext();
+  // --trace FILE: each socket frame and fetch of both people, in ms after
+  // the pick (the photo loop's timeline).
+  if (arg("trace", null)) await ctx.addInitScript(() => {
+    window.__ws = [];
+    const at = () => performance.timeOrigin + performance.now();
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", (e) => window.__ws.push([at(), "in", String(e.data).slice(0, 90)]));
+      }
+      send(data) { window.__ws.push([at(), "out", String(data).slice(0, 90)]); return super.send(data); }
+    };
+    document.addEventListener("change", (e) => window.__ws.push([at(), "page", `change ${e.target.id}`]), true);
+  });
   const p = await ctx.newPage();
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("WebAuthn.enable");
@@ -247,6 +262,21 @@ function r2(bytes, name) {
   console.log(`     times after A picks the photo (ms): ${JSON.stringify(times)}`);
   check(times.blur !== undefined && times.blur - times.message <= BUDGET.blur, `blur within ${BUDGET.blur} ms of the message`);
   check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
+  const traceOut = arg("trace", null);
+  if (traceOut) {
+    const lines = [];
+    for (const [who, p] of [["A", a], ["B", b]]) {
+      const got = await p.evaluate(() => ({
+        ws: window.__ws,
+        res: performance.getEntriesByType("resource").map((r) => [performance.timeOrigin + r.startTime, performance.timeOrigin + r.responseEnd, r.initiatorType, r.name.replace(location.origin, ""), r.transferSize]),
+      }));
+      for (const [t, dir, text] of got.ws) if (t >= picked - 5) lines.push([Math.round(t - picked), who, `ws ${dir} ${text}`]);
+      for (const [t0, t1, kind, name, size] of got.res) if (t0 >= picked - 5) lines.push([Math.round(t0 - picked), who, `${kind} ${name} -> ${Math.round(t1 - picked)} (${size} B)`]);
+    }
+    for (const [k, v] of Object.entries(times)) lines.push([v, "*", k]);
+    lines.sort((x, y) => x[0] - y[0]);
+    fs.writeFileSync(traceOut, lines.map((l) => l.join("\t")).join("\n") + "\n");
+  }
   const timesOut = arg("times", null);
   if (timesOut) fs.writeFileSync(timesOut, JSON.stringify({ ...times, budget: BUDGET }, null, 2));
   const own = await a.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 30000 }).then(() => true, () => false);

@@ -76,7 +76,7 @@ defmodule FamichatWeb.RevokedDeviceSecurityFlowTest do
 
     assert_push "new_msg", delivered_payload, 2_000
     assert delivered_payload == response["data"]["payload"]
-    assert delivered_payload["user_id"] == receiver.id
+    assert delivered_payload["sender_id"] == receiver.id
   end
 
   defp authed_conn(access_token) do

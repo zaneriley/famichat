@@ -72,12 +72,13 @@ defmodule FamichatWeb.API.MessageController do
     payload = %{
       "message_id" => message.id,
       "kind" => Atom.to_string(kind),
-      "user_id" => message.sender_id,
-      "device_id" => message.sender_device_id,
+      "sender_id" => message.sender_id,
+      "sender_device_id" => message.sender_device_id,
       "message_seq" => message.message_seq,
       "epoch" => message.epoch,
       "ciphertext" => Base.encode64(message.ciphertext),
-      "client_message_id" => message.client_message_id
+      "client_message_id" => message.client_message_id,
+      "inserted_at" => DateTime.to_iso8601(message.inserted_at)
     }
 
     case kind do
