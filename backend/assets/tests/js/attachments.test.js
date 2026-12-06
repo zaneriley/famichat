@@ -415,7 +415,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
 
   // req: ATT-11
   it("reads a JPEG's size from its frame header and asks the decoder for the smallest scale that is long enough", () => {
-    // The corpus JPEGs are 640 x 480; the phone one has an EXIF thumbnail
+    // The corpus JPEGs are 640 x 480; the phone one has a small second picture in EXIF
     // (a second frame header inside APP1) that must be skipped.
     for (const name of [
       "jpeg-phone.jpg",
