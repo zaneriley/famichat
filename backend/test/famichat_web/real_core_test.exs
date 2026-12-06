@@ -109,6 +109,7 @@ defmodule FamichatWeb.RealCoreTest do
         "height" => 480,
         "duration_ms" => 0,
         "preview" => Base.encode64("tiny"),
+        "inline" => "",
         "display" => %{
           "blob" => display.id,
           "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
@@ -137,6 +138,100 @@ defmodule FamichatWeb.RealCoreTest do
       assert Blobs.segment(bob.id, blob.id, 0) == {:ok, sealed}
       assert Blobs.segment(bob.id, display.id, 0) == {:ok, copy}
 
+      refute_text_on_server(c, ["our cat", "cat.jpg"])
+    end
+
+    @tag req: ["ATT-10", "ATT-11"]
+    test "#{mode} a photo's message goes with an inline copy; the display copy and the file follow in their own entries",
+         %{conversation: c, alice: alice, bob: bob} do
+      {host, phone} =
+        CoreHost.new(c.id, restart: @restart) |> CoreHost.add_device(alice)
+
+      {host, laptop} = CoreHost.add_device(host, bob)
+      host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+
+      attachment = %{
+        "blob" => nil,
+        "key" => nil,
+        "sha256" => nil,
+        "size" => nil,
+        "packing" => nil,
+        "mime" => "image/jpeg",
+        "name" => "cat.jpg",
+        "width" => 640,
+        "height" => 480,
+        "duration_ms" => 0,
+        "preview" => Base.encode64("tiny"),
+        "inline" =>
+          Base.encode64(
+            <<0xFF, 0xD8, 0xFF, 0xE0>> <> :crypto.strong_rand_bytes(2000)
+          ),
+        "display" => nil,
+        "caption" => "our cat"
+      }
+
+      {host, target} = CoreHost.send_attachment(host, phone, attachment)
+      host = CoreHost.settle(host)
+
+      # The display copy, uploaded after the message went.
+      copy = :crypto.strong_rand_bytes(60)
+      {:ok, display} = Blobs.create(alice.id, phone, c.id, byte_size(copy))
+      :ok = Blobs.put_segment(alice.id, phone, display.id, 0, copy)
+
+      with_display = %{
+        "target" => target,
+        "display" => %{
+          "blob" => display.id,
+          "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
+          "sha256" => Base.encode64(:crypto.hash(:sha256, copy)),
+          "size" => 44,
+          "mime" => "image/jpeg",
+          "width" => 320,
+          "height" => 240,
+          "packing" => nil
+        },
+        "file" => nil
+      }
+
+      {host, _} = CoreHost.send_follow(host, phone, with_display)
+      host = CoreHost.settle(host)
+
+      # Then the full file.
+      sealed = :crypto.strong_rand_bytes(100)
+      {:ok, blob} = Blobs.create(alice.id, phone, c.id, byte_size(sealed))
+      :ok = Blobs.put_segment(alice.id, phone, blob.id, 0, sealed)
+
+      with_file = %{
+        "target" => target,
+        "display" => nil,
+        "file" => %{
+          "blob" => blob.id,
+          "key" => Base.encode64(:crypto.strong_rand_bytes(32)),
+          "sha256" => Base.encode64(:crypto.hash(:sha256, sealed)),
+          "size" => 84,
+          "packing" => "lepton"
+        }
+      }
+
+      {host, _} = CoreHost.send_follow(host, phone, with_file)
+      host = CoreHost.settle(host)
+
+      assert [
+               {first, ^phone, ^attachment},
+               {second, ^phone, ^with_display},
+               {third, ^phone, ^with_file}
+             ] = CoreHost.attachments(host, laptop)
+
+      assert first < second and second < third
+      assert [_, _, _] = CoreHost.sent(host, phone)
+
+      # Each entry ties its own blob; the message names none.
+      for {seq, id} <- [{second, display.id}, {third, blob.id}] do
+        message = Repo.get_by!(Message, conversation_id: c.id, message_seq: seq)
+        assert Repo.get!(Blob, id).message_id == message.id
+      end
+
+      assert Blobs.segment(bob.id, blob.id, 0) == {:ok, sealed}
       refute_text_on_server(c, ["our cat", "cat.jpg"])
     end
 

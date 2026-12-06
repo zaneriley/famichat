@@ -435,6 +435,7 @@ impl Net {
                 position,
                 sender,
                 text,
+                ..
             } => {
                 let node = self.nodes.get_mut(&device).expect("node");
                 node.shown.push(Shown {

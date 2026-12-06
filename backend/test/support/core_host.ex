@@ -139,6 +139,11 @@ defmodule Famichat.CoreHost do
   def send_attachment(host, device_id, attachment),
     do: send_message(host, device_id, %{"attachment" => attachment})
 
+  @doc "Sends what follows an earlier attachment: its display copy or its file."
+  @spec send_follow(t(), Ecto.UUID.t(), map()) :: {t(), Ecto.UUID.t()}
+  def send_follow(host, device_id, follow),
+    do: send_message(host, device_id, %{"follow" => follow})
+
   defp send_message(host, device_id, message) do
     id = Ecto.UUID.generate()
 
@@ -321,7 +326,8 @@ defmodule Famichat.CoreHost do
       entry = {shown["message_seq"], shown["sender_device_id"], shown["text"]}
       d = %{d | shown: [entry | d.shown]}
 
-      case shown["attachment"] do
+      # An attachment, or what follows an earlier one (`follow`).
+      case shown["attachment"] || shown["follow"] do
         nil ->
           d
 

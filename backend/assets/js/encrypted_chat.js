@@ -106,6 +106,10 @@ export function deviceApi(
 
 const seqKey = (conversationId, seq) => `${conversationId}:seq:${seq}`;
 const ownKey = (conversationId, cid) => `${conversationId}:own:${cid}`;
+// A message whose file follows, by its client message id: `{ seq, sender }`.
+const waitKey = (conversationId, cid) => `${conversationId}:waits:${cid}`;
+// What a `follow` event shows: nothing. What it brings goes on its message.
+const NOT_SHOWN = { hidden: true };
 
 /**
  * Starts the encrypted side for one conversation. `page` gives what the
@@ -182,6 +186,11 @@ export async function startEncryptedChat(page) {
         // file (the text is the caption). Edits and reactions show nothing
         // yet.
         show: async (conversationId, shown) => {
+          if (shown.follow) {
+            await putText(conversationId, shown.message_seq, NOT_SHOWN);
+            await follow(conversationId, shown.follow, shown.sender_device_id);
+            return;
+          }
           if (typeof shown.text !== "string") return;
           const value = shown.attachment
             ? { text: shown.text, attachment: shown.attachment }
@@ -192,13 +201,14 @@ export async function startEncryptedChat(page) {
             fetchAll(api, core, store, shown.attachment).catch((error) =>
               console.error("[core] file", error),
             );
-          await store.putText(seqKey(conversationId, shown.message_seq), value);
-          tell({
-            type: "fill",
-            conversationId,
-            seq: shown.message_seq,
-            text: value,
-          });
+          if (shown.attachment && shown.attachment.blob === null)
+            await waits(
+              conversationId,
+              shown.client_message_id,
+              shown.message_seq,
+              shown.sender_device_id,
+            );
+          await putText(conversationId, shown.message_seq, value);
         },
         // A sender cannot open its own message: it kept the text when it sent.
         sent: async (conversationId, sent) => {
@@ -206,13 +216,49 @@ export async function startEncryptedChat(page) {
           tell({ type: "sent", conversationId, clientMessageId: cid });
           const text = await store.getText(ownKey(conversationId, cid));
           if (text === null) return;
-          await store.putText(seqKey(conversationId, sent.message_seq), text);
-          tell({ type: "fill", conversationId, seq: sent.message_seq, text });
+          if (text.follow) {
+            await putText(conversationId, sent.message_seq, NOT_SHOWN);
+            await follow(conversationId, text.follow, page.deviceId);
+            return;
+          }
+          if (text.attachment && text.attachment.blob === null)
+            await waits(conversationId, cid, sent.message_seq, page.deviceId);
+          await putText(conversationId, sent.message_seq, text);
         },
         stopped: (conversationId, report) =>
           tell({ type: "stopped", conversationId, report }),
       },
     });
+
+    const putText = async (conversationId, seq, text) => {
+      await store.putText(seqKey(conversationId, seq), text);
+      tell({ type: "fill", conversationId, seq, text });
+    };
+    // A message whose file follows, and what follows it (`follow`: its
+    // display copy, its file, or both). Only the device that sent the
+    // message fills it, and each part once (the core's fold: the author).
+    const waits = (conversationId, cid, seq, sender) =>
+      store.putText(waitKey(conversationId, cid), { seq, sender });
+    const follow = async (
+      conversationId,
+      { target, display, file },
+      sender,
+    ) => {
+      const waiting = await store.getText(waitKey(conversationId, target));
+      if (waiting === null || waiting.sender !== sender) return;
+      const value = await store.getText(seqKey(conversationId, waiting.seq));
+      if (!value?.attachment) return;
+      let attachment = value.attachment;
+      if (display && !attachment.display)
+        attachment = { ...attachment, display };
+      if (file && attachment.blob === null)
+        attachment = { ...attachment, ...file };
+      if (attachment === value.attachment) return;
+      fetchAll(api, core, store, attachment).catch((error) =>
+        console.error("[core] file", error),
+      );
+      await putText(conversationId, waiting.seq, { ...value, attachment });
+    };
 
     const opened = new Set();
     const open = async (conversationId) => {
@@ -234,12 +280,17 @@ export async function startEncryptedChat(page) {
       clientMessageId,
       text,
       attachment,
+      follow,
+      row,
     }) => {
       await open(conversationId);
       if (type === "send")
         await device.send(conversationId, clientMessageId, text);
       if (type === "send_file")
         await device.sendFile(conversationId, clientMessageId, attachment);
+      if (type === "send_follow")
+        await device.sendFollow(conversationId, clientMessageId, follow);
+      if (type === "row") await device.row(conversationId, row);
       if (type === "pull") await device.pull(conversationId);
       if (type === "tick") await device.tick(conversationId);
     };
@@ -280,15 +331,87 @@ export async function startEncryptedChat(page) {
       const core = await loadCore();
       const ready = await prepare(file, core, undefined, pack);
       performance.mark("famichat:file:prepared");
-      // The display copy uploads while the photo is still being packed.
-      const displaySent = ready.display
-        ? sealAndUpload(
-            core,
-            tabApi(),
-            id,
-            ready.display.packed ?? ready.display.bytes,
-          )
-        : null;
+      const fields = {
+        mime: ready.mime,
+        name: ready.name,
+        width: ready.width,
+        height: ready.height,
+        duration_ms: 0,
+        preview: base64.encode(ready.preview),
+        caption,
+      };
+      const inline = (ready.inline?.length ?? 0) > 0;
+      if (!inline && !ready.display) {
+        const packed = await ready.packed;
+        const sent = await sealAndUpload(
+          core,
+          tabApi(),
+          id,
+          packed ?? ready.bytes,
+        );
+        performance.mark("famichat:file:uploaded");
+        const attachment = {
+          ...sent.ref,
+          ...fields,
+          display: null,
+          packing: packed ? "lepton" : null,
+        };
+        // The sender cannot open its own message: it keeps the file now.
+        await store.putFile(sent.ref.blob, ready.bytes);
+        await store.putText(ownKey(id, clientMessageId), {
+          text: caption,
+          attachment,
+        });
+        ask({ type: "send_file", clientMessageId, attachment });
+        return;
+      }
+      // A picture with a display copy. The message goes first, with the
+      // blur and the inline copy (photo loop round 8); the display copy and
+      // the file follow, each in a `follow` event as soon as it is up.
+      // Without an inline copy, the message waits for the display copy
+      // (round 6).
+      const followUp = async (part) => {
+        const followId = crypto.randomUUID();
+        const follow = {
+          target: clientMessageId,
+          display: null,
+          file: null,
+          ...part,
+        };
+        await store.putText(ownKey(id, followId), { follow });
+        ask({ type: "send_follow", clientMessageId: followId, follow });
+      };
+      const sendMessage = async (display) => {
+        const attachment = {
+          ...NO_FILE,
+          ...fields,
+          inline: inline ? base64.encode(ready.inline) : "",
+          display,
+        };
+        await store.putText(ownKey(id, clientMessageId), {
+          text: caption,
+          attachment,
+        });
+        ask({ type: "send_file", clientMessageId, attachment });
+        performance.mark("famichat:file:sent");
+      };
+      if (inline) await sendMessage(null);
+      const copy = await ready.display;
+      if (copy) {
+        const uploaded = await sealAndUpload(core, tabApi(), id, copy.bytes);
+        await store.putFile(uploaded.ref.blob, copy.bytes);
+        const display = {
+          ...uploaded.ref,
+          mime: copy.mime,
+          width: copy.width,
+          height: copy.height,
+          packing: null,
+        };
+        if (inline) await followUp({ display });
+        else await sendMessage(display);
+        performance.mark("famichat:file:uploaded");
+      }
+
       const packed = await ready.packed;
       const sent = await sealAndUpload(
         core,
@@ -296,35 +419,14 @@ export async function startEncryptedChat(page) {
         id,
         packed ?? ready.bytes,
       );
-      const display = await displaySent;
-      performance.mark("famichat:file:uploaded");
-      const attachment = {
-        ...sent.ref,
-        mime: ready.mime,
-        name: ready.name,
-        width: ready.width,
-        height: ready.height,
-        duration_ms: 0,
-        preview: base64.encode(ready.preview),
-        display: display && {
-          ...display.ref,
-          mime: ready.display.mime,
-          width: ready.display.width,
-          height: ready.display.height,
-          packing: ready.display.packed ? "lepton" : null,
-        },
-        packing: packed ? "lepton" : null,
-        caption,
-      };
-      // The sender cannot open its own message: it keeps the files now.
       await store.putFile(sent.ref.blob, ready.bytes);
-      if (display) await store.putFile(display.ref.blob, ready.display.bytes);
-      await store.putText(ownKey(id, clientMessageId), {
-        text: caption,
-        attachment,
+      await followUp({
+        file: { ...sent.ref, packing: packed ? "lepton" : null },
       });
-      ask({ type: "send_file", clientMessageId, attachment });
+      performance.mark("famichat:file:original");
     },
+    /** A log row that the channel pushed. */
+    row: (row) => ask({ type: "row", row }),
     pull: () => ask({ type: "pull" }),
     tick: () => ask({ type: "tick" }),
     /**
@@ -398,11 +500,20 @@ export function fetchFile(api, core, store, ref) {
   return work;
 }
 
-// The display copy, then the file.
+// The display copy, then the file (when it is not still to follow).
 async function fetchAll(api, core, store, attachment) {
   if (attachment.display) await fetchFile(api, core, store, attachment.display);
-  await fetchFile(api, core, store, attachment);
+  if (attachment.blob !== null) await fetchFile(api, core, store, attachment);
 }
+
+// The file fields of an attachment whose file follows.
+const NO_FILE = {
+  blob: null,
+  key: null,
+  sha256: null,
+  size: null,
+  packing: null,
+};
 
 // The binding is small and is in app.js; the WebAssembly comes from the
 // server only on the chat page (see esbuild.config.mjs).

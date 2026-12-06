@@ -84,12 +84,13 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       assert payload == %{
                "message_id" => payload["message_id"],
                "kind" => "commit",
-               "user_id" => alice.user_id,
-               "device_id" => alice.device_id,
+               "sender_id" => alice.user_id,
+               "sender_device_id" => alice.device_id,
                "message_seq" => 1,
                "epoch" => 0,
                "ciphertext" => Base.encode64(ciphertext),
                "client_message_id" => "7df624c9-2f30-5c26-afb4-9cddcf0b6e83",
+               "inserted_at" => payload["inserted_at"],
                "welcome_device_ids" => [bob.device_id],
                "removed_device_ids" => []
              }
@@ -126,12 +127,13 @@ defmodule FamichatWeb.API.ConversationLogApiTest do
       assert payload == %{
                "message_id" => payload["message_id"],
                "kind" => "application",
-               "user_id" => bob.user_id,
-               "device_id" => bob.device_id,
+               "sender_id" => bob.user_id,
+               "sender_device_id" => bob.device_id,
                "message_seq" => 2,
                "epoch" => 1,
                "ciphertext" => Base.encode64(ciphertext),
-               "client_message_id" => "ef1b65ac-1e8a-5f67-8763-16540e6a6405"
+               "client_message_id" => "ef1b65ac-1e8a-5f67-8763-16540e6a6405",
+               "inserted_at" => payload["inserted_at"]
              }
 
       assert_receive %Phoenix.Socket.Broadcast{

@@ -9,7 +9,7 @@
     reason = "a model for tests"
 )]
 
-use super::{ClientMessageId, MessageEvent, PersonId, Reply, Row, Shown};
+use super::{ClientMessageId, MessageEvent, Packing, PersonId, Reply, Row, Shown};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The rows that count: each position after the one before, each id once.
@@ -41,7 +41,35 @@ pub fn fold(
                 reply_to,
                 mentions,
             }) => (text, *reply_to, mentions.clone(), None),
-            Some(MessageEvent::Attachment(a)) => (&a.caption, None, Vec::new(), Some(a.clone())),
+            Some(MessageEvent::Attachment(a)) => {
+                let mut a = a.clone();
+                // What follows: for each missing part, the first `Follow`
+                // after it by the author that names it and brings that part
+                // (a packed file only for a JPEG).
+                let follows: Vec<_> = rows[at + 1..]
+                    .iter()
+                    .filter(|r| r.author == row.author)
+                    .filter_map(|r| match &r.event {
+                        Some(MessageEvent::Follow {
+                            target,
+                            display,
+                            file,
+                        }) if *target == row.id => Some((display, file)),
+                        _ => None,
+                    })
+                    .collect();
+                if a.display.is_none() {
+                    a.display = follows.iter().find_map(|(d, _)| (*d).clone());
+                }
+                if a.file.is_none() {
+                    a.file = follows.iter().find_map(|(_, f)| {
+                        f.as_ref()
+                            .filter(|f| f.packing == Packing::None || a.mime == "image/jpeg")
+                            .cloned()
+                    });
+                }
+                (&a.caption.clone(), None, Vec::new(), Some(a))
+            }
             _ => continue,
         };
         let before = &rows[..at];

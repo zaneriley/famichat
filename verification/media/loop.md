@@ -90,13 +90,48 @@ the test making its own photo. The true times are below.
 | 5b | Packing worker started when the chat opens | 732 ms (−6%) | 811 ms | kept |
 | 5c | Lepton built with wasm SIMD | pack −10 to −20% (bench/packing.js) | | kept |
 | 5d | Two packing workers; the display copy uploads while the photo packs | **559 ms (−28%) / 1,200 to 1,251 ms (−17%)** | **623 / 1,339 to 1,388 ms** | kept |
+| 6 | The message goes as soon as the display copy is up; the full photo follows in its own entry (`original` event, ATT-10) | **381 to 411 ms (−30%) / 746 to 775 ms (−40%)** | **449 to 484 / 885 to 913 ms (−33%)** | kept |
+
+| 6b | Same, the display copy is not packed (Z chose speed over 86 kB) | **303 to 327 ms / 594 to 606 ms (−20%)** | **325 to 352 / 715 to 728 ms** | kept; copy blob 160 → 250 kB |
+
+| 7 | The receiver opens the row that the server pushes (`new_msg` now has the log row's shape) instead of reading the log again | **293 to 307 / 560 to 561 ms** | 331 to 335 / 679 to 681 ms | kept; text messages gain the same |
+
+| 8 | The message carries an inline copy (JPEG 800 px, quality 0.5, about 50 kB, SSIM 0.85 at chat size) with the blur; the display copy and the file follow in `follow` entries (ATT-11) | first picture **307 to 323 / 413 to 455 ms** | 366 to 388 / 704 to 746 ms | kept |
+| 8b | Hold the display copy's upload until the message is in, so the message has the upload line alone | first picture 433 to 437 ms phone | 894 to 967 ms phone | rejected: 10 to 20 ms sooner, sharp copy 200 ms later |
+| 8c | Inline copy 640 px (about 34 kB) | 439 to 529 ms phone | | rejected: no gain beyond noise |
+| 9 | The display copy is drawn in a worker; on the page it blocked the message for 30 ms | first picture **257 to 267 / 386 to 400 ms** | 361 to 400 / 766 ms | kept |
+
+| 10a | Decode at a smaller size with `createImageBitmap` resize options | decode 59 → 86 ms (Chromium decodes whole, then shrinks) | | rejected |
+| 10 | Decode the JPEG at 1/4 or 1/2 scale inside the decoder (`ImageDecoder` with a requested size); the 1600 px copy is decoded and drawn in the worker; the page never decodes the whole photo | first picture **211 to 239 / 339 to 389 ms** | 300 to 352 / 691 to 798 ms | kept |
+
+Round 10 quality (real set, SSIM at chat size, mean): inline copy 0.835 → 0.842
+(60 → 49 kB); display copy 0.9757 → 0.9743 (249 → 223 kB). Browsers without
+`ImageDecoder` keep the round 9 path.
+
+Round 9 timeline on the sender (local): the page gets the file at 107 ms;
+removing metadata 8 ms, decoding the 12 MP photo 43 ms, blur 2 ms, inline
+copy 24 ms; the message goes at 190 ms. The core encrypts it (6 ms), saves
+its state (3 to 16 ms, before it posts: a crash must not reuse a key), and
+posts it (18 ms). The receiver gets it at 223 ms, opens it (7 ms), saves
+(9 ms), and draws the inline copy at 255 ms. From the moment the page has the
+file: 148 ms local, about 280 ms on the phone network.
+
+The test hands the photo to the page through Playwright: the page gets the
+file 109 to 111 ms after the pick. A person's file picker does not have this
+step, so pick to shown on a phone would be about 110 ms less.
+
+Round 6 control, same day, same machine (round 5 code): message 540 / 1,213 to
+1,351 ms, display copy 600 / 1,350 to 1,490 ms, full photo on B 787 / 1,775 to
+1,877 ms. With round 6 the full photo lands on B at 757 to 804 / 1,737 to
+1,765 ms: no later than before. The photo's own packing (about 200 ms local,
+600 ms on the phone network) no longer delays the message.
 
 Where the time goes now (local): reading and removing metadata takes 10 ms,
 decoding the photo 50 ms, the preview 2 ms and the display copy 46 ms.
 Packing the photo with its check takes 465 ms, in a worker. Sealing and
 uploading take 100 ms. On B, the message shows 40 ms after the upload.
-Packing the photo is now the longest step. Its check (unpack and compare)
-is about a third of it.
+Packing the photo was the longest step. Its check (unpack and compare)
+is about a third of it. Since round 6 it runs after the message has gone.
 
 ## To run a round again
 

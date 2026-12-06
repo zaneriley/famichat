@@ -44,9 +44,10 @@ defmodule FamichatWeb.MessageChannel do
   The channel takes no text. A device's client core encrypts each message
   and posts it to the conversation log
   (`POST /api/v1/conversations/:id/messages`, kind `application`). The
-  channel then pushes `new_msg` with the new row's seq and kind and no text;
-  the client reads the row from the log. A `new_msg` pushed by a client gets
-  `plain_text_refused`.
+  channel then pushes `new_msg` with the new row in the same shape as the
+  log read (`MessageController.log_entry_payload/1`: sender, seq, epoch,
+  ciphertext), so the client core opens it without reading the log again.
+  It has no text. A `new_msg` pushed by a client gets `plain_text_refused`.
 
   ## Mobile Background Handling
 
@@ -65,9 +66,9 @@ defmodule FamichatWeb.MessageChannel do
 
   ## Examples
 
-  Hearing about a new row:
+  Hearing a new row:
   ```javascript
-  channel.on("new_msg", ({message_seq}) => core.pull());
+  channel.on("new_msg", (row) => core.row(row));
   ```
   """
 

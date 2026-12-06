@@ -27,7 +27,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};
 
-use crate::content::{self, Attachment, BlobId, DisplayCopy, MessageEvent, Packing};
+use crate::content::{self, Attachment, BlobId, DisplayCopy, FileRef, MessageEvent, Packing};
 use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
 use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use crate::store::DeviceProvider;
@@ -94,8 +94,16 @@ impl<P: OpenMlsProvider> Client<P> {
             .get(id)
             .and_then(|b| content::decode(b))
         {
-            Some(MessageEvent::Attachment(attachment)) => std::iter::once(attachment.blob)
+            Some(MessageEvent::Attachment(attachment)) => attachment
+                .file
+                .map(|f| f.blob)
+                .into_iter()
                 .chain(attachment.display.map(|d| d.blob))
+                .collect(),
+            Some(MessageEvent::Follow { display, file, .. }) => file
+                .map(|f| f.blob)
+                .into_iter()
+                .chain(display.map(|d| d.blob))
                 .collect(),
             _ => Vec::new(),
         };
@@ -119,14 +127,29 @@ impl<P: OpenMlsProvider> Client<P> {
                 }
             }
             "send" => {
-                let message = match (event.get("text"), event.get("attachment")) {
-                    (Some(_), None) => MessageEvent::Text {
+                let message = match (
+                    event.get("text"),
+                    event.get("attachment"),
+                    event.get("follow"),
+                ) {
+                    (Some(_), None, None) => MessageEvent::Text {
                         text: text(event, "text")?.to_owned(),
                         reply_to: None,
                         mentions: Vec::new(),
                     },
-                    (None, Some(given)) => MessageEvent::Attachment(attachment(given)?),
-                    _ => return Err("send: one of text or attachment".to_owned()),
+                    (None, Some(given), None) => MessageEvent::Attachment(attachment(given)?),
+                    (None, None, Some(given)) => MessageEvent::Follow {
+                        target: ClientMessageId(uuid(text(given, "target")?)?),
+                        display: match given.get("display") {
+                            None | Some(Value::Null) => None,
+                            Some(display) => Some(Box::new(display_copy(display)?)),
+                        },
+                        file: match given.get("file") {
+                            None | Some(Value::Null) => None,
+                            Some(file) => Some(file_ref(file)?),
+                        },
+                    },
+                    _ => return Err("send: one of text, attachment or follow".to_owned()),
                 };
                 Event::Send {
                     id: ClientMessageId(uuid(text(event, "client_message_id")?)?),
@@ -264,12 +287,14 @@ fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Vec<BlobId>) ->
         Output::Show {
             position,
             sender,
+            id,
             text,
         } => {
             let mut shown = serde_json::Map::new();
             shown.insert("type".into(), "show".into());
             shown.insert("message_seq".into(), seq(*position).into());
             shown.insert("sender_device_id".into(), uuid_text(sender.0).into());
+            shown.insert("client_message_id".into(), uuid_text(id.0).into());
             // Edits and reactions are not shown yet; bytes that are no
             // message event show nothing.
             match content::decode(text) {
@@ -279,6 +304,22 @@ fn output(output: &Output, blob_of: &dyn Fn(&ClientMessageId) -> Vec<BlobId>) ->
                 Some(MessageEvent::Attachment(attachment)) => {
                     shown.insert("text".into(), attachment.caption.clone().into());
                     shown.insert("attachment".into(), attachment_json(&attachment));
+                }
+                // What follows an earlier attachment: the page puts it on
+                // that attachment (same sender) and shows no message for it.
+                Some(MessageEvent::Follow {
+                    target,
+                    display,
+                    file,
+                }) => {
+                    shown.insert(
+                        "follow".into(),
+                        json!({
+                            "target": uuid_text(target.0),
+                            "display": display.as_deref().map(display_json),
+                            "file": file.as_ref().map(|f| Value::Object(file_json(Some(f)))),
+                        }),
+                    );
                 }
                 _ => {}
             }
@@ -346,33 +387,70 @@ fn list<'v>(value: &'v Value, name: &str) -> Result<&'v Vec<Value>, String> {
 
 /// An attachment as the host gives it in `send`. `content::encode` checks
 /// the rules of each field.
+/// A null `blob` means the file follows (`MessageEvent::Follow`).
 fn attachment(given: &Value) -> Result<Attachment, String> {
-    let bytes32 = |name: &str| -> Result<[u8; 32], String> {
-        base64(text(given, name)?)?
-            .try_into()
-            .map_err(|_| format!("{name}: not 32 bytes"))
-    };
     let small = |name: &str| -> Result<u32, String> {
         u32::try_from(number(given, name)?).map_err(|_| format!("{name}: too large"))
     };
     Ok(Attachment {
-        blob: BlobId(uuid(text(given, "blob")?)?),
-        key: bytes32("key")?,
-        sha256: bytes32("sha256")?,
-        size: number(given, "size")?,
+        file: match given.get("blob") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(file_ref(given)?),
+        },
         mime: text(given, "mime")?.to_owned(),
         name: text(given, "name")?.to_owned(),
         width: small("width")?,
         height: small("height")?,
         duration_ms: small("duration_ms")?,
         preview: base64(text(given, "preview")?)?,
+        inline: match given.get("inline") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(_) => base64(text(given, "inline")?)?,
+        },
         display: match given.get("display") {
             None | Some(Value::Null) => None,
             Some(display) => Some(Box::new(display_copy(display)?)),
         },
-        packing: packing(given)?,
         caption: text(given, "caption")?.to_owned(),
     })
+}
+
+/// Where a file is, as the host gives it: blob, key, sha256, size, packing.
+fn file_ref(given: &Value) -> Result<FileRef, String> {
+    let bytes32 = |name: &str| -> Result<[u8; 32], String> {
+        base64(text(given, name)?)?
+            .try_into()
+            .map_err(|_| format!("{name}: not 32 bytes"))
+    };
+    Ok(FileRef {
+        blob: BlobId(uuid(text(given, "blob")?)?),
+        key: bytes32("key")?,
+        sha256: bytes32("sha256")?,
+        size: number(given, "size")?,
+        packing: packing(given)?,
+    })
+}
+
+fn file_json(file: Option<&FileRef>) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    out.insert(
+        "blob".into(),
+        file.map_or(Value::Null, |f| uuid_text(f.blob.0).into()),
+    );
+    out.insert(
+        "key".into(),
+        file.map_or(Value::Null, |f| BASE64.encode(f.key).into()),
+    );
+    out.insert(
+        "sha256".into(),
+        file.map_or(Value::Null, |f| BASE64.encode(f.sha256).into()),
+    );
+    out.insert("size".into(), file.map_or(Value::Null, |f| f.size.into()));
+    out.insert(
+        "packing".into(),
+        file.map_or(Value::Null, |f| packing_json(f.packing)),
+    );
+    out
 }
 
 /// The display copy of an attachment as the host gives it.
@@ -413,31 +491,38 @@ fn packing_json(packing: Packing) -> Value {
     }
 }
 
-fn attachment_json(attachment: &Attachment) -> Value {
+fn display_json(d: &DisplayCopy) -> Value {
     json!({
-        "blob": uuid_text(attachment.blob.0),
-        "key": BASE64.encode(attachment.key),
-        "sha256": BASE64.encode(attachment.sha256),
-        "size": attachment.size,
+        "blob": uuid_text(d.blob.0),
+        "key": BASE64.encode(d.key),
+        "sha256": BASE64.encode(d.sha256),
+        "size": d.size,
+        "mime": d.mime,
+        "width": d.width,
+        "height": d.height,
+        "packing": packing_json(d.packing),
+    })
+}
+
+/// An attachment for the host: the file's fields (null while it follows),
+/// then the rest.
+fn attachment_json(attachment: &Attachment) -> Value {
+    let mut out = file_json(attachment.file.as_ref());
+    let rest = json!({
         "mime": attachment.mime,
         "name": attachment.name,
         "width": attachment.width,
         "height": attachment.height,
         "duration_ms": attachment.duration_ms,
         "preview": BASE64.encode(&attachment.preview),
-        "display": attachment.display.as_ref().map(|d| json!({
-            "blob": uuid_text(d.blob.0),
-            "key": BASE64.encode(d.key),
-            "sha256": BASE64.encode(d.sha256),
-            "size": d.size,
-            "mime": d.mime,
-            "width": d.width,
-            "height": d.height,
-            "packing": packing_json(d.packing),
-        })),
-        "packing": packing_json(attachment.packing),
+        "inline": BASE64.encode(&attachment.inline),
+        "display": attachment.display.as_deref().map(display_json),
         "caption": attachment.caption,
-    })
+    });
+    if let Value::Object(rest) = rest {
+        out.extend(rest);
+    }
+    Value::Object(out)
 }
 
 fn base64(text: &str) -> Result<Vec<u8>, String> {

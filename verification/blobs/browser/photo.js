@@ -32,7 +32,7 @@ const CHECK = path.join(__dirname, "../../media/check.py");
 const BUDGET = { blur: 100, display: 1000 };
 // Photo loop ratchet (verification/media/loop.md): the display copy's blob
 // for this photo, sealed and padded.
-const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 165000);
+const DISPLAY_BLOB_LIMIT = Number(process.env.DISPLAY_BLOB_LIMIT || 245000);
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -70,6 +70,21 @@ const check = (ok, what) => {
 
 async function signIn(browser, who, invite) {
   const ctx = await browser.newContext();
+  // --trace FILE: each socket frame and fetch of both people, in ms after
+  // the pick (the photo loop's timeline).
+  if (arg("trace", null)) await ctx.addInitScript(() => {
+    window.__ws = [];
+    const at = () => performance.timeOrigin + performance.now();
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", (e) => window.__ws.push([at(), "in", String(e.data).slice(0, 90)]));
+      }
+      send(data) { window.__ws.push([at(), "out", String(data).slice(0, 90)]); return super.send(data); }
+    };
+    document.addEventListener("change", (e) => window.__ws.push([at(), "page", `change ${e.target.id}`]), true);
+  });
   const p = await ctx.newPage();
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("WebAuthn.enable");
@@ -175,7 +190,10 @@ function r2(bytes, name) {
       if (!slot) return;
       note("message");
       if (slot.querySelector("canvas.ac-attachment-preview")) note("blur");
-      if (slot.querySelector("img.ac-attachment-picture")) note("display");
+      // The inline copy (inside the message), then the display copy.
+      if (slot.querySelector("img.ac-attachment-picture")) note("picture");
+      if (slot.querySelector("img.ac-attachment-picture[data-copy=inline]")) note("inline");
+      if (slot.querySelector("img.ac-attachment-picture[data-copy=display]")) note("display");
       if (slot.querySelector("a.ac-attachment-file img")) note("full");
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
@@ -227,22 +245,52 @@ function r2(bytes, name) {
     const [smallest, largest] = sql("select min(s) || ',' || max(s) from (select sum(octet_length(bytes)) s from blob_segments group by blob_id) t").split(",").map(Number);
     console.log(`     packing: photo ${full.length} -> blob ${largest} bytes (${(100 * (largest / full.length - 1)).toFixed(1)}%), display copy ${copy.length} -> blob ${smallest} bytes (${(100 * (smallest / copy.length - 1)).toFixed(1)}%)`);
     check(largest < full.length * 0.95, `the photo's blob is packed: at least 5% smaller than the JPEG (${largest} < ${full.length})`);
-    check(smallest < copy.length, `the display copy's blob is packed: smaller than its JPEG (${smallest} < ${copy.length})`);
-    // Round 3 ratchet: the display copy of this photo was 214,358 bytes as
-    // WebP 0.8; as JPEG 0.65, packed, its blob is 159,760 bytes.
+    check(smallest >= copy.length, `the display copy's blob is not packed (${smallest} >= ${copy.length})`);
+    // Ratchet: the display copy of this photo was 214,358 bytes as WebP 0.8
+    // (round 3); as JPEG 0.65, packed, its blob was 159,760 bytes. Round 6b
+    // (Z's choice): not packed, because packing it delayed the message more
+    // than its smaller upload saved.
     check(smallest <= DISPLAY_BLOB_LIMIT, `the display copy's blob is at most ${DISPLAY_BLOB_LIMIT} bytes (${smallest})`);
+    // ATT-10 (round 6): the message goes with the display copy; the photo
+    // follows in a later entry, which B does not show as a message.
+    const [copySeq, photoSeq] = sql("select string_agg(m.message_seq::text, ',' order by t.s) from (select blob_id, sum(octet_length(bytes)) s from blob_segments group by blob_id) t join blobs b on b.id = t.blob_id join messages m on m.id = b.message_id").split(",").map(Number);
+    check(copySeq < photoSeq, `the display copy's entry (seq ${copySeq}) goes before the photo's entry (seq ${photoSeq})`);
+    const hidden = await b.evaluate((seqs) => seqs.map((seq) => document.querySelector(`[data-encrypted-seq="${seq}"]`)?.closest(".ac-chat-item")?.hidden ?? null), [copySeq, photoSeq]);
+    check(hidden.every((h) => h === true), `B shows no message for the entries that bring the display copy and the photo (${hidden})`);
   }
   const absolute = await b.evaluate(() => window.__times);
-  const marks = await a.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
+  const marksOf = (p) => p.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
+  const marks = await marksOf(a);
+  // The receiver's own marks (the core's steps), named "B.<mark>".
+  for (const [k, v] of Object.entries(await marksOf(b))) marks[`B.${k}`] = v;
   // Each time in ms after A picked the file (round 5 measures these).
   const times = Object.fromEntries(Object.entries({ ...marks, ...absolute }).map(([k, v]) => [k, Math.round(v - picked)]));
   console.log(`     times after A picks the photo (ms): ${JSON.stringify(times)}`);
-  check(times.blur !== undefined && times.blur - times.message <= BUDGET.blur, `blur within ${BUDGET.blur} ms of the message`);
+  // The blur, or the inline copy that takes its place (ATT-11).
+  const firstDrawn = Math.min(times.blur ?? Infinity, times.inline ?? Infinity);
+  check(firstDrawn - times.message <= BUDGET.blur, `blur or inline copy within ${BUDGET.blur} ms of the message`);
   check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
+  // ATT-11: the message carries its inline copy, drawn before any blob.
+  check(times.inline !== undefined && times.inline <= times.display, `B draws the inline copy (${times.inline} ms) before the display copy (${times.display} ms)`);
+  const traceOut = arg("trace", null);
+  if (traceOut) {
+    const lines = [];
+    for (const [who, p] of [["A", a], ["B", b]]) {
+      const got = await p.evaluate(() => ({
+        ws: window.__ws,
+        res: performance.getEntriesByType("resource").map((r) => [performance.timeOrigin + r.startTime, performance.timeOrigin + r.responseEnd, r.initiatorType, r.name.replace(location.origin, ""), r.transferSize]),
+      }));
+      for (const [t, dir, text] of got.ws) if (t >= picked - 5) lines.push([Math.round(t - picked), who, `ws ${dir} ${text}`]);
+      for (const [t0, t1, kind, name, size] of got.res) if (t0 >= picked - 5) lines.push([Math.round(t0 - picked), who, `${kind} ${name} -> ${Math.round(t1 - picked)} (${size} B)`]);
+    }
+    for (const [k, v] of Object.entries(times)) lines.push([v, "*", k]);
+    lines.sort((x, y) => x[0] - y[0]);
+    fs.writeFileSync(traceOut, lines.map((l) => l.join("\t")).join("\n") + "\n");
+  }
   const timesOut = arg("times", null);
   if (timesOut) fs.writeFileSync(timesOut, JSON.stringify({ ...times, budget: BUDGET }, null, 2));
-  const own = await a.waitForSelector("img.ac-attachment-picture", { timeout: 30000 }).then(() => true, () => false);
-  check(own, "A sees its own photo");
+  const own = await a.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 30000 }).then(() => true, () => false);
+  check(own, "A sees its own photo, linked to the full file");
 
   // An SVG that says it is a picture: B gets a download, not a picture.
   await a.locator("#attach-input").setInputFiles({ name: "cute.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') });
@@ -287,7 +335,7 @@ function r2(bytes, name) {
 
   // The server's side.
   check(sql("select count(*) from blobs") === "5", "the server keeps 5 blobs (photo and its display copy, SVG, HEIC, movie)");
-  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "1", "one message names two blobs (the photo and its display copy)");
+  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "0", "no entry names two blobs (the photo follows its display copy)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {

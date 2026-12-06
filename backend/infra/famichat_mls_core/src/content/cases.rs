@@ -72,16 +72,20 @@ fn react(target: u128, emoji: &str, on: bool) -> Option<MessageEvent> {
 
 fn file(caption: &str) -> Attachment {
     Attachment {
-        blob: BlobId(77),
-        key: [3; 32],
-        sha256: [4; 32],
-        size: 1234,
+        file: Some(FileRef {
+            blob: BlobId(77),
+            key: [3; 32],
+            sha256: [4; 32],
+            size: 1234,
+            packing: Packing::Lepton,
+        }),
         mime: "image/jpeg".into(),
         name: "beach.jpg".into(),
         width: 2560,
         height: 1920,
         duration_ms: 0,
         preview: vec![9; 40],
+        inline: Vec::new(),
         display: Some(Box::new(DisplayCopy {
             blob: BlobId(78),
             key: [5; 32],
@@ -92,9 +96,37 @@ fn file(caption: &str) -> Attachment {
             height: 1200,
             packing: Packing::Lepton,
         })),
-        packing: Packing::Lepton,
         caption: caption.into(),
     }
+}
+
+/// `file(caption)` whose file is not packed, so its type may be any type.
+fn unpacked(caption: &str) -> Attachment {
+    let mut a = file(caption);
+    if let Some(f) = a.file.as_mut() {
+        f.packing = Packing::None;
+    }
+    a
+}
+
+/// The first message of a photo (photo loop round 8): blur and inline copy;
+/// the display copy and the file follow.
+fn first(caption: &str) -> Attachment {
+    Attachment {
+        file: None,
+        display: None,
+        inline: vec![0xff, 0xd8, 0xff, 0xe0, 1, 2],
+        ..file(caption)
+    }
+}
+
+fn follow(target: u128, display: bool, file_too: bool) -> Option<MessageEvent> {
+    let whole = file("");
+    Some(MessageEvent::Follow {
+        target: id(target),
+        display: if display { whole.display } else { None },
+        file: if file_too { whole.file } else { None },
+    })
 }
 
 fn attach(caption: &str) -> Option<MessageEvent> {
@@ -259,17 +291,28 @@ fn each_event_has_one_encoding() {
             name: String::new(),
             preview: vec![],
             display: None,
-            packing: Packing::None,
             mime: "x/y".into(),
-            ..file("é")
+            ..unpacked("é")
         }),
         MessageEvent::Attachment(Attachment {
             name: "n".repeat(MAX_NAME_BYTES),
             preview: vec![1; MAX_PREVIEW_BYTES],
             mime: format!("a/{}", "b".repeat(MAX_MIME_BYTES - 2)),
-            packing: Packing::None,
-            ..file("")
+            ..unpacked("")
         }),
+        // The message goes before its file; the file follows.
+        MessageEvent::Attachment(Attachment {
+            file: None,
+            ..file("soon")
+        }),
+        MessageEvent::Attachment(first("")),
+        MessageEvent::Attachment(Attachment {
+            inline: [&[0xff, 0xd8, 0xff][..], &[7; MAX_INLINE_BYTES - 3]].concat(),
+            ..first("")
+        }),
+        follow(7, true, false).unwrap(),
+        follow(7, false, true).unwrap(),
+        follow(7, true, true).unwrap(),
     ];
     for event in events {
         let bytes = encode(&event).unwrap();
@@ -317,22 +360,18 @@ fn only_a_jpeg_is_packed_and_the_packing_flag_is_0_or_1() {
         None,
         "a packed WebP display copy has no bytes"
     );
-    let plain = MessageEvent::Attachment(Attachment {
-        packing: Packing::None,
-        ..file("")
-    });
-    let mut bytes = encode(&plain).unwrap();
-    // The flag is the byte before the caption (empty here): the last byte.
-    let last = bytes.len() - 1;
-    assert_eq!(bytes[last], 0);
-    bytes[last] = 2;
-    assert_eq!(decode(&bytes), None, "flag 2 is not a packing");
-    bytes[last] = 1;
-    assert_eq!(
-        decode(&bytes),
-        Some(MessageEvent::Attachment(file(""))),
-        "flag 1 is Lepton"
-    );
+    // The file's flag follows version, kind, the file flag, blob (16), key
+    // (32), hash (32) and size (8). The display copy's flag is the byte
+    // before the caption (empty here): the last byte.
+    let bytes = encode(&attach("").unwrap()).unwrap();
+    for at in [2 + 1 + 16 + 32 + 32 + 8, bytes.len() - 1] {
+        assert_eq!(bytes[at], 1, "Lepton at {at}");
+        let mut changed = bytes.clone();
+        changed[at] = 2;
+        assert_eq!(decode(&changed), None, "flag 2 is not a packing");
+        changed[at] = 0;
+        assert!(decode(&changed).is_some(), "flag 0 is no packing");
+    }
 }
 
 // req: ATT-03
@@ -360,7 +399,12 @@ fn an_attachment_that_breaks_a_rule_has_no_bytes() {
         bad(|a| a.name = "n".repeat(MAX_NAME_BYTES + 1)),
         bad(|a| a.preview = vec![0; MAX_PREVIEW_BYTES + 1]),
         // The display copy is its own blob, with a type like the file's.
-        bad(|a| a.display.as_mut().unwrap().blob = a.blob),
+        bad(|a| a.display.as_mut().unwrap().blob = a.file.as_ref().unwrap().blob),
+        // A message whose file follows shows its display copy meanwhile.
+        bad(|a| {
+            a.file = None;
+            a.display = None;
+        }),
         bad(|a| a.display.as_mut().unwrap().mime = "webp".into()),
     ] {
         assert_eq!(encode(&event), None, "{event:?}");
@@ -405,6 +449,84 @@ fn an_attachment_is_a_text_whose_words_are_its_caption() {
     assert_eq!(shown[1].attachment, None);
 }
 
+// req: ATT-10
+#[test]
+fn what_follows_fills_only_its_authors_attachment_once() {
+    let waiting = || Some(MessageEvent::Attachment(first("")));
+    // Another person's follow, or one for another message, does nothing.
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, BEN, follow(1, true, true)),
+        row(3, 3, ANN, follow(2, true, true)),
+    ]);
+    assert_eq!(shown.len(), 1, "a follow is not a text");
+    assert_eq!(shown[0].attachment, Some(first("")));
+    // The display copy, then the file: each fills its part.
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, ANN, follow(1, true, false)),
+        row(3, 3, ANN, follow(1, false, true)),
+    ]);
+    let whole = file("");
+    let a = shown[0].attachment.as_ref().unwrap();
+    assert_eq!((&a.display, &a.file), (&whole.display, &whole.file));
+    // The first part that comes wins.
+    let other = MessageEvent::Follow {
+        target: id(1),
+        display: None,
+        file: unpacked("").file,
+    };
+    let shown = checked(&[
+        row(1, 1, ANN, waiting()),
+        row(2, 2, ANN, follow(1, false, true)),
+        row(3, 3, ANN, Some(other)),
+    ]);
+    assert_eq!(shown[0].attachment.as_ref().unwrap().file, whole.file);
+    // A follow before its message does nothing.
+    let shown = checked(&[
+        row(1, 2, ANN, follow(1, true, true)),
+        row(2, 1, ANN, waiting()),
+    ]);
+    assert_eq!(shown[0].attachment, Some(first("")));
+    // A packed file follows only a JPEG.
+    let png = MessageEvent::Attachment(Attachment {
+        mime: "image/png".into(),
+        ..first("")
+    });
+    let shown = checked(&[
+        row(1, 1, ANN, Some(png)),
+        row(2, 2, ANN, follow(1, false, true)),
+    ]);
+    assert_eq!(shown[0].attachment.as_ref().unwrap().file, None);
+}
+
+// req: ATT-11
+#[test]
+fn an_inline_copy_is_a_small_jpeg_and_a_follow_brings_something() {
+    for event in [
+        MessageEvent::Attachment(Attachment {
+            inline: [&[0xff, 0xd8, 0xff][..], &[7; MAX_INLINE_BYTES - 2]].concat(),
+            ..first("")
+        }),
+        MessageEvent::Attachment(Attachment {
+            inline: b"<svg>".to_vec(),
+            ..first("")
+        }),
+        // Nothing to show while the file follows.
+        MessageEvent::Attachment(Attachment {
+            inline: Vec::new(),
+            ..first("")
+        }),
+        MessageEvent::Follow {
+            target: id(1),
+            display: None,
+            file: None,
+        },
+    ] {
+        assert_eq!(encode(&event), None, "{event:?}");
+    }
+}
+
 /// The events that the search uses: each rule has an event that keeps it and
 /// one that tests it.
 fn small_events() -> Vec<Option<MessageEvent>> {
@@ -420,6 +542,9 @@ fn small_events() -> Vec<Option<MessageEvent>> {
         react(2, "+", true),
         react(1, "*", true),
         attach(""),
+        Some(MessageEvent::Attachment(first(""))),
+        follow(1, true, false),
+        follow(1, false, true),
     ]
 }
 
