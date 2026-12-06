@@ -249,6 +249,12 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   const kind = kindOf(head, mime, file.name);
   if (kind === "picture") return preparePicture(file, mime, core, draw);
 
+  // A movie's first frame is read from the picked file while its bytes are
+  // read and cleaned (the frame holds no metadata).
+  const framing =
+    kind === "movie" && draw.movieFrame
+      ? draw.movieFrame(file).catch(() => null)
+      : Promise.resolve(null);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (kind === "jpeg" || kind === "png" || kind === "heif") {
     let clean;
@@ -273,6 +279,28 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   }
   if (kind === "movie" && !stripPlace(bytes))
     throw new PrepareError("cannot_prepare");
+  // Video loop V1: the first frame of a movie goes in the message (the
+  // inline copy and the blur), so the receiver sees it before the movie.
+  if (kind === "movie") {
+    const frame = await framing;
+    if (frame) {
+      try {
+        return {
+          bytes,
+          mime,
+          name: safeName(file.name),
+          width: frame.width,
+          height: frame.height,
+          duration_ms: frame.duration_ms,
+          preview: previewOf(frame.bitmap, core, draw),
+          inline: await inlineCopy(frame.bitmap, draw),
+          display: null,
+        };
+      } finally {
+        frame.bitmap.close?.();
+      }
+    }
+  }
   return {
     bytes,
     mime: kind === "gif" ? "image/gif" : mime,
@@ -721,7 +749,39 @@ function jpegCopyApart(bytes, width, height, quality) {
   });
 }
 
+// The first frame of a movie, from a <video> element: { bitmap, width,
+// height, duration_ms }. A movie the browser cannot decode (HEVC in some
+// browsers) gives an error, and the movie goes without a frame.
+async function movieFrame(file, wait = 3000) {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.preload = "auto";
+  try {
+    await new Promise((ok, fail) => {
+      video.onloadeddata = ok;
+      video.onerror = () => fail(new Error("movie: cannot decode"));
+      setTimeout(() => fail(new Error("movie: no frame in time")), wait);
+      video.src = url;
+    });
+    const bitmap = await globalThis.createImageBitmap(video);
+    return {
+      bitmap,
+      width: video.videoWidth,
+      height: video.videoHeight,
+      duration_ms: Number.isFinite(video.duration)
+        ? Math.round(video.duration * 1000)
+        : 0,
+    };
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
 const browserDraw = {
+  movieFrame,
   encodeApart,
   smallJpeg,
   jpegCopyApart,
@@ -832,7 +892,24 @@ export function render(slot, attachment, shown, url, original = null) {
       slot.append(img);
     }
   } else {
-    slot.append(fileLink(doc, attachment, original ?? shown, url, null));
+    // A movie's first frame (its inline copy) stays as the face of the link.
+    const frame = attachment.inline ? base64.decode(attachment.inline) : null;
+    let still = null;
+    if (
+      frame?.length > 0 &&
+      displayOf("image/jpeg", frame).kind === "picture"
+    ) {
+      still = doc.createElement("img");
+      still.src = url(frame, "image/jpeg");
+      still.alt = attachment.name || "Movie";
+      still.className = "ac-attachment-picture";
+      still.dataset.copy = "inline";
+      if (attachment.width > 0 && attachment.height > 0) {
+        still.width = attachment.width;
+        still.height = attachment.height;
+      }
+    }
+    slot.append(fileLink(doc, attachment, original ?? shown, url, still));
   }
   appendCaption(doc, slot, attachment);
 }

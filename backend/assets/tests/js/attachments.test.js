@@ -744,6 +744,77 @@ describe("a movie leaves without its place (ATT-06)", () => {
   });
 });
 
+describe("a movie's first frame goes in the message (ATT-11, video loop V1)", () => {
+  const text = (bytes) => new TextDecoder("latin1").decode(bytes);
+  const movieFile = (bytes) => ({
+    type: "video/quicktime",
+    name: "IMG_0002.MOV",
+    size: bytes.length,
+    slice: (a, b) => ({ arrayBuffer: async () => bytes.slice(a, b).buffer }),
+    arrayBuffer: async () => bytes.slice().buffer,
+  });
+  const draw = (frame) => ({
+    movieFrame: async () => {
+      if (!frame) throw new Error("movie: cannot decode");
+      return { bitmap: { ...frame, close() {} }, ...frame };
+    },
+    encode: async (_bitmap, width, height) => {
+      const bytes = new Uint8Array(Math.ceil((width * height) / 1000) * 9);
+      bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+      return { bytes, type: "image/jpeg" };
+    },
+    rgba: (_bitmap, width, height) =>
+      new Uint8Array(width * height * 4).fill(90),
+  });
+
+  // req: ATT-11
+  it("a movie the browser can decode goes with its first frame, blur, size and length", async () => {
+    const frame = { width: 1920, height: 1080, duration_ms: 30000 };
+    const ready = await prepare(movieFile(movie()), core, draw(frame));
+    expect(text(ready.bytes)).not.toContain("+35.6586");
+    expect([ready.width, ready.height, ready.duration_ms]).toEqual([
+      1920, 1080, 30000,
+    ]);
+    expect([...ready.inline.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    expect(ready.inline.length).toBeLessThanOrEqual(60000);
+    expect(ready.preview.length).toBeGreaterThan(0);
+    expect(ready.display).toBe(null);
+  });
+
+  // req: ATT-11
+  it("a movie the browser cannot decode (HEVC in some browsers) still goes, without a frame", async () => {
+    const ready = await prepare(movieFile(movie()), core, draw(null));
+    expect(ready.inline ?? new Uint8Array(0)).toHaveLength(0);
+    expect(ready.preview).toHaveLength(0);
+    expect(text(ready.bytes)).not.toContain("+35.6586");
+  });
+
+  // req: ATT-11
+  it("on the receiver the first frame stays as the face of the movie's link", () => {
+    const frame = JPEG;
+    const attachment = {
+      mime: "video/quicktime",
+      name: "IMG_0002.MOV",
+      size: 5000,
+      caption: "",
+      width: 1920,
+      height: 1080,
+      inline: btoa(String.fromCharCode(...JPEG)),
+      display: null,
+    };
+    const slot = document.createElement("span");
+    render(slot, attachment, movie(), fakeUrl);
+    const link = slot.querySelector("a.ac-attachment-file");
+    expect(link.download).toBe("IMG_0002.MOV");
+    const still = link.querySelector("img");
+    expect(still.getAttribute("src")).toBe(`blob:image/jpeg:${frame.length}`);
+    expect(still.dataset.copy).toBe("inline");
+    // Without a frame: the name and size, as before.
+    render(slot, { ...attachment, inline: "" }, movie(), fakeUrl);
+    expect(slot.querySelector("a img")).toBe(null);
+  });
+});
+
 describe("upload and download through the server's rules", () => {
   // A stand-in for the blob API: fixed segment size, write once, read only
   // after the tie (here: after `tie()`).

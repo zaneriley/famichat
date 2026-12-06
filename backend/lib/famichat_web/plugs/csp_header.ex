@@ -98,6 +98,9 @@ defmodule FamichatWeb.Plugs.CSPHeader do
       # (attachments.js makes the URL only for a checked JPEG, PNG, GIF or
       # WebP; never SVG).
       img_src: "'self' #{all_hosts} data: blob:",
+      # blob: lets the sender's page read the first frame of a movie it
+      # picked (video loop V1), and later play a movie it opened.
+      media_src: "'self' #{all_hosts} blob:",
       font_src: "'self' #{all_hosts} data:",
       connect_src:
         "'self' #{all_hosts} #{ws_url}" <>

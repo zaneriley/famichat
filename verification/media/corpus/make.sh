@@ -70,4 +70,10 @@ PY
 exiftool -q -overwrite_original "${tags[@]}" png-screenshot.png
 printf 'PLANTED +35.6586+139.7454/' >>png-screenshot.png
 
+# 6. A phone movie (video loop V1): 1 s of H.264 that a browser decodes,
+#    with the place as an Android "loci" box.
+ffmpeg -v error -y -f lavfi -i "testsrc2=size=320x180:rate=15:duration=1" \
+  -c:v libx264 -preset veryslow -crf 35 -pix_fmt yuv420p \
+  -metadata "location=+35.6586+139.7454/" movie-phone.mp4
+
 ls -l

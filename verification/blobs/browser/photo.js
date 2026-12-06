@@ -337,8 +337,30 @@ function r2(bytes, name) {
   check(movieSeen.length === 1, "Ben gets the movie");
   check(movieSeen.length === 1 && movieSeen[0] === false, "the movie Ben opened holds no place");
 
+  // Video loop V1 (ATT-11): a real phone movie goes with its first frame in
+  // the message; B sees the frame before the movie, then as the face of the
+  // movie's link.
+  const realMovie = fs.readFileSync(path.join(CORPUS, "movie-phone.mp4"));
+  await b.evaluate(() => {
+    window.__movie = {};
+    const at = () => performance.timeOrigin + performance.now();
+    new MutationObserver(() => {
+      const links = [...document.querySelectorAll("a.ac-attachment-file")].filter((l) => l.download === "VID_0007.mp4");
+      const still = [...document.querySelectorAll("img.ac-attachment-picture[data-copy=inline]")].find((i) => i.alt === "VID_0007.mp4");
+      if (still && !window.__movie.still) window.__movie.still = at();
+      if (links.length && !window.__movie.link) window.__movie.link = at();
+      if (links.some((l) => l.querySelector("img"))) window.__movie.face = true;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await a.locator("#attach-input").setInputFiles({ name: "VID_0007.mp4", mimeType: "video/mp4", buffer: realMovie });
+  await b.waitForFunction(() => window.__movie.link && window.__movie.face, null, { timeout: 60000 }).catch(() => {});
+  const moviePath = await b.evaluate(() => window.__movie);
+  check(moviePath.still > 0, "B sees the movie's first frame from the message");
+  check(moviePath.still > 0 && moviePath.link > 0 && moviePath.still <= moviePath.link, `B sees the frame before the movie (${moviePath.still && moviePath.link ? Math.round(moviePath.link - moviePath.still) : "?"} ms before)`);
+  check(moviePath.face === true, "the first frame is the face of the movie's link");
+
   // The server's side.
-  check(sql("select count(*) from blobs") === "5", "the server keeps 5 blobs (photo and its display copy, SVG, HEIC, movie)");
+  check(sql("select count(*) from blobs") === "6", "the server keeps 6 blobs (photo and its display copy, SVG, HEIC, two movies)");
   check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "1", "one entry has two blobs: the photo's message (its display copy and the file)");
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
