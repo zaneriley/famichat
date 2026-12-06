@@ -331,9 +331,10 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
         draw,
         pack,
       );
-      expect(ready.packed).not.toBeNull();
-      expect(ready.packed.length).toBeLessThan(ready.bytes.length);
-      expect(packing.unpack(ready.packed)).toEqual(ready.bytes);
+      const packed = await ready.packed;
+      expect(packed).not.toBeNull();
+      expect(packed.length).toBeLessThan(ready.bytes.length);
+      expect(packing.unpack(packed)).toEqual(ready.bytes);
     }
     const heic = await prepare(
       file("", "IMG_1.HEIC", corpus("photo-phone.heic")),
@@ -341,7 +342,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       draw,
       pack,
     );
-    expect(heic.packed).toBeNull();
+    expect(await heic.packed).toBeNull();
     // Bytes that are not a packed file are refused, not shown.
     expect(packing.unpack(corpus("jpeg-phone.jpg"))).toBeNull();
   });
@@ -421,7 +422,7 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
       draw,
       pack,
     );
-    expect(ready.packed.length).toBe(ready.bytes.length - 1);
+    expect((await ready.packed).length).toBe(ready.bytes.length - 1);
     expect(ready.display.packed.length).toBe(ready.display.bytes.length - 1);
     expect(packed.sort()).toEqual(
       [ready.bytes.length, ready.display.bytes.length].sort(),

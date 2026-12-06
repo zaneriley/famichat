@@ -75,7 +75,7 @@ ENV RUSTUP_HOME="/home/elixir/.rustup" \
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
   | sh -s -- -y --profile minimal --default-toolchain 1.100.1 \
   && rustup component add rustfmt clippy rust-analyzer \
-  && rustup target add wasm32-unknown-unknown \
+  && rustup target add wasm32-unknown-unknown wasm32-wasip1 \
   && cargo install --locked --version 0.22.2 cargo-deny \
   && cargo install --locked --version 0.10.1 cargo-machete
 

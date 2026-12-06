@@ -16,7 +16,10 @@ cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
 
 cd "${backend_dir}/infra"
 
-RUSTFLAGS="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${backend_dir}=/famichat" \
+# simd128: Lepton's model uses SIMD; packing is 10 to 20% faster with it
+# (photo loop round 5). Every browser that the app supports has wasm SIMD
+# (Chrome 91, Firefox 89, Safari 16.4).
+RUSTFLAGS="-C target-feature=+simd128 --remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${backend_dir}=/famichat" \
   cargo build --locked --release --target wasm32-wasip1 --package famichat_packing
 
 built="${CARGO_TARGET_DIR:-${backend_dir}/infra/target}/wasm32-wasip1/release/famichat_packing.wasm"

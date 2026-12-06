@@ -66,6 +66,28 @@ In the browser check (photo.js, a synthetic 12 MP photo), the display copy
 B downloads went from 214,358 bytes (WebP) to a 159,760-byte blob (JPEG,
 packed, sealed and padded).
 
+## Send speed (time from picking the photo to the receiver seeing it)
+
+Measured with `photo.js`, which prints the times. The input is a synthetic 12 MP photo of 1.2 MB, and both people use Chromium on one machine. The
+"phone" network (`--net phone`) gives 30 Mbit/s down, 10 Mbit/s up and 40 ms of
+latency to both people. Earlier reports gave 3.9 s, but that time included
+the test making its own photo. The true times are below.
+
+| Round | Technique | Message shown on B: local / phone | Display copy shown: local / phone | Result |
+|---|---|---|---|---|
+| 5.0 | Rounds 2b and 3 (pack, then upload the photo, then the copy) | 774 / 1,481 to 1,501 ms | 862 / 1,620 to 1,640 ms | baseline |
+| 5a | Same, without packing (control) | n/a / 1,773 ms | n/a / 1,898 ms | packing is faster on a phone network (−16%) |
+| 5b | Packing worker started when the chat opens | 732 ms (−6%) | 811 ms | kept |
+| 5c | Lepton built with wasm SIMD | pack −10 to −20% (bench/packing.js) | | kept |
+| 5d | Two packing workers; the display copy uploads while the photo packs | **559 ms (−28%) / 1,200 to 1,251 ms (−17%)** | **623 / 1,339 to 1,388 ms** | kept |
+
+Where the time goes now (local): reading and removing metadata takes 10 ms,
+decoding the photo 50 ms, the preview 2 ms and the display copy 46 ms.
+Packing the photo with its check takes 465 ms, in a worker. Sealing and
+uploading take 100 ms. On B, the message shows 40 ms after the upload.
+Packing the photo is now the longest step. Its check (unpack and compare)
+is about a third of it.
+
 ## To run a round again
 
 ```

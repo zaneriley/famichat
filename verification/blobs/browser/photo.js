@@ -5,7 +5,7 @@
 // HEIC and SVG as downloads.
 //
 //   PSQL="docker exec pg psql -U famichat -d browser_test" \
-//     node photo.js --base http://localhost:8101 [--times times.json]
+//     node photo.js --base http://localhost:8101 [--times times.json] [--net phone]
 //
 // It fails (exit 1) when:
 //   - the photo's blob is not packed (ATT-09: at least 5% smaller than the
@@ -167,8 +167,8 @@ function r2(bytes, name) {
   // B notes when each part of a file message shows (media spec R4).
   await b.evaluate(() => {
     window.__times = {};
-    const t0 = performance.now();
-    const note = (name) => { window.__times[name] ??= performance.now() - t0; };
+    // Absolute times, so that they compare with A's marks.
+    const note = (name) => { window.__times[name] ??= performance.timeOrigin + performance.now(); };
     new MutationObserver(() => {
       const slot = [...document.querySelectorAll("[data-encrypted-seq][data-filled]")]
         .find((s) => s.querySelector("canvas, img, .ac-attachment-caption"));
@@ -182,6 +182,15 @@ function r2(bytes, name) {
 
   const { photo, picture } = await phonePhoto(a);
   await a.locator("#message-input").fill(CAPTION);
+  // --net phone: both people on a phone network (round 5 measures send
+  // time where bytes cost time): 30 Mbit/s down, 10 up, 40 ms latency.
+  if (arg("net", null) === "phone") {
+    for (const p of [a, b]) {
+      const cdp = await p.context().newCDPSession(p);
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 40, downloadThroughput: 30e6 / 8, uploadThroughput: 10e6 / 8 });
+    }
+  }
+  const picked = await a.evaluate(() => performance.timeOrigin + performance.now());
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: photo });
   await b.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 60000 }).catch(() => {});
 
@@ -223,8 +232,11 @@ function r2(bytes, name) {
     // WebP 0.8; as JPEG 0.65, packed, its blob is 159,760 bytes.
     check(smallest <= DISPLAY_BLOB_LIMIT, `the display copy's blob is at most ${DISPLAY_BLOB_LIMIT} bytes (${smallest})`);
   }
-  const times = await b.evaluate(() => window.__times);
-  console.log(`     times after the message shows (ms): ${JSON.stringify(times)}`);
+  const absolute = await b.evaluate(() => window.__times);
+  const marks = await a.evaluate(() => Object.fromEntries(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file:")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime])));
+  // Each time in ms after A picked the file (round 5 measures these).
+  const times = Object.fromEntries(Object.entries({ ...marks, ...absolute }).map(([k, v]) => [k, Math.round(v - picked)]));
+  console.log(`     times after A picks the photo (ms): ${JSON.stringify(times)}`);
   check(times.blur !== undefined && times.blur - times.message <= BUDGET.blur, `blur within ${BUDGET.blur} ms of the message`);
   check(times.display !== undefined && times.display - times.message <= BUDGET.display, `display copy within ${BUDGET.display} ms of the message`);
   const timesOut = arg("times", null);
