@@ -144,6 +144,26 @@ Each one fails when its rule is broken.
 | Rust one-byte-change search (V3) | Every one-byte change and every cut of 6 forms (whole, unpacked, inline first message, follow with display, with file, with both): no panic, one meaning. | Nothing. 0.3 s. |
 | cargo-fuzz (V4), `verification/media/fuzz.sh` | `content_decode`: any bytes decode to one meaning. `metadata`: JPEG, PNG, HEIF removal never panics; JPEG result clean; a second pass changes nothing. 60 s per target per PR, 20 min nightly. | Nothing in 3 min each: 28.3 M decode runs (571 edges), 230 k metadata runs (450 edges). |
 
+## Video rounds
+
+Set: the GoPro HERO8 sample from gopro/gpmf-parser (4.4 MB, H.264, a GPS
+track in its GPMF data, camera serials); an iPhone-like HEVC MOV (57 MB,
+30 s, 15 Mbit/s, Apple location, make, model, software keys); an
+Android-like H.264 MP4 (46 MB, 30 s, 12 Mbit/s, "loci" place). The last two
+are made with ffmpeg from the GoPro clip. All three have `moov` at the end.
+Times are from the pick to B (ms), local / phone network (30/10 Mbit/s,
+40 ms). The test's own hand-over of the file is in these times.
+
+| Round | Change | B sees something | B has the file | Metadata left on B | Kept |
+|---|---|---|---|---|---|
+| R0 | today: the message waits for the whole upload | GoPro 762 / 5,696; Android 5,661 / 58,421; iPhone 7,297 / 71,674 (a link only) | same + 10 to 180 | GoPro: GPS track, serial, model. iPhone: make, model, software | baseline |
+| V1 | first frame (a `<video>` element on the picked file) is the inline copy; the message goes first; the file follows | first frame: GoPro 146 / 236; Android 250 / 311; iPhone: none (test Chromium has no HEVC decoder) | unchanged | unchanged (V2) | kept |
+
+V1 also found that sealing a large file holds the page's thread, and the
+core posts from that thread: the first frame of the 46 MB movie reached B
+after 1,340 ms. The page now waits (at most 2 s) for the message to be in
+the log before it seals the file: 250 ms.
+
 ## To run a round again
 
 ```

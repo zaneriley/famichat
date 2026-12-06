@@ -158,10 +158,20 @@ export async function startEncryptedChat(page) {
       conversationId: request.conversationId ?? id,
     });
 
+  // Waiters for a message of this page to be in the log (`sentOf`).
+  const sentWaiters = new Map();
+  const sentOf = (cid, wait) =>
+    new Promise((done) => {
+      sentWaiters.set(cid, done);
+      setTimeout(done, wait);
+    }).finally(() => sentWaiters.delete(cid));
   const hear = (message) => {
     if (message.conversationId !== id) return;
     if (message.type === "fill") page.fill(message.seq, message.text);
-    if (message.type === "sent") page.sent(message.clientMessageId);
+    if (message.type === "sent") {
+      page.sent(message.clientMessageId);
+      sentWaiters.get(message.clientMessageId)?.();
+    }
     if (message.type === "stopped") page.stopped(message.report);
   };
   bus.addEventListener("message", (event) => hear(event.data));
@@ -338,7 +348,7 @@ export async function startEncryptedChat(page) {
         name: ready.name,
         width: ready.width,
         height: ready.height,
-        duration_ms: 0,
+        duration_ms: ready.duration_ms ?? 0,
         preview: base64.encode(ready.preview),
         caption,
       };
@@ -415,6 +425,10 @@ export async function startEncryptedChat(page) {
       }
 
       const packed = await ready.packed;
+      // Sealing a large file holds this thread, and the core posts from it:
+      // let the message reach the log first (video loop V1: sealing 46 MB
+      // delayed the receiver's first frame by 1.1 s). At most 2 s.
+      if (inline) await sentOf(clientMessageId, 2000);
       const sent = await sealAndUpload(
         core,
         tabApi(),
