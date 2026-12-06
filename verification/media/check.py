@@ -47,6 +47,15 @@ ALLOWED_GROUPS = re.compile(
 # there (a GPSPosition would mean a place is left).
 ALLOWED_COMPOSITE = {"ImageSize", "Megapixels"}
 ALLOWED_IFD0 = {"Orientation"}
+# The PNG header and colour chunks that metadata.rs keeps: the picture's
+# shape and colours, nothing about a person, a place or a camera.
+ALLOWED_PNG = {
+    "ImageWidth", "ImageHeight", "BitDepth", "ColorType", "Compression",
+    "Filter", "Interlace", "Gamma", "SRGBRendering", "WhitePointX",
+    "WhitePointY", "RedX", "RedY", "GreenX", "GreenY", "BlueX", "BlueY",
+    "Palette", "Transparency", "ProfileName", "AnimationFrames",
+    "AnimationPlays", "SignificantBits",
+}
 FORBIDDEN_NAME = re.compile(
     r"GPS|Location|Make|Model|Serial|DateTimeOriginal|CreateDate|Creator|"
     r"By-line|City|Comment|Lens|Software|Thumbnail|Artist|Owner|Copyright$|XMP",
@@ -74,7 +83,10 @@ def r2(path):
         group, _, name = key.partition(":")
         if group in ("System", "ExifTool"):
             continue
-        if not ALLOWED_GROUPS.match(group):
+        if group == "PNG":
+            if name not in ALLOWED_PNG:
+                bad.append(f"field {key}")
+        elif not ALLOWED_GROUPS.match(group):
             bad.append(f"group {key}")
         elif group == "Composite" and name not in ALLOWED_COMPOSITE:
             bad.append(f"composite {key}")
@@ -115,7 +127,7 @@ def main(corpus, sent, save=False, limits_path=None):
     limits = json.loads(limits_path.read_text()) if limits_path.exists() else {}
     sizes = {}
     for original in sorted(Path(corpus).glob("*")):
-        if original.suffix.lower() not in (".jpg", ".jpeg", ".heic"):
+        if original.suffix.lower() not in (".jpg", ".jpeg", ".png", ".heic"):
             continue
         out = Path(sent) / original.name
         if not out.exists():

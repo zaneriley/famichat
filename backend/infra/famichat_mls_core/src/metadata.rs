@@ -16,6 +16,10 @@
 //!   each EXIF, XMP and other metadata item, in place: the file keeps its
 //!   length, so no offset in it changes. Then no EXIF or XMP header may be
 //!   left anywhere in the file; if one is, it refuses.
+//! - `png` makes a new file from the chunks that draw the picture (header,
+//!   palette, transparency, data, colour and animation chunks), byte for
+//!   byte. It drops every other ancillary chunk (text, EXIF, time) and
+//!   anything after the end chunk. An unknown critical chunk is refused.
 //! - `jpeg_clean` is the check that tests and proofs use on the output of
 //!   `jpeg`. It is written apart from `jpeg`, on the rule only.
 //!
@@ -551,6 +555,66 @@ fn locations(bytes: &[u8], iloc: Box4) -> Result<Vec<Location>, Refusal> {
     Ok(items)
 }
 
+/// The PNG signature.
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+
+/// The PNG chunks that `png` keeps: the picture, its colours, its
+/// transparency and its animation (APNG). Each is copied byte for byte.
+const PNG_KEPT: [&[u8; 4]; 16] = [
+    b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"cICP",
+    b"mDCV", b"cLLI", b"sBIT", b"acTL", b"fcTL", b"fdAT",
+];
+
+/// A PNG made again from the chunks that draw its picture (see the module
+/// documentation). The pixels do not change: the kept chunks are copied as
+/// they are, in their order.
+pub fn png(input: &[u8]) -> Result<Vec<u8>, Refusal> {
+    if input.get(..8) != Some(&PNG_SIGNATURE[..]) {
+        return Err(Refusal::NotThisFormat);
+    }
+    let mut out = PNG_SIGNATURE.to_vec();
+    let mut at = 8_usize;
+    let mut first = true;
+    let mut data = false;
+    loop {
+        let length =
+            usize::try_from(u32_be(input, at).ok_or(Refusal::Cut)?).map_err(|_| Refusal::Cut)?;
+        // Length, type, data, CRC.
+        let end = at
+            .checked_add(12)
+            .and_then(|e| e.checked_add(length))
+            .ok_or(Refusal::Cut)?;
+        let chunk = input.get(at..end).ok_or(Refusal::Cut)?;
+        let kind: [u8; 4] = chunk
+            .get(4..8)
+            .and_then(|k| k.try_into().ok())
+            .ok_or(Refusal::Cut)?;
+        if first != (&kind == b"IHDR") {
+            return Err(Refusal::NotThisFormat);
+        }
+        first = false;
+        let kept = PNG_KEPT.contains(&&kind);
+        // A critical chunk (first letter upper case) that is not kept is
+        // one that this module does not know.
+        if !kept && kind.first().is_some_and(u8::is_ascii_uppercase) {
+            return Err(Refusal::Unknown);
+        }
+        if kept {
+            out.extend_from_slice(chunk);
+        }
+        data |= &kind == b"IDAT";
+        at = end;
+        if &kind == b"IEND" {
+            // Anything after the end is dropped.
+            return if data {
+                Ok(out)
+            } else {
+                Err(Refusal::NoPicture)
+            };
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(
     clippy::indexing_slicing,
@@ -561,6 +625,74 @@ fn locations(bytes: &[u8], iloc: Box4) -> Result<Vec<Location>, Refusal> {
 )]
 mod tests {
     use super::*;
+
+    /// A PNG chunk with a (not checked) CRC of zeros.
+    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&[0; 4]);
+        out
+    }
+
+    fn png_of(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = PNG_SIGNATURE.to_vec();
+        for c in chunks {
+            out.extend_from_slice(c);
+        }
+        out
+    }
+
+    // req: ATT-07
+    #[test]
+    fn a_png_keeps_its_picture_chunks_and_loses_text_exif_time_and_trailer() {
+        let ihdr = chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+        let icc = chunk(b"iCCP", b"sRGB\0\0zz");
+        let idat = chunk(b"IDAT", b"pixels");
+        let iend = chunk(b"IEND", b"");
+        let mut input = png_of(&[
+            ihdr.clone(),
+            chunk(b"tEXt", b"Author\0PLANTED"),
+            chunk(b"eXIf", b"MM\0*GPS 35.6586"),
+            icc.clone(),
+            chunk(b"tIME", &[7; 7]),
+            chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta/>"),
+            idat.clone(),
+            chunk(b"zTXt", b"Comment\0\0x"),
+            iend.clone(),
+        ]);
+        input.extend_from_slice(b"PLANTED after the end");
+        let out = png(&input).unwrap();
+        assert_eq!(out, png_of(&[ihdr, icc, idat, iend]));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn a_png_that_is_cut_unknown_or_without_data_is_refused() {
+        let ihdr = chunk(b"IHDR", &[0; 13]);
+        let idat = chunk(b"IDAT", b"x");
+        let iend = chunk(b"IEND", b"");
+        assert_eq!(png(b"not a png"), Err(Refusal::NotThisFormat));
+        let whole = png_of(&[ihdr.clone(), idat.clone(), iend.clone()]);
+        assert!(png(&whole).is_ok());
+        for end in 0..whole.len() {
+            assert!(png(&whole[..end]).is_err(), "cut at {end}");
+        }
+        let odd = png_of(&[
+            ihdr.clone(),
+            chunk(b"ABCD", b""),
+            idat.clone(),
+            iend.clone(),
+        ]);
+        assert_eq!(png(&odd), Err(Refusal::Unknown));
+        let empty = png_of(&[ihdr.clone(), iend.clone()]);
+        assert_eq!(png(&empty), Err(Refusal::NoPicture));
+        let late = png_of(&[idat, ihdr, iend]);
+        assert_eq!(png(&late), Err(Refusal::NotThisFormat));
+        let mut huge = png_of(&[chunk(b"IHDR", &[0; 13])]);
+        huge.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, b'I', b'D', b'A', b'T']);
+        assert_eq!(png(&huge), Err(Refusal::Cut));
+    }
 
     /// A JPEG part: marker and payload.
     fn part(marker: u8, payload: &[u8]) -> Vec<u8> {

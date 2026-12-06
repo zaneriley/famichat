@@ -462,25 +462,46 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     expect(ready.preview.length).toBe(0);
   });
 
+  // req: ATT-07
+  it("a PNG keeps its pixel data byte for byte and loses its metadata", async () => {
+    const original = corpus("png-screenshot.png");
+    expect(planted(original)).not.toEqual([]);
+    const ready = await prepare(
+      file("image/png", "shot.png", original),
+      core,
+      draw,
+    );
+    expect(ready.mime).toBe("image/png");
+    expect(planted(ready.bytes)).toEqual([]);
+    // Not drawn again (round 4: a redrawn PNG was 49 to 67% larger).
+    expect(ready.bytes).toEqual(core.pngWithoutMetadata(original));
+    expect(draws.every((d) => d.width <= DISPLAY_SIDE)).toBe(true);
+    // A PNG the core refuses (only a header here) is not sent.
+    await expect(
+      prepare(file("image/png", "x.png", PNG), core, draw),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+  });
+
   // req: ATT-06
   it("other pictures are still drawn again at most 2560 pixels long", async () => {
-    const ready = await prepare(file("image/png", "x.png", PNG), core, draw);
+    const webp = webpX(4000, 3000);
+    const ready = await prepare(file("image/webp", "x.webp", webp), core, draw);
     expect(ready).toMatchObject({
-      mime: "image/png",
+      mime: "image/jpeg",
       width: MAX_SIDE,
       height: 1920,
     });
     expect(draws[0]).toMatchObject({
       width: 2560,
       height: 1920,
-      type: "image/png",
+      type: "image/jpeg",
     });
     const broken = {
       ...draw,
       bitmap: async () => Promise.reject(new Error("no")),
     };
     await expect(
-      prepare(file("image/png", "x.png", PNG), core, broken),
+      prepare(file("image/webp", "x.webp", webp), core, broken),
     ).rejects.toMatchObject({
       code: "cannot_prepare",
     });

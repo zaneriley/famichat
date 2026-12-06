@@ -33,6 +33,16 @@ for the WebAssembly.
 | 2b | **Lepton packing** (`infra/packing`), unpacked on arrival | **−19.4 to −25.5%** | yes, byte for byte | pack with check 0.25 to 0.85 s (worker); unpack 0.12 to 0.43 s | **kept** (ATT-09) |
 | 4a | HEIC: metadata items filled with zeros (PR 97) | −0.2 to −0.5% | yes | | baseline for HEIC |
 
+| 4b | HEIC as WebP lossless | +407% | yes | 7 s | rejected |
+| 4c | HEIC as "AVIF lossless" (Pillow) | −15% | **no**: max pixel difference 23 | 0.5 s | rejected: not lossless (the check caught it) |
+| 4d | HEIC as PNG | +832% | yes | | rejected |
+| 4e | PNG drawn again through the browser canvas (PR 96 path) | **+49 to +67%** | yes (8-bit sRGB) | 11 to 129 ms | replaced by 4f |
+| 4f | **PNG: metadata chunks dropped** (`metadata::png`), pixel data byte for byte | −0.4% (corpus) | yes, byte for byte | under 1 ms | **kept** |
+| 4g | PNG as WebP lossless | −27% (flower.png) | yes | 18 s | rejected: too slow to make on a phone |
+
+So HEIC stays as it is: it is the smallest lossless form. A PNG no longer
+grows on the way.
+
 Note on 2b: a CMYK JPEG is not packed, because Lepton handles only 1 or 3
 colour components. It is sent as it is.
 

@@ -28,8 +28,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 manifest="$here/../../backend/infra/Cargo.toml"
+shopt -s nullglob
 cargo run --quiet --manifest-path "$manifest" \
-  -p famichat_mls_core --example remove_metadata -- "$out" "$set_dir"/*.jpg "$set_dir"/*.heic
+  -p famichat_mls_core --example remove_metadata -- "$out" "$set_dir"/*.jpg "$set_dir"/*.png "$set_dir"/*.heic
 cargo run --quiet --release --manifest-path "$manifest" \
   -p famichat_packing --example pack -- "$out"/*.jpg
 python3 "$here/check.py" "$set_dir" "$out" --limits "$limits" "${save[@]}"

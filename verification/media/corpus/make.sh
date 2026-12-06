@@ -57,4 +57,17 @@ heif-enc -q 60 jpeg-progressive.jpg -o photo-phone.heic >/dev/null
 exiftool -q -overwrite_original -XMP:Creator="PLANTED Creator" \
   -XMP:GPSLatitude=35.6586 -XMP:GPSLongitude=139.7454 photo-phone.heic || true
 
+# 5. A PNG screenshot: text chunks, EXIF (eXIf) with the place, XMP (iTXt),
+#    a time chunk and bytes after the end.
+python3 - "$work/base.png" png-screenshot.png <<'PY'
+import sys
+from PIL import Image, PngImagePlugin
+info = PngImagePlugin.PngInfo()
+info.add_text("Author", "PLANTED Author")
+info.add_text("Comment", "PLANTED comment Tokyo")
+Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2], pnginfo=info)
+PY
+exiftool -q -overwrite_original "${tags[@]}" png-screenshot.png
+printf 'PLANTED +35.6586+139.7454/' >>png-screenshot.png
+
 ls -l
