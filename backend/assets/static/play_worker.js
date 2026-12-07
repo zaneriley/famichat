@@ -199,6 +199,10 @@ function pieceOf(chain, at) {
   });
 }
 
+// An empty MP4 part (`free`) of 32 KiB.
+const FREE_BLOCK = new Uint8Array(32 * 1024);
+FREE_BLOCK.set([0, 0, 0x80, 0, 0x66, 0x72, 0x65, 0x65]);
+
 function stream(chain) {
   let at = 0;
   let n = 0;
@@ -212,7 +216,12 @@ function stream(chain) {
           if (n * file.step >= file.size) {
             at += 1;
             n = 0;
-            continue;
+            // Chrome uses the bytes of a stream only in whole blocks of
+            // 32 KiB: the end of a piece (with most of its sound, when
+            // the sound comes after the picture) waited for the next
+            // piece, and playback stopped for 0.25 s (Mac Studio,
+            // 2026-12-07). An empty part of that size pushes it through.
+            return controller.enqueue(FREE_BLOCK.slice());
           }
           const part = await partOf(file, n);
           if (!part) throw new Error("no segment in time");
