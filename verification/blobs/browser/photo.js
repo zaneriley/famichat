@@ -463,8 +463,12 @@ function r2(bytes, name) {
   }
 
   // The server's side.
-  check(sql("select count(*) from blobs") === "8", "the server keeps 8 blobs (photo and its display copy, SVG, HEIC, the real movie, the VP9 movie and its copy in 2 pieces)");
-  check(sql("select string_agg(n::text, ',' order by n) from (select count(*) n from blobs group by message_id having count(*) > 1) t") === "2,3", "one entry has two blobs (the photo: display copy and file) and one has three (the VP9 movie: 2 pieces of its copy and the file)");
+  // The VP9 movie's message holds its file and its copy in 2 or more pieces
+  // (how many depends on when the encoder gives its parts, video loop
+  // V11); every other message holds 1 or 2 blobs.
+  const perMessage = sql("select string_agg(n::text, ',' order by n) from (select count(*) n from blobs group by message_id) t").split(",").map(Number);
+  const vp9Blobs = perMessage.at(-1);
+  check(perMessage.length === 5 && perMessage.slice(0, 4).join(",") === "1,1,1,2" && vp9Blobs >= 3 && vp9Blobs <= 18, `the server keeps the photo and its display copy, the SVG, the HEIC, the real movie, and the VP9 movie with its copy in ${vp9Blobs - 1} pieces (${perMessage})`);
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {
