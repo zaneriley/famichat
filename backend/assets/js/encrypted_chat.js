@@ -119,11 +119,14 @@ const waitKey = (conversationId, cid) => `${conversationId}:waits:${cid}`;
 // What a `follow` or `piece` event shows: nothing. What it brings goes on
 // its message.
 const NOT_SHOWN = { hidden: true };
-// The pieces of a movie's display copy (video loop V7). The copy itself is
-// piece 0; piece k goes when it holds this many bytes, 1.5 times as many
-// for each piece after it, so no movie needs more than `MAX_PIECES` (the
-// core's limit) and the first pieces still go at once.
-const PIECE_MIN = 256 * 1024;
+// The pieces of a movie's display copy (video loops V7, V11). The copy
+// itself is piece 0; pieces 1 to `ORIGINAL_AFTER` go part by part; each
+// piece after them goes when it holds this many bytes, 1.5 times as many
+// for each next one, so no movie needs more than `MAX_PIECES` (the core's
+// limit).
+const PIECE_MIN = 128 * 1024;
+/** The original starts when the piece with this index has gone. */
+const ORIGINAL_AFTER = 2;
 const MAX_PIECES = 16;
 // An empty MP4 part (`free`): the last piece when every byte has gone.
 /** Each piece is at least this many times the size of the one before. */
@@ -509,7 +512,7 @@ export async function startEncryptedChat(page) {
             pieceDown = done;
           });
       };
-      // Done when the first piece of the copy has gone (or the copy ended).
+      // Done when the first pieces of the copy have gone (or the copy ended).
       let copyAhead = () => {};
       const copyIsAhead = new Promise((done) => {
         copyAhead = done;
@@ -534,7 +537,12 @@ export async function startEncryptedChat(page) {
           // goes as soon as it is large enough; the last one takes what
           // is left when the encoder ends.
           const first = index === 0;
-          const least = PIECE_MIN * PIECE_GROWTH ** (index - 1);
+          // The first pieces go part by part (0.5 s, 0.5 s, 1 s of the
+          // copy): the receiver has little in hand yet.
+          const least =
+            index <= ORIGINAL_AFTER
+              ? 1
+              : PIECE_MIN * PIECE_GROWTH ** (index - ORIGINAL_AFTER - 1);
           const enough = () =>
             first
               ? queue.some(hasSamples)
@@ -554,6 +562,7 @@ export async function startEncryptedChat(page) {
             parts.push(FREE_PART);
           }
           const bytes = joined(parts);
+          performance.mark(`famichat:file:made${index}`);
           pieceGoes(true);
           await sealAndUpload(core, tabApi(), id, bytes, async (ref) => {
             await store.putFile(ref.blob, bytes);
@@ -566,7 +575,6 @@ export async function startEncryptedChat(page) {
               };
               await followUp({ display });
               performance.mark("famichat:file:copy");
-              copyAhead();
               return;
             }
             const pieceId = crypto.randomUUID();
@@ -579,27 +587,34 @@ export async function startEncryptedChat(page) {
             await store.putText(ownKey(id, pieceId), { piece });
             ask({ type: "send_piece", clientMessageId: pieceId, piece });
           });
+          performance.mark(`famichat:file:piece${index}`);
           pieceGoes(false);
+          // One segment of the original (1 MiB) holds the uplink for about
+          // 0.8 s on a phone: it starts only when the receiver has the
+          // first 2 s of the copy (pieces 0 to 2), so the next piece never
+          // waits behind it while the receiver runs out (video loop V11).
+          if (index === ORIGINAL_AFTER) copyAhead();
           if (last) break;
         }
         await making;
         performance.mark("famichat:file:uploaded");
       };
       if (inline) await sendMessage(null);
+      // The original starts when the receiver has the first pieces of the
+      // copy (`ORIGINAL_AFTER`), and then gives way to each next piece
+      // (`afterPiece`): the receiver's playback does not wait for the
+      // original (video loops V7, V8, V11).
+      const copying =
+        inline && ready.copy ? sendCopy().finally(copyAhead) : null;
+      if (copying) await copyIsAhead;
       // The original of a movie is read, cleaned and sealed apart from the
-      // page (the seal worker, video loop V8), from now: these steps hold
-      // a thread for seconds, and the pieces of the copy must not wait.
+      // page (the seal worker, video loop V8). It starts only now: while
+      // it runs it takes the processor from the copy's encoder (video loop
+      // V11: the second piece came 0.9 s late, and playback stopped).
       const apart =
         inline && ready.bytes === null && ready.sealed
           ? ready.sealed().catch(() => null)
           : null;
-      // The original starts when the first piece of the copy has gone, and
-      // then gives way to each next piece (`afterPiece`): the uplink is
-      // never idle, and the receiver's playback does not wait for the
-      // original (video loops V7 and V8).
-      const copying =
-        inline && ready.copy ? sendCopy().finally(copyAhead) : null;
-      if (copying) await copyIsAhead;
       const copy = await ready.display;
       if (copy) {
         const displayOf = (ref) => ({
@@ -714,10 +729,15 @@ export async function startEncryptedChat(page) {
       // The worker gets the bytes of each new blob from its download (or
       // from this device's store).
       for (const ref of chain.fresh)
-        fetchFile(tabApi(), core, store, ref).catch((error) =>
-          console.error("[core] file", error),
-        );
-      return { url: chain.url, whole: chain.done };
+        fetchFile(tabApi(), core, store, ref)
+          .then((bytes) => player.have(ref.blob, bytes))
+          .catch((error) => console.error("[core] file", error));
+      return {
+        url: chain.url,
+        whole: chain.done,
+        stream: Boolean(chain.stream),
+        managed: chain.stream?.managed ?? false,
+      };
     },
     /** The blur of a preview (`{ width, height, rgba }`), or null. */
     blur: async (preview) => {

@@ -34,6 +34,8 @@ export const COPY_SIDE = 720;
 export const COPY_BITRATE = 2_000_000;
 /** Frames a second, at most. */
 export const COPY_FPS = 30;
+/** Extra key frames (seconds) so the first parts of the copy are short. */
+const EARLY_KEYS = [0.5, 1];
 /** A movie at or under these plays everywhere and needs no copy. */
 const PLAYS_EVERYWHERE_BITRATE = 3_000_000;
 
@@ -88,10 +90,13 @@ async function copy(file, seen, each, bitrate = COPY_BITRATE) {
   const output = new Output({
     format: new Mp4OutputFormat({
       fastStart: "fragmented",
-      minimumFragmentDuration: 1,
+      // The first parts are short, so the first piece leaves (and the
+      // receiver's first frame comes) sooner: see EARLY_KEYS.
+      minimumFragmentDuration: EARLY_KEYS[0],
     }),
     target: new StreamTarget(writable),
   });
+  const keys = [...EARLY_KEYS, Number.POSITIVE_INFINITY];
   const landscape = seen.width >= seen.height;
   const side = Math.min(COPY_SIDE, landscape ? seen.height : seen.width);
   const conversion = await Conversion.init({
@@ -105,6 +110,16 @@ async function copy(file, seen, each, bitrate = COPY_BITRATE) {
       keyFrameInterval: 2,
       ...(seen.fps > COPY_FPS + 1 ? { frameRate: COPY_FPS } : {}),
       forceTranscode: true,
+      // A part can end only at a key frame: key frames at these times as
+      // well as every 2 s (video loop V11).
+      process: (sample) => {
+        // The first frame at or after each early time.
+        if (sample.timestamp >= keys[0]) {
+          keys.shift();
+          sample.setEncodeOptions({ ...sample.encodeOptions, keyFrame: true });
+        }
+        return sample;
+      },
     },
     // The sound is copied as it is when MP4 can hold it (AAC, Opus, MP3).
     audio: {},

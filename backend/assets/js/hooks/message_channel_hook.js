@@ -301,14 +301,17 @@ const MessageChannelHook = {
     const src = copy ? chain?.url : video ? null : await chat.play(part);
     if (!video) {
       if (src && current()) {
-        video = renderMovie(slot, attachment, src, this.objectUrl);
+        video = renderMovie(slot, attachment, src, this.objectUrl, {
+          managed: chain?.managed,
+        });
         video.dataset.blob = part.blob;
         video.addEventListener("error", () => {
           video.dataset.failed = "1";
         });
       }
     }
-    if (video && chain?.whole && current()) this.wholeMovie(video, chain.url);
+    if (video && chain?.whole && !chain.stream && current())
+      this.wholeMovie(video, chain.url);
     if (!attachment.blob) return;
     const bytes = await chat.file(attachment);
     slot.dataset.fileShown = "1";

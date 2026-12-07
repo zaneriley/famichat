@@ -7,6 +7,8 @@
 // blob.rs SEGMENT): the worker maps a range to its segment with it.
 export const PLAIN_SEGMENT = 1024 * 1024;
 
+import { CopyStream, mediaSourceOf } from "./copy_stream.js";
+
 const WORKER = "/play_worker.js";
 let ready = null;
 
@@ -102,6 +104,24 @@ export function chainOf(pieces) {
  * Null when this browser has no play worker.
  */
 export async function playChain(first, pieces, mime) {
+  const { inOrder: listed, done: all } = chainOf(pieces);
+  // One <video> fed through Media Source, where there is one (video loop
+  // V11): no second player, jumps at once in what has come.
+  const MediaSourceType = mediaSourceOf();
+  if (MediaSourceType) {
+    let stream = streams.get(first.blob);
+    if (!stream) {
+      stream = new CopyStream(MediaSourceType);
+      streams.set(first.blob, stream);
+    }
+    const fresh = stream.extend([first, ...listed], all);
+    for (const ref of fresh) {
+      byBlob.set(ref.blob, stream);
+      for (const [n, bytes] of (downloads.get(ref.blob)?.parts ?? []).entries())
+        if (bytes) stream.part(ref.blob, n, bytes);
+    }
+    return { url: stream.url, fresh, done: all, stream };
+  }
   const worker = await playWorker();
   if (!worker) return null;
   const { inOrder, done } = chainOf(pieces);
@@ -117,8 +137,19 @@ export async function playChain(first, pieces, mime) {
   return { url: `/play/${first.blob}`, fresh, done };
 }
 
+// The copies played through Media Source: first blob -> stream, and each
+// piece's blob -> its stream.
+const streams = new Map();
+const byBlob = new Map();
+
 function post(blob, n, bytes) {
+  byBlob.get(blob)?.part(blob, n, bytes);
   playing.get(blob)?.postMessage({ type: "part", id: blob, n, bytes });
+}
+
+/** The whole bytes of `blob` (a piece of a copy), when they are here. */
+export function have(blob, bytes) {
+  byBlob.get(blob)?.whole(blob, bytes);
 }
 
 /** fetchFile tells: segment `n` of `blob` opened to `bytes`. */
@@ -131,6 +162,7 @@ export function opened(blob, n, bytes) {
 /** fetchFile tells: the whole file is here and checked, or it failed. */
 export function finished(blob, ok, bytes = null) {
   downloads.delete(blob);
+  if (ok && bytes) have(blob, bytes);
   if (!playing.has(blob)) return;
   if (!ok) {
     playing.get(blob).postMessage({ type: "stop", id: blob });

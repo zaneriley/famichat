@@ -337,9 +337,23 @@ const noPack = async () => null;
 async function prepareMovie(file, mime, core, draw) {
   const read = async () =>
     movieWithoutMetadata(new Uint8Array(await file.arrayBuffer()), core);
+  // The copy starts as soon as the look says it is needed, while the page
+  // still takes the first frame (video loop V11): its first piece is then
+  // ready sooner after the message.
+  let early = null;
+  const looking = draw.movieLook
+    ? draw.movieLook(file).then(
+        (look) => {
+          if (look?.needed && look.decodable && draw.movieCopy)
+            early = movieCopy(file, look, core, draw);
+          return look;
+        },
+        () => "unreadable",
+      )
+    : null;
   const [frame, look] = await Promise.all([
     draw.movieFrame ? draw.movieFrame(file).catch(() => null) : null,
-    draw.movieLook ? draw.movieLook(file).catch(() => "unreadable") : null,
+    looking,
   ]);
   if (
     look === "unreadable" ||
@@ -350,10 +364,7 @@ async function prepareMovie(file, mime, core, draw) {
   }
   // The copy is made only with a frame: the message goes first with the
   // frame, and the copy's pieces follow it.
-  const copy =
-    frame && look?.needed && look.decodable && draw.movieCopy
-      ? movieCopy(file, look, core, draw)
-      : null;
+  const copy = frame ? early : null;
   const name = safeName(file.name);
   if (!frame) {
     return {
@@ -393,27 +404,34 @@ async function prepareMovie(file, mime, core, draw) {
 // promise gives true at the end, or false when the browser or the core
 // could not finish the copy (no more parts come).
 function movieCopy(file, look, core, draw) {
-  return async (each) => {
-    const pieces = new core.MoviePieces(look.duration_ms ?? 0);
-    let refused = null;
-    try {
-      await draw.movieCopy(file, (chunk) => {
-        if (refused) return;
-        try {
-          const clean = pieces.piece(chunk);
-          if (clean.length > 0) each(clean);
-        } catch (error) {
-          refused = error;
-        }
-      });
+  // The parts made before `copy(each)` is called wait here.
+  const waiting = [];
+  let give = (clean) => waiting.push(clean);
+  const pieces = new core.MoviePieces(look.duration_ms ?? 0);
+  let refused = null;
+  const made = draw
+    .movieCopy(file, (chunk) => {
+      if (refused) return;
+      try {
+        const clean = pieces.piece(chunk);
+        if (clean.length > 0) give(clean);
+      } catch (error) {
+        refused = error;
+      }
+    })
+    .then(() => {
       if (refused) throw refused;
       return true;
-    } catch (error) {
+    })
+    .catch((error) => {
       console.warn("[attachments] the display copy stopped:", error);
       return false;
-    } finally {
-      pieces.free?.();
-    }
+    })
+    .finally(() => pieces.free?.());
+  return async (each) => {
+    for (const clean of waiting.splice(0)) each(clean);
+    give = each;
+    return made;
   };
 }
 
@@ -1144,7 +1162,7 @@ export function isMovie(mime) {
  * a <video> on `src` (the play worker's `/play/<blob>`), with the first
  * frame of the message as its poster, then the caption. Gives the video.
  */
-export function renderMovie(slot, attachment, src, url) {
+export function renderMovie(slot, attachment, src, url, { managed } = {}) {
   const doc = slot.ownerDocument;
   slot.replaceChildren();
   const video = doc.createElement("video");
@@ -1159,6 +1177,8 @@ export function renderMovie(slot, attachment, src, url) {
     video.width = attachment.width;
     video.height = attachment.height;
   }
+  // ManagedMediaSource (iPhone) plays only without AirPlay.
+  if (managed) video.disableRemotePlayback = true;
   video.src = src;
   slot.append(video);
   appendCaption(doc, slot, attachment);

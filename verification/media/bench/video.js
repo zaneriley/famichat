@@ -6,7 +6,7 @@
 // Needs a running app with an empty database, Playwright, and PSQL (a
 // psql command for the app's database) in the environment.
 // Usage: node video.js --base URL --file MOVIE [--net phone] [--watch SECONDS]
-//          [--channel chrome]
+//          [--channel chrome] [--early]
 //   --net phone: 10 Mbit/s up, 30 Mbit/s down, 40 ms.
 const { chromium } = require("playwright");
 const { execSync, spawnSync } = require("node:child_process");
@@ -146,7 +146,8 @@ async function signIn(browser, who, invite) {
   }
   // Playback on B (when the page shows a <video>): first frame, playing,
   // each stall (waiting -> playing) and its length.
-  await b.evaluate(() => {
+  await b.evaluate((early) => {
+    window.__early = early;
     window.__play = { stalls: 0, stall_ms: 0 };
     const at = () => performance.timeOrigin + performance.now();
     const hook = (v) => {
@@ -172,13 +173,33 @@ async function signIn(browser, who, invite) {
         if (waitAt) { window.__play.stall_ms += at() - waitAt; waitAt = null; }
       });
       v.addEventListener("waiting", () => {
+        // The wait right after the --early jump is the jump, not a stall.
+        if (window.__play.early && at() - window.__play.early.at < 1500) return;
         if (window.__play.playing) { window.__play.stalls++; waitAt = at(); (window.__play.at ??= []).push([Math.round(at()), Math.round(v.currentTime * 10) / 10]); }
       });
       v.addEventListener("ended", () => { window.__play.ended ??= at(); });
+      // --early: a jump during the first play, while pieces still come:
+      // back to 0.5 s once it plays at 3 s. It must play on from there,
+      // not from 0. (It moves the end of the first play by 2.5 s.)
+      if (window.__early) {
+        const watch = () => {
+          if (v.currentTime < 3 || window.__play.early) return;
+          v.removeEventListener("timeupdate", watch);
+          const t0 = at();
+          window.__play.early = { from: Math.round(v.currentTime * 10) / 10, at: t0 };
+          v.addEventListener("seeked", () => { window.__play.early.seek_ms = Math.round(at() - t0); }, { once: true });
+          v.currentTime = 0.5;
+          setTimeout(() => {
+            delete window.__play.early.at;
+            Object.assign(window.__play.early, { time: Math.round(v.currentTime * 10) / 10, same: document.querySelector("video") === v, error: v.error ? v.error.message : null });
+          }, 1000);
+        };
+        v.addEventListener("timeupdate", watch);
+      }
     };
     new MutationObserver(() => document.querySelectorAll("video").forEach(hook))
       .observe(document.body, { subtree: true, childList: true });
-  });
+  }, process.argv.includes("--early"));
   const picked = await a.evaluate(() => performance.timeOrigin + performance.now());
   const name = path.basename(file);
   const mime = name.endsWith(".mov") ? "video/quicktime" : "video/mp4";
@@ -254,6 +275,7 @@ async function signIn(browser, who, invite) {
   // The length the player shows: it must be the movie's own length (a
   // copy with wrong sound timing showed 108 s for 20.6 s).
   out["B.duration"] = await b.evaluate(() => { const v = document.querySelector("video"); return v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null; });
+  if (play.early) out["B.jump_early"] = play.early;
   if (jump) out["B.jump"] = jump;
   if (replay) out["B.replay"] = replay;
   if (play.at) out["B.stall_at"] = play.at.map(([t, c]) => [rel(t), c]);
