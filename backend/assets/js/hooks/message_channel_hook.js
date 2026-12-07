@@ -333,8 +333,26 @@ const MessageChannelHook = {
     next.muted = video.muted;
     next.volume = video.volume;
     let tries = 0;
+    const doc = video.ownerDocument;
+    // Taking a player out of the page ends its full screen and its
+    // picture-in-picture (found on the Mac Studio): wait until the person
+    // leaves those, then look for the place again.
+    const shown = () =>
+      doc.fullscreenElement === video || doc.pictureInPictureElement === video;
+    const again = () => {
+      if (shown()) return;
+      doc.removeEventListener("fullscreenchange", again);
+      video.removeEventListener("leavepictureinpicture", again);
+      tries = 0;
+      next.currentTime = video.currentTime;
+    };
     const swap = () => {
       if (!video.isConnected) return;
+      if (shown()) {
+        doc.addEventListener("fullscreenchange", again);
+        video.addEventListener("leavepictureinpicture", again);
+        return;
+      }
       const playing = !video.paused && !video.ended;
       // The first player moved on while this one looked for its place.
       if (playing && Math.abs(next.currentTime - video.currentTime) > 0.25) {
@@ -347,6 +365,9 @@ const MessageChannelHook = {
       next.addEventListener("error", () => {
         next.dataset.failed = "1";
       });
+      next.muted = video.muted;
+      next.volume = video.volume;
+      next.playbackRate = video.playbackRate;
       video.replaceWith(next);
       if (playing) next.play().catch(() => {});
       video.removeAttribute("src");
