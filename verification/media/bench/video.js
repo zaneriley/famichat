@@ -229,6 +229,9 @@ async function signIn(browser, who, invite) {
   console.log("B pieces:", JSON.stringify(await b.evaluate(() => window.__pieces || null)));
   for (const k of ["loadeddata", "first_frame", "playing", "ended"]) if (play[k]) out["B.play_" + k] = rel(play[k]);
   if (play.frames) out["B.frames"] = play.frames;
+  // The length the player shows: it must be the movie's own length (a
+  // copy with wrong sound timing showed 108 s for 20.6 s).
+  out["B.duration"] = await b.evaluate(() => { const v = document.querySelector("video"); return v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null; });
   if (play.at) out["B.stall_at"] = play.at.map(([t, c]) => [rel(t), c]);
   if (play.playing) { out["B.stalls"] = play.stalls; out["B.stall_ms"] = Math.round(play.stall_ms); }
   if (full) {
