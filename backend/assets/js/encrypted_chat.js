@@ -717,7 +717,7 @@ export async function startEncryptedChat(page) {
         fetchFile(tabApi(), core, store, ref).catch((error) =>
           console.error("[core] file", error),
         );
-      return chain.url;
+      return { url: chain.url, whole: chain.done };
     },
     /** The blur of a preview (`{ width, height, rgba }`), or null. */
     blur: async (preview) => {

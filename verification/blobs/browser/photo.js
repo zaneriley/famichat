@@ -395,6 +395,14 @@ function r2(bytes, name) {
     const at = () => performance.timeOrigin + performance.now();
     new MutationObserver(() => {
       const video = [...document.querySelectorAll("video.ac-attachment-movie")].find((v) => v !== window.__first);
+      // The page can put a second player in the place of the first (it
+      // reads the copy by position, so jumps work): listen to each.
+      if (video && !video.__ended) {
+        video.__ended = true;
+        video.muted = true;
+        video.play().catch(() => {});
+        video.addEventListener("ended", () => { window.__copy.ended = video.currentTime; });
+      }
       const link = [...document.querySelectorAll("a.ac-attachment-file")].find((l) => l.download === "VID_0008.mp4");
       if (link && !window.__copy.link) window.__copy.link = at();
       if (video && !window.__copy.video) {
@@ -402,7 +410,6 @@ function r2(bytes, name) {
         video.muted = true;
         video.play().catch(() => {});
         window.__copy.blob = video.dataset.blob;
-        video.addEventListener("ended", () => { window.__copy.ended = video.currentTime; });
         video.requestVideoFrameCallback((_now, meta) => {
           window.__copy.frame = at();
           window.__copy.size = [meta.width, meta.height];

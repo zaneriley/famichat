@@ -218,9 +218,21 @@ async function signIn(browser, who, invite) {
   }
   // Replay: after the end, the movie must play again from the start (a
   // player change once broke this while the first play was fine).
-  const replay = await b.evaluate(async () => {
+  // Jump: after the end, a jump to the middle must play from there.
+  const jump = await b.evaluate(async () => {
     const v = document.querySelector("video");
     if (!v || !v.ended) return null;
+    // The stalls counted are those of the first play only.
+    window.__played = JSON.parse(JSON.stringify(window.__play));
+    const to = v.duration / 2;
+    v.currentTime = to;
+    await v.play().catch(() => {});
+    await new Promise((done) => setTimeout(done, 2000));
+    return { to: Math.round(to * 10) / 10, time: Math.round(v.currentTime * 10) / 10, seekable: v.seekable.length ? Math.round(v.seekable.end(0) * 10) / 10 : 0, error: v.error ? v.error.message : null };
+  });
+  const replay = await b.evaluate(async () => {
+    const v = document.querySelector("video");
+    if (!v || !window.__played) return null;
     v.currentTime = 0;
     await v.play().catch(() => {});
     await new Promise((done) => setTimeout(done, 2500));
@@ -234,7 +246,7 @@ async function signIn(browser, who, invite) {
   for (const [k, v] of Object.entries(seen)) out[k] = rel(v);
   for (const [k, v] of marks) out["A." + k] = rel(v);
   for (const [k, v] of Object.entries(net)) out[k] = rel(v);
-  const play = await b.evaluate(() => window.__play);
+  const play = await b.evaluate(() => window.__played ?? window.__play);
   console.log("B video:", JSON.stringify(await b.evaluate(() => [...document.querySelectorAll("video")].map((v) => ({ src: v.currentSrc.slice(0, 80), err: v.error && [v.error.code, v.error.message], ready: v.readyState, net: v.networkState, t: v.currentTime, d: Number.isFinite(v.duration) ? v.duration : String(v.duration), buf: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0 })))));
   console.log("B pieces:", JSON.stringify(await b.evaluate(() => window.__pieces || null)));
   for (const k of ["loadeddata", "first_frame", "playing", "ended"]) if (play[k]) out["B.play_" + k] = rel(play[k]);
@@ -242,6 +254,7 @@ async function signIn(browser, who, invite) {
   // The length the player shows: it must be the movie's own length (a
   // copy with wrong sound timing showed 108 s for 20.6 s).
   out["B.duration"] = await b.evaluate(() => { const v = document.querySelector("video"); return v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null; });
+  if (jump) out["B.jump"] = jump;
   if (replay) out["B.replay"] = replay;
   if (play.at) out["B.stall_at"] = play.at.map(([t, c]) => [rel(t), c]);
   if (play.playing) { out["B.stalls"] = play.stalls; out["B.stall_ms"] = Math.round(play.stall_ms); }

@@ -297,11 +297,8 @@ const MessageChannelHook = {
     // A display copy comes in pieces (video loop V7): each call tells the
     // player of the pieces that came.
     const copy = part !== attachment;
-    const src = copy
-      ? await chat.playCopy(attachment)
-      : video
-        ? null
-        : await chat.play(part);
+    const chain = copy ? await chat.playCopy(attachment) : null;
+    const src = copy ? chain?.url : video ? null : await chat.play(part);
     if (!video) {
       if (src && current()) {
         video = renderMovie(slot, attachment, src, this.objectUrl);
@@ -311,6 +308,7 @@ const MessageChannelHook = {
         });
       }
     }
+    if (video && chain?.whole && current()) this.wholeMovie(video, chain.url);
     if (!attachment.blob) return;
     const bytes = await chat.file(attachment);
     slot.dataset.fileShown = "1";
@@ -321,6 +319,47 @@ const MessageChannelHook = {
       return;
     }
     render(slot, attachment, bytes, this.objectUrl);
+  },
+
+  // A copy that plays from its stream of pieces has no known end, so the
+  // browser cannot jump in it. When the last piece is known, a second
+  // player reads the same movie by position (jumps work there), goes to
+  // the time of the first one and takes its place.
+  wholeMovie(video, url) {
+    if (video.dataset.whole) return;
+    video.dataset.whole = "1";
+    const next = video.cloneNode(false);
+    next.src = `${url}?whole`;
+    next.muted = video.muted;
+    next.volume = video.volume;
+    let tries = 0;
+    const swap = () => {
+      if (!video.isConnected) return;
+      const playing = !video.paused && !video.ended;
+      // The first player moved on while this one looked for its place.
+      if (playing && Math.abs(next.currentTime - video.currentTime) > 0.25) {
+        if (tries++ < 3) {
+          next.currentTime = video.currentTime + 0.1;
+          return;
+        }
+      }
+      next.removeEventListener("seeked", swap);
+      next.addEventListener("error", () => {
+        next.dataset.failed = "1";
+      });
+      video.replaceWith(next);
+      if (playing) next.play().catch(() => {});
+      video.removeAttribute("src");
+      video.load();
+    };
+    next.addEventListener("seeked", swap);
+    next.addEventListener(
+      "loadedmetadata",
+      () => {
+        next.currentTime = video.currentTime;
+      },
+      { once: true },
+    );
   },
 
   // Object URLs live while the page lives; the page has few files.

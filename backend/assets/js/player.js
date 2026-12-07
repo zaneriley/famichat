@@ -96,8 +96,9 @@ export function chainOf(pieces) {
  * The URL a <video> plays a movie's display copy from while its pieces
  * come (video loop V7): `first` (the display copy) and then each of
  * `pieces` ({ index, last, blob, size }) as one movie. Call it again when
- * a piece came. Gives { url, fresh }: `fresh` are the blobs the worker
- * did not know (the caller fetches them, so the worker gets their bytes).
+ * a piece came. Gives { url, fresh, done }: `fresh` are the blobs the
+ * worker did not know (the caller fetches them, so the worker gets their
+ * bytes); `done` is true when the last piece is known.
  * Null when this browser has no play worker.
  */
 export async function playChain(first, pieces, mime) {
@@ -113,7 +114,7 @@ export async function playChain(first, pieces, mime) {
     blobs: refs.map((ref) => ref.blob),
     done,
   });
-  return { url: `/play/${first.blob}`, fresh };
+  return { url: `/play/${first.blob}`, fresh, done };
 }
 
 function post(blob, n, bytes) {
