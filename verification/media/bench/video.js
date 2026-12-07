@@ -216,6 +216,16 @@ async function signIn(browser, who, invite) {
       await b.waitForTimeout(500);
     }
   }
+  // Replay: after the end, the movie must play again from the start (a
+  // player change once broke this while the first play was fine).
+  const replay = await b.evaluate(async () => {
+    const v = document.querySelector("video");
+    if (!v || !v.ended) return null;
+    v.currentTime = 0;
+    await v.play().catch(() => {});
+    await new Promise((done) => setTimeout(done, 2500));
+    return { time: Math.round(v.currentTime * 10) / 10, error: v.error ? v.error.message : null };
+  });
   const marks = await a.evaluate(() => performance.getEntriesByType("mark").filter((m) => m.name.startsWith("famichat:file")).map((m) => [m.name.slice(14), performance.timeOrigin + m.startTime]));
   const seen = await b.evaluate(() => window.__seen);
   console.log("A status:", await a.evaluate(() => document.querySelector("#attach-status")?.dataset.state));
@@ -232,6 +242,7 @@ async function signIn(browser, who, invite) {
   // The length the player shows: it must be the movie's own length (a
   // copy with wrong sound timing showed 108 s for 20.6 s).
   out["B.duration"] = await b.evaluate(() => { const v = document.querySelector("video"); return v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null; });
+  if (replay) out["B.replay"] = replay;
   if (play.at) out["B.stall_at"] = play.at.map(([t, c]) => [rel(t), c]);
   if (play.playing) { out["B.stalls"] = play.stalls; out["B.stall_ms"] = Math.round(play.stall_ms); }
   if (full) {

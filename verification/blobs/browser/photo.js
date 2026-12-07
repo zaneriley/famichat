@@ -420,6 +420,19 @@ function r2(bytes, name) {
   await b.waitForFunction(() => window.__copy.ended, null, { timeout: 15000 }).catch(() => {});
   const copyEnd = await b.evaluate(() => window.__copy.ended ?? 0);
   check(copyEnd > 0.9 && copyEnd < 1.2, `the copy plays to its end on B across its pieces (${copyEnd.toFixed(2)} s of 1 s)`);
+  // It plays again after its end. This 1 s movie is small enough that the
+  // browser keeps all of it, so this does not catch a player that gives
+  // other bytes on a second read: verification/media/bench/video.js does
+  // (B.replay, with a 30 s movie).
+  const again = await b.evaluate(async () => {
+    const video = [...document.querySelectorAll("video.ac-attachment-movie")].find((v) => v !== window.__first);
+    if (!video) return { time: 0, error: "no video" };
+    video.currentTime = 0;
+    await video.play().catch(() => {});
+    await new Promise((done) => setTimeout(done, 700));
+    return { time: video.currentTime, error: video.error ? video.error.message : null };
+  });
+  check(again.error === null && again.time > 0.2, `the copy plays again on B after its end (${again.error ?? `${again.time.toFixed(2)} s played`})`);
   const played = await b.evaluate((blob) => new Promise((done) => {
     const open = indexedDB.open("famichat-device");
     open.onsuccess = () => {

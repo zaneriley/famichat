@@ -144,8 +144,11 @@ function serveChain(id, header) {
   return chain.done ? rangeOfChain(chain, known, header) : stream(chain);
 }
 
+// The pieces end to end, each with the empty part that `stream` puts after
+// it: the browser reads a movie again (a replay, a jump) at the positions
+// it knows from the stream, so both must give the same bytes.
 async function rangeOfChain(chain, known, header) {
-  const size = known.reduce((n, file) => n + file.size, 0);
+  const size = known.reduce((n, file) => n + file.size + FREE_BLOCK.length, 0);
   const range = rangeOf(header, size);
   if (!range || range[0] >= size)
     return new Response(null, {
@@ -153,20 +156,27 @@ async function rangeOfChain(chain, known, header) {
       headers: { "Content-Range": `bytes */${size}` },
     });
   const [start, end] = range;
-  // The piece that holds `start`, and one segment of it at most.
+  // The piece (or the empty part after it) that holds `start`, and one
+  // segment of it at most.
   let before = 0;
-  let file = known[0];
-  for (const next of known) {
-    file = next;
-    if (start < before + next.size) break;
-    before += next.size;
+  let body = null;
+  for (const file of known) {
+    if (start < before + file.size) {
+      const n = Math.floor((start - before) / file.step);
+      const part = await partOf(file, n);
+      if (!part) return new Response(null, { status: 404 });
+      const from = start - before - n * file.step;
+      const to = Math.min(end - before - n * file.step + 1, part.length);
+      body = part.slice(from, to);
+      break;
+    }
+    before += file.size;
+    if (start < before + FREE_BLOCK.length) {
+      body = FREE_BLOCK.slice(start - before, end - before + 1);
+      break;
+    }
+    before += FREE_BLOCK.length;
   }
-  const n = Math.floor((start - before) / file.step);
-  const part = await partOf(file, n);
-  if (!part) return new Response(null, { status: 404 });
-  const from = start - before - n * file.step;
-  const to = Math.min(end - before - n * file.step + 1, part.length);
-  const body = part.slice(from, to);
   return new Response(body, {
     status: 206,
     headers: {
