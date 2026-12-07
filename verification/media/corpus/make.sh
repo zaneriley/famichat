@@ -82,7 +82,12 @@ ffmpeg -v error -y -f lavfi -i "testsrc2=size=320x180:rate=15:duration=1" \
 ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=30:duration=1" \
   -f lavfi -i "sine=frequency=440:duration=1" \
   -c:v libvpx-vp9 -b:v 300k -pix_fmt yuv420p -c:a aac -b:a 64k -shortest \
-  -metadata "location=+35.6586+139.7454/" movie-vp9.mp4
+  -metadata "location=+35.6586+139.7454/" "$work/vp9.mp4"
+# Its first sound sample is 5 times as long as the others (4 sound packets
+# taken out), as in many phone movies: a copy that gives every sound sample
+# that length plays 5 times too long (found on the Mac Studio, 2026-12-07).
+ffmpeg -v error -y -i "$work/vp9.mp4" -c copy \
+  -bsf:a "noise=drop='between(n,1,4)'" movie-vp9.mp4
 
 # 8. A movie in fragments (video loop V7), as the sender's encoder writes
 #    the display copy: the tracks, then the samples of each 0.3 s. Made
