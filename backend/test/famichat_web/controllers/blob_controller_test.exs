@@ -6,6 +6,7 @@ defmodule FamichatWeb.API.BlobControllerTest do
   use FamichatWeb.ConnCase, async: false
 
   alias Famichat.Auth.Sessions
+  alias Famichat.Chat.MessageRateLimiter
   alias Famichat.{ChatFixtures, MlsFixtures}
 
   @segment 1_048_592
@@ -63,7 +64,7 @@ defmodule FamichatWeb.API.BlobControllerTest do
   @tag req: ["ATT-12"]
   test "a movie's copy in 16 pieces goes past the message limit, a plain message does not",
        %{ann: ann, conversation: c} do
-    Famichat.Chat.MessageRateLimiter.reset_for_test()
+    MessageRateLimiter.reset_for_test()
 
     blob = fn ->
       %{"data" => %{"id" => id}} =
