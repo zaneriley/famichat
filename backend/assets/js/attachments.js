@@ -1146,6 +1146,10 @@ export function render(slot, attachment, shown, url, original = null) {
       }
     }
     slot.append(fileLink(doc, attachment, original ?? shown, url, still));
+    // The player that takes the still's place has the line of its save
+    // link under it: the still keeps that line too, so nothing moves.
+    if (still && !original && isMovie(attachment.mime))
+      slot.append(waitingLine(doc, attachment));
   }
   appendCaption(doc, slot, attachment);
 }
@@ -1182,11 +1186,7 @@ export function renderMovie(slot, attachment, src, url, { managed } = {}) {
   video.src = src;
   // The line of the save link holds its place while the file comes, so
   // the page does not move when the link arrives.
-  const waiting = doc.createElement("span");
-  waiting.className = "ac-attachment-file";
-  waiting.dataset.waiting = "1";
-  waiting.textContent = fileText(attachment);
-  slot.append(video, waiting);
+  slot.append(video, waitingLine(doc, attachment));
   appendCaption(doc, slot, attachment);
   return video;
 }
@@ -1212,8 +1212,18 @@ function fileLink(doc, attachment, bytes, url, inside) {
   return link;
 }
 
+function waitingLine(doc, attachment) {
+  const waiting = doc.createElement("span");
+  waiting.className = "ac-attachment-file";
+  waiting.dataset.waiting = "1";
+  waiting.textContent = fileText(attachment);
+  return waiting;
+}
+
+// The size is known once the file's follow came; before, only the name.
 function fileText(attachment) {
-  return `${attachment.name || "file"} (${sizeText(attachment.size)})`;
+  const name = attachment.name || "file";
+  return attachment.size > 0 ? `${name} (${sizeText(attachment.size)})` : name;
 }
 
 function appendCaption(doc, slot, attachment) {
