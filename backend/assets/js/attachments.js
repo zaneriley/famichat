@@ -370,6 +370,7 @@ async function prepareMovie(file, mime, core, draw) {
     return {
       bytes: null,
       later: read,
+      sealed: draw.sealMovie ? () => draw.sealMovie(file) : null,
       copy,
       mime,
       name,
@@ -839,6 +840,33 @@ function askMovieWorker(op, file, each = noop) {
   });
 }
 
+// One worker prepares the originals of movies (video loop V8); it starts
+// on first use. Null when there is no worker or it could not prepare the
+// movie: the page then does it.
+let sealWorker = null;
+let sealId = 0;
+const sealWaiting = new Map();
+
+function askSealWorker(file) {
+  if (typeof Worker === "undefined") return Promise.resolve(null);
+  if (!sealWorker) {
+    sealWorker = new Worker("/js/seal_worker.js");
+    sealWorker.onmessage = ({ data }) => {
+      sealWaiting.get(data.id)?.(data.sealed ?? null);
+      sealWaiting.delete(data.id);
+    };
+    sealWorker.onerror = () => {
+      for (const done of sealWaiting.values()) done(null);
+      sealWaiting.clear();
+    };
+  }
+  const id = ++sealId;
+  return new Promise((done) => {
+    sealWaiting.set(id, done);
+    sealWorker.postMessage({ id, file });
+  });
+}
+
 // One worker draws display copies (`encodeApart`); it starts on first use.
 let drawWorker = null;
 let drawId = 0;
@@ -948,6 +976,7 @@ const browserDraw = {
   movieFrame,
   movieLook: (file) => askMovieWorker("look", file),
   movieCopy: (file, each) => askMovieWorker("copy", file, each),
+  sealMovie: (file) => askSealWorker(file),
   encodeApart,
   smallJpeg,
   jpegCopyApart,
@@ -976,7 +1005,13 @@ const browserDraw = {
  * names the blob in a message then, so the receiver downloads each segment
  * while the rest uploads (video loop V3).
  */
-export async function upload(api, conversationId, sealed, made = noop) {
+export async function upload(
+  api,
+  conversationId,
+  sealed,
+  made = noop,
+  turn = noop,
+) {
   const created = await api(
     "POST",
     `/api/v1/conversations/${conversationId}/blobs`,
@@ -990,6 +1025,9 @@ export async function upload(api, conversationId, sealed, made = noop) {
       n * step,
       Math.min((n + 1) * step, sealed.length),
     );
+    // `turn` lets another upload go first (the pieces of a movie's copy
+    // before its original, video loop V8).
+    await turn();
     const put = await api("PUT", `/api/v1/blobs/${id}/segments/${n}`, part);
     if (put.status !== 204) throw new Error(`segment ${n}: ${put.status}`);
   }

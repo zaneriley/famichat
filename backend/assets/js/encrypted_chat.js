@@ -120,16 +120,14 @@ const waitKey = (conversationId, cid) => `${conversationId}:waits:${cid}`;
 // its message.
 const NOT_SHOWN = { hidden: true };
 // The pieces of a movie's display copy (video loop V7). The copy itself is
-// piece 0; piece k waits until it holds this many bytes, 1.5 times as many for
-// each piece after it, so no movie needs more than `MAX_PIECES` (the
+// piece 0; piece k goes when it holds this many bytes, 1.5 times as many
+// for each piece after it, so no movie needs more than `MAX_PIECES` (the
 // core's limit) and the first pieces still go at once.
 const PIECE_MIN = 256 * 1024;
 const MAX_PIECES = 16;
 // An empty MP4 part (`free`): the last piece when every byte has gone.
 /** Each piece is at least this many times the size of the one before. */
 const PIECE_GROWTH = 1.5;
-/** The original starts when the piece with this index has gone. */
-const ORIGINAL_AFTER = 4;
 /** True when `part` (whole top-level MP4 parts) has a `moof`. */
 function hasSamples(part) {
   const view = new DataView(part.buffer, part.byteOffset, part.byteLength);
@@ -496,7 +494,22 @@ export async function startEncryptedChat(page) {
       // (video loop V7): the copy's first part as the display copy, as soon
       // as a second part shows that it is not the last; then each piece
       // with all that came while the one before uploaded.
-      // Done when enough of the copy has gone (or the copy has ended).
+      // While a piece of the copy uploads, the original waits before its
+      // next segment: the pieces go first on the uplink, so the receiver's
+      // playback does not stop for the original (video loop V8).
+      let pieceUp = false;
+      let pieceDown = () => {};
+      const pieceGoes = (up) => {
+        pieceUp = up;
+        if (!up) pieceDown();
+      };
+      const afterPiece = async () => {
+        while (pieceUp)
+          await new Promise((done) => {
+            pieceDown = done;
+          });
+      };
+      // Done when the first piece of the copy has gone (or the copy ended).
       let copyAhead = () => {};
       const copyIsAhead = new Promise((done) => {
         copyAhead = done;
@@ -517,16 +530,15 @@ export async function startEncryptedChat(page) {
         const held = () => queue.reduce((n, p) => n + p.length, 0);
         for (let index = 0; ; index++) {
           // The first piece goes as soon as it has samples (a `moof`): the
-          // receiver's first frame waits for nothing more. After it, one
-          // part stays back, so the last piece is never empty.
+          // receiver's first frame waits for nothing more. Each next piece
+          // goes as soon as it is large enough; the last one takes what
+          // is left when the encoder ends.
           const first = index === 0;
           const least = PIECE_MIN * PIECE_GROWTH ** (index - 1);
           const enough = () =>
             first
               ? queue.some(hasSamples)
-              : index < MAX_PIECES &&
-                queue.length >= 2 &&
-                held() - queue[queue.length - 1].length >= least;
+              : index < MAX_PIECES && held() >= least;
           while (!ended && !enough())
             await new Promise((done) => {
               wake = done;
@@ -535,15 +547,14 @@ export async function startEncryptedChat(page) {
           if (first && !enough()) break;
           // The first piece has no last flag: a piece after it ends the copy.
           const last = ended && !first;
-          const parts = queue.splice(
-            0,
-            first || last ? queue.length : queue.length - 1,
-          );
+          const parts = queue.splice(0, queue.length);
           if (parts.length === 0) {
-            // Every byte has gone: an empty part ends the copy.
+            // Every byte has gone before the end: an empty part ends the
+            // copy.
             parts.push(FREE_PART);
           }
           const bytes = joined(parts);
+          pieceGoes(true);
           await sealAndUpload(core, tabApi(), id, bytes, async (ref) => {
             await store.putFile(ref.blob, bytes);
             if (index === 0) {
@@ -555,6 +566,7 @@ export async function startEncryptedChat(page) {
               };
               await followUp({ display });
               performance.mark("famichat:file:copy");
+              copyAhead();
               return;
             }
             const pieceId = crypto.randomUUID();
@@ -566,19 +578,25 @@ export async function startEncryptedChat(page) {
             };
             await store.putText(ownKey(id, pieceId), { piece });
             ask({ type: "send_piece", clientMessageId: pieceId, piece });
-            if (index === ORIGINAL_AFTER) copyAhead();
           });
+          pieceGoes(false);
           if (last) break;
         }
         await making;
         performance.mark("famichat:file:uploaded");
       };
       if (inline) await sendMessage(null);
-      // The original starts when the receiver has some seconds of the copy
-      // in hand: reading and sealing a large original holds this thread,
-      // and a piece that waits behind it stops the receiver's playback.
-      // From then, the pieces and the original go up together (video loop
-      // V7).
+      // The original of a movie is read, cleaned and sealed apart from the
+      // page (the seal worker, video loop V8), from now: these steps hold
+      // a thread for seconds, and the pieces of the copy must not wait.
+      const apart =
+        inline && ready.bytes === null && ready.sealed
+          ? ready.sealed().catch(() => null)
+          : null;
+      // The original starts when the first piece of the copy has gone, and
+      // then gives way to each next piece (`afterPiece`): the uplink is
+      // never idle, and the receiver's playback does not wait for the
+      // original (video loops V7 and V8).
       const copying =
         inline && ready.copy ? sendCopy().finally(copyAhead) : null;
       if (copying) await copyIsAhead;
@@ -618,15 +636,45 @@ export async function startEncryptedChat(page) {
       // let the message reach the log first (video loop V1: sealing 46 MB
       // delayed the receiver's first frame by 1.1 s). At most 2 s.
       if (inline) await sentOf(clientMessageId, 2000);
-      // A movie with a first frame is read and cleaned only now.
-      const bytes = ready.bytes ?? (await ready.later());
-      // The follow goes as soon as the blob exists: the receiver downloads
-      // each segment while the rest uploads (video loop V3).
-      await sealAndUpload(core, tabApi(), id, packed ?? bytes, async (ref) => {
-        await store.putFile(ref.blob, bytes);
-        await followUp({ file: { ...ref, packing: packed ? "lepton" : null } });
-        performance.mark("famichat:file:followed");
-      });
+      const prepared = await apart;
+      if (prepared) {
+        const fileOf = (blob) => ({
+          blob,
+          key: base64.encode(prepared.key),
+          sha256: base64.encode(prepared.sha256),
+          size: prepared.size,
+          packing: null,
+        });
+        await upload(
+          tabApi(),
+          id,
+          prepared.blob,
+          async (blob) => {
+            await store.putFile(blob, prepared.bytes);
+            await followUp({ file: fileOf(blob) });
+            performance.mark("famichat:file:followed");
+          },
+          afterPiece,
+        );
+      } else {
+        // A movie with a first frame is read and cleaned only now.
+        const bytes = ready.bytes ?? (await ready.later());
+        // The follow goes as soon as the blob exists: the receiver
+        // downloads each segment while the rest uploads (video loop V3).
+        await sealAndUpload(
+          core,
+          tabApi(),
+          id,
+          packed ?? bytes,
+          async (ref) => {
+            await store.putFile(ref.blob, bytes);
+            await followUp({
+              file: { ...ref, packing: packed ? "lepton" : null },
+            });
+            performance.mark("famichat:file:followed");
+          },
+        );
+      }
       performance.mark("famichat:file:original");
       await copying;
     },

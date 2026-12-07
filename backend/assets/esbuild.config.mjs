@@ -19,6 +19,7 @@ const config = {
   entryPoints: {
     app: "./js/app.js",
     movie_worker: "./js/movie_worker.js",
+    seal_worker: "./js/seal_worker.js",
   },
   outdir: `${copyDest}/js`,
   bundle: true,
