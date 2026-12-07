@@ -45,7 +45,7 @@ defmodule FamichatWeb.API.ChatWriteController do
     sender = %{user_id: user_id, device_id: device_id}
 
     with {:ok, entry} <- log_entry(params),
-         :ok <- check_rate(conversation_id, sender),
+         :ok <- check_rate(conversation_id, sender, entry),
          {:ok, row, outcome} <-
            ConversationLog.append(conversation_id, sender, entry) do
       %Conversation{} =
@@ -174,11 +174,23 @@ defmodule FamichatWeb.API.ChatWriteController do
     end
   end
 
-  # The same send limits as plain text messages.
-  defp check_rate(conversation_id, %{user_id: user_id, device_id: device_id}) do
+  # A follow that ties blobs counts against the limits for the parts of
+  # files (a movie's copy comes in up to 16 pieces); every other post
+  # against the message limits.
+  defp check_rate(
+         conversation_id,
+         %{user_id: user_id, device_id: device_id},
+         entry
+       ) do
+    kind =
+      if is_binary(entry.follows) and entry.blob_ids != [],
+        do: :media,
+        else: :message
+
     MessageRateLimiter.check(
       %{sender_id: user_id, conversation_id: conversation_id},
-      device_id
+      device_id,
+      kind
     )
   end
 

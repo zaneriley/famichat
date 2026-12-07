@@ -1180,7 +1180,13 @@ export function renderMovie(slot, attachment, src, url, { managed } = {}) {
   // ManagedMediaSource (iPhone) plays only without AirPlay.
   if (managed) video.disableRemotePlayback = true;
   video.src = src;
-  slot.append(video);
+  // The line of the save link holds its place while the file comes, so
+  // the page does not move when the link arrives.
+  const waiting = doc.createElement("span");
+  waiting.className = "ac-attachment-file";
+  waiting.dataset.waiting = "1";
+  waiting.textContent = fileText(attachment);
+  slot.append(video, waiting);
   appendCaption(doc, slot, attachment);
   return video;
 }
@@ -1188,8 +1194,9 @@ export function renderMovie(slot, attachment, src, url, { managed } = {}) {
 /** Adds the link that saves the whole file, once it is here and checked. */
 export function appendSaveLink(slot, attachment, bytes, url) {
   const link = fileLink(slot.ownerDocument, attachment, bytes, url, null);
-  const caption = slot.querySelector(".ac-attachment-caption");
-  slot.insertBefore(link, caption);
+  const waiting = slot.querySelector(".ac-attachment-file[data-waiting]");
+  if (waiting) waiting.replaceWith(link);
+  else slot.insertBefore(link, slot.querySelector(".ac-attachment-caption"));
 }
 
 // A link that saves the file, as `application/octet-stream`: the browser
@@ -1201,9 +1208,12 @@ function fileLink(doc, attachment, bytes, url, inside) {
   link.rel = "noopener";
   link.className = "ac-attachment-file";
   if (inside) link.append(inside);
-  else
-    link.textContent = `${attachment.name || "file"} (${sizeText(attachment.size)})`;
+  else link.textContent = fileText(attachment);
   return link;
+}
+
+function fileText(attachment) {
+  return `${attachment.name || "file"} (${sizeText(attachment.size)})`;
 }
 
 function appendCaption(doc, slot, attachment) {

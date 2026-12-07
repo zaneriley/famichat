@@ -20,6 +20,31 @@ defmodule Famichat.Chat.MessageRateLimiterTest do
     :ok
   end
 
+  # req: ATT-12
+  test "the parts of a file have their own, larger limit than messages" do
+    params = %{sender_id: "u1", conversation_id: "c1"}
+    now = 1_000_000_000
+
+    for i <- 0..19 do
+      assert :ok = MessageRateLimiter.check_at(params, "device-1", now + i)
+    end
+
+    assert {:error, {:rate_limited, _}} =
+             MessageRateLimiter.check_at(params, "device-1", now + 20)
+
+    # The 20 messages took nothing from the limit for the parts of files:
+    # a movie's copy in 16 pieces (a blob and a follow each) still goes.
+    for i <- 0..59 do
+      assert :ok =
+               MessageRateLimiter.check_at(params, "device-1", now + i, :media)
+    end
+
+    assert {:error, {:rate_limited, _}} =
+             MessageRateLimiter.check_at(params, "device-1", now + 60, :media)
+
+    assert MessageRateLimiter.window_limit(:media_device_burst) == 60
+  end
+
   test "exposes configured user sustained window" do
     assert MessageRateLimiter.window_limit(:msg_user_sustained) == 180
   end

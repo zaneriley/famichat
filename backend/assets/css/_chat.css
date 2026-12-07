@@ -195,6 +195,13 @@ body:has(.ac-chat) nav[role="banner"] {
   gap: var(--space-2xs);
 }
 
+/* An encrypted message takes no room until this device has opened it:
+ * an entry that only brings part of a file (a piece, a follow) is then
+ * hidden, and the page does not move for it. */
+.ac-chat-item:has([data-encrypted-seq]:not([data-filled])) {
+  display: none;
+}
+
 /* Messages of one group sit close together. A new group starts lower. */
 .ac-chat-item[data-group-start]:not(:first-child) {
   padding-top: var(--space-1xs);
@@ -382,7 +389,8 @@ body:has(.ac-chat) nav[role="banner"] {
    (a blur of about 32 x 32 pixels) has the same width, so nothing moves
    when the picture comes. */
 .ac-attachment-picture,
-.ac-attachment-preview {
+.ac-attachment-preview,
+.ac-attachment-movie {
   display: block;
   width: min(100%, 20rem);
   height: auto;

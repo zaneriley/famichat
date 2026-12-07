@@ -22,6 +22,21 @@ defmodule Famichat.Chat.MessageRateLimiter do
     }
   ]
 
+  # The parts of a file that come after its message (video loop V11): a new
+  # blob, and a follow post that ties blobs to an earlier message. A movie's
+  # display copy comes in up to 16 pieces, each a blob and a follow, so
+  # these have their own, larger limits; a message ties at most 18 blobs
+  # (migration 20261217100000), which bounds the follows per message.
+  @media_windows [
+    %{bucket: :media_device_burst, key: [:device_id], limit: 60, interval: 10},
+    %{
+      bucket: :media_device_sustained,
+      key: [:device_id],
+      limit: 300,
+      interval: 60
+    }
+  ]
+
   @type window :: %{
           bucket: atom(),
           key: [atom()],
@@ -34,17 +49,28 @@ defmodule Famichat.Chat.MessageRateLimiter do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  @spec check(map(), Ecto.UUID.t()) ::
+  @typedoc "What is sent: a message, or a blob or follow of a file (`:media`)."
+  @type kind :: :message | :media
+
+  @spec check(map(), Ecto.UUID.t(), kind()) ::
           :ok | {:error, {:rate_limited, pos_integer()}}
-  def check(message_params, device_id),
-    do: check_at(message_params, device_id, System.system_time(:millisecond))
+  def check(message_params, device_id, kind \\ :message),
+    do:
+      check_at(
+        message_params,
+        device_id,
+        System.system_time(:millisecond),
+        kind
+      )
 
   @doc false
   # `check/2` at a given time in milliseconds, so tests can place sends on
   # both sides of a window edge.
-  @spec check_at(term(), term(), integer()) ::
+  @spec check_at(term(), term(), integer(), kind()) ::
           :ok | {:error, {:rate_limited, pos_integer()}}
-  def check_at(message_params, device_id, now_ms)
+  def check_at(message_params, device_id, now_ms, kind \\ :message)
+
+  def check_at(message_params, device_id, now_ms, kind)
       when is_map(message_params) and is_binary(device_id) do
     sender_id =
       Map.get(message_params, :sender_id) ||
@@ -62,19 +88,19 @@ defmodule Famichat.Chat.MessageRateLimiter do
 
     if valid_subject?(subject) do
       ensure_table!()
-      do_check(subject, now_ms)
+      do_check(subject, now_ms, windows_for(kind))
     else
       deny_invalid_subject(subject)
     end
   end
 
-  def check_at(_message_params, _device_id, _now_ms),
+  def check_at(_message_params, _device_id, _now_ms, _kind),
     do: deny_invalid_subject(%{})
 
   @doc false
   @spec window_limit(atom()) :: pos_integer() | nil
   def window_limit(bucket) when is_atom(bucket) do
-    configured_windows()
+    (configured_windows() ++ @media_windows)
     |> Enum.find_value(fn %{bucket: configured_bucket, limit: limit} ->
       if configured_bucket == bucket, do: limit
     end)
@@ -107,8 +133,11 @@ defmodule Famichat.Chat.MessageRateLimiter do
     {:noreply, state}
   end
 
-  defp do_check(subject, now_ms) do
-    Enum.reduce_while(configured_windows(), :ok, fn window, :ok ->
+  defp windows_for(:media), do: @media_windows
+  defp windows_for(_message), do: configured_windows()
+
+  defp do_check(subject, now_ms, windows) do
+    Enum.reduce_while(windows, :ok, fn window, :ok ->
       case check_window(window, subject, now_ms) do
         :ok ->
           {:cont, :ok}

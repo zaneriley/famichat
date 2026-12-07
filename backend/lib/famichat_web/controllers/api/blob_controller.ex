@@ -94,11 +94,13 @@ defmodule FamichatWeb.API.BlobController do
     end
   end
 
-  # A new blob counts against the same send limits as a message.
+  # A new blob counts against the limits for the parts of files
+  # (`MessageRateLimiter`, kind `:media`).
   defp check_rate(conversation_id, user_id, device_id) do
     MessageRateLimiter.check(
       %{sender_id: user_id, conversation_id: conversation_id},
-      device_id
+      device_id,
+      :media
     )
   end
 
