@@ -125,6 +125,76 @@ pub fn open(key: &[u8; 32], sha256: &[u8; 32], size: u64, blob: &[u8]) -> Option
     Some(file)
 }
 
+/// Opens a blob one segment at a time, in order, as the segments come
+/// (video loop V3: the receiver downloads while the sender uploads). Each
+/// segment is checked by AES-GCM at its place when it is pushed; the
+/// SHA-256 of the whole blob is checked by `finish`. Until `finish` gives
+/// true, the bytes are only as sure as one segment's tag (Z decision DV2:
+/// a player may show them, and stops when `finish` fails).
+pub struct Opener {
+    cipher: Aes256Gcm,
+    layout: crate::blob::Layout,
+    sha256: [u8; 32],
+    hasher: Sha256,
+    next: u32,
+}
+
+impl Opener {
+    /// An opener for the blob that a message names, or `None` for a size
+    /// that has no layout.
+    pub fn new(key: &[u8; 32], sha256: &[u8; 32], size: u64) -> Option<Self> {
+        Some(Self {
+            cipher: Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key)),
+            layout: layout(size)?,
+            sha256: *sha256,
+            hasher: Sha256::new(),
+            next: 0,
+        })
+    }
+
+    /// The file bytes of the next segment (the padding cut off the last),
+    /// or `None` when it has the wrong length, does not open at its place,
+    /// or the blob has no more segments. After a `None`, every push and
+    /// `finish` fail.
+    pub fn push(&mut self, segment: &[u8]) -> Option<Vec<u8>> {
+        let opened = self.open_next(segment);
+        if opened.is_none() {
+            self.next = u32::MAX;
+        }
+        opened
+    }
+
+    fn open_next(&mut self, segment: &[u8]) -> Option<Vec<u8>> {
+        let sealed = self.layout.sealed_range(self.next)?;
+        if u64::try_from(segment.len()).ok()? != sealed.end.checked_sub(sealed.start)? {
+            return None;
+        }
+        self.hasher.update(segment);
+        let mut plain = self
+            .cipher
+            .decrypt(
+                &Nonce::from(nonce(self.next)),
+                Payload {
+                    msg: segment,
+                    aad: &self.layout.aad(),
+                },
+            )
+            .ok()?;
+        let range = self.layout.plain_range(self.next)?;
+        let file_end = range.end.min(self.layout.size);
+        plain.truncate(usize::try_from(file_end.saturating_sub(range.start)).ok()?);
+        self.next = self.next.checked_add(1)?;
+        Some(plain)
+    }
+
+    /// True when every segment was pushed and opened, and the whole blob
+    /// has the SHA-256 that the message names.
+    pub fn finish(self) -> bool {
+        let digest: [u8; 32] = self.hasher.finalize().into();
+        self.next == self.layout.count && digest == self.sha256
+    }
+}
+
 #[cfg(test)]
 #[allow(
     clippy::arithmetic_side_effects,
@@ -260,5 +330,76 @@ mod tests {
         let short = parts[..3].concat();
         let hash = hash(&short);
         assert_eq!(open(&s.key, &hash, 3 * SEGMENT, &short), None);
+    }
+
+    /// Every segment's blob pushed through `Opener`, in order: the file
+    /// bytes it gives, and whether `finish` passed.
+    fn streamed(s: &Sealed, sha256: &[u8; 32], blob: &[u8]) -> (Option<Vec<u8>>, bool) {
+        let mut opener = Opener::new(&s.key, sha256, s.size).expect("layout");
+        let mut out = Vec::new();
+        for part in blob.chunks(usize::try_from(SEGMENT + TAG).unwrap_or(0)) {
+            match opener.push(part) {
+                Some(plain) => out.extend_from_slice(&plain),
+                None => return (None, false),
+            }
+        }
+        (Some(out), opener.finish())
+    }
+
+    /// The opener gives the same bytes as `open`, segment by segment, and
+    /// `finish` passes exactly when `open` does. Sizes cover a last segment
+    /// that is all padding (a file over 8 MiB can have one).
+    // req: ATT-01
+    #[test]
+    fn opening_segment_by_segment_gives_the_same_file_as_open() {
+        let segment = usize::try_from(SEGMENT).unwrap_or(0);
+        for len in [
+            0,
+            1,
+            100,
+            segment - 1,
+            segment,
+            segment + 1,
+            9 * segment + 7,
+        ] {
+            let f = file(len);
+            let s = seal(&f).expect("seal");
+            assert_eq!(
+                streamed(&s, &s.sha256, &s.blob),
+                (Some(f.clone()), true),
+                "{len}"
+            );
+            // Another hash: every segment opens, but finish fails, as open.
+            let other = hash(b"other");
+            assert!(!streamed(&s, &other, &s.blob).1);
+            assert_eq!(open(&s.key, &other, s.size, &s.blob), None);
+        }
+    }
+
+    // req: ATT-01
+    #[test]
+    fn the_opener_refuses_a_segment_out_of_place_and_a_short_blob() {
+        let segment = usize::try_from(SEGMENT + TAG).unwrap_or(0);
+        let s = seal(&file(3 * usize::try_from(SEGMENT).unwrap_or(0) + 10)).expect("seal");
+        let parts: Vec<&[u8]> = s.blob.chunks(segment).collect();
+        let swapped = [parts[1], parts[0], parts[2], parts[3]].concat();
+        let doubled = [parts[0], parts[1], parts[2], parts[2], parts[3]].concat();
+        for bad in [&swapped, &doubled] {
+            assert_eq!(streamed(&s, &hash(bad), bad).0, None);
+        }
+        // A cut blob: every segment it has opens, but finish fails.
+        let cut = parts[..3].concat();
+        assert!(!streamed(&s, &hash(&cut), &cut).1);
+        // After a refused segment, the right one is refused too.
+        let mut opener = Opener::new(&s.key, &s.sha256, s.size).expect("layout");
+        assert!(opener.push(parts[1]).is_none());
+        assert!(opener.push(parts[0]).is_none());
+        assert!(!opener.finish());
+        // One changed bit in any segment.
+        for at in [0, segment + 5, s.blob.len() - 1] {
+            let mut changed = s.blob.clone();
+            changed[at] ^= 1;
+            assert_eq!(streamed(&s, &s.sha256, &changed).0, None);
+        }
     }
 }

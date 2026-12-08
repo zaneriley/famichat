@@ -127,6 +127,39 @@ pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Ve
     crate::seal::open(key, sha256, whole(size)?, blob).ok_or_else(|| JsError::new("open"))
 }
 
+/// Opens a blob segment by segment as it downloads (`seal::Opener`, video
+/// loop V3). `push` gives the file bytes of the next segment or throws;
+/// `finish` throws unless every segment came and the whole blob has the
+/// message's SHA-256.
+#[wasm_bindgen]
+pub struct FileOpener(Option<crate::seal::Opener>);
+
+#[wasm_bindgen]
+impl FileOpener {
+    #[wasm_bindgen(constructor)]
+    pub fn new(key: &[u8], sha256: &[u8], size: f64) -> Result<FileOpener, JsError> {
+        let key: &[u8; 32] = key.try_into().map_err(|_| JsError::new("key"))?;
+        let sha256: &[u8; 32] = sha256.try_into().map_err(|_| JsError::new("sha256"))?;
+        crate::seal::Opener::new(key, sha256, whole(size)?)
+            .map(|o| FileOpener(Some(o)))
+            .ok_or_else(|| JsError::new("size"))
+    }
+
+    pub fn push(&mut self, segment: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0
+            .as_mut()
+            .and_then(|o| o.push(segment))
+            .ok_or_else(|| JsError::new("open"))
+    }
+
+    pub fn finish(&mut self) -> Result<(), JsError> {
+        match self.0.take().map(crate::seal::Opener::finish) {
+            Some(true) => Ok(()),
+            _ => Err(JsError::new("open")),
+        }
+    }
+}
+
 /// How many segments the blob of a file of `size` bytes has: a device
 /// downloads segments 0 to this number less one.
 /// What a follow brings, put on the attachment it follows (ATT-10): the
@@ -135,6 +168,34 @@ pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Ve
 #[wasm_bindgen(js_name = followInto)]
 pub fn follow_into(attachment: &str, follow: &str) -> Result<Option<String>, JsError> {
     crate::host::follow_into(attachment, follow).map_err(js)
+}
+
+/// A piece of a display copy put with the pieces of its attachment (ATT-12):
+/// the same rule as the core's fold. Gives the new JSON list of pieces, or
+/// undefined when the piece adds nothing.
+#[wasm_bindgen(js_name = pieceInto)]
+pub fn piece_into(pieces: &str, piece: &str) -> Result<Option<String>, JsError> {
+    crate::host::piece_into(pieces, piece).map_err(js)
+}
+
+/// Cleans the pieces of a movie that is still being made (`movie::pieces`).
+#[wasm_bindgen]
+pub struct MoviePieces(crate::movie::pieces::Pieces);
+
+#[wasm_bindgen]
+impl MoviePieces {
+    /// A new movie of `duration_ms` milliseconds (0: not known).
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(duration_ms: u32) -> Self {
+        Self(crate::movie::pieces::Pieces::new(duration_ms))
+    }
+
+    /// The next piece (whole top-level parts, in order) without metadata.
+    /// Throws `metadata` when the piece is refused.
+    pub fn piece(&mut self, bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0.piece(bytes).map_err(|_| JsError::new("metadata"))
+    }
 }
 
 #[wasm_bindgen(js_name = blobSegments)]
@@ -159,6 +220,13 @@ pub fn jpeg_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
 #[wasm_bindgen(js_name = pngWithoutMetadata)]
 pub fn png_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::metadata::png(file).map_err(|_| JsError::new("metadata"))
+}
+
+/// A movie (MP4, MOV, 3GP, M4A) without its metadata and with its index
+/// first (`movie::movie`). Throws `metadata` when the movie is refused.
+#[wasm_bindgen(js_name = movieWithoutMetadata)]
+pub fn movie_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::movie::movie(file).map_err(|_| JsError::new("metadata"))
 }
 
 /// A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the

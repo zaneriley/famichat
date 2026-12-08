@@ -450,7 +450,7 @@ requirements:
     area: "Attachments"
     title: "Prepare a photo on the device"
     status: done
-    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). Other pictures (PNG, WebP and any image the browser can draw) are still drawn again at most 2560 pixels long, which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is sent after its place boxes are blanked (stripPlace). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
+    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). Other pictures (PNG, WebP and any image the browser can draw) are still drawn again at most 2560 pixels long, which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is made again by the client core (movie.rs, video loop V2): its index first, only its video and sound tracks with every sample byte kept, no udta/meta/other tracks, times zero, names and vendor zeroed; a movie the core refuses (fragmented, samples in another file) is sent after its place boxes are blanked (stripPlace). GIF and other files go as they are. Browser check verification/blobs/browser/photo.js"
     api: "Chat page"
     must_hold: "The device removes metadata (place first) before it seals a file, and never sends a photo it could not clean."
     who: encrypted
@@ -495,11 +495,20 @@ requirements:
     area: "Attachments"
     title: "A photo's or movie's message carries a small copy of the picture (media spec R5, speed)"
     status: done
-    now: "A large photo's message holds an inline copy (JPEG, 800 pixels long at quality 0.5, then 640 or 480 if needed, at most 60,000 bytes) with the blur, and goes before any blob is uploaded. The display copy and the file follow in follow events that name the message by its client message id. The receiver draws the inline copy at once from the message, then the display copy, then links the file. A movie the browser can decode goes the same way: its first frame is the inline copy, with the blur, its size and length; the receiver keeps the frame as the face of the movie's link (video loop V1). A movie the browser cannot decode goes without a frame."
+    now: "A large photo's message holds an inline copy (JPEG, 800 pixels long at quality 0.5, then 640 or 480 if needed, at most 60,000 bytes) with the blur, and goes before any blob is uploaded. The display copy and the file follow in follow events that name the message by its client message id. The receiver draws the inline copy at once from the message, then the display copy, then links the file. A movie the browser can decode goes the same way: its first frame is the inline copy, with the blur, its size and length; the receiver keeps the frame as the face of the movie's link (video loop V1). A movie the browser cannot decode goes without a frame. A file's follow (or its message) goes as soon as its blob exists; the receiver downloads and opens each segment while the sender uploads (video loop V3), and plays a movie while it downloads through the play worker (/play_worker.js, V4); the whole file's SHA-256 is checked at the end, and a failure stops the player (Z decision DV2)."
     api: "Message event attachment {..., inline: base64}; message event follow {target, display, file}"
     must_hold: "An inline copy starts FF D8 FF and is at most 60,000 bytes; a follow brings a display copy or a file; only the author's follow fills a message, each part once."
     who: encrypted
     proof: [rust, example, browser]
+  - id: ATT-12
+    area: "Attachments"
+    title: "Every video plays: a 720p H.264 copy goes first; unusual video is refused (media spec, Z decisions 2026-12-06)"
+    status: partial
+    now: "The movie worker (/js/movie_worker.js, Mediabunny over WebCodecs) looks at a picked movie while the page takes its first frame. A video file that is not MP4 or MOV, or whose video is in no codec a receiver plays (not H.264 or HEVC) and that the browser cannot decode, is refused before anything is sent (unusual_movie). A movie that is not already H.264 at most 720 pixels on the short side, 30 frames a second and 3 Mbit/s gets a display copy: H.264 at 2 Mbit/s, 720 pixels on the short side, at most 30 frames a second, a key frame each 2 s, the sound copied as it is, written in parts of 2 s (a fragmented MP4). The core takes the metadata out of each part (movie/pieces.rs), and the parts go as pieces while the encoder still runs (video loop V7): the first piece is the display copy in a follow after the message, as soon as it has samples; each next piece is its own blob in a piece event (16 at most, each at least 1.5 times larger than the one before, the last one marked). The original is read, cleaned and sealed in the seal worker (/js/seal_worker.js, video loop V8); its upload starts when the first piece has gone and waits before each segment while a piece uploads. The receiver plays the copy and its pieces as one movie while they come, in one player fed through Media Source (video loop V11; the play worker where there is no Media Source) (first piece per index from the author, in index order) and adds the save link of the original when that is checked. Partial: a browser that cannot decode the movie (HEVC in some browsers) sends the original alone."
+    api: "Message events follow {target, display: {mime: video/mp4, ...}} and piece {target, index, last, file}"
+    must_hold: "No unusual video is sent; a display copy is H.264 in MP4 with no metadata; the original is never changed by the copy."
+    who: encrypted
+    proof: [example, browser]
   - id: NTF-01
     area: "Notifications"
     title: "Register a device for push"

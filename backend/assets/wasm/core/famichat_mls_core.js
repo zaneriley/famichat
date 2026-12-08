@@ -170,6 +170,150 @@ export class Core {
 if (Symbol.dispose) Core.prototype[Symbol.dispose] = Core.prototype.free;
 
 /**
+ * Opens a blob segment by segment as it downloads (`seal::Opener`, video
+ * loop V3). `push` gives the file bytes of the next segment or throws;
+ * `finish` throws unless every segment came and the whole blob has the
+ * message's SHA-256.
+ */
+export class FileOpener {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        FileOpenerFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_fileopener_free(ptr, 0);
+    }
+    finish() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.fileopener_finish(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {Uint8Array | number[]} key
+     * @param {Uint8Array | number[]} sha256
+     * @param {number} size
+     */
+    constructor(key, sha256, size) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val3 = +size;
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_export5);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passArray8ToWasm0(sha256, wasm.__wbindgen_export5);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.fileopener_new(retptr, ptr0, len0, ptr1, len1, val3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            this.__wbg_ptr = r0;
+            FileOpenerFinalization.register(this, this.__wbg_ptr, this);
+            return this;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {Uint8Array | number[]} segment
+     * @returns {Uint8Array}
+     */
+    push(segment) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(segment, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.fileopener_push(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v2 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) FileOpener.prototype[Symbol.dispose] = FileOpener.prototype.free;
+
+/**
+ * Cleans the pieces of a movie that is still being made (`movie::pieces`).
+ */
+export class MoviePieces {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        MoviePiecesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_moviepieces_free(ptr, 0);
+    }
+    /**
+     * A new movie of `duration_ms` milliseconds (0: not known).
+     * @param {number} duration_ms
+     */
+    constructor(duration_ms) {
+        const ret = wasm.moviepieces_new(duration_ms);
+        this.__wbg_ptr = ret;
+        MoviePiecesFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * The next piece (whole top-level parts, in order) without metadata.
+     * Throws `metadata` when the piece is refused.
+     * @param {Uint8Array | number[]} bytes
+     * @returns {Uint8Array}
+     */
+    piece(bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.moviepieces_piece(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v2 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) MoviePieces.prototype[Symbol.dispose] = MoviePieces.prototype.free;
+
+/**
  * One sealed file (`seal::Sealed`): `key`, `sha256` and `size` go in the
  * message, `blob` goes to the server.
  */
@@ -371,6 +515,33 @@ export function jpegWithoutMetadata(file) {
 }
 
 /**
+ * A movie (MP4, MOV, 3GP, M4A) without its metadata and with its index
+ * first (`movie::movie`). Throws `metadata` when the movie is refused.
+ * @param {Uint8Array | number[]} file
+ * @returns {Uint8Array}
+ */
+export function movieWithoutMetadata(file) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passArray8ToWasm0(file, wasm.__wbindgen_export5);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.movieWithoutMetadata(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v2 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * The file in a downloaded blob, or an error when the blob is not the one
  * the message names.
  * @param {Uint8Array | number[]} key
@@ -408,6 +579,47 @@ export function openFile(key, sha256, size, blob) {
         var v5 = getArrayU8FromWasm0(r0, r1).slice();
         wasm.__wbindgen_export4(r0, r1 * 1, 1);
         return v5;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * A piece of a display copy put with the pieces of its attachment (ATT-12):
+ * the same rule as the core's fold. Gives the new JSON list of pieces, or
+ * undefined when the piece adds nothing.
+ * @param {string} pieces
+ * @param {string} piece
+ * @returns {string | undefined}
+ */
+export function pieceInto(pieces, piece) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(pieces, wasm.__wbindgen_export5, wasm.__wbindgen_export6);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(piece, wasm.__wbindgen_export5, wasm.__wbindgen_export6);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.pieceInto(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        let v3;
+        if (r0 !== 0) {
+            v3 = getStringFromWasm0(r0, r1);
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v3;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }
@@ -555,6 +767,12 @@ function __wbg_get_imports() {
 const CoreFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_core_free(ptr, 1));
+const FileOpenerFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_fileopener_free(ptr, 1));
+const MoviePiecesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_moviepieces_free(ptr, 1));
 const SealedFileFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_sealedfile_free(ptr, 1));

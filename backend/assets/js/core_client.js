@@ -216,6 +216,13 @@ export async function openDevice({
         client_message_id: clientMessageId,
         follow,
       }),
+    /** Sends one more piece of an earlier attachment's display copy. */
+    sendPiece: (conversationId, clientMessageId, piece) =>
+      enqueue(conversationId, {
+        type: "send",
+        client_message_id: clientMessageId,
+        piece,
+      }),
     /** A log row that the channel pushed. */
     row: (conversationId, row) => run(() => giveRow(conversationId, row)),
     /**

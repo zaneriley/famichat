@@ -24,6 +24,7 @@ pub mod execute;
 #[cfg(not(kani))]
 pub mod host;
 pub mod metadata;
+pub mod movie;
 #[cfg(not(kani))]
 pub mod preview;
 #[cfg(not(kani))]

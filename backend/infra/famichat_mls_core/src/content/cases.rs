@@ -129,6 +129,24 @@ fn follow(target: u128, display: bool, file_too: bool) -> Option<MessageEvent> {
     })
 }
 
+/// Piece `index` of the display copy of message `target`, in blob `blob`.
+fn piece(target: u128, index: u8, last: bool, blob: u128) -> Option<MessageEvent> {
+    Some(MessageEvent::Piece {
+        target: id(target),
+        piece: Piece {
+            index,
+            last,
+            file: FileRef {
+                blob: BlobId(blob),
+                key: [7; 32],
+                sha256: [8; 32],
+                size: 4321,
+                packing: Packing::None,
+            },
+        },
+    })
+}
+
 fn attach(caption: &str) -> Option<MessageEvent> {
     Some(MessageEvent::Attachment(file(caption)))
 }
@@ -313,6 +331,8 @@ fn each_event_has_one_encoding() {
         follow(7, true, false).unwrap(),
         follow(7, false, true).unwrap(),
         follow(7, true, true).unwrap(),
+        piece(7, 1, false, 90).unwrap(),
+        piece(7, MAX_PIECES, true, 91).unwrap(),
     ];
     for event in events {
         let bytes = encode(&event).unwrap();
@@ -512,6 +532,74 @@ fn what_follows_fills_only_its_authors_attachment_once() {
     assert_eq!(shown[0].attachment.as_ref().unwrap().file, None);
 }
 
+// req: ATT-12
+#[test]
+fn the_pieces_of_a_display_copy_come_once_each_in_index_order_from_the_author() {
+    let waiting = || Some(MessageEvent::Attachment(first("")));
+    let blobs = |shown: &[Shown]| -> Vec<(u8, bool, u128)> {
+        shown[0]
+            .pieces
+            .iter()
+            .map(|p| (p.index, p.last, p.file.blob.0))
+            .collect()
+    };
+    // Pieces in any order are kept in index order; the first of an index
+    // wins; another person's piece, a piece for another message and a piece
+    // before its message do nothing; a piece is not a text.
+    let shown = checked(&[
+        row(1, 9, ANN, piece(1, 1, false, 80)),
+        row(2, 1, ANN, waiting()),
+        row(3, 2, ANN, piece(1, 2, true, 91)),
+        row(4, 3, BEN, piece(1, 1, false, 81)),
+        row(5, 4, ANN, piece(2, 3, false, 82)),
+        row(6, 5, ANN, piece(1, 1, false, 90)),
+        row(7, 6, ANN, piece(1, 1, true, 92)),
+    ]);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(blobs(&shown), [(1, false, 90), (2, true, 91)]);
+    // A text takes no piece.
+    let shown = checked(&[
+        row(1, 1, ANN, text("a")),
+        row(2, 2, ANN, piece(1, 1, true, 90)),
+    ]);
+    assert!(shown[0].pieces.is_empty());
+    // An index of 0 or past the most, a packed piece, a last flag that is
+    // not 0 or 1, and bytes after the piece have no meaning.
+    let Some(MessageEvent::Piece {
+        target,
+        piece: good,
+    }) = piece(1, 1, false, 90)
+    else {
+        panic!()
+    };
+    for index in [0, MAX_PIECES + 1] {
+        let bad = Piece {
+            index,
+            ..good.clone()
+        };
+        assert_eq!(encode(&MessageEvent::Piece { target, piece: bad }), None);
+    }
+    let mut packed = good.clone();
+    packed.file.packing = Packing::Lepton;
+    assert_eq!(
+        encode(&MessageEvent::Piece {
+            target,
+            piece: packed
+        }),
+        None
+    );
+    let bytes = encode(&MessageEvent::Piece {
+        target,
+        piece: good,
+    })
+    .unwrap();
+    let mut flag = bytes.clone();
+    flag[19] = 2;
+    assert_eq!(decode(&flag), None);
+    assert_eq!(decode(&[&bytes[..], &[0]].concat()), None);
+    assert_eq!(decode(&bytes[..bytes.len() - 1]), None);
+}
+
 // req: ATT-11
 #[test]
 fn an_inline_copy_is_a_small_jpeg_and_a_follow_brings_something() {
@@ -558,6 +646,9 @@ fn small_events() -> Vec<Option<MessageEvent>> {
         follow(1, true, false),
         follow(1, false, true),
         follow(1, true, true),
+        piece(1, 1, false, 90),
+        piece(1, 2, true, 91),
+        piece(1, 1, true, 92),
     ]
 }
 

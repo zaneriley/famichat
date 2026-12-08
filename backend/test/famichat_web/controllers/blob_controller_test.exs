@@ -6,6 +6,7 @@ defmodule FamichatWeb.API.BlobControllerTest do
   use FamichatWeb.ConnCase, async: false
 
   alias Famichat.Auth.Sessions
+  alias Famichat.Chat.MessageRateLimiter
   alias Famichat.{ChatFixtures, MlsFixtures}
 
   @segment 1_048_592
@@ -58,6 +59,65 @@ defmodule FamichatWeb.API.BlobControllerTest do
     conn
     |> put_req_header("content-type", "application/octet-stream")
     |> put(path, bytes)
+  end
+
+  @tag req: ["ATT-12"]
+  test "a movie's copy in 16 pieces goes past the message limit, a plain message does not",
+       %{ann: ann, conversation: c} do
+    MessageRateLimiter.reset_for_test()
+
+    blob = fn ->
+      %{"data" => %{"id" => id}} =
+        ann
+        |> post("/api/v1/conversations/#{c.id}/blobs", %{"size" => 16})
+        |> json_response(201)
+
+      assert ann
+             |> put_bytes("/api/v1/blobs/#{id}/segments/0", <<0::128>>)
+             |> response(204)
+
+      id
+    end
+
+    message = MlsFixtures.application_body(c.id)
+
+    assert ann
+           |> post("/api/v1/conversations/#{c.id}/messages", message)
+           |> json_response(201)
+
+    # The display copy, 16 pieces and the file: 18 blobs and 18 follows
+    # in a moment, more than the 20 messages a device sends in 10 s.
+    for _ <- 1..18 do
+      follow =
+        c.id
+        |> MlsFixtures.application_body()
+        |> Map.merge(%{
+          "blob_ids" => [blob.()],
+          "follows" => message["client_message_id"]
+        })
+
+      assert ann
+             |> post("/api/v1/conversations/#{c.id}/messages", follow)
+             |> json_response(201)
+    end
+
+    # Plain messages keep their own limit: 1 is sent, 19 more go, then 429.
+    for _ <- 1..19 do
+      assert ann
+             |> post(
+               "/api/v1/conversations/#{c.id}/messages",
+               MlsFixtures.application_body(c.id)
+             )
+             |> json_response(201)
+    end
+
+    assert %{"error" => %{"code" => "rate_limited"}} =
+             ann
+             |> post(
+               "/api/v1/conversations/#{c.id}/messages",
+               MlsFixtures.application_body(c.id)
+             )
+             |> json_response(429)
   end
 
   @tag req: ["ATT-01", "ATT-02"]
@@ -148,13 +208,13 @@ defmodule FamichatWeb.API.BlobControllerTest do
 
   @tag req: "ATT-01"
   test "a message that names a blob it cannot tie is refused and stored nowhere",
-       %{ann: ann, conversation: c} do
+       %{ann: ann, ben: ben, conversation: c} do
     %{"data" => %{"id" => id}} =
-      ann
+      ben
       |> post("/api/v1/conversations/#{c.id}/blobs", %{"size" => 100})
       |> json_response(201)
 
-    # Not uploaded: incomplete.
+    # Another device's blob.
     body = Map.put(MlsFixtures.application_body(c.id), "blob_ids", [id])
 
     assert %{"error" => %{"code" => "invalid_request"}} =

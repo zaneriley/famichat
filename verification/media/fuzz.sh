@@ -4,14 +4,14 @@
 #
 #   content_decode  any message bytes: decode never panics, and bytes that
 #                   decode encode back to themselves (one meaning);
-#   metadata        any picked file: JPEG, PNG and HEIF removal never panic,
-#                   the JPEG result is clean, and a second pass changes
-#                   nothing.
+#   metadata        any picked file: JPEG, PNG, HEIF and movie removal never
+#                   panic, the JPEG result is clean, and a second pass
+#                   changes nothing.
 #
 # Usage: verification/media/fuzz.sh [SECONDS per target, default 60]
 # Needs a nightly toolchain ($FUZZ_TOOLCHAIN) and cargo-fuzz 0.13. A crash
 # leaves its input in backend/infra/famichat_mls_core/fuzz/artifacts/ and
-# this script fails. Seeds: the photo corpus in verification/media/corpus,
+# this script fails. Seeds: the photo and movie corpus in verification/media/corpus,
 # cut to 300 kB.
 set -euo pipefail
 seconds="${1:-60}"
@@ -20,7 +20,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 fuzz="$here/../../backend/infra/famichat_mls_core/fuzz"
 work="${FUZZ_WORK:-$(mktemp -d)}"
 mkdir -p "$work/content_decode" "$work/metadata"
-for f in "$here"/corpus/*.jpg "$here"/corpus/*.png "$here"/corpus/*.heic; do
+for f in "$here"/corpus/*.jpg "$here"/corpus/*.png "$here"/corpus/*.heic "$here"/corpus/*.mp4; do
   head -c 300000 "$f" > "$work/metadata/$(basename "$f")"
 done
 

@@ -60,15 +60,16 @@ jobs:
       - name: Blobs design model (TLA+)
         run: verification/blobs/tla/check.sh
 
-      # Media spec R2, R3 (ATT-07): the photo corpus loses its metadata and
-      # keeps its pixels; exiftool and Pillow judge it; size ratchet.
-      - name: Install media check tools (exiftool, Pillow)
+      # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
+      # metadata and keeps its pixels and samples; exiftool, Pillow and
+      # ffmpeg judge it; size ratchet.
+      - name: Install media check tools (exiftool, ffmpeg, Pillow)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libimage-exiftool-perl
+          sudo apt-get install -y -q libimage-exiftool-perl ffmpeg
           python3 -m pip install --break-system-packages pillow==13.0.0 pillow-heif==1.9.0
 
-      - name: Media checks (photos)
+      - name: Media checks (photos, movies)
         run: verification/media/check.sh
 
       # The same checks and a size ratchet on real photos at phone sizes

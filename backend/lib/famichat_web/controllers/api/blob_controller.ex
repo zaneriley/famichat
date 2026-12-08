@@ -44,8 +44,7 @@ defmodule FamichatWeb.API.BlobController do
   PUT /api/v1/blobs/:id/segments/:n with the segment's bytes.
 
   204 when stored, or when the same bytes are already there. 404 for a blob
-  that is not this device's, 409 for other bytes or a blob a message
-  already names, 422 for a segment number or length that the size does not
+  that is not this device's, 409 for other bytes, 422 for a segment number or length that the size does not
   allow, 413 for a body longer than a segment.
   """
   def put_segment(
@@ -95,11 +94,13 @@ defmodule FamichatWeb.API.BlobController do
     end
   end
 
-  # A new blob counts against the same send limits as a message.
+  # A new blob counts against the limits for the parts of files
+  # (`MessageRateLimiter`, kind `:media`).
   defp check_rate(conversation_id, user_id, device_id) do
     MessageRateLimiter.check(
       %{sender_id: user_id, conversation_id: conversation_id},
-      device_id
+      device_id,
+      :media
     )
   end
 

@@ -16,7 +16,13 @@
 //     (verification/media/check.py --r2), or the photo's coded picture is
 //     not byte for byte the one A's camera made;
 //   - B waits more than the media spec's budgets (blur, display copy);
-//   - the movie B opened still holds its place;
+//   - a movie no browser can read, or a WebM, is not refused before it
+//     is sent (ATT-12), or the real movie does not play in B's player
+//     with its first frame as poster (V4);
+//   - the VP9 movie does not play on B from an H.264 copy, or B does not
+//     get the original, or either holds metadata (V5);
+//   - the real movie B opened does not have its index first, or exiftool
+//     finds metadata in it (video loop V2);
 //   - the SVG is drawn as a picture;
 //   - the server holds the caption, the file name or the photo bytes in
 //     the clear, or a blob that no message names.
@@ -318,24 +324,22 @@ function r2(bytes, name) {
     check(problems.length === 0, `exiftool finds no metadata in the HEIC B opened ${problems.length ? JSON.stringify(problems) : ""}`);
   }
 
-  // A phone movie with its place: it goes, and the copy Ben opens has none.
-  await a.locator("#attach-input").setInputFiles({ name: "IMG_2043.MOV", mimeType: "video/quicktime", buffer: phoneMovie() });
-  await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 4, null, { timeout: 60000 }).catch(() => {});
-  const movieSeen = await b.evaluate(async (place) => {
-    const files = await new Promise((done, fail) => {
-      const open = indexedDB.open("famichat-device");
-      open.onerror = () => fail(open.error);
-      open.onsuccess = () => {
-        const all = open.result.transaction("files").objectStore("files").getAll();
-        all.onsuccess = () => done(all.result);
-        all.onerror = () => fail(all.error);
-      };
-    });
-    const movies = files.filter((f) => new TextDecoder("latin1").decode(f.subarray(4, 12)) === "ftypqt  ");
-    return movies.map((f) => new TextDecoder("latin1").decode(f).includes(place));
-  }, PLACE_TEXT);
-  check(movieSeen.length === 1, "Ben gets the movie");
-  check(movieSeen.length === 1 && movieSeen[0] === false, "the movie Ben opened holds no place");
+  // A movie that no browser can read (only boxes, no pictures), and a
+  // WebM: each is refused before anything is sent (ATT-12, Z 2026-12-06:
+  // "reject anything esoteric"). The page says why.
+  const blobsBefore = sql("select count(*) from blobs");
+  for (const [name, mimeType, buffer] of [
+    ["IMG_2043.MOV", "video/quicktime", phoneMovie()],
+    ["clip.webm", "video/webm", Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])],
+  ]) {
+    await a.locator("#attach-input").setInputFiles({ name, mimeType, buffer });
+    const state = await a.waitForFunction(() => {
+      const s = document.querySelector("#attach-status")?.dataset.state;
+      return s && s !== "sending" ? s : null;
+    }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => "none");
+    check(state === "unusual_movie", `A is told that ${name} cannot be sent (${state})`);
+  }
+  check(sql("select count(*) from blobs") === blobsBefore, "nothing of the refused movies reaches the server");
 
   // Video loop V1 (ATT-11): a real phone movie goes with its first frame in
   // the message; B sees the frame before the movie, then as the face of the
@@ -350,18 +354,121 @@ function r2(bytes, name) {
       if (still && !window.__movie.still) window.__movie.still = at();
       if (links.length && !window.__movie.link) window.__movie.link = at();
       if (links.some((l) => l.querySelector("img"))) window.__movie.face = true;
+      // Video loop V4: the movie plays while it downloads.
+      const video = [...document.querySelectorAll("video.ac-attachment-movie")].find((v) => v.poster);
+      if (video && !window.__movie.video) {
+        window.__movie.video = at();
+        window.__movie.poster = video.poster.startsWith("blob:");
+        video.muted = true;
+        video.play().catch(() => {});
+        video.requestVideoFrameCallback(() => { window.__movie.frame = at(); });
+      }
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await a.locator("#attach-input").setInputFiles({ name: "VID_0007.mp4", mimeType: "video/mp4", buffer: realMovie });
-  await b.waitForFunction(() => window.__movie.link && window.__movie.face, null, { timeout: 60000 }).catch(() => {});
+  await b.waitForFunction(() => window.__movie.link && window.__movie.frame, null, { timeout: 60000 }).catch(() => {});
   const moviePath = await b.evaluate(() => window.__movie);
   check(moviePath.still > 0, "B sees the movie's first frame from the message");
-  check(moviePath.still > 0 && moviePath.link > 0 && moviePath.still <= moviePath.link, `B sees the frame before the movie (${moviePath.still && moviePath.link ? Math.round(moviePath.link - moviePath.still) : "?"} ms before)`);
-  check(moviePath.face === true, "the first frame is the face of the movie's link");
+  check(moviePath.still > 0 && moviePath.video > 0 && moviePath.still <= moviePath.video, `B sees the frame before the movie (${moviePath.still && moviePath.video ? Math.round(moviePath.video - moviePath.still) : "?"} ms before)`);
+  check(moviePath.poster === true, "the first frame is the poster of the movie's player");
+  check(moviePath.frame > 0, "the movie plays on B: its player shows a frame (video loop V4)");
+  check(moviePath.link > 0, "B gets the link that saves the whole movie once it is checked");
+
+  // Video loop V2 (ATT-06): the movie B opened was made again by the core:
+  // its index first, video and sound only, and exiftool finds no metadata.
+  const realMovies = (await deviceFiles(b)).filter((f) => f.subarray(4, 8).toString("latin1") === "ftyp" && f.subarray(8, 12).toString("latin1") !== "qt  " && f.subarray(8, 12).toString("latin1") !== "heic");
+  check(realMovies.length === 1, "B gets the real movie");
+  if (realMovies.length === 1) {
+    const second = realMovies[0].readUInt32BE(0);
+    check(realMovies[0].subarray(second + 4, second + 8).toString("latin1") === "moov", "the movie B opened has its index (moov) right after ftyp");
+    const problems = r2(realMovies[0], "movie.mp4");
+    check(problems.length === 0, `exiftool finds no metadata in the movie B opened ${problems.length ? JSON.stringify(problems) : ""}`);
+  }
+
+  // Video loop V5 (ATT-12): a VP9 movie (not every receiver plays VP9).
+  // A makes an H.264 copy; B plays it while it downloads, then gets the
+  // link that saves the original.
+  const vp9 = fs.readFileSync(path.join(CORPUS, "movie-vp9.mp4"));
+  await b.evaluate(() => {
+    window.__first = document.querySelector("video.ac-attachment-movie");
+    window.__copy = {};
+    const at = () => performance.timeOrigin + performance.now();
+    new MutationObserver(() => {
+      const video = [...document.querySelectorAll("video.ac-attachment-movie")].find((v) => v !== window.__first);
+      // The page can put a second player in the place of the first (it
+      // reads the copy by position, so jumps work): listen to each.
+      if (video && !video.__ended) {
+        video.__ended = true;
+        video.muted = true;
+        video.play().catch(() => {});
+        video.addEventListener("ended", () => { window.__copy.ended = video.currentTime; });
+      }
+      const link = [...document.querySelectorAll("a.ac-attachment-file")].find((l) => l.download === "VID_0008.mp4");
+      if (link && !window.__copy.link) window.__copy.link = at();
+      if (video && !window.__copy.video) {
+        window.__copy.video = at();
+        video.muted = true;
+        video.play().catch(() => {});
+        window.__copy.blob = video.dataset.blob;
+        video.requestVideoFrameCallback((_now, meta) => {
+          window.__copy.frame = at();
+          window.__copy.size = [meta.width, meta.height];
+        });
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await a.locator("#attach-input").setInputFiles({ name: "VID_0008.mp4", mimeType: "video/mp4", buffer: vp9 });
+  await b.waitForFunction(() => window.__copy.link && window.__copy.frame, null, { timeout: 90000 }).catch(() => {});
+  const copyPath = await b.evaluate(() => window.__copy);
+  check(copyPath.frame > 0, `the VP9 movie plays on B (${copyPath.size ?? "no frame"})`);
+  check(copyPath.link > 0, "B gets the link that saves the original VP9 movie");
+  // Video loop V7: the copy comes in pieces (here 2); B plays them as one
+  // movie, to the end of the last piece.
+  await b.waitForFunction(() => window.__copy.ended, null, { timeout: 15000 }).catch(() => {});
+  const copyEnd = await b.evaluate(() => window.__copy.ended ?? 0);
+  check(copyEnd > 0.9 && copyEnd < 1.2, `the copy plays to its end on B across its pieces (${copyEnd.toFixed(2)} s of 1 s)`);
+  // It plays again after its end. This 1 s movie is small enough that the
+  // browser keeps all of it, so this does not catch a player that gives
+  // other bytes on a second read: verification/media/bench/video.js does
+  // (B.replay, with a 30 s movie).
+  const again = await b.evaluate(async () => {
+    const video = [...document.querySelectorAll("video.ac-attachment-movie")].find((v) => v !== window.__first);
+    if (!video) return { time: 0, error: "no video" };
+    video.currentTime = 0;
+    await video.play().catch(() => {});
+    await new Promise((done) => setTimeout(done, 700));
+    return { time: video.currentTime, error: video.error ? video.error.message : null };
+  });
+  check(again.error === null && again.time > 0.2, `the copy plays again on B after its end (${again.error ?? `${again.time.toFixed(2)} s played`})`);
+  const played = await b.evaluate((blob) => new Promise((done) => {
+    const open = indexedDB.open("famichat-device");
+    open.onsuccess = () => {
+      const one = open.result.transaction("files").objectStore("files").get(blob);
+      one.onsuccess = () => done(one.result ? [...one.result] : null);
+      one.onerror = () => done(null);
+    };
+    open.onerror = () => done(null);
+  }), copyPath.blob ?? "");
+  check(played !== null && Buffer.from(played).includes(Buffer.from("avc1")), "the movie B plays is the H.264 copy, not the VP9 original");
+  const kept = await deviceFiles(b);
+  const codecOf = (f) => (f.includes(Buffer.from("avc1")) ? "avc1" : f.includes(Buffer.from("vp09")) ? "vp09" : null);
+  const copies = kept.filter((f) => codecOf(f) === "avc1" && f.length !== realMovie.length && !realMovies.some((m) => m.equals(f)));
+  const originals = kept.filter((f) => codecOf(f) === "vp09");
+  check(copies.length === 1, "B gets an H.264 copy of the VP9 movie");
+  check(originals.length === 1, "B gets the VP9 original");
+  for (const [what, file] of [["copy", copies[0]], ["original", originals[0]]]) {
+    if (!file) continue;
+    const problems = r2(file, "movie.mp4");
+    check(problems.length === 0, `exiftool finds no metadata in the VP9 movie's ${what} ${problems.length ? JSON.stringify(problems) : ""}`);
+  }
 
   // The server's side.
-  check(sql("select count(*) from blobs") === "6", "the server keeps 6 blobs (photo and its display copy, SVG, HEIC, two movies)");
-  check(sql("select count(*) from (select message_id from blobs group by message_id having count(*) = 2) t") === "1", "one entry has two blobs: the photo's message (its display copy and the file)");
+  // The VP9 movie's message holds its file and its copy in 2 or more pieces
+  // (how many depends on when the encoder gives its parts, video loop
+  // V11); every other message holds 1 or 2 blobs.
+  const perMessage = sql("select string_agg(n::text, ',' order by n) from (select count(*) n from blobs group by message_id) t").split(",").map(Number);
+  const vp9Blobs = perMessage.at(-1);
+  check(perMessage.length === 5 && perMessage.slice(0, 4).join(",") === "1,1,1,2" && vp9Blobs >= 3 && vp9Blobs <= 18, `the server keeps the photo and its display copy, the SVG, the HEIC, the real movie, and the VP9 movie with its copy in ${vp9Blobs - 1} pieces (${perMessage})`);
   check(sql("select count(*) from blobs where message_id is null") === "0", "each blob is named by its message");
   const hex = (s) => Buffer.from(s).toString("hex");
   for (const [what, needle] of [["caption", CAPTION], ["file name", "IMG_2041"], ["place", "35.6586"], ["camera serial", "SN-PLANTED"], ["SVG", "onload"]]) {

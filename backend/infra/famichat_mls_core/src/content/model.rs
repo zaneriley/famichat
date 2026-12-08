@@ -9,7 +9,9 @@
     reason = "a model for tests"
 )]
 
-use super::{ClientMessageId, MessageEvent, Packing, PersonId, Reply, Row, Shown};
+use super::{
+    ClientMessageId, MessageEvent, Packing, PersonId, Piece, Reply, Row, Shown, MAX_PIECES,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The rows that count: each position after the one before, each id once.
@@ -22,6 +24,29 @@ fn counted(rows: &[Row]) -> Vec<&Row> {
         }
     }
     kept
+}
+
+/// The pieces of an attachment: for each index, the first piece after it
+/// by its author that names it.
+fn pieces(is_attachment: bool, row: &Row, after: &[&Row]) -> Vec<Piece> {
+    if !is_attachment {
+        return Vec::new();
+    }
+    (1..=MAX_PIECES)
+        .filter_map(|index| {
+            after
+                .iter()
+                .filter(|r| r.author == row.author)
+                .find_map(|r| match &r.event {
+                    Some(MessageEvent::Piece { target, piece })
+                        if *target == row.id && piece.index == index =>
+                    {
+                        Some(piece.clone())
+                    }
+                    _ => None,
+                })
+        })
+        .collect()
 }
 
 pub fn fold(
@@ -123,6 +148,7 @@ pub fn fold(
             }),
             mentions: mentions.iter().copied().filter(|p| is_member(*p)).collect(),
             reactions,
+            pieces: pieces(attachment.is_some(), row, after),
             attachment,
         });
     }

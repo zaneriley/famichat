@@ -9,21 +9,25 @@ defmodule Famichat.Chat.Blobs do
     3. the device's next application message names the blob, and
        `ConversationLog.append/3` calls `tie/3` in the same transaction.
        A follow (ATT-10) brings the display copy or the file after its
-       message: its blobs tie to that message, not to the follow;
-    4. members download with `segment/3`.
+       message: its blobs tie to that message, not to the follow. The tie
+       can come before every segment is there (video loop V3): the device
+       goes on writing the missing segments after it;
+    4. members download with `segment/3`, which waits for a segment that is
+       still to come, so the receiver downloads while the sender uploads.
 
   The rules live in the database (migration 20261214100000) and in the design
   model verification/blobs/tla/Blobs.tla:
 
     * a blob is tied once, to an application message of its own conversation
-      and device, when every segment is there (TieOwn);
+      and device, complete or not (TieOwn); only its device writes its
+      segments, each once;
     * erasing the entry erases the blob (EraseBlob, RET-03), and so
       unsend of a photo erases the blobs its follows brought (TieTarget);
     * a follow ties only to a message of the same device; a follow of an
       unsent message ties nothing, and the sweep takes its blobs
       (FollowCheck);
-    * `sweep/1` deletes only blobs that no entry names, after 24 hours
-      (SweepLoose);
+    * `sweep/1` deletes only blobs that no entry names, or that are still
+      not complete, after 24 hours (SweepLoose);
     * a download needs a tie to an entry that the person may read: a member,
       joined at or before it (ReadTied, ReadJoin, MEM-06). Any other request
       gets `:not_found`, the same as a blob that does not exist;
@@ -39,6 +43,9 @@ defmodule Famichat.Chat.Blobs do
   @segment 1_048_592
   @tag_bytes 16
   @loose_hours 24
+  # How long a download waits for a segment that its device has not written
+  # yet (the client asks again after it).
+  @wait_ms 15_000
 
   @doc "The bytes of every segment but the last."
   @spec segment_bytes() :: pos_integer()
@@ -74,9 +81,9 @@ defmodule Famichat.Chat.Blobs do
 
   @doc """
   Writes segment `n` of a blob made by this device. A repeat of the same
-  bytes is `:ok`. Refused: `:not_found` (not this device's blob, or no
-  such blob), `:conflict` (other bytes are already there, or the blob is
-  already named by a message), `:invalid` (no such segment number, or the
+  bytes is `:ok`. A blob already tied to its message still takes its
+  missing segments (video loop V3). Refused: `:not_found` (not this device's blob, or no
+  such blob), `:conflict` (other bytes are already there), `:invalid` (no such segment number, or the
   wrong length for it).
   """
   @spec put_segment(Ecto.UUID.t(), String.t(), term(), term(), binary()) ::
@@ -91,7 +98,7 @@ defmodule Famichat.Chat.Blobs do
           :ok
 
         nil ->
-          insert_segment(blob.id, n, bytes)
+          write_new(blob.id, n, bytes)
 
         _other ->
           {:error, :conflict}
@@ -104,22 +111,63 @@ defmodule Famichat.Chat.Blobs do
 
   @doc """
   Segment `n` of a blob, for a person who may read the entry that names it.
-  Anything else is `:not_found`.
+  A segment that its device has not written yet is waited for, at most
+  `wait` ms. Anything else is `:not_found`.
   """
-  @spec segment(Ecto.UUID.t(), term(), term()) ::
+  @spec segment(Ecto.UUID.t(), term(), term(), non_neg_integer()) ::
           {:ok, binary()} | {:error, :not_found}
-  def segment(user_id, blob_id, n) do
+  def segment(user_id, blob_id, n, wait \\ @wait_ms) do
     with {:ok, n} <- segment_number(n),
          {:ok, blob_id} <- Ecto.UUID.cast(blob_id),
          %Blob{message_id: message_id} = blob when is_binary(message_id) <-
            Repo.get(Blob, blob_id),
+         true <- n < segment_count(blob.size),
          true <- reads?(blob, user_id),
-         bytes when is_binary(bytes) <- stored_segment(blob.id, n) do
+         bytes when is_binary(bytes) <- stored_or_wait(blob.id, n, wait) do
       {:ok, bytes}
     else
       _ -> {:error, :not_found}
     end
   end
+
+  # Listens before it reads again, so a segment written between the two is
+  # not missed.
+  defp stored_or_wait(blob_id, n, wait) do
+    case stored_segment(blob_id, n) do
+      nil when wait > 0 ->
+        topic = topic(blob_id)
+        Phoenix.PubSub.subscribe(Famichat.PubSub, topic)
+
+        try do
+          stored_segment(blob_id, n) ||
+            receive do
+              {:blob_segment, ^blob_id, ^n} -> stored_segment(blob_id, n)
+            after
+              wait -> nil
+            end
+        after
+          Phoenix.PubSub.unsubscribe(Famichat.PubSub, topic)
+        end
+
+      found ->
+        found
+    end
+  end
+
+  defp topic(blob_id), do: "blob_segments:" <> blob_id
+
+  # Writes a segment, then wakes the downloads that wait for it.
+  defp write_new(blob_id, n, bytes) do
+    with :ok <- insert_segment(blob_id, n, bytes) do
+      Phoenix.PubSub.broadcast(
+        Famichat.PubSub,
+        topic(blob_id),
+        {:blob_segment, blob_id, n}
+      )
+    end
+  end
+
+  defp segment_count(size), do: div(size + @segment - 1, @segment)
 
   @doc """
   Ties blobs to a just inserted application message (step 3), or, when
@@ -127,8 +175,9 @@ defmodule Famichat.Chat.Blobs do
   application message of the same device in the same conversation. When
   that message was unsent, the follow ties nothing. Call it
   in the transaction of the insert. Each blob must be this message's device's,
-  in its conversation, complete and not named before; at most two blobs per
-  message (an attachment's file and its display copy), each once. Otherwise
+  in its conversation and not named before; at most two blobs per post and
+  18 per message (an attachment's file, its display copy and 16 more pieces
+  of a movie's display copy), each once. Otherwise
   `{:error, {:invalid, :blob_ids, :rejected}}`, and the caller rolls back.
   """
   @spec tie(Message.t(), [Ecto.UUID.t()], Ecto.UUID.t() | nil) ::
@@ -177,8 +226,8 @@ defmodule Famichat.Chat.Blobs do
     do: {:error, {:invalid, :blob_ids, :rejected}}
 
   @doc """
-  Deletes the blobs that no entry names, made before `now` minus 24 hours
-  (ATT-04). Returns how many.
+  Deletes the blobs that no entry names, or that are still not complete,
+  made before `now` minus 24 hours (ATT-04). Returns how many.
   """
   @spec sweep(DateTime.t()) :: non_neg_integer()
   def sweep(now \\ DateTime.utc_now()) do
@@ -187,7 +236,14 @@ defmodule Famichat.Chat.Blobs do
     {count, _} =
       Repo.delete_all(
         from b in Blob,
-          where: is_nil(b.message_id) and b.inserted_at < ^cutoff
+          where:
+            b.inserted_at < ^cutoff and
+              (is_nil(b.message_id) or
+                 fragment(
+                   "(SELECT count(*) FROM blob_segments s WHERE s.blob_id = ?) < blob_segment_count(?)",
+                   b.id,
+                   b.size
+                 ))
       )
 
     count

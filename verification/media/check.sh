@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Media checks for photos: removes the metadata of every corpus file with
+# Media checks for photos and movies: removes the metadata of every corpus file with
 # the Rust code that the browser runs, then checks rules R2 and R3 and the
 # size ratchet with check.py (exiftool and Pillow, readers we did not
 # write). See check.py for the controls.
@@ -7,7 +7,7 @@
 # Each JPEG is then packed (infra/packing, Lepton, as the browser does):
 # the size that counts is the packed size.
 #
-# Needs: cargo, exiftool, python3 with Pillow and pillow-heif.
+# Needs: cargo, exiftool, ffmpeg, python3 with Pillow and pillow-heif.
 # Usage: verification/media/check.sh [--save]
 #        verification/media/check.sh --set DIR --limits FILE [--save]
 #   The second form checks another set, for example the real photos that
@@ -30,7 +30,8 @@ done
 manifest="$here/../../backend/infra/Cargo.toml"
 shopt -s nullglob
 cargo run --quiet --manifest-path "$manifest" \
-  -p famichat_mls_core --example remove_metadata -- "$out" "$set_dir"/*.jpg "$set_dir"/*.png "$set_dir"/*.heic
+  -p famichat_mls_core --example remove_metadata -- "$out" "$set_dir"/*.jpg "$set_dir"/*.png "$set_dir"/*.heic \
+  "$set_dir"/*.mp4 "$set_dir"/*.mov
 cargo run --quiet --release --manifest-path "$manifest" \
   -p famichat_packing --example pack -- "$out"/*.jpg
 python3 "$here/check.py" "$set_dir" "$out" --limits "$limits" "${save[@]}"

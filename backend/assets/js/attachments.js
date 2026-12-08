@@ -161,7 +161,11 @@ export function safeMime(type) {
 /** The largest file a person can send (Z's choice; the server has the same). */
 export const MAX_FILE_BYTES = 100_000_000;
 
-/** Why a file is not sent: `too_large` or `cannot_prepare`. */
+/**
+ * Why a file is not sent: `too_large`, `cannot_prepare`, or `unusual_movie`
+ * (a video that is not MP4 or MOV, or whose video no browser plays: Z,
+ * 2026-12-06, "reject anything esoteric").
+ */
 export class PrepareError extends Error {
   constructor(code) {
     super(code);
@@ -189,10 +193,33 @@ function brandOf(head) {
   return String.fromCharCode(...head.subarray(8, 12));
 }
 
+// Video files that are not MP4 or MOV: refused (`unusual_movie`).
+const UNUSUAL_MOVIES = [
+  "webm",
+  "mkv",
+  "avi",
+  "wmv",
+  "flv",
+  "mpg",
+  "mpeg",
+  "ts",
+  "m2ts",
+  "mts",
+  "ogv",
+  "vob",
+  "rm",
+  "rmvb",
+  "asf",
+];
+
+/** Video codecs that the receivers' browsers play (the original is kept). */
+const PLAYED_CODECS = ["avc", "hevc"];
+
 /**
  * What a file to send is: `jpeg` and `heif` (metadata removed by the core,
  * picture kept), `picture` (drawn again), `gif` (sent as it is: no place
- * field), `movie` (sent after its place boxes are blanked) or `other`.
+ * field), `movie` (made again without metadata), `unusual_movie` (refused) or
+ * `other`.
  * The first bytes decide first, then the type and the name: a browser may
  * give no type for HEIC.
  */
@@ -217,6 +244,8 @@ export function kindOf(head, mime, name) {
   )
     return "movie";
   if (["mp4", "mov", "m4v", "3gp", "m4a"].includes(extension)) return "movie";
+  if (mime.startsWith("video/") || UNUSUAL_MOVIES.includes(extension))
+    return "unusual_movie";
   return "other";
 }
 
@@ -228,8 +257,12 @@ export function kindOf(head, mime, name) {
  * picture and loses its metadata (`core`); a file that the core refuses is
  * refused (`cannot_prepare`), never sent with its metadata. Other pictures
  * are drawn again (smaller, no metadata); one the browser cannot draw is
- * refused. A movie is sent after its place boxes are blanked
- * (`stripPlace`). A GIF or any other file is sent as it is.
+ * refused. A movie is made again by the core without its metadata
+ * (`movieWithoutMetadata`); one the core refuses is sent after its place
+ * boxes are blanked (`stripPlace`). A movie with a first frame gives
+ * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`), and
+ * `copy(each)` when it gets a display copy (`movieCopy`). A GIF or any
+ * other file is sent as it is.
  *
  * A JPEG is also packed (`pack`, see packing.js): `packed` is a promise of
  * the smaller blob that unpacks to `bytes`, or null when it is sent as it is
@@ -249,12 +282,8 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   const kind = kindOf(head, mime, file.name);
   if (kind === "picture") return preparePicture(file, mime, core, draw);
 
-  // A movie's first frame is read from the picked file while its bytes are
-  // read and cleaned (the frame holds no metadata).
-  const framing =
-    kind === "movie" && draw.movieFrame
-      ? draw.movieFrame(file).catch(() => null)
-      : Promise.resolve(null);
+  if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
+  if (kind === "movie") return prepareMovie(file, mime, core, draw);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (kind === "jpeg" || kind === "png" || kind === "heif") {
     let clean;
@@ -277,30 +306,6 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
       ...shown,
     };
   }
-  if (kind === "movie" && !stripPlace(bytes))
-    throw new PrepareError("cannot_prepare");
-  // Video loop V1: the first frame of a movie goes in the message (the
-  // inline copy and the blur), so the receiver sees it before the movie.
-  if (kind === "movie") {
-    const frame = await framing;
-    if (frame) {
-      try {
-        return {
-          bytes,
-          mime,
-          name: safeName(file.name),
-          width: frame.width,
-          height: frame.height,
-          duration_ms: frame.duration_ms,
-          preview: previewOf(frame.bitmap, core, draw),
-          inline: await inlineCopy(frame.bitmap, draw),
-          display: null,
-        };
-      } finally {
-        frame.bitmap.close?.();
-      }
-    }
-  }
   return {
     bytes,
     mime: kind === "gif" ? "image/gif" : mime,
@@ -313,6 +318,157 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
 }
 
 const noPack = async () => null;
+
+// Video loop V1: the first frame of a movie goes in the message (the inline
+// copy and the blur), so the receiver sees it before the movie. The frame
+// is read from the picked file (it holds no metadata). With a frame, the
+// movie's bytes are read and cleaned only when `later()` is called: after
+// the message has gone (video loop V2: cleaning 46 MB first cost the
+// receiver's frame 100 ms). Without one, `bytes` is ready at once.
+//
+// Video loop V5 (Z decision 2026-12-06, "720p copy first"): the movie
+// worker looks at the movie while the page takes its frame. A movie whose
+// video is in no codec a receiver plays, and that this browser cannot
+// make a copy of, is refused (`unusual_movie`). A movie that is not
+// already low bit rate H.264 gets a display copy (`copy`): H.264, 720
+// pixels on the short side, made after the message has gone, and without
+// metadata (the core again). The receiver plays the copy; the original
+// follows for saving.
+async function prepareMovie(file, mime, core, draw) {
+  const read = async () =>
+    movieWithoutMetadata(new Uint8Array(await file.arrayBuffer()), core);
+  // The copy starts as soon as the look says it is needed, while the page
+  // still takes the first frame (video loop V11): its first piece is then
+  // ready sooner after the message.
+  let early = null;
+  const looking = draw.movieLook
+    ? draw.movieLook(file).then(
+        (look) => {
+          if (look?.needed && look.decodable && draw.movieCopy)
+            early = movieCopy(file, look, core, draw);
+          return look;
+        },
+        () => "unreadable",
+      )
+    : null;
+  const [frame, look] = await Promise.all([
+    draw.movieFrame ? draw.movieFrame(file).catch(() => null) : null,
+    looking,
+  ]);
+  if (
+    look === "unreadable" ||
+    (look?.video && !look.decodable && !PLAYED_CODECS.includes(look.codec))
+  ) {
+    frame?.bitmap.close?.();
+    throw new PrepareError("unusual_movie");
+  }
+  // The copy is made only with a frame: the message goes first with the
+  // frame, and the copy's pieces follow it.
+  const copy = frame ? early : null;
+  const name = safeName(file.name);
+  if (!frame) {
+    return {
+      bytes: await read(),
+      mime,
+      name,
+      width: 0,
+      height: 0,
+      preview: new Uint8Array(0),
+      display: null,
+    };
+  }
+  try {
+    return {
+      bytes: null,
+      later: read,
+      sealed: draw.sealMovie ? () => draw.sealMovie(file) : null,
+      copy,
+      mime,
+      name,
+      width: frame.width,
+      height: frame.height,
+      duration_ms: frame.duration_ms,
+      preview: previewOf(frame.bitmap, core, draw),
+      inline: await inlineCopy(frame.bitmap, draw),
+      display: null,
+    };
+  } finally {
+    frame.bitmap.close?.();
+  }
+}
+
+// The display copy of a movie, made while it is sent (video loop V7):
+// `copy(each)` runs the movie worker and gives each part of the copy, as
+// soon as the encoder wrote it and the core removed its metadata
+// (`MoviePieces`), to `each(bytes)`: whole MP4 parts, in file order. Its
+// promise gives true at the end, or false when the browser or the core
+// could not finish the copy (no more parts come).
+function movieCopy(file, look, core, draw) {
+  // The parts made before `copy(each)` is called wait here.
+  const waiting = [];
+  let give = (clean) => waiting.push(clean);
+  const pieces = new core.MoviePieces(look.duration_ms ?? 0);
+  let refused = null;
+  const made = draw
+    .movieCopy(file, (chunk) => {
+      if (refused) return;
+      try {
+        const clean = pieces.piece(chunk);
+        if (clean.length > 0) give(clean);
+      } catch (error) {
+        refused = error;
+      }
+    })
+    .then(() => {
+      if (refused) throw refused;
+      return true;
+    })
+    .catch((error) => {
+      console.warn("[attachments] the display copy stopped:", error);
+      return false;
+    })
+    .finally(() => pieces.free?.());
+  return async (each) => {
+    for (const clean of waiting.splice(0)) each(clean);
+    give = each;
+    return made;
+  };
+}
+
+/**
+ * The size of the picture of an MP4 whose tracks are in `bytes`: the width
+ * and height of its H.264 sample entry (`avc1`: 24 bytes after its type, 2
+ * bytes each), or zeros.
+ */
+export function moviePicture(bytes) {
+  for (let at = 0; at + 32 <= bytes.length; at++) {
+    if (
+      bytes[at] === 0x61 &&
+      bytes[at + 1] === 0x76 &&
+      bytes[at + 2] === 0x63 &&
+      bytes[at + 3] === 0x31
+    )
+      return {
+        width: (bytes[at + 28] << 8) | bytes[at + 29],
+        height: (bytes[at + 30] << 8) | bytes[at + 31],
+      };
+  }
+  return { width: 0, height: 0 };
+}
+
+// Video loop V2: the core makes the movie again with only its video and
+// sound, its index first (so it can play from its first bytes) and no
+// metadata. A movie the core refuses (a fragmented one, or samples in
+// another file) is sent with its place boxes blanked (`stripPlace`), or
+// refused when they cannot be found.
+function movieWithoutMetadata(bytes, core) {
+  try {
+    return core.movieWithoutMetadata(bytes);
+  } catch {
+    if (!stripPlace(bytes)) throw new PrepareError("cannot_prepare");
+    return bytes;
+  }
+}
 
 // The core's metadata removal per kind: each keeps the picture byte for
 // byte (a PNG keeps its pixels: photo loop round 4).
@@ -675,6 +831,60 @@ function renamed(name, type) {
   return `${base || "photo"}${extension}`;
 }
 
+// One worker makes movie copies (video loop V5); it starts on first use.
+let movieWorker = null;
+let movieId = 0;
+const movieWaiting = new Map();
+
+function askMovieWorker(op, file, each = noop) {
+  // No workers (a test page): no look and no copy.
+  if (typeof Worker === "undefined") return Promise.resolve(null);
+  if (!movieWorker) {
+    movieWorker = new Worker("/js/movie_worker.js");
+    movieWorker.onmessage = ({ data }) => {
+      movieWaiting.get(data.id)?.(data);
+    };
+  }
+  const id = ++movieId;
+  return new Promise((done, failed) => {
+    movieWaiting.set(id, (answer) => {
+      // A copy comes as chunks, then its end.
+      if (answer.chunk) return each(answer.chunk);
+      movieWaiting.delete(id);
+      if (answer.error) failed(new Error(answer.error));
+      else done(answer[op]);
+    });
+    movieWorker.postMessage({ id, op, file });
+  });
+}
+
+// One worker prepares the originals of movies (video loop V8); it starts
+// on first use. Null when there is no worker or it could not prepare the
+// movie: the page then does it.
+let sealWorker = null;
+let sealId = 0;
+const sealWaiting = new Map();
+
+function askSealWorker(file) {
+  if (typeof Worker === "undefined") return Promise.resolve(null);
+  if (!sealWorker) {
+    sealWorker = new Worker("/js/seal_worker.js");
+    sealWorker.onmessage = ({ data }) => {
+      sealWaiting.get(data.id)?.(data.sealed ?? null);
+      sealWaiting.delete(data.id);
+    };
+    sealWorker.onerror = () => {
+      for (const done of sealWaiting.values()) done(null);
+      sealWaiting.clear();
+    };
+  }
+  const id = ++sealId;
+  return new Promise((done) => {
+    sealWaiting.set(id, done);
+    sealWorker.postMessage({ id, file });
+  });
+}
+
 // One worker draws display copies (`encodeApart`); it starts on first use.
 let drawWorker = null;
 let drawId = 0;
@@ -782,6 +992,9 @@ async function movieFrame(file, wait = 3000) {
 
 const browserDraw = {
   movieFrame,
+  movieLook: (file) => askMovieWorker("look", file),
+  movieCopy: (file, each) => askMovieWorker("copy", file, each),
+  sealMovie: (file) => askSealWorker(file),
   encodeApart,
   smallJpeg,
   jpegCopyApart,
@@ -806,40 +1019,63 @@ const browserDraw = {
 /**
  * Uploads sealed bytes as a blob of a conversation and gives its id. `api`
  * is the device API (`deviceApi`); a segment is sent as raw bytes.
+ * `made(id)` runs once the blob exists, before the first segment: the page
+ * names the blob in a message then, so the receiver downloads each segment
+ * while the rest uploads (video loop V3).
  */
-export async function upload(api, conversationId, sealed) {
-  const made = await api(
+export async function upload(
+  api,
+  conversationId,
+  sealed,
+  made = noop,
+  turn = noop,
+) {
+  const created = await api(
     "POST",
     `/api/v1/conversations/${conversationId}/blobs`,
     { size: sealed.length },
   );
-  if (made.status !== 201) throw new Error(`blob: ${made.status}`);
-  const { id, segments, segment_bytes: step } = made.body.data;
+  if (created.status !== 201) throw new Error(`blob: ${created.status}`);
+  const { id, segments, segment_bytes: step } = created.body.data;
+  await made(id);
   for (let n = 0; n < segments; n++) {
     const part = sealed.subarray(
       n * step,
       Math.min((n + 1) * step, sealed.length),
     );
+    // `turn` lets another upload go first (the pieces of a movie's copy
+    // before its original, video loop V8).
+    await turn();
     const put = await api("PUT", `/api/v1/blobs/${id}/segments/${n}`, part);
     if (put.status !== 204) throw new Error(`segment ${n}: ${put.status}`);
   }
   return id;
 }
 
-/** Downloads the `count` segments of a blob, as one array of bytes. */
-export async function download(api, blobId, count) {
+const noop = async () => {};
+
+// A segment that the sender has not uploaded yet: the server waits for it
+// (15 s), then answers 404, and the page asks again, this many times.
+const SEGMENT_TRIES = 8;
+
+/**
+ * Downloads the `count` segments of a blob, as one array of bytes, or,
+ * with `each`, gives each segment to `each(bytes, n)` as it comes and keeps
+ * none. A segment still to come is asked for again (`SEGMENT_TRIES`).
+ */
+export async function download(api, blobId, count, each = null) {
   const parts = [];
   for (let n = 0; n < count; n++) {
-    const got = await api(
-      "GET",
-      `/api/v1/blobs/${blobId}/segments/${n}`,
-      null,
-      {
+    let got;
+    for (let tries = 0; tries < SEGMENT_TRIES; tries++) {
+      got = await api("GET", `/api/v1/blobs/${blobId}/segments/${n}`, null, {
         bytes: true,
-      },
-    );
+      });
+      if (got.status !== 404) break;
+    }
     if (got.status !== 200) throw new Error(`segment ${n}: ${got.status}`);
-    parts.push(got.body);
+    if (each) await each(got.body, n);
+    else parts.push(got.body);
   }
   const all = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
   let at = 0;
@@ -910,8 +1146,57 @@ export function render(slot, attachment, shown, url, original = null) {
       }
     }
     slot.append(fileLink(doc, attachment, original ?? shown, url, still));
+    // The player that takes the still's place has the line of its save
+    // link under it: the still keeps that line too, so nothing moves.
+    if (still && !original && isMovie(attachment.mime))
+      slot.append(waitingLine(doc, attachment));
   }
   appendCaption(doc, slot, attachment);
+}
+
+/** True for a movie this page may try to play (MP4, MOV, 3GP, M4V). */
+export function isMovie(mime) {
+  return ["video/mp4", "video/quicktime", "video/3gpp", "video/x-m4v"].includes(
+    mime,
+  );
+}
+
+/**
+ * Puts a movie that plays while it downloads in `slot` (video loop V4):
+ * a <video> on `src` (the play worker's `/play/<blob>`), with the first
+ * frame of the message as its poster, then the caption. Gives the video.
+ */
+export function renderMovie(slot, attachment, src, url, { managed } = {}) {
+  const doc = slot.ownerDocument;
+  slot.replaceChildren();
+  const video = doc.createElement("video");
+  video.className = "ac-attachment-movie";
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  const frame = attachment.inline ? base64.decode(attachment.inline) : null;
+  if (frame?.length > 0 && displayOf("image/jpeg", frame).kind === "picture")
+    video.poster = url(frame, "image/jpeg");
+  if (attachment.width > 0 && attachment.height > 0) {
+    video.width = attachment.width;
+    video.height = attachment.height;
+  }
+  // ManagedMediaSource (iPhone) plays only without AirPlay.
+  if (managed) video.disableRemotePlayback = true;
+  video.src = src;
+  // The line of the save link holds its place while the file comes, so
+  // the page does not move when the link arrives.
+  slot.append(video, waitingLine(doc, attachment));
+  appendCaption(doc, slot, attachment);
+  return video;
+}
+
+/** Adds the link that saves the whole file, once it is here and checked. */
+export function appendSaveLink(slot, attachment, bytes, url) {
+  const link = fileLink(slot.ownerDocument, attachment, bytes, url, null);
+  const waiting = slot.querySelector(".ac-attachment-file[data-waiting]");
+  if (waiting) waiting.replaceWith(link);
+  else slot.insertBefore(link, slot.querySelector(".ac-attachment-caption"));
 }
 
 // A link that saves the file, as `application/octet-stream`: the browser
@@ -923,9 +1208,22 @@ function fileLink(doc, attachment, bytes, url, inside) {
   link.rel = "noopener";
   link.className = "ac-attachment-file";
   if (inside) link.append(inside);
-  else
-    link.textContent = `${attachment.name || "file"} (${sizeText(attachment.size)})`;
+  else link.textContent = fileText(attachment);
   return link;
+}
+
+function waitingLine(doc, attachment) {
+  const waiting = doc.createElement("span");
+  waiting.className = "ac-attachment-file";
+  waiting.dataset.waiting = "1";
+  waiting.textContent = fileText(attachment);
+  return waiting;
+}
+
+// The size is known once the file's follow came; before, only the name.
+function fileText(attachment) {
+  const name = attachment.name || "file";
+  return attachment.size > 0 ? `${name} (${sizeText(attachment.size)})` : name;
 }
 
 function appendCaption(doc, slot, attachment) {

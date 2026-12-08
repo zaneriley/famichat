@@ -15,6 +15,7 @@ import {
   MAX_INLINE_BYTES,
   MAX_PREVIEW_BYTES,
   MAX_SIDE,
+  moviePicture,
   pictureSize,
   prepare,
   render,
@@ -722,7 +723,30 @@ describe("a movie leaves without its place (ATT-06)", () => {
   });
 
   // req: ATT-06
-  it("prepare sends a phone movie with no place, by its type or its first bytes", async () => {
+  it("prepare makes a real phone movie again: index first, video and sound only, no place", async () => {
+    const bytes = corpus("movie-phone.mp4");
+    const f = {
+      type: "video/mp4",
+      name: "VID_0001.mp4",
+      size: bytes.length,
+      slice: (a, b) => ({ arrayBuffer: async () => bytes.slice(a, b).buffer }),
+      arrayBuffer: async () => bytes.slice().buffer,
+    };
+    const ready = await prepare(f, core);
+    expect(ready.bytes).toEqual(core.movieWithoutMetadata(bytes));
+    const kinds = [];
+    const view = new DataView(ready.bytes.buffer, ready.bytes.byteOffset);
+    for (let at = 0; at < ready.bytes.length; ) {
+      kinds.push(text(ready.bytes.subarray(at + 4, at + 8)));
+      at += view.getUint32(at);
+    }
+    expect(kinds).toEqual(["ftyp", "moov", "mdat"]);
+    expect(text(ready.bytes)).not.toContain("loci");
+    expect(ready.bytes.length).toBeLessThanOrEqual(bytes.length);
+  });
+
+  // req: ATT-06
+  it("a movie the core refuses still goes with its place boxes blanked, by its type or its first bytes", async () => {
     for (const [type, name] of [
       ["video/quicktime", "IMG_0001.MOV"],
       ["", "clip"],
@@ -771,7 +795,8 @@ describe("a movie's first frame goes in the message (ATT-11, video loop V1)", ()
   it("a movie the browser can decode goes with its first frame, blur, size and length", async () => {
     const frame = { width: 1920, height: 1080, duration_ms: 30000 };
     const ready = await prepare(movieFile(movie()), core, draw(frame));
-    expect(text(ready.bytes)).not.toContain("+35.6586");
+    expect(ready.bytes).toBe(null);
+    expect(text(await ready.later())).not.toContain("+35.6586");
     expect([ready.width, ready.height, ready.duration_ms]).toEqual([
       1920, 1080, 30000,
     ]);
@@ -889,5 +914,143 @@ describe("upload and download through the server's rules", () => {
     expect(() =>
       openFile(sealed.key, sealed.sha256, sealed.size, blob),
     ).toThrow();
+  });
+});
+
+describe("every video plays: a 720p copy first, unusual video refused (ATT-12, video loop V5)", () => {
+  const text = (bytes) => new TextDecoder("latin1").decode(bytes);
+  const file = (bytes, type = "video/quicktime", name = "IMG_0003.MOV") => ({
+    type,
+    name,
+    size: bytes.length,
+    slice: (a, b) => ({ arrayBuffer: async () => bytes.slice(a, b).buffer }),
+    arrayBuffer: async () => bytes.slice().buffer,
+  });
+  const frame = { width: 1920, height: 1080, duration_ms: 30000 };
+  const draw = ({ look, copy = null }) => ({
+    movieFrame: async () => ({ bitmap: { ...frame, close() {} }, ...frame }),
+    movieLook: async () => {
+      if (look === "throw") throw new Error("movie: unreadable");
+      return look;
+    },
+    movieCopy: async () => {
+      if (!copy) throw new Error("movie: no encoder");
+      return copy;
+    },
+    encode: async (_bitmap, width, height) => {
+      const bytes = new Uint8Array(Math.ceil((width * height) / 1000) * 9);
+      bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+      return { bytes, type: "image/jpeg" };
+    },
+    rgba: (_bitmap, width, height) =>
+      new Uint8Array(width * height * 4).fill(90),
+  });
+  const big = { video: true, codec: "hevc", decodable: true, needed: true };
+
+  // req: ATT-12
+  it("a WebM, MKV or AVI file is refused before anything is read or sent", async () => {
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+    for (const [type, name] of [
+      ["video/webm", "clip.webm"],
+      ["", "clip.mkv"],
+      ["video/x-msvideo", "clip.avi"],
+    ])
+      await expect(
+        prepare(file(webm, type, name), core, draw({ look: big })),
+      ).rejects.toMatchObject({ code: "unusual_movie" });
+  });
+
+  // req: ATT-12
+  it("a movie in a codec no receiver plays, which this browser cannot decode, is refused", async () => {
+    const look = { video: true, codec: "prores", decodable: false };
+    await expect(
+      prepare(file(movie()), core, draw({ look })),
+    ).rejects.toMatchObject({ code: "unusual_movie" });
+    await expect(
+      prepare(file(movie()), core, draw({ look: "throw" })),
+    ).rejects.toMatchObject({ code: "unusual_movie" });
+  });
+
+  // req: ATT-12
+  it("an HEVC movie this browser cannot decode still goes, as the original alone", async () => {
+    const look = { video: true, codec: "hevc", decodable: false, needed: true };
+    const ready = await prepare(file(movie()), core, draw({ look }));
+    expect(ready.copy).toBe(null);
+    expect(text(await ready.later())).not.toContain("+35.6586");
+  });
+
+  // The top-level parts of a fragmented MP4, as the movie worker gives
+  // them: the tracks first, then each `moof` with its `mdat`.
+  const chunksOf = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const chunks = [];
+    let from = 0;
+    for (let at = 0; at < bytes.length; ) {
+      const kind = text(bytes.subarray(at + 4, at + 8));
+      at += view.getUint32(at);
+      if (kind === "moov" || kind === "mdat" || at >= bytes.length) {
+        chunks.push(bytes.slice(from, at));
+        from = at;
+      }
+    }
+    return chunks;
+  };
+
+  // req: ATT-12
+  it("a large movie gets a display copy in parts, each without metadata; the original is unchanged by it", async () => {
+    // The corpus movie in pieces stands in for the encoder's output: it
+    // has a place box, handler names and x264's settings in its samples.
+    const made = corpus("movie-pieces.mp4");
+    for (const planted of ["loci", "VideoHandler", "x264"])
+      expect(text(made)).toContain(planted);
+    const chunks = chunksOf(made);
+    expect(chunks.length).toBeGreaterThan(2);
+    const drawn = {
+      ...draw({ look: { ...big, duration_ms: 1000 } }),
+      movieCopy: async (_file, each) => {
+        for (const chunk of chunks) each(chunk);
+        return { bytes: made.length };
+      },
+    };
+    const ready = await prepare(file(movie()), core, drawn);
+    expect(ready.display).toBe(null);
+    const parts = [];
+    expect(await ready.copy((bytes) => parts.push(bytes))).toBe(true);
+    // The index at the end (`mfra`) is dropped: it is not needed to play.
+    expect(text(chunks.at(-1)).slice(4, 8)).toBe("mfra");
+    expect(parts.length).toBe(chunks.length - 1);
+    const copy = new Uint8Array(parts.flatMap((part) => [...part]));
+    for (const planted of ["loci", "VideoHandler", "x264", "Lavf"])
+      expect(text(copy)).not.toContain(planted);
+    expect(text(parts[0]).indexOf("moov")).toBeGreaterThan(0);
+    expect(text(parts[0])).toContain("mehd");
+    expect(text(parts[1]).slice(4, 8)).toBe("moof");
+    expect(moviePicture(parts[0])).toEqual({ width: 320, height: 180 });
+    expect(text(await ready.later())).not.toContain("+35.6586");
+  });
+
+  // req: ATT-12
+  it("a low bit rate H.264 movie needs no copy, and a copy that stops says so", async () => {
+    const small = { video: true, codec: "avc", decodable: true, needed: false };
+    const plain = await prepare(file(movie()), core, draw({ look: small }));
+    expect(plain.copy).toBe(null);
+    // The encoder fails: no parts, and the answer is false.
+    const failed = await prepare(file(movie()), core, draw({ look: big }));
+    const parts = [];
+    expect(await failed.copy((bytes) => parts.push(bytes))).toBe(false);
+    expect(parts).toHaveLength(0);
+    // The core refuses a part (a movie part before the tracks): the copy
+    // stops there.
+    const chunks = chunksOf(corpus("movie-pieces.mp4"));
+    const wrong = {
+      ...draw({ look: big }),
+      movieCopy: async (_file, each) => {
+        each(chunks[1]);
+        each(chunks[0]);
+      },
+    };
+    const stopped = await prepare(file(movie()), core, wrong);
+    expect(await stopped.copy((bytes) => parts.push(bytes))).toBe(false);
+    expect(parts).toHaveLength(0);
   });
 });

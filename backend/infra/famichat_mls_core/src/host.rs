@@ -27,7 +27,9 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};
 
-use crate::content::{self, Attachment, BlobId, DisplayCopy, FileRef, MessageEvent, Packing};
+use crate::content::{
+    self, Attachment, BlobId, DisplayCopy, FileRef, MessageEvent, Packing, Piece,
+};
 use crate::decide::{ClientMessageId, DeviceId, DeviceSet, Epoch, LogPosition, Report, Roster};
 use crate::execute::{Conversation, Device, Event, Output, RosterVersion, ServerRow};
 use crate::store::DeviceProvider;
@@ -116,6 +118,10 @@ impl<P: OpenMlsProvider> Client<P> {
                     .collect(),
                 follows: Some(target),
             },
+            Some(MessageEvent::Piece { target, piece }) => Ties {
+                blobs: vec![piece.file.blob],
+                follows: Some(target),
+            },
             _ => Ties::default(),
         };
         Ok(Value::Array(outputs.iter().map(|o| output(o, &ties_of)).collect()).to_string())
@@ -141,7 +147,7 @@ impl<P: OpenMlsProvider> Client<P> {
                 let message = match (
                     event.get("text"),
                     event.get("attachment"),
-                    event.get("follow"),
+                    event.get("follow").or(event.get("piece")),
                 ) {
                     (Some(_), None, None) => MessageEvent::Text {
                         text: text(event, "text")?.to_owned(),
@@ -149,6 +155,15 @@ impl<P: OpenMlsProvider> Client<P> {
                         mentions: Vec::new(),
                     },
                     (None, Some(given), None) => MessageEvent::Attachment(attachment(given)?),
+                    (None, None, Some(given)) if event.get("piece").is_some() => {
+                        if event.get("follow").is_some() {
+                            return Err("send: a follow or a piece, not both".to_owned());
+                        }
+                        MessageEvent::Piece {
+                            target: ClientMessageId(uuid(text(given, "target")?)?),
+                            piece: piece(given)?,
+                        }
+                    }
                     (None, None, Some(given)) => {
                         let (display, file) = follow_parts(given)?;
                         MessageEvent::Follow {
@@ -157,7 +172,7 @@ impl<P: OpenMlsProvider> Client<P> {
                             file,
                         }
                     }
-                    _ => return Err("send: one of text, attachment or follow".to_owned()),
+                    _ => return Err("send: one of text, attachment, follow or piece".to_owned()),
                 };
                 Event::Send {
                     id: ClientMessageId(uuid(text(event, "client_message_id")?)?),
@@ -339,6 +354,13 @@ fn output(output: &Output, ties_of: &dyn Fn(&ClientMessageId) -> Ties) -> Value 
                         }),
                     );
                 }
+                // One more piece of an earlier attachment's display copy:
+                // the page puts it with that attachment's pieces.
+                Some(MessageEvent::Piece { target, piece }) => {
+                    let mut given = piece_json(&piece);
+                    given.insert("target".into(), uuid_text(target.0).into());
+                    shown.insert("piece".into(), Value::Object(given));
+                }
                 _ => {}
             }
             Value::Object(shown)
@@ -462,6 +484,51 @@ pub fn follow_into(attachment: &str, follow: &str) -> Result<Option<String>, Hos
         content::follow_into(&mut attachment, display.as_ref(), file.as_ref())
             .then(|| attachment_json(&attachment).to_string()),
     )
+}
+
+/// A piece of a display copy as the host gives it: index, last, file.
+fn piece(given: &Value) -> Result<Piece, String> {
+    Ok(Piece {
+        index: u8::try_from(number(given, "index")?).map_err(|_| "index: too large")?,
+        last: field(given, "last")?
+            .as_bool()
+            .ok_or("last: not true or false")?,
+        file: file_ref(field(given, "file")?)?,
+    })
+}
+
+fn piece_json(piece: &Piece) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    out.insert("index".into(), piece.index.into());
+    out.insert("last".into(), piece.last.into());
+    out.insert("file".into(), Value::Object(file_json(Some(&piece.file))));
+    out
+}
+
+/// A piece put with the pieces of its attachment, by the rule of
+/// `content::piece_into`. `pieces` is a JSON list of pieces and `piece` a
+/// piece, as `step` shows them; the caller has checked that the piece and
+/// the attachment have the same sender. The new list, or None when the
+/// piece adds nothing.
+pub fn piece_into(pieces: &str, piece: &str) -> Result<Option<String>, HostError> {
+    let parse = |text: &str| -> Result<Value, HostError> {
+        serde_json::from_str(text).map_err(|e| HostError::BadEvent(e.to_string()))
+    };
+    let given = parse(pieces)?;
+    let mut list = given
+        .as_array()
+        .ok_or_else(|| HostError::BadEvent("pieces: not a list".into()))?
+        .iter()
+        .map(self::piece)
+        .collect::<Result<Vec<Piece>, String>>()
+        .map_err(HostError::BadEvent)?;
+    let new = self::piece(&parse(piece)?).map_err(HostError::BadEvent)?;
+    if !(1..=content::MAX_PIECES).contains(&new.index) || new.file.packing != Packing::None {
+        return Err(HostError::BadEvent("piece: breaks a message rule".into()));
+    }
+    Ok(content::piece_into(&mut list, &new).then(|| {
+        Value::Array(list.iter().map(|p| Value::Object(piece_json(p))).collect()).to_string()
+    }))
 }
 
 /// Where a file is, as the host gives it: blob, key, sha256, size, packing.

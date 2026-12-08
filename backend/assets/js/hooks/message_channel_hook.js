@@ -1,5 +1,11 @@
 import { Socket } from "phoenix";
-import { render, renderWaiting } from "../attachments";
+import {
+  appendSaveLink,
+  isMovie,
+  render,
+  renderMovie,
+  renderWaiting,
+} from "../attachments";
 import { startEncryptedChat } from "../encrypted_chat";
 import { initialState, isReady, ready, step } from "../outbox";
 
@@ -27,7 +33,8 @@ const TICK_MS = 10_000;
 
 // The inline copy (a small JPEG inside the message) is drawn as a picture.
 const INLINE = { mime: "image/jpeg" };
-const partsOf = (a) => `${a.display ? "d" : ""}${a.blob ? "f" : ""}`;
+const partsOf = (a) =>
+  `${a.display ? "d" : ""}${a.blob ? "f" : ""}${a.pieces?.length ?? ""}`;
 const base64Bytes = (text) =>
   Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
@@ -257,6 +264,15 @@ const MessageChannelHook = {
         const part =
           attachment.display ?? (attachment.blob ? attachment : null);
         if (!part) return;
+        // A movie plays while it downloads (video loop V4): its display
+        // copy when it has one (V5), else the file. The save link comes
+        // when the whole file is here and checked. A movie this browser
+        // cannot play falls back to the link.
+        if (isMovie(attachment.mime) && chat.play) {
+          await this.showMovie(slot, attachment, part, current, chat);
+          drawn = true;
+          return;
+        }
         const shown = await chat.file(part);
         drawn = show(shown, attachment.display ? "display" : "file");
         slot.dataset.fileShown = "1";
@@ -270,6 +286,104 @@ const MessageChannelHook = {
         console.error("[MessageChannel] File did not open:", error);
         slot.dataset.fileFailed = "1";
       });
+  },
+
+  // A movie: plays `part` (the display copy or the file). A later call for
+  // the same slot (a piece or the file came) keeps the video that already
+  // plays.
+  async showMovie(slot, attachment, part, current, chat) {
+    const playing = slot.querySelector("video.ac-attachment-movie");
+    let video = playing?.dataset.blob === part.blob ? playing : null;
+    // A display copy comes in pieces (video loop V7): each call tells the
+    // player of the pieces that came.
+    const copy = part !== attachment;
+    const chain = copy ? await chat.playCopy(attachment) : null;
+    const src = copy ? chain?.url : video ? null : await chat.play(part);
+    if (!video) {
+      if (src && current()) {
+        video = renderMovie(slot, attachment, src, this.objectUrl, {
+          managed: chain?.managed,
+        });
+        video.dataset.blob = part.blob;
+        video.addEventListener("error", () => {
+          video.dataset.failed = "1";
+        });
+      }
+    }
+    if (video && chain?.whole && !chain.stream && current())
+      this.wholeMovie(video, chain.url);
+    if (!attachment.blob) return;
+    const bytes = await chat.file(attachment);
+    slot.dataset.fileShown = "1";
+    if (!current()) return;
+    if (video && !video.dataset.failed) {
+      if (!slot.querySelector("a.ac-attachment-file"))
+        appendSaveLink(slot, attachment, bytes, this.objectUrl);
+      return;
+    }
+    render(slot, attachment, bytes, this.objectUrl);
+  },
+
+  // A copy that plays from its stream of pieces has no known end, so the
+  // browser cannot jump in it. When the last piece is known, a second
+  // player reads the same movie by position (jumps work there), goes to
+  // the time of the first one and takes its place.
+  wholeMovie(video, url) {
+    if (video.dataset.whole) return;
+    video.dataset.whole = "1";
+    const next = video.cloneNode(false);
+    next.src = `${url}?whole`;
+    next.muted = video.muted;
+    next.volume = video.volume;
+    let tries = 0;
+    const doc = video.ownerDocument;
+    // Taking a player out of the page ends its full screen and its
+    // picture-in-picture (found on the Mac Studio): wait until the person
+    // leaves those, then look for the place again.
+    const shown = () =>
+      doc.fullscreenElement === video || doc.pictureInPictureElement === video;
+    const again = () => {
+      if (shown()) return;
+      doc.removeEventListener("fullscreenchange", again);
+      video.removeEventListener("leavepictureinpicture", again);
+      tries = 0;
+      next.currentTime = video.currentTime;
+    };
+    const swap = () => {
+      if (!video.isConnected) return;
+      if (shown()) {
+        doc.addEventListener("fullscreenchange", again);
+        video.addEventListener("leavepictureinpicture", again);
+        return;
+      }
+      const playing = !video.paused && !video.ended;
+      // The first player moved on while this one looked for its place.
+      if (playing && Math.abs(next.currentTime - video.currentTime) > 0.25) {
+        if (tries++ < 3) {
+          next.currentTime = video.currentTime + 0.1;
+          return;
+        }
+      }
+      next.removeEventListener("seeked", swap);
+      next.addEventListener("error", () => {
+        next.dataset.failed = "1";
+      });
+      next.muted = video.muted;
+      next.volume = video.volume;
+      next.playbackRate = video.playbackRate;
+      video.replaceWith(next);
+      if (playing) next.play().catch(() => {});
+      video.removeAttribute("src");
+      video.load();
+    };
+    next.addEventListener("seeked", swap);
+    next.addEventListener(
+      "loadedmetadata",
+      () => {
+        next.currentTime = video.currentTime;
+      },
+      { once: true },
+    );
   },
 
   // Object URLs live while the page lives; the page has few files.
@@ -308,8 +422,10 @@ const MessageChannelHook = {
       })
       .catch((error) => {
         console.error("[MessageChannel] File not sent:", error);
-        // too_large and cannot_prepare have their own words on the page.
-        const known = ["too_large", "cannot_prepare"].includes(error?.code);
+        // These refusals have their own words on the page.
+        const known = ["too_large", "cannot_prepare", "unusual_movie"].includes(
+          error?.code,
+        );
         if (status) status.dataset.state = known ? error.code : "failed";
         if (input && caption && input.value === "") input.value = caption;
       });

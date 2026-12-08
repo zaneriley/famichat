@@ -8,7 +8,9 @@
 # Each line of the table is one run: module, config, and the result that MUST
 # come out. A "bug_" config turns one design rule off; it must FAIL with the
 # named invariant. If a bug config passes, the model is too weak and this
-# script fails. Needs Java 11 or later. The runner is ../../tla-run.sh.
+# script fails. fixed runs at MaxSeq 3 since blobs can be tied before they
+# are complete (video loop V3): at MaxSeq 4 it took over 45 minutes.
+# Needs Java 11 or later. The runner is ../../tla-run.sh.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here"

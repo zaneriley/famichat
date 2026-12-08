@@ -8,9 +8,17 @@
  * shows them again from there. The server and the LiveView never get them.
  */
 
-import { base64, blurOf, download, prepare, upload } from "./attachments";
+import {
+  base64,
+  blurOf,
+  download,
+  moviePicture,
+  prepare,
+  upload,
+} from "./attachments";
 import { openDevice } from "./core_client";
 import { pack, unpack, warm } from "./packing";
+import * as player from "./player";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;
@@ -108,8 +116,43 @@ const seqKey = (conversationId, seq) => `${conversationId}:seq:${seq}`;
 const ownKey = (conversationId, cid) => `${conversationId}:own:${cid}`;
 // A message whose file follows, by its client message id: `{ seq, sender }`.
 const waitKey = (conversationId, cid) => `${conversationId}:waits:${cid}`;
-// What a `follow` event shows: nothing. What it brings goes on its message.
+// What a `follow` or `piece` event shows: nothing. What it brings goes on
+// its message.
 const NOT_SHOWN = { hidden: true };
+// The pieces of a movie's display copy (video loops V7, V11). The copy
+// itself is piece 0; pieces 1 to `ORIGINAL_AFTER` go part by part; each
+// piece after them goes when it holds this many bytes, 1.5 times as many
+// for each next one, so no movie needs more than `MAX_PIECES` (the core's
+// limit).
+const PIECE_MIN = 128 * 1024;
+/** The original starts when the piece with this index has gone. */
+const ORIGINAL_AFTER = 2;
+const MAX_PIECES = 16;
+// An empty MP4 part (`free`): the last piece when every byte has gone.
+/** Each piece is at least this many times the size of the one before. */
+const PIECE_GROWTH = 1.5;
+/** True when `part` (whole top-level MP4 parts) has a `moof`. */
+function hasSamples(part) {
+  const view = new DataView(part.buffer, part.byteOffset, part.byteLength);
+  for (let at = 0; at + 8 <= part.length; ) {
+    if (view.getUint32(at + 4) === 0x6d6f6f66) return true;
+    const size = view.getUint32(at);
+    if (size < 8) return false;
+    at += size;
+  }
+  return false;
+}
+const FREE_PART = new Uint8Array([0, 0, 0, 8, 0x66, 0x72, 0x65, 0x65]);
+
+function joined(parts) {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
 
 /**
  * Starts the encrypted side for one conversation. `page` gives what the
@@ -144,6 +187,8 @@ export function memoryStore() {
 export async function startEncryptedChat(page) {
   // Photos are packed and unpacked in a worker: load it while the page opens.
   if (globalThis.Worker) warm();
+  // The play worker takes this page over now, not when a movie comes.
+  player.playWorker();
   const store = await openStore().catch(() => memoryStore());
   // Uploads and downloads run in the tab that asks: only the core's steps
   // go to the tab that leads.
@@ -201,6 +246,11 @@ export async function startEncryptedChat(page) {
             await follow(conversationId, shown.follow, shown.sender_device_id);
             return;
           }
+          if (shown.piece) {
+            await putText(conversationId, shown.message_seq, NOT_SHOWN);
+            await piece(conversationId, shown.piece, shown.sender_device_id);
+            return;
+          }
           if (typeof shown.text !== "string") return;
           const value = shown.attachment
             ? { text: shown.text, attachment: shown.attachment }
@@ -229,6 +279,11 @@ export async function startEncryptedChat(page) {
           if (text.follow) {
             await putText(conversationId, sent.message_seq, NOT_SHOWN);
             await follow(conversationId, text.follow, page.deviceId);
+            return;
+          }
+          if (text.piece) {
+            await putText(conversationId, sent.message_seq, NOT_SHOWN);
+            await piece(conversationId, text.piece, page.deviceId);
             return;
           }
           if (text.attachment && text.attachment.blob === null)
@@ -265,7 +320,30 @@ export async function startEncryptedChat(page) {
         JSON.stringify({ display, file }),
       );
       if (filled === undefined) return;
-      const attachment = JSON.parse(filled);
+      // The pieces are the page's own field: the core's attachment has none.
+      const attachment = {
+        ...JSON.parse(filled),
+        ...(value.attachment.pieces ? { pieces: value.attachment.pieces } : {}),
+      };
+      fetchAll(api, core, store, attachment).catch((error) =>
+        console.error("[core] file", error),
+      );
+      await putText(conversationId, waiting.seq, { ...value, attachment });
+    };
+
+    // One more piece of a movie's display copy (video loop V7): the same
+    // sender only, each index once (the core's rule, `pieceInto`).
+    const piece = async (conversationId, { target, ...given }, sender) => {
+      const waiting = await store.getText(waitKey(conversationId, target));
+      if (waiting === null || waiting.sender !== sender) return;
+      const value = await store.getText(seqKey(conversationId, waiting.seq));
+      if (!value?.attachment) return;
+      const filled = core.pieceInto(
+        JSON.stringify(value.attachment.pieces ?? []),
+        JSON.stringify(given),
+      );
+      if (filled === undefined) return;
+      const attachment = { ...value.attachment, pieces: JSON.parse(filled) };
       fetchAll(api, core, store, attachment).catch((error) =>
         console.error("[core] file", error),
       );
@@ -293,6 +371,7 @@ export async function startEncryptedChat(page) {
       text,
       attachment,
       follow,
+      piece,
       row,
     }) => {
       await open(conversationId);
@@ -302,6 +381,8 @@ export async function startEncryptedChat(page) {
         await device.sendFile(conversationId, clientMessageId, attachment);
       if (type === "send_follow")
         await device.sendFollow(conversationId, clientMessageId, follow);
+      if (type === "send_piece")
+        await device.sendPiece(conversationId, clientMessageId, piece);
       if (type === "row") await device.row(conversationId, row);
       if (type === "pull") await device.pull(conversationId);
       if (type === "tick") await device.tick(conversationId);
@@ -355,26 +436,31 @@ export async function startEncryptedChat(page) {
       const inline = (ready.inline?.length ?? 0) > 0;
       if (!inline && !ready.display) {
         const packed = await ready.packed;
-        const sent = await sealAndUpload(
+        // The message goes as soon as the blob exists: the receiver
+        // downloads each segment while the rest uploads (video loop V3).
+        await sealAndUpload(
           core,
           tabApi(),
           id,
           packed ?? ready.bytes,
+          async (ref) => {
+            const attachment = {
+              ...ref,
+              ...fields,
+              display: null,
+              packing: packed ? "lepton" : null,
+            };
+            // The sender cannot open its own message: it keeps the file now.
+            await store.putFile(ref.blob, ready.bytes);
+            await store.putText(ownKey(id, clientMessageId), {
+              text: caption,
+              attachment,
+            });
+            ask({ type: "send_file", clientMessageId, attachment });
+            performance.mark("famichat:file:sent");
+          },
         );
         performance.mark("famichat:file:uploaded");
-        const attachment = {
-          ...sent.ref,
-          ...fields,
-          display: null,
-          packing: packed ? "lepton" : null,
-        };
-        // The sender cannot open its own message: it keeps the file now.
-        await store.putFile(sent.ref.blob, ready.bytes);
-        await store.putText(ownKey(id, clientMessageId), {
-          text: caption,
-          attachment,
-        });
-        ask({ type: "send_file", clientMessageId, attachment });
         return;
       }
       // A picture with a display copy. The message goes first, with the
@@ -407,20 +493,156 @@ export async function startEncryptedChat(page) {
         ask({ type: "send_file", clientMessageId, attachment });
         performance.mark("famichat:file:sent");
       };
+      // A movie's display copy goes in pieces while its encoder runs
+      // (video loop V7): the copy's first part as the display copy, as soon
+      // as a second part shows that it is not the last; then each piece
+      // with all that came while the one before uploaded.
+      // While a piece of the copy uploads, the original waits before its
+      // next segment: the pieces go first on the uplink, so the receiver's
+      // playback does not stop for the original (video loop V8).
+      let pieceUp = false;
+      let pieceDown = () => {};
+      const pieceGoes = (up) => {
+        pieceUp = up;
+        if (!up) pieceDown();
+      };
+      const afterPiece = async () => {
+        while (pieceUp)
+          await new Promise((done) => {
+            pieceDown = done;
+          });
+      };
+      // Done when the first pieces of the copy have gone (or the copy ended).
+      let copyAhead = () => {};
+      const copyIsAhead = new Promise((done) => {
+        copyAhead = done;
+      });
+      const sendCopy = async () => {
+        const queue = [];
+        let ended = false;
+        let wake = null;
+        const making = ready
+          .copy((bytes) => {
+            queue.push(bytes);
+            wake?.();
+          })
+          .finally(() => {
+            ended = true;
+            wake?.();
+          });
+        const held = () => queue.reduce((n, p) => n + p.length, 0);
+        for (let index = 0; ; index++) {
+          // The first piece goes as soon as it has samples (a `moof`): the
+          // receiver's first frame waits for nothing more. Each next piece
+          // goes as soon as it is large enough; the last one takes what
+          // is left when the encoder ends.
+          const first = index === 0;
+          // The first pieces go part by part (0.5 s, 0.5 s, 1 s of the
+          // copy): the receiver has little in hand yet.
+          const least =
+            index <= ORIGINAL_AFTER
+              ? 1
+              : PIECE_MIN * PIECE_GROWTH ** (index - ORIGINAL_AFTER - 1);
+          const enough = () =>
+            first
+              ? queue.some(hasSamples)
+              : index < MAX_PIECES && held() >= least;
+          while (!ended && !enough())
+            await new Promise((done) => {
+              wake = done;
+            });
+          // No samples came (the encoder stopped at once): no copy.
+          if (first && !enough()) break;
+          // The first piece has no last flag: a piece after it ends the copy.
+          const last = ended && !first;
+          const parts = queue.splice(0, queue.length);
+          if (parts.length === 0) {
+            // Every byte has gone before the end: an empty part ends the
+            // copy.
+            parts.push(FREE_PART);
+          }
+          const bytes = joined(parts);
+          performance.mark(`famichat:file:made${index}`);
+          pieceGoes(true);
+          await sealAndUpload(core, tabApi(), id, bytes, async (ref) => {
+            await store.putFile(ref.blob, bytes);
+            if (index === 0) {
+              const display = {
+                ...ref,
+                mime: "video/mp4",
+                ...moviePicture(bytes),
+                packing: null,
+              };
+              await followUp({ display });
+              performance.mark("famichat:file:copy");
+              return;
+            }
+            const pieceId = crypto.randomUUID();
+            const piece = {
+              target: clientMessageId,
+              index,
+              last,
+              file: { ...ref, packing: null },
+            };
+            await store.putText(ownKey(id, pieceId), { piece });
+            ask({ type: "send_piece", clientMessageId: pieceId, piece });
+          });
+          performance.mark(`famichat:file:piece${index}`);
+          pieceGoes(false);
+          // One segment of the original (1 MiB) holds the uplink for about
+          // 0.8 s on a phone: it starts only when the receiver has the
+          // first 2 s of the copy (pieces 0 to 2), so the next piece never
+          // waits behind it while the receiver runs out (video loop V11).
+          if (index === ORIGINAL_AFTER) copyAhead();
+          if (last) break;
+        }
+        await making;
+        performance.mark("famichat:file:uploaded");
+      };
       if (inline) await sendMessage(null);
+      // The original starts when the receiver has the first pieces of the
+      // copy (`ORIGINAL_AFTER`), and then gives way to each next piece
+      // (`afterPiece`): the receiver's playback does not wait for the
+      // original (video loops V7, V8, V11).
+      const copying =
+        inline && ready.copy ? sendCopy().finally(copyAhead) : null;
+      if (copying) await copyIsAhead;
+      // The original of a movie is read, cleaned and sealed apart from the
+      // page (the seal worker, video loop V8). It starts only now: while
+      // it runs it takes the processor from the copy's encoder (video loop
+      // V11: the second piece came 0.9 s late, and playback stopped).
+      const apart =
+        inline && ready.bytes === null && ready.sealed
+          ? ready.sealed().catch(() => null)
+          : null;
       const copy = await ready.display;
       if (copy) {
-        const uploaded = await sealAndUpload(core, tabApi(), id, copy.bytes);
-        await store.putFile(uploaded.ref.blob, copy.bytes);
-        const display = {
-          ...uploaded.ref,
+        const displayOf = (ref) => ({
+          ...ref,
           mime: copy.mime,
           width: copy.width,
           height: copy.height,
           packing: null,
-        };
-        if (inline) await followUp({ display });
-        else await sendMessage(display);
+        });
+        // With an inline copy, the display copy's follow goes as soon as its
+        // blob exists: the receiver plays a movie's copy while it uploads
+        // (video loop V5).
+        const uploaded = await sealAndUpload(
+          core,
+          tabApi(),
+          id,
+          copy.bytes,
+          inline
+            ? async (ref) => {
+                await store.putFile(ref.blob, copy.bytes);
+                await followUp({ display: displayOf(ref) });
+              }
+            : undefined,
+        );
+        if (!inline) {
+          await store.putFile(uploaded.ref.blob, copy.bytes);
+          await sendMessage(displayOf(uploaded.ref));
+        }
         performance.mark("famichat:file:uploaded");
       }
 
@@ -429,17 +651,47 @@ export async function startEncryptedChat(page) {
       // let the message reach the log first (video loop V1: sealing 46 MB
       // delayed the receiver's first frame by 1.1 s). At most 2 s.
       if (inline) await sentOf(clientMessageId, 2000);
-      const sent = await sealAndUpload(
-        core,
-        tabApi(),
-        id,
-        packed ?? ready.bytes,
-      );
-      await store.putFile(sent.ref.blob, ready.bytes);
-      await followUp({
-        file: { ...sent.ref, packing: packed ? "lepton" : null },
-      });
+      const prepared = await apart;
+      if (prepared) {
+        const fileOf = (blob) => ({
+          blob,
+          key: base64.encode(prepared.key),
+          sha256: base64.encode(prepared.sha256),
+          size: prepared.size,
+          packing: null,
+        });
+        await upload(
+          tabApi(),
+          id,
+          prepared.blob,
+          async (blob) => {
+            await store.putFile(blob, prepared.bytes);
+            await followUp({ file: fileOf(blob) });
+            performance.mark("famichat:file:followed");
+          },
+          afterPiece,
+        );
+      } else {
+        // A movie with a first frame is read and cleaned only now.
+        const bytes = ready.bytes ?? (await ready.later());
+        // The follow goes as soon as the blob exists: the receiver
+        // downloads each segment while the rest uploads (video loop V3).
+        await sealAndUpload(
+          core,
+          tabApi(),
+          id,
+          packed ?? bytes,
+          async (ref) => {
+            await store.putFile(ref.blob, bytes);
+            await followUp({
+              file: { ...ref, packing: packed ? "lepton" : null },
+            });
+            performance.mark("famichat:file:followed");
+          },
+        );
+      }
       performance.mark("famichat:file:original");
+      await copying;
     },
     /** A log row that the channel pushed. */
     row: (row) => ask({ type: "row", row }),
@@ -455,6 +707,38 @@ export async function startEncryptedChat(page) {
      * from this device, or downloaded and opened.
      */
     file: async (ref) => fetchFile(tabApi(), await loadCore(), store, ref),
+    /**
+     * The URL a <video> plays the movie `ref` from while it downloads
+     * (video loop V4), or null when this browser cannot.
+     */
+    play: (ref) => player.playUrl(ref, "video/mp4"),
+    /**
+     * The URL that plays a movie's display copy and its pieces as one
+     * movie while they come (video loop V7). Call it again when a piece
+     * came.
+     */
+    playCopy: async (attachment) => {
+      const core = await loadCore();
+      const pieces = attachment.pieces ?? [];
+      const chain = await player.playChain(
+        attachment.display,
+        pieces.map((p) => ({ ...p.file, index: p.index, last: p.last })),
+        "video/mp4",
+      );
+      if (!chain) return null;
+      // The worker gets the bytes of each new blob from its download (or
+      // from this device's store).
+      for (const ref of chain.fresh)
+        fetchFile(tabApi(), core, store, ref)
+          .then((bytes) => player.have(ref.blob, bytes))
+          .catch((error) => console.error("[core] file", error));
+      return {
+        url: chain.url,
+        whole: chain.done,
+        stream: Boolean(chain.stream),
+        managed: chain.stream?.managed ?? false,
+      };
+    },
     /** The blur of a preview (`{ width, height, rgba }`), or null. */
     blur: async (preview) => {
       const bytes = base64.decode(preview || "");
@@ -469,19 +753,24 @@ export async function startEncryptedChat(page) {
 }
 
 // Seals bytes with a new key and uploads them: the reference that goes in
-// the message ({ blob, key, sha256, size }).
-async function sealAndUpload(core, api, conversationId, bytes) {
+// the message ({ blob, key, sha256, size }). `made(ref)` runs once the blob
+// exists, before its segments go up (see `upload`).
+async function sealAndUpload(core, api, conversationId, bytes, made) {
   const sealed = core.sealFile(bytes);
   try {
-    const blob = await upload(api, conversationId, sealed.blob);
-    return {
-      ref: {
-        blob,
-        key: base64.encode(sealed.key),
-        sha256: base64.encode(sealed.sha256),
-        size: sealed.size,
-      },
-    };
+    const ref = (blob) => ({
+      blob,
+      key: base64.encode(sealed.key),
+      sha256: base64.encode(sealed.sha256),
+      size: sealed.size,
+    });
+    const blob = await upload(
+      api,
+      conversationId,
+      sealed.blob,
+      made && ((id) => made(ref(id))),
+    );
+    return { ref: ref(blob) };
   } finally {
     sealed.free?.();
   }
@@ -497,14 +786,36 @@ export function fetchFile(api, core, store, ref) {
   if (running) return running;
   const work = (async () => {
     const kept = await store.getFile(ref.blob);
-    if (kept) return kept;
-    const blob = await download(api, ref.blob, core.blobSegments(ref.size));
-    const opened = core.openFile(
+    if (kept) {
+      player.finished(ref.blob, true, kept);
+      return kept;
+    }
+    // Each segment is opened as it comes (video loop V3b): the whole
+    // blob's hash is checked at the end, before the file is used.
+    const opener = new core.FileOpener(
       base64.decode(ref.key),
       base64.decode(ref.sha256),
       ref.size,
-      blob,
     );
+    const opened = new Uint8Array(ref.size);
+    let at = 0;
+    try {
+      await download(api, ref.blob, core.blobSegments(ref.size), (part, n) => {
+        const plain = opener.push(part);
+        opened.set(plain, at);
+        at += plain.length;
+        // A player may show it now (Z decision DV2); see player.js.
+        if (plain.length > 0) player.opened(ref.blob, n, plain);
+      });
+      opener.finish();
+      player.finished(ref.blob, true);
+    } catch (error) {
+      // The player stops: a segment did not open, or the hash is wrong.
+      player.finished(ref.blob, false);
+      throw error;
+    } finally {
+      opener.free?.();
+    }
     // A packed blob is kept unpacked, so it shows at once next time.
     const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;
     if (bytes === null) throw new Error("the file cannot be unpacked");
@@ -516,9 +827,23 @@ export function fetchFile(api, core, store, ref) {
   return work;
 }
 
-// The display copy, then the file (when it is not still to follow).
+// Asks for a file once in this page (a piece of a movie's display copy):
+// the player gets its segments as they come.
+const asked = new Set();
+function fetchOnce(api, core, store, ref) {
+  if (asked.has(ref.blob)) return;
+  asked.add(ref.blob);
+  fetchFile(api, core, store, ref).catch((error) =>
+    console.error("[core] file", error),
+  );
+}
+
+// The display copy, then its pieces in order (a movie's copy, video loop
+// V7), then the file (when it is not still to follow).
 async function fetchAll(api, core, store, attachment) {
   if (attachment.display) await fetchFile(api, core, store, attachment.display);
+  for (const piece of attachment.pieces ?? [])
+    fetchOnce(api, core, store, piece.file);
   if (attachment.blob !== null) await fetchFile(api, core, store, attachment);
 }
 

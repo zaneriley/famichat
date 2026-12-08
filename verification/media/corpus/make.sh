@@ -76,4 +76,24 @@ ffmpeg -v error -y -f lavfi -i "testsrc2=size=320x180:rate=15:duration=1" \
   -c:v libx264 -preset veryslow -crf 35 -pix_fmt yuv420p \
   -metadata "location=+35.6586+139.7454/" movie-phone.mp4
 
+# 7. A movie in a codec that not every receiver plays (video loop V5):
+#    1 s of VP9 with AAC sound and the place. The sender makes an H.264
+#    display copy of it; the original goes as it is, without metadata.
+ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=30:duration=1" \
+  -f lavfi -i "sine=frequency=440:duration=1" \
+  -c:v libvpx-vp9 -b:v 300k -pix_fmt yuv420p -c:a aac -b:a 64k -shortest \
+  -metadata "location=+35.6586+139.7454/" "$work/vp9.mp4"
+# Its first sound sample is 5 times as long as the others (4 sound packets
+# taken out), as in many phone movies: a copy that gives every sound sample
+# that length plays 5 times too long (found on the Mac Studio, 2026-12-07).
+ffmpeg -v error -y -i "$work/vp9.mp4" -c copy \
+  -bsf:a "noise=drop='between(n,1,4)'" movie-vp9.mp4
+
+# 8. A movie in fragments (video loop V7), as the sender's encoder writes
+#    the display copy: the tracks, then the samples of each 0.3 s. Made
+#    from the phone movie, so it has the place and the encoder's name too.
+ffmpeg -v error -y -i movie-phone.mp4 -c copy \
+  -movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 300000 \
+  movie-pieces.mp4
+
 ls -l
