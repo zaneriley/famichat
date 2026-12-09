@@ -661,17 +661,26 @@ export async function startEncryptedChat(page) {
           size: prepared.size,
           packing: null,
         });
-        await upload(
-          tabApi(),
-          id,
-          prepared.blob,
-          async (blob) => {
-            await store.putFile(blob, prepared.bytes);
-            await followUp({ file: fileOf(blob) });
-            performance.mark("famichat:file:followed");
-          },
-          afterPiece,
-        );
+        try {
+          await upload(
+            tabApi(),
+            id,
+            prepared.blob,
+            async (blob) => {
+              // This device keeps the movie when its last segment has gone;
+              // until then, whoever asks here for the file waits for that
+              // (and does not download what is still going up).
+              keepWhenSent(store, blob, prepared.kept);
+              await followUp({ file: fileOf(blob) });
+              performance.mark("famichat:file:followed");
+            },
+            afterPiece,
+          );
+        } catch (error) {
+          // The worker lets go of the movie; who waits for it here fails.
+          prepared.drop();
+          throw error;
+        }
       } else {
         // A movie with a first frame is read and cleaned only now.
         const bytes = ready.bytes ?? (await ready.later());
@@ -777,6 +786,18 @@ async function sealAndUpload(core, api, conversationId, bytes, made) {
 // same file together.
 const fetching = new Map();
 
+// A movie that this device sends from the seal worker: `kept` is a promise
+// of its Blob (null when the upload failed).
+function keepWhenSent(store, blob, kept) {
+  const work = kept.then(async (file) => {
+    if (!file) throw new Error("the file did not go up");
+    await store.putFile(blob, file);
+    return file;
+  });
+  fetching.set(blob, work);
+  work.finally(() => fetching.delete(blob)).catch(() => {});
+}
+
 /** The bytes of a file: kept on this device, or downloaded and opened. */
 export function fetchFile(api, core, store, ref) {
   const running = fetching.get(ref.blob);
@@ -784,7 +805,10 @@ export function fetchFile(api, core, store, ref) {
   const work = (async () => {
     const kept = await store.getFile(ref.blob);
     if (kept) {
-      player.finished(ref.blob, true, kept);
+      // A movie that this device sent is kept as a Blob, not as bytes
+      // (media round M4): a link saves it without a copy in the page.
+      if (kept instanceof Blob) await player.kept(ref.blob, kept);
+      else player.finished(ref.blob, true, kept);
       return kept;
     }
     // Each segment is opened as it comes (video loop V3b): the whole

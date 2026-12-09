@@ -56,6 +56,136 @@ export async function sealFile(core, bytes) {
   }
 }
 
+// A movie is read from the picked file this many bytes at a time (or as
+// many as the core asks for, when that is more).
+const WINDOW = 1024 * 1024;
+
+/**
+ * Reads a picked movie without its metadata, and never holds it whole
+ * (media round M4): the core (`MovieCleaner`) says which bytes of the file
+ * it needs, and gives the bytes of the new file in order.
+ *
+ * `size()` gives the length of the new file. `read(n, room)` gives its
+ * next `n` bytes at the start of a new array of `room` bytes. `again()`
+ * starts from the first byte once more. All reject with `metadata` when
+ * the core refuses the movie.
+ */
+export function cleanedMovie(core, file, window = WINDOW) {
+  const cleaner = new core.MovieCleaner(file.size);
+  let parts = [];
+  let held = 0;
+  const more = async () => {
+    const at = cleaner.wantAt;
+    if (at === undefined) throw new Error("metadata");
+    const want = cleaner.wantLength;
+    const to =
+      want === 0 ? at : Math.min(at + Math.max(want, window), file.size);
+    const bytes = new Uint8Array(await file.slice(at, to).arrayBuffer());
+    const out = cleaner.give(bytes);
+    if (out.length > 0) {
+      parts.push(out);
+      held += out.length;
+    }
+  };
+  return {
+    async size() {
+      while (cleaner.size === undefined) await more();
+      return cleaner.size;
+    },
+    async read(n, room = n) {
+      while (held < n) await more();
+      const out = new Uint8Array(room);
+      let at = 0;
+      while (at < n) {
+        const part = parts[0];
+        const take = Math.min(part.length, n - at);
+        out.set(part.subarray(0, take), at);
+        at += take;
+        if (take === part.length) parts.shift();
+        else parts[0] = part.subarray(take);
+      }
+      held -= n;
+      return out;
+    },
+    again() {
+      cleaner.again();
+      parts = [];
+      held = 0;
+    },
+    free: () => cleaner.free?.(),
+  };
+}
+
+/**
+ * Seals a file that is not held whole, from a reader (`cleanedMovie`):
+ * `{ key, sha256, size, length, next, free }`. The message needs the
+ * SHA-256 of the blob before the first segment goes up, so the file is
+ * sealed two times with one key: once for the SHA-256, then `next()` gives
+ * each sealed segment for the upload (null after the last one).
+ *
+ * A nonce must never seal two texts. So the core (`FileRepeat`) checks
+ * each segment of the second time against the first, and `next` rejects,
+ * for good, when the file changed in between: those bytes never leave.
+ * `plain(bytes)`, when given, gets the file bytes of each segment that
+ * passed.
+ */
+export async function sealTwice(core, reader, plain = null) {
+  const size = await reader.size();
+  const sealer = new core.FileSealer(size);
+  let repeat = null;
+  try {
+    const key = sealer.key;
+    const cipher = await aesKey(key, "encrypt");
+    const length = sealer.sealedSize;
+    const sealStep = async (step) => {
+      const fileBytes = step.to - step.from;
+      const text = await reader.read(fileBytes, fileBytes + step.zeros);
+      const sealed = new Uint8Array(
+        await subtle.encrypt(aesGcm(step), cipher, text),
+      );
+      return { sealed, text: text.subarray(0, fileBytes) };
+    };
+    for (let step = sealer.step(); step; step = sealer.step()) {
+      try {
+        sealer.sealed((await sealStep(step)).sealed);
+      } finally {
+        step.free?.();
+      }
+    }
+    repeat = sealer.repeat();
+    const again = repeat;
+    reader.again();
+    return {
+      key,
+      sha256: again.sha256,
+      size,
+      length,
+      async next() {
+        const step = again.step();
+        if (!step) {
+          if (!again.done) throw new Error("seal");
+          return null;
+        }
+        try {
+          const { sealed, text } = await sealStep(step);
+          // Throws unless these are the bytes of the first time.
+          again.same(sealed);
+          plain?.(text);
+          return sealed;
+        } finally {
+          step.free?.();
+        }
+      },
+      free: () => again.free?.(),
+    };
+  } catch (error) {
+    repeat?.free?.();
+    throw error;
+  } finally {
+    sealer.free?.();
+  }
+}
+
 /**
  * Opens the blob that a message names (`key`, `sha256` as bytes, `size`),
  * segment by segment as it downloads. `push(segment)` gives a promise of

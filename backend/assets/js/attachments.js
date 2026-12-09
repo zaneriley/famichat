@@ -737,8 +737,13 @@ function askMovieWorker(op, file, each = noop) {
 }
 
 // One worker prepares the originals of movies (video loop V8); it starts
-// on first use. Null when there is no worker or it could not prepare the
-// movie: the page then does it.
+// on first use. It gives null when there is no worker or it could not
+// prepare the movie (the page then does it), or the sealed movie:
+// `{ key, sha256, size, blob, kept, drop }`. `blob` is `{ length, next() }`:
+// `next()` gives each sealed segment in order (see `upload`); the movie is
+// never held whole (media round M4). `kept` is a promise of a Blob of the
+// movie without metadata, there when the last segment was taken (null
+// when the worker failed).
 let sealWorker = null;
 let sealId = 0;
 const sealWaiting = new Map();
@@ -748,18 +753,43 @@ function askSealWorker(file) {
   if (!sealWorker) {
     sealWorker = new Worker("/js/seal_worker.js");
     sealWorker.onmessage = ({ data }) => {
-      sealWaiting.get(data.id)?.(data.sealed ?? null);
+      const done = sealWaiting.get(data.id);
       sealWaiting.delete(data.id);
+      done?.(data);
     };
     sealWorker.onerror = () => {
-      for (const done of sealWaiting.values()) done(null);
+      for (const done of sealWaiting.values()) done({ error: "worker" });
       sealWaiting.clear();
     };
   }
   const id = ++sealId;
-  return new Promise((done) => {
-    sealWaiting.set(id, done);
-    sealWorker.postMessage({ id, file });
+  const ask = (message) =>
+    new Promise((done) => {
+      sealWaiting.set(id, done);
+      sealWorker.postMessage({ id, ...message });
+    });
+  return ask({ file }).then(({ made }) => {
+    if (!made) return null;
+    let keep;
+    const kept = new Promise((done) => {
+      keep = done;
+    });
+    const next = async () => {
+      const answer = await ask({ next: true });
+      if (answer.error) {
+        keep(null);
+        throw new Error(`seal: ${answer.error}`);
+      }
+      if (answer.segment === null) keep(answer.kept);
+      return answer.segment;
+    };
+    // After a failed upload: the worker lets go of the movie.
+    const drop = () => {
+      keep(null);
+      sealWorker.postMessage({ id, drop: true });
+    };
+    const { key, sha256, size, length } = made;
+    return { key, sha256, size, blob: { length, next }, kept, drop };
   });
 }
 
@@ -896,7 +926,9 @@ const browserDraw = {
 
 /**
  * Uploads sealed bytes as a blob of a conversation and gives its id. `api`
- * is the device API (`deviceApi`); a segment is sent as raw bytes.
+ * is the device API (`deviceApi`); a segment is sent as raw bytes. `sealed`
+ * is the bytes, or `{ length, next() }` for a blob that is not held whole:
+ * `next()` gives a promise of each segment in order.
  * `made(id)` runs once the blob exists, before the first segment: the page
  * names the blob in a message then, so the receiver downloads each segment
  * while the rest uploads (video loop V3).
@@ -917,16 +949,20 @@ export async function upload(
   const { id, segments, segment_bytes: step } = created.body.data;
   await made(id);
   for (let n = 0; n < segments; n++) {
-    const part = sealed.subarray(
-      n * step,
-      Math.min((n + 1) * step, sealed.length),
-    );
     // `turn` lets another upload go first (the pieces of a movie's copy
     // before its original, video loop V8).
     await turn();
+    const part = sealed.next
+      ? await sealed.next()
+      : sealed.subarray(n * step, Math.min((n + 1) * step, sealed.length));
+    if (!part || part.length !== Math.min(step, sealed.length - n * step))
+      throw new Error(`segment ${n}: not the bytes of the blob`);
     const put = await api("PUT", `/api/v1/blobs/${id}/segments/${n}`, part);
     if (put.status !== 204) throw new Error(`segment ${n}: ${put.status}`);
   }
+  // A blob given by segments ends here (its maker then lets go of it).
+  if (sealed.next && (await sealed.next()) !== null)
+    throw new Error("blob: more segments than its size");
   return id;
 }
 

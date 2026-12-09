@@ -154,6 +154,8 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 | `segment` | One encrypted piece of a blob: 1 MiB of the padded file and its 16-byte tag (`blob.rs`). Uploads and downloads go by segment. |
 | `seal`, `open` | Encrypt a file into a blob with a new random key, and check and decrypt a blob back into the file (`seal.rs`). |
 | `step` (of a seal) | One segment that the core tells the page to seal or open with the browser's AES-GCM: its nonce, additional data, file bytes and zeros (`seal.rs` `Sealer`, `Checker`; `seal.js`). The core makes the key and keeps the order and the hash. |
+| `second sealing` | A sender that does not hold a movie seals it two times with one key: first for the SHA-256 that the message names, then segment by segment for the upload. The core passes a segment of the second time only when it has the tag of the first (`seal.rs` `Repeat`; `seal.js` `sealTwice`). |
+| `cleaner` (of a movie) | The core's rules to make a movie again without metadata from parts of the file: it says which bytes it wants and gives the next bytes of the new file (`movie.rs` `Cleaner`; `seal.js` `cleanedMovie`). |
 
 ### Receipts and signals
 

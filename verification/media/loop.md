@@ -256,6 +256,46 @@ file; "page" is what the page's own code holds on top of that.
 
 | M3 | movie tables: the sample sizes of a chunk are one entry when all samples have one size (PCM sound), else 4 bytes for each sample (was 8); the chunk table (`stsc`) is read once, not once for each chunk | same bytes: old and new code give the same file for the 3 corpus movies and 3 made ones (PCM, table of sizes, 1,999 chunk entries), compared with `cmp` | clean 148 to 167 ms (no change) | no change | yes | movie with PCM sound 2.01x to 1.01x; corpus phone movie 1.18x to 1.17x; limits moved down | kept |
 
+| M4 | the sender never holds the movie. The core cleans it from parts of the file (`movie.rs` `Cleaner`: `want` says which bytes, `give` takes them and gives the next bytes of the new file); the seal worker reads the picked file 1 MiB at a time and seals segment by segment (`seal.js` `cleanedMovie`, `sealTwice`). The message needs the SHA-256 of the blob before the first segment goes, so the movie is sealed two times with one key: first for the SHA-256, then each segment for its upload. The core lets a segment of the second time out only when it has the tag of the first time (`seal.rs` `Repeat`): a nonce never seals two texts, also when the file changes on the disk in between. The device keeps its own movie as a Blob, not as bytes in the page | same bytes on the wire and in the file: the clean movie's SHA-256 is the same for the two ways (bench), old and new `movie()` give the same file for 6 movies (`cmp`), and the fuzz target compares parts with the whole | 258 MiB movie, until the message can go: 2,576 to 1,966 ms (-24%); all: 2,815 to 2,978 ms (+6%: the second sealing, which runs while the segments upload, so the uplink hides it). 65 MiB: 620 to 612 ms; all 691 to 883 ms | no change | yes | the whole process for a 258 MiB movie: 1,361 MiB to 126 MiB (-91%; an idle Node with the core is about 60 MiB); 65 MiB movie: 382 to 103 MiB. Core memory: 539 to 25 MiB (the movie's tables, about 0.1x; 0.07x in `tests/memory.rs`, limit 0.08x) | kept |
+
+M4 is measured with `verification/media/bench/sender.mjs` (one process
+for each way, so the most memory of the process is of that way only):
+
+    node verification/media/bench/memory.mjs 256 make /tmp/m.mp4
+    node verification/media/bench/sender.mjs whole /tmp/m.mp4
+    node verification/media/bench/sender.mjs parts /tmp/m.mp4
+
+Not measured yet for M4: the browser itself with a phone movie on the
+phone network (the page still holds the display copy, and the receiver
+still holds the whole original: next candidates).
+
+One number went up in M4: the 9 kB corpus movie takes 1.24x (was 1.17x),
+because the cleaner holds the file's index beside the new one while it
+makes it (624 bytes here; nothing that grows with the file). Limit 1.25x.
+
+Checks added with M4:
+
+- `movie/tests.rs`: the movie from parts is the same as from the whole
+  file for parts of 0, 1, 7, 64, 4,096 bytes and the whole file, with and
+  without user data units in the samples, and the second time too; for
+  every cut and every one-byte change of two movies, parts and whole
+  agree (both refuse, or both give the same bytes); fewer bytes than
+  asked for are refused for good.
+- Fuzz target `metadata`: for any bytes, the movie from parts (part size
+  picked by the fuzzer) is refused when the whole is refused, else the
+  same bytes, two times. 168,580 runs in 121 s, no finding.
+- `tests/memory.rs`: an 8 MiB movie from parts of 64 KiB holds at most
+  0.08x (table of sizes) and 0.04x (PCM) and gives the whole-file bytes.
+- `seal.rs` test `a_second_sealing_passes_only_the_segments_of_the_first`:
+  a changed byte in segment 0, 1 or the last stops the second time at
+  that segment for good; a segment out of order, cut or longer is not
+  passed. (The first form of `done()` said true after a refusal: this
+  test found it before it was used.)
+- `seal.test.js`: the blob from two sealings opens with the core's own
+  AES-GCM; with a file changed in between, exactly the segments before
+  the change come out; a movie read 1, 7, 500 bytes at a time is the
+  core's whole-file movie; a refused or cut movie rejects.
+
 Defect found in M3 (D8): the core read the whole chunk table again for
 each chunk. A movie of 588 kB with 24,000 table entries and 60,000 chunks
 took 4.0 s to clean in a test build (1,150 million steps). Now one pass.
@@ -283,11 +323,10 @@ are refused; after a refused segment the right ones fail too).
 
 Next candidates, by what the numbers say:
 
-1. Memory: the sender still holds about 5 times the movie (core 2.09x
-   while it cleans, page 3.02x: picked file, clean movie, blob). Clean and
-   seal from slices of the picked file, segment by segment, so that
-   nothing grows with the file. It needs the new sample sizes before the
-   first byte goes, or user data units blanked at the same length.
+1. Done for the sender's original in M4. Left: the receiver holds the
+   whole original (the opened bytes, then the store, then the save link);
+   the sender holds the display copy whole; a movie without a first frame
+   and every photo still go the whole-file way.
 2. Speed: hash each sealed segment with WebCrypto and put the SHA-256 of
    those hashes in the message (a format change): about 190 ms for 64 MiB.
 3. Done in M3.

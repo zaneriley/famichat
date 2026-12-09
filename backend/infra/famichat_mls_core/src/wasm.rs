@@ -231,6 +231,54 @@ impl FileSealer {
             .map(|h| h.to_vec())
             .ok_or_else(|| JsError::new("seal"))
     }
+
+    /// As `finish`, and gives the rules to seal the same file a second
+    /// time for the upload (`seal::Repeat`, media round M4).
+    pub fn repeat(&mut self) -> Result<FileRepeat, JsError> {
+        self.0
+            .take()
+            .and_then(crate::seal::Sealer::repeat)
+            .map(|(sha256, repeat)| FileRepeat { sha256, repeat })
+            .ok_or_else(|| JsError::new("seal"))
+    }
+}
+
+/// The second sealing of a file that the sender does not hold
+/// (`seal::Repeat`): a segment may be uploaded only after `same` took it.
+#[wasm_bindgen]
+pub struct FileRepeat {
+    sha256: [u8; 32],
+    repeat: crate::seal::Repeat,
+}
+
+#[wasm_bindgen]
+impl FileRepeat {
+    /// The SHA-256 of the blob (from the first sealing).
+    #[wasm_bindgen(getter)]
+    pub fn sha256(&self) -> Vec<u8> {
+        self.sha256.to_vec()
+    }
+
+    /// The next segment to seal again, or undefined after the last one.
+    pub fn step(&self) -> Option<FileStep> {
+        self.repeat.step().map(FileStep)
+    }
+
+    /// Throws unless `segment` is this segment as it was sealed the first
+    /// time. After a throw there are no more steps.
+    pub fn same(&mut self, segment: &[u8]) -> Result<(), JsError> {
+        if self.repeat.same(segment) {
+            Ok(())
+        } else {
+            Err(JsError::new("seal"))
+        }
+    }
+
+    /// True when every segment was sealed again and was the same.
+    #[wasm_bindgen(getter)]
+    pub fn done(&self) -> bool {
+        self.repeat.done()
+    }
 }
 
 /// Checks a blob segment by segment as it downloads (`seal::Checker`,
@@ -333,6 +381,62 @@ pub fn jpeg_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
 #[wasm_bindgen(js_name = pngWithoutMetadata)]
 pub fn png_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::metadata::png(file).map_err(|_| JsError::new("metadata"))
+}
+
+/// Makes a movie again without its metadata from parts of the file
+/// (`movie::Cleaner`, media round M4): the page reads `wantLength` bytes
+/// or more at `wantAt` and gives them; `give` answers with the next bytes
+/// of the new file. The file is never held whole.
+#[wasm_bindgen]
+pub struct MovieCleaner(crate::movie::Cleaner);
+
+#[wasm_bindgen]
+impl MovieCleaner {
+    /// A cleaner for a file of `size` bytes.
+    #[wasm_bindgen(constructor)]
+    pub fn new(size: f64) -> Result<MovieCleaner, JsError> {
+        crate::movie::Cleaner::new(whole(size)?)
+            .map(MovieCleaner)
+            .ok_or_else(|| JsError::new("metadata"))
+    }
+
+    /// Where the bytes that are needed next start, or undefined when the
+    /// new file is complete (or the movie was refused).
+    #[wasm_bindgen(getter, js_name = wantAt)]
+    pub fn want_at(&self) -> Option<f64> {
+        self.0.want().map(|w| number(w.at))
+    }
+
+    /// How many bytes are needed at least (0: none, call `give` with no
+    /// bytes).
+    #[wasm_bindgen(getter, js_name = wantLength)]
+    pub fn want_length(&self) -> Option<f64> {
+        self.0.want().map(|w| number(w.len))
+    }
+
+    /// The length of the new file, once it is known: before `give` first
+    /// gives bytes of it.
+    #[wasm_bindgen(getter, js_name = size)]
+    pub fn size(&self) -> Option<f64> {
+        self.0.out_len().map(number)
+    }
+
+    /// Takes the bytes of the file from `wantAt` and gives the next bytes
+    /// of the new file (maybe none). Throws `metadata` when the movie is
+    /// refused.
+    pub fn give(&mut self, bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0.give(bytes).map_err(|_| JsError::new("metadata"))
+    }
+
+    /// Starts the new file again from its first byte (the sender makes it
+    /// twice: `FileRepeat`). Throws unless the new file was made once.
+    pub fn again(&mut self) -> Result<(), JsError> {
+        if self.0.again() {
+            Ok(())
+        } else {
+            Err(JsError::new("metadata"))
+        }
+    }
 }
 
 /// A movie (MP4, MOV, 3GP, M4A) without its metadata and with its index

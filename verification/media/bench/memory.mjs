@@ -13,7 +13,9 @@
 //
 // Usage: node verification/media/bench/memory.mjs [SIZE in MiB, default 64]
 // Prints one JSON line.
-import { readFileSync } from "node:fs";
+//        node verification/media/bench/memory.mjs SIZE make FILE
+// only writes the movie to FILE (for sender.mjs).
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -93,6 +95,10 @@ function movie(mib) {
 
 const mib = Number(process.argv[2] ?? 64);
 const file = new Uint8Array(movie(mib));
+if (process.argv[3] === "make") {
+  writeFileSync(process.argv[4], file);
+  process.exit(0);
+}
 const time = (step) => {
   const t = performance.now();
   const out = step();

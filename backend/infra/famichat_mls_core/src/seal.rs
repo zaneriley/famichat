@@ -146,6 +146,15 @@ pub struct Sealer {
     layout: Layout,
     hasher: Sha256,
     next: u32,
+    /// The tag of each sealed segment (16 bytes for each MiB of the file).
+    tags: Vec<[u8; TAG_LEN]>,
+}
+
+const TAG_LEN: usize = 16;
+
+/// The tag of a sealed segment: its last 16 bytes.
+fn tag_of(segment: &[u8]) -> Option<[u8; TAG_LEN]> {
+    segment.last_chunk::<TAG_LEN>().copied()
 }
 
 impl Sealer {
@@ -163,6 +172,7 @@ impl Sealer {
             layout: layout(size)?,
             hasher: Sha256::new(),
             next: 0,
+            tags: Vec::new(),
         })
     }
 
@@ -195,7 +205,11 @@ impl Sealer {
         if u64::try_from(segment.len()).ok() != range.end.checked_sub(range.start) {
             return false;
         }
+        let Some(tag) = tag_of(segment) else {
+            return false;
+        };
         self.hasher.update(segment);
+        self.tags.push(tag);
         self.next = next;
         true
     }
@@ -203,7 +217,80 @@ impl Sealer {
     /// The SHA-256 of the blob, or `None` when a segment is not sealed
     /// yet.
     pub fn finish(self) -> Option<[u8; 32]> {
-        (self.next == self.layout.count).then(|| self.hasher.finalize().into())
+        self.repeat().map(|(sha256, _)| sha256)
+    }
+
+    /// The SHA-256 of the blob, and the rules to seal the same file a
+    /// second time (see `Repeat`), or `None` when a segment is not sealed
+    /// yet.
+    pub fn repeat(self) -> Option<([u8; 32], Repeat)> {
+        (self.next == self.layout.count).then(|| {
+            let repeat = Repeat {
+                layout: self.layout,
+                tags: self.tags,
+                next: 0,
+                refused: false,
+            };
+            (self.hasher.finalize().into(), repeat)
+        })
+    }
+}
+
+/// The rules of sealing a file a second time (media round M4). A sender
+/// that does not hold the file seals it twice with one key: first for the
+/// SHA-256 that goes in the message, then segment by segment for the
+/// upload. A nonce must never seal two different texts, so a segment of
+/// the second time may leave the device only when `same` says that it is
+/// the segment of the first time (a file that changed on the disk between
+/// the two is refused here, not sent).
+///
+/// `same` compares the tags. The tag of AES-GCM is a keyed check of the
+/// sealed bytes under the same key, nonce and additional data: equal
+/// texts give equal sealed bytes and tags, and different sealed bytes
+/// give the same tag with a chance of about 2^-100 for a segment of
+/// 1 MiB.
+pub struct Repeat {
+    layout: Layout,
+    tags: Vec<[u8; TAG_LEN]>,
+    next: u32,
+    refused: bool,
+}
+
+impl Repeat {
+    /// The next segment to seal again, or `None` after the last one or
+    /// after a segment that was not the same.
+    pub fn step(&self) -> Option<Step> {
+        if self.refused {
+            return None;
+        }
+        step_of(&self.layout, self.next)
+    }
+
+    /// True when `segment` has the length and the tag of this segment's
+    /// first sealing; the next segment is then due. After false, there
+    /// are no more steps.
+    pub fn same(&mut self, segment: &[u8]) -> bool {
+        let range = self.layout.sealed_range(self.next);
+        let len = range.and_then(|r| r.end.checked_sub(r.start));
+        let first = usize::try_from(self.next)
+            .ok()
+            .and_then(|i| self.tags.get(i));
+        let same = !self.refused
+            && first.is_some()
+            && len.is_some()
+            && u64::try_from(segment.len()).ok() == len
+            && tag_of(segment).as_ref() == first;
+        if same {
+            self.next = self.next.saturating_add(1);
+        } else {
+            self.refused = true;
+        }
+        same
+    }
+
+    /// True when every segment was sealed again and was the same.
+    pub fn done(&self) -> bool {
+        !self.refused && self.next == self.layout.count
     }
 }
 
@@ -660,6 +747,84 @@ mod tests {
         }
         assert!(checker.finish());
         assert_eq!(out, f);
+    }
+
+    /// One step of a host: the file bytes and zeros, sealed.
+    fn host_seal(cipher: &Aes256Gcm, f: &[u8], step: &Step) -> Vec<u8> {
+        let mut plain = f[step.file.start as usize..step.file.end as usize].to_vec();
+        plain.resize(plain.len() + step.zeros as usize, 0);
+        let payload = Payload {
+            msg: &plain,
+            aad: &step.aad,
+        };
+        cipher
+            .encrypt(&Nonce::from(step.nonce), payload)
+            .expect("encrypt")
+    }
+
+    /// A file sealed twice (media round M4): the second time gives the
+    /// same blob, segment by segment. A file with one changed byte, a
+    /// segment out of order or cut, or a segment of another length stops
+    /// the second time for good: its bytes never leave.
+    // req: ATT-01
+    #[test]
+    fn a_second_sealing_passes_only_the_segments_of_the_first() {
+        let f = file(2 * usize::try_from(SEGMENT).unwrap_or(0) + 99);
+        let reference = seal_with([9; 32], &f).expect("seal");
+        let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from([9; 32]));
+        let first = || {
+            let mut sealer = Sealer::with_key([9; 32], f.len() as u64).expect("sealer");
+            assert!(Sealer::with_key([9; 32], f.len() as u64)
+                .expect("sealer")
+                .repeat()
+                .is_none());
+            while let Some(step) = sealer.step() {
+                assert!(sealer.sealed(&host_seal(&cipher, &f, &step)));
+            }
+            let (sha256, repeat) = sealer.repeat().expect("repeat");
+            assert_eq!(sha256, reference.sha256);
+            repeat
+        };
+
+        let mut repeat = first();
+        let mut blob = Vec::new();
+        while let Some(step) = repeat.step() {
+            assert!(!repeat.done());
+            let sealed = host_seal(&cipher, &f, &step);
+            assert!(repeat.same(&sealed));
+            blob.extend_from_slice(&sealed);
+        }
+        assert!(repeat.done());
+        assert_eq!(blob, reference.blob);
+        assert!(!repeat.same(&[0; 32]), "nothing after the last segment");
+
+        // The file changed between the two: in each segment in turn.
+        for at in [0, SEGMENT as usize + 5, f.len() - 1] {
+            let mut changed = f.clone();
+            changed[at] ^= 1;
+            let mut repeat = first();
+            let mut passed = 0;
+            while let Some(step) = repeat.step() {
+                if repeat.same(&host_seal(&cipher, &changed, &step)) {
+                    passed += 1;
+                }
+            }
+            assert_eq!(passed, at / SEGMENT as usize, "byte {at}");
+            assert!(!repeat.done());
+        }
+
+        // Out of order, cut, and longer.
+        let mut repeat = first();
+        let second = step_of(&layout(f.len() as u64).expect("layout"), 1).expect("step");
+        assert!(!repeat.same(&host_seal(&cipher, &f, &second)));
+        assert!(repeat.step().is_none());
+        let mut repeat = first();
+        let step = repeat.step().expect("step");
+        let sealed = host_seal(&cipher, &f, &step);
+        assert!(!repeat.same(&sealed[1..]));
+        let mut repeat = first();
+        assert!(!repeat.same(&[sealed.as_slice(), &[0]].concat()));
+        assert!(!repeat.done());
     }
 
     // req: ATT-01

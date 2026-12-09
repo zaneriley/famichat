@@ -25,8 +25,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use famichat_mls_core::metadata::{self, Refusal};
-use famichat_mls_core::movie::movie;
 use famichat_mls_core::movie::pieces::Pieces;
+use famichat_mls_core::movie::{movie, Cleaner};
 use famichat_mls_core::seal;
 
 /// No single request may be larger than this (256 MiB).
@@ -213,6 +213,27 @@ fn corpus(name: &str) -> Vec<u8> {
 }
 
 // req: ATT-06
+/// Limits of the from-parts rows, in hundredths of the input size.
+const STREAM_TABLE: usize = 8;
+const STREAM_PCM: usize = 4;
+
+/// Cleans `input` from windows of `window` bytes and says if the new file
+/// is `whole`. Each part of the new file is dropped when it has been seen.
+fn from_parts(input: &[u8], window: usize, whole: &[u8]) -> bool {
+    let mut cleaner = Cleaner::new(input.len() as u64).unwrap();
+    let mut at = 0usize;
+    let mut same = true;
+    while let Some(want) = cleaner.want() {
+        let from = usize::try_from(want.at).unwrap();
+        let len = usize::try_from(want.len).unwrap().max(window);
+        let to = from.saturating_add(len).min(input.len());
+        let out = cleaner.give(&input[from..to]).unwrap();
+        same &= whole.get(at..at + out.len()) == Some(&out[..]);
+        at += out.len();
+    }
+    same && at == whole.len()
+}
+
 #[test]
 fn each_media_step_holds_no_more_than_its_limit() {
     // 1. Hostile claims: refused, and with almost no memory taken.
@@ -271,7 +292,29 @@ fn each_media_step_holds_no_more_than_its_limit() {
     let m = corpus("movie-phone.mp4");
     let (out, taken) = peak(|| movie(&m));
     out.unwrap();
-    row("movie: corpus phone (9 kB)", m.len(), 118, taken);
+    // Since round M4 the cleaner holds the file's moov beside the new one
+    // while it makes it: 624 bytes more on this file, nothing on a large one.
+    row("movie: corpus phone (9 kB)", m.len(), 125, taken);
+
+    // From parts of the file (round M4): 64 KiB at a time, and each part of
+    // the new file leaves at once. What is held is the tables, not the file.
+    for (name, m, limit) in [
+        (
+            "movie from parts: 8 MiB, table",
+            sound_movie(16 * 1024, 512, 8, Sizes::Table),
+            STREAM_TABLE,
+        ),
+        (
+            "movie from parts: 8 MiB, PCM",
+            sound_movie(2 * 1024 * 1024, 4, 1024, Sizes::Fixed),
+            STREAM_PCM,
+        ),
+    ] {
+        let whole = movie(&m).unwrap();
+        let (same, taken) = peak(|| from_parts(&m, 64 * 1024, &whole));
+        assert!(same, "{name}: not the bytes of the whole-file path");
+        row(name, m.len(), limit, taken);
+    }
 
     let m = corpus("movie-pieces.mp4");
     let (out, taken) = peak(|| Pieces::new(0).piece(&m));

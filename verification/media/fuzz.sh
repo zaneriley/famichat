@@ -6,7 +6,8 @@
 #                   decode encode back to themselves (one meaning);
 #   metadata        any picked file: JPEG, PNG, HEIF and movie removal never
 #                   panic, the JPEG result is clean, and a second pass
-#                   changes nothing;
+#                   changes nothing; a movie cleaned from parts of the file
+#                   is the same as from the whole file;
 #   pieces          any bytes as a display copy in pieces: never panics;
 #   seal            any file opens again to itself, whole and by segment;
 #                   any other key, hash, size or blob never opens.

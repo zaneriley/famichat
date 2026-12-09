@@ -252,6 +252,83 @@ export class FileOpener {
 if (Symbol.dispose) FileOpener.prototype[Symbol.dispose] = FileOpener.prototype.free;
 
 /**
+ * The second sealing of a file that the sender does not hold
+ * (`seal::Repeat`): a segment may be uploaded only after `same` took it.
+ */
+export class FileRepeat {
+    static __wrap(ptr) {
+        const obj = Object.create(FileRepeat.prototype);
+        obj.__wbg_ptr = ptr;
+        FileRepeatFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        FileRepeatFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_filerepeat_free(ptr, 0);
+    }
+    /**
+     * True when every segment was sealed again and was the same.
+     * @returns {boolean}
+     */
+    get done() {
+        const ret = wasm.filerepeat_done(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Throws unless `segment` is this segment as it was sealed the first
+     * time. After a throw there are no more steps.
+     * @param {Uint8Array | number[]} segment
+     */
+    same(segment) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(segment, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.filerepeat_same(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The SHA-256 of the blob (from the first sealing).
+     * @returns {Uint8Array}
+     */
+    get sha256() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filerepeat_sha256(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The next segment to seal again, or undefined after the last one.
+     * @returns {FileStep | undefined}
+     */
+    step() {
+        const ret = wasm.filerepeat_step(this.__wbg_ptr);
+        return ret === 0 ? undefined : FileStep.__wrap(ret);
+    }
+}
+if (Symbol.dispose) FileRepeat.prototype[Symbol.dispose] = FileRepeat.prototype.free;
+
+/**
  * Seals a file segment by segment with the page's AES-GCM
  * (`seal::Sealer`, media round M2): a new key, then for each `step` the
  * page seals those file bytes and zeros and gives the result to `sealed`;
@@ -328,6 +405,26 @@ export class FileSealer {
             this.__wbg_ptr = r0;
             FileSealerFinalization.register(this, this.__wbg_ptr, this);
             return this;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * As `finish`, and gives the rules to seal the same file a second
+     * time for the upload (`seal::Repeat`, media round M4).
+     * @returns {FileRepeat}
+     */
+    repeat() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filesealer_repeat(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return FileRepeat.__wrap(r0);
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
@@ -463,6 +560,139 @@ export class FileStep {
     }
 }
 if (Symbol.dispose) FileStep.prototype[Symbol.dispose] = FileStep.prototype.free;
+
+/**
+ * Makes a movie again without its metadata from parts of the file
+ * (`movie::Cleaner`, media round M4): the page reads `wantLength` bytes
+ * or more at `wantAt` and gives them; `give` answers with the next bytes
+ * of the new file. The file is never held whole.
+ */
+export class MovieCleaner {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        MovieCleanerFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_moviecleaner_free(ptr, 0);
+    }
+    /**
+     * Starts the new file again from its first byte (the sender makes it
+     * twice: `FileRepeat`). Throws unless the new file was made once.
+     */
+    again() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.moviecleaner_again(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Takes the bytes of the file from `wantAt` and gives the next bytes
+     * of the new file (maybe none). Throws `metadata` when the movie is
+     * refused.
+     * @param {Uint8Array | number[]} bytes
+     * @returns {Uint8Array}
+     */
+    give(bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.moviecleaner_give(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v2 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * A cleaner for a file of `size` bytes.
+     * @param {number} size
+     */
+    constructor(size) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.moviecleaner_new(retptr, size);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            this.__wbg_ptr = r0;
+            MovieCleanerFinalization.register(this, this.__wbg_ptr, this);
+            return this;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The length of the new file, once it is known: before `give` first
+     * gives bytes of it.
+     * @returns {number | undefined}
+     */
+    get size() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.moviecleaner_size(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+            return r0 === 0 ? undefined : r2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Where the bytes that are needed next start, or undefined when the
+     * new file is complete (or the movie was refused).
+     * @returns {number | undefined}
+     */
+    get wantAt() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.moviecleaner_wantAt(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+            return r0 === 0 ? undefined : r2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * How many bytes are needed at least (0: none, call `give` with no
+     * bytes).
+     * @returns {number | undefined}
+     */
+    get wantLength() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.moviecleaner_wantLength(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+            return r0 === 0 ? undefined : r2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) MovieCleaner.prototype[Symbol.dispose] = MovieCleaner.prototype.free;
 
 /**
  * Cleans the pieces of a movie that is still being made (`movie::pieces`).
@@ -976,12 +1206,18 @@ const CoreFinalization = (typeof FinalizationRegistry === 'undefined')
 const FileOpenerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_fileopener_free(ptr, 1));
+const FileRepeatFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_filerepeat_free(ptr, 1));
 const FileSealerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_filesealer_free(ptr, 1));
 const FileStepFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_filestep_free(ptr, 1));
+const MovieCleanerFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_moviecleaner_free(ptr, 1));
 const MoviePiecesFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_moviepieces_free(ptr, 1));

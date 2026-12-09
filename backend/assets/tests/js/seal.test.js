@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { fileOpener, sealFile } from "../../js/seal.js";
+import {
+  cleanedMovie,
+  fileOpener,
+  sealFile,
+  sealTwice,
+} from "../../js/seal.js";
 import * as core from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
 
@@ -158,5 +165,131 @@ describe("a file sealed by the page with the browser's AES-GCM (ATT-01)", () => 
     const early = new core.FileSealer(2 * SEGMENT + 10);
     expect(() => early.finish()).toThrow();
     early.free();
+  });
+});
+
+// A reader over bytes that are held (a stand-in for `cleanedMovie`).
+// `second` is what the second time reads.
+function readerOf(first, second = first) {
+  let bytes = first;
+  let at = 0;
+  return {
+    size: async () => first.length,
+    read: async (n, room = n) => {
+      const out = new Uint8Array(room);
+      out.set(bytes.subarray(at, at + n));
+      at += n;
+      return out;
+    },
+    again: () => {
+      bytes = second;
+      at = 0;
+    },
+  };
+}
+async function segmentsOf(sealed) {
+  const parts = [];
+  for (let part = await sealed.next(); part; part = await sealed.next())
+    parts.push(part);
+  return parts;
+}
+
+// Media round M4: a sender that does not hold the file seals it two times
+// with one key. The first time gives the SHA-256 for the message; the
+// second gives the segments for the upload.
+describe("a file sealed two times from a reader (ATT-01)", () => {
+  // req: ATT-01
+  it("gives a blob that the core's own AES-GCM opens to the same bytes", async () => {
+    for (const size of [0, 1, SEGMENT, 2 * SEGMENT + 3000, 9 * SEGMENT + 7]) {
+      const file = fileOf(size);
+      const plain = [];
+      const sealed = await sealTwice(core, readerOf(file), (text) =>
+        plain.push(text.slice()),
+      );
+      const parts = await segmentsOf(sealed);
+      const blob = Buffer.concat(parts);
+      expect(blob.length).toBe(sealed.length);
+      const back = core.openFile(sealed.key, sealed.sha256, sealed.size, blob);
+      expect(Buffer.compare(back, file)).toBe(0);
+      expect(Buffer.compare(Buffer.concat(plain), file)).toBe(0);
+      expect(Buffer.compare(await opened(sealed, parts), file)).toBe(0);
+      expect(await sealed.next()).toBe(null);
+      sealed.free();
+    }
+  });
+
+  // A nonce must never seal two texts: bytes sealed the second time leave
+  // only when they are the bytes of the first time.
+  // req: ATT-01
+  it("gives no segment from the first one that differs, when the file changed in between", async () => {
+    const file = fileOf(3 * SEGMENT + 10);
+    for (const [at, passed] of [
+      [0, 0],
+      [SEGMENT + 5, 1],
+      [file.length - 1, 3],
+    ]) {
+      const changed = file.slice();
+      changed[at] ^= 1;
+      const sealed = await sealTwice(core, readerOf(file, changed));
+      let got = 0;
+      let refusals = 0;
+      for (let n = 0; n < 6; n++) {
+        try {
+          if (await sealed.next()) got++;
+        } catch {
+          refusals++;
+        }
+      }
+      expect([at, got]).toEqual([at, passed]);
+      expect(refusals).toBe(6 - passed);
+      sealed.free();
+    }
+  });
+});
+
+describe("a movie read from the picked file some bytes at a time (ATT-06)", () => {
+  const movie = new Uint8Array(
+    readFileSync(resolve("../../verification/media/corpus/movie-phone.mp4")),
+  );
+
+  // req: ATT-06
+  it("is the movie that the core makes from the whole file, for any size of the parts, the second time too", async () => {
+    const whole = core.movieWithoutMetadata(movie);
+    expect(Buffer.from(movie).includes("loci")).toBe(true);
+    expect(Buffer.from(whole).includes("loci")).toBe(false);
+    for (const window of [1, 7, 500, 1 << 20]) {
+      for (const step of [1, 333, whole.length]) {
+        const reader = cleanedMovie(core, new Blob([movie]), window);
+        expect(await reader.size()).toBe(whole.length);
+        for (const _ of [1, 2]) {
+          const parts = [];
+          for (let at = 0; at < whole.length; at += step)
+            parts.push(await reader.read(Math.min(step, whole.length - at)));
+          expect(Buffer.compare(Buffer.concat(parts), whole)).toBe(0);
+          reader.again();
+        }
+        reader.free();
+      }
+    }
+  });
+
+  // req: ATT-06
+  it("sealed two times, opens to the movie without metadata", async () => {
+    const whole = core.movieWithoutMetadata(movie);
+    const reader = cleanedMovie(core, new Blob([movie]), 64);
+    const sealed = await sealTwice(core, reader);
+    const parts = await segmentsOf(sealed);
+    expect(Buffer.compare(await opened(sealed, parts), whole)).toBe(0);
+    sealed.free();
+    reader.free();
+  });
+
+  // req: ATT-06
+  it("is refused when the core refuses the movie, also a file cut short", async () => {
+    for (const bytes of [fileOf(5000), movie.subarray(0, movie.length - 40)]) {
+      const reader = cleanedMovie(core, new Blob([bytes]));
+      await expect(sealTwice(core, reader)).rejects.toThrow("metadata");
+      reader.free();
+    }
   });
 });
