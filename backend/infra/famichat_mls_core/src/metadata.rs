@@ -80,6 +80,10 @@ const ORIENTATION_AT: usize = 29;
 /// original, and no small picture.
 const JFIF_LEN: u16 = 16;
 
+/// The longest head that `jpeg` writes: the start (2), the JFIF block
+/// (2 + 16) and the orientation block (36).
+const HEAD_ROOM: usize = 2 + 2 + JFIF_LEN as usize + ORIENTATION_BLOCK.len();
+
 fn be16(bytes: &[u8], at: usize) -> Option<u16> {
     let pair = bytes.get(at..at.checked_add(2)?)?;
     Some(u16::from_be_bytes([*pair.first()?, *pair.get(1)?]))
@@ -106,7 +110,13 @@ pub fn jpeg(input: &[u8]) -> Result<Vec<u8>, Refusal> {
     if !starts(input, &[0xFF, 0xD8]) {
         return Err(Refusal::NotThisFormat);
     }
-    let mut body: Vec<u8> = Vec::with_capacity(input.len());
+    // One buffer for the result: room for the longest head (start, JFIF
+    // block, orientation block), then the kept parts. The head is known
+    // only at the end (its fields can come after other parts), so it is
+    // written then, and the room it did not use is cut off.
+    let room = HEAD_ROOM;
+    let mut body: Vec<u8> = Vec::with_capacity(input.len().saturating_add(room));
+    body.resize(room, 0);
     let mut jfif: Option<&[u8]> = None;
     let mut orientation: Option<u8> = None;
     let mut frame = false;
@@ -187,24 +197,29 @@ pub fn jpeg(input: &[u8]) -> Result<Vec<u8>, Refusal> {
         at = end;
     }
 
-    let mut out = Vec::with_capacity(body.len().saturating_add(56));
-    out.extend_from_slice(&[0xFF, 0xD8]);
+    let mut head = Vec::with_capacity(room);
+    head.extend_from_slice(&[0xFF, 0xD8]);
     if let Some(fields) = jfif {
-        out.extend_from_slice(&[0xFF, 0xE0]);
-        out.extend_from_slice(&JFIF_LEN.to_be_bytes());
-        out.extend_from_slice(JFIF);
-        out.extend_from_slice(fields);
-        out.extend_from_slice(&[0, 0]);
+        head.extend_from_slice(&[0xFF, 0xE0]);
+        head.extend_from_slice(&JFIF_LEN.to_be_bytes());
+        head.extend_from_slice(JFIF);
+        head.extend_from_slice(fields);
+        head.extend_from_slice(&[0, 0]);
     }
     if let Some(value @ 2..=8) = orientation {
         let mut block = ORIENTATION_BLOCK;
         if let Some(slot) = block.get_mut(ORIENTATION_AT) {
             *slot = value;
         }
-        out.extend_from_slice(&block);
+        head.extend_from_slice(&block);
     }
-    out.extend_from_slice(&body);
-    Ok(out)
+    // The head goes just before the kept parts; the bytes before it go.
+    let from = room.checked_sub(head.len()).ok_or(Refusal::Cut)?;
+    body.get_mut(from..room)
+        .ok_or(Refusal::Cut)?
+        .copy_from_slice(&head);
+    body.drain(..from);
+    Ok(body)
 }
 
 /// Where the coded data of a scan that starts at `start` ends: the place of
@@ -572,7 +587,9 @@ pub fn png(input: &[u8]) -> Result<Vec<u8>, Refusal> {
     if input.get(..8) != Some(&PNG_SIGNATURE[..]) {
         return Err(Refusal::NotThisFormat);
     }
-    let mut out = PNG_SIGNATURE.to_vec();
+    // The result is never longer than the file: one buffer of that size.
+    let mut out = Vec::with_capacity(input.len());
+    out.extend_from_slice(&PNG_SIGNATURE);
     let mut at = 8_usize;
     let mut first = true;
     let mut data = false;

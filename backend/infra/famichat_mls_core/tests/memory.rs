@@ -37,7 +37,10 @@ static PEAK: AtomicUsize = AtomicUsize::new(0);
 
 struct Counting;
 
-#[allow(unsafe_code, reason = "a counting allocator must implement GlobalAlloc")]
+#[allow(
+    unsafe_code,
+    reason = "a counting allocator must implement GlobalAlloc"
+)]
 // SAFETY: every call goes to `System` unchanged; this type only counts.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -238,21 +241,21 @@ fn each_media_step_holds_no_more_than_its_limit() {
     let j = corpus("jpeg-phone.jpg");
     let (out, taken) = peak(|| metadata::jpeg(&j));
     out.unwrap();
-    row("jpeg: corpus phone (87 kB)", j.len(), 184, taken);
+    row("jpeg: corpus phone (87 kB)", j.len(), 101, taken);
 
     let p = corpus("png-screenshot.png");
     let (out, taken) = peak(|| metadata::png(&p));
     out.unwrap();
-    row("png: corpus screenshot (330 kB)", p.len(), 159, taken);
+    row("png: corpus screenshot (330 kB)", p.len(), 100, taken);
 
     let file = vec![7u8; 8 << 20];
     let (sealed, taken) = peak(|| seal::seal(&file).unwrap());
-    row("seal: 8 MiB", file.len(), 126, taken);
+    row("seal: 8 MiB", file.len(), 101, taken);
 
     let (opened, taken) =
         peak(|| seal::open(&sealed.key, &sealed.sha256, sealed.size, &sealed.blob).unwrap());
     assert_eq!(opened.len(), file.len());
-    row("open: 8 MiB", file.len(), 113, taken);
+    row("open: 8 MiB", file.len(), 100, taken);
 
     println!(
         "\n{:<36} {:>10} {:>10} {:>7} {:>7}",

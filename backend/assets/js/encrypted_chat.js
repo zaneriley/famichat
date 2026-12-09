@@ -767,7 +767,7 @@ async function sealAndUpload(core, api, conversationId, bytes, made) {
     const blob = await upload(
       api,
       conversationId,
-      sealed.blob,
+      sealed.takeBlob(),
       made && ((id) => made(ref(id))),
     );
     return { ref: ref(blob) };

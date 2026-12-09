@@ -335,24 +335,6 @@ export class SealedFile {
         wasm.__wbg_sealedfile_free(ptr, 0);
     }
     /**
-     * The bytes for the server, in segments of `SEGMENT + TAG` bytes (the
-     * last can be shorter).
-     * @returns {Uint8Array}
-     */
-    get blob() {
-        try {
-            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            wasm.sealedfile_blob(retptr, this.__wbg_ptr);
-            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            var v1 = getArrayU8FromWasm0(r0, r1).slice();
-            wasm.__wbindgen_export4(r0, r1 * 1, 1);
-            return v1;
-        } finally {
-            wasm.__wbindgen_add_to_stack_pointer(16);
-        }
-    }
-    /**
      * The key of this file only.
      * @returns {Uint8Array}
      */
@@ -393,6 +375,26 @@ export class SealedFile {
     get size() {
         const ret = wasm.sealedfile_size(this.__wbg_ptr);
         return ret;
+    }
+    /**
+     * The bytes for the server, in segments of `SEGMENT + TAG` bytes (the
+     * last can be shorter). They are given once and leave this object (a
+     * second call gives nothing): the core does not keep a second copy of
+     * a large file while the page takes it.
+     * @returns {Uint8Array}
+     */
+    takeBlob() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.sealedfile_takeBlob(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
 }
 if (Symbol.dispose) SealedFile.prototype[Symbol.dispose] = SealedFile.prototype.free;

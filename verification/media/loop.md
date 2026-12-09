@@ -239,6 +239,22 @@ Defects fixed in this start (2026-12-08 review):
 | D2: a movie the core refuses (fragmented, or samples in another file) | the page sent it with only its place boxes blanked: make, model, serial number and encoder text stayed | the page refuses it (`cannot_prepare`); `stripPlace` and its 120 lines are gone | attachments.test.js "a movie the core refuses is refused, never sent as it was picked" |
 | Fuzz failures not seen | a failed nightly run was only a red mark in the Actions list; the crashing input was only in a zip | the script prints each crashing input as base64 in the log; a failed nightly run opens an issue (or adds to the open one) with the run's link; the pull request run starts on any change of the core's media files; new targets `pieces` and `seal` | fuzz.sh without the fix prints the input and exits 1 |
 
+Rounds. Sender and receiver times are the core's own steps for a movie of
+64 MiB in Node (`node verification/media/bench/memory.mjs 64`, the same
+WebAssembly file as the page; 2 runs, cloud machine). "Core peak" is the
+size of the core's memory after the sender's steps, as a multiple of the
+file; "page" is what the page's own code holds on top of that.
+
+| round | change | size | sender | receiver | same bytes | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| start | main 2e800be with the D1 fix | blob 69,207,072 B for a file of 67,699,117 B (+2.2%, padding and tags) | clean 115 to 132 ms, seal 2,903 to 3,075 ms, blob out 67 to 74 ms | open 1,601 to 1,641 ms | yes | core 3.12x the file, page 3.02x; per step: seal 1.25x, open 1.12x, JPEG 1.83x, PNG 1.58x | |
+| M1 | no temporary copies: each segment is sealed and opened where it stays (`encrypt_inout_detached`), the page takes the blob out of the core (`takeBlob`, no clone), JPEG and PNG results are written into one buffer of the right size | same bytes (0%) | clean 135 to 138 ms, seal 2,771 to 3,188 ms (no change beyond noise), blob out 37 to 41 ms (-45%) | open 1,531 to 1,746 ms (no change beyond noise) | yes (opened file compared with the clean file in the bench; seal, open and metadata tests; fuzz target `seal`) | core 2.09x (-33%), page 3.02x; per step: seal 1.00x, open 1.00x, JPEG 1.00x, PNG 1.00x; limits in `tests/memory.rs` moved down to these | kept |
+
+Found in M1: the core seals at about 22 MB/s and opens at about 40 MB/s
+in WebAssembly (AES-GCM and SHA-256 without the processor's AES
+instructions). For a 46 MB phone movie that is about 2 s of the sender's
+time. The next round measures other ways to seal.
+
 ## To run a round again
 
 ```

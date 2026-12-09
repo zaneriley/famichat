@@ -20,11 +20,11 @@
     clippy::panic
 )]
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Key, Nonce};
+use aes_gcm::aead::{Aead, AeadInOut, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Key, Nonce, Tag};
 use sha2::{Digest, Sha256};
 
-use crate::blob::{layout, nonce};
+use crate::blob::{layout, nonce, TAG};
 
 /// One sealed file: what goes in the message (`key`, `sha256`, `size`) and
 /// what goes to the server (`blob`).
@@ -67,21 +67,16 @@ fn seal_with(key: [u8; 32], file: &[u8]) -> Option<Sealed> {
         let range = l.plain_range(i)?;
         let start = usize::try_from(range.start).ok()?;
         let end = usize::try_from(range.end).ok()?;
-        // The file bytes of this segment, then zero bytes up to its end.
-        let mut plain = file
-            .get(start.min(file.len())..end.min(file.len()))?
-            .to_vec();
-        plain.resize(end.checked_sub(start)?, 0);
-        let sealed = cipher
-            .encrypt(
-                &Nonce::from(nonce(i)),
-                Payload {
-                    msg: &plain,
-                    aad: &l.aad(),
-                },
-            )
+        // The file bytes of this segment, then zero bytes up to its end,
+        // are put in the blob and sealed there (no copy of the segment);
+        // its tag follows.
+        let at = blob.len();
+        blob.extend_from_slice(file.get(start.min(file.len())..end.min(file.len()))?);
+        blob.resize(at.checked_add(end.checked_sub(start)?)?, 0);
+        let tag = cipher
+            .encrypt_inout_detached(&Nonce::from(nonce(i)), &l.aad(), blob.get_mut(at..)?.into())
             .ok()?;
-        blob.extend_from_slice(&sealed);
+        blob.extend_from_slice(&tag);
     }
     let sha256: [u8; 32] = Sha256::digest(&blob).into();
     Some(Sealed {
@@ -110,16 +105,20 @@ pub fn open(key: &[u8; 32], sha256: &[u8; 32], size: u64, blob: &[u8]) -> Option
         let range = l.sealed_range(i)?;
         let segment =
             blob.get(usize::try_from(range.start).ok()?..usize::try_from(range.end).ok()?)?;
-        let plain = cipher
-            .decrypt(
+        // The segment is opened where it stays in the file (no copy). A
+        // segment that does not open gives no file at all.
+        let (sealed, tag) =
+            segment.split_at_checked(segment.len().checked_sub(usize::try_from(TAG).ok()?)?)?;
+        let at = file.len();
+        file.extend_from_slice(sealed);
+        cipher
+            .decrypt_inout_detached(
                 &Nonce::from(nonce(i)),
-                Payload {
-                    msg: segment,
-                    aad: &l.aad(),
-                },
+                &l.aad(),
+                file.get_mut(at..)?.into(),
+                &Tag::try_from(tag).ok()?,
             )
             .ok()?;
-        file.extend_from_slice(&plain);
     }
     file.truncate(usize::try_from(size).ok()?);
     Some(file)

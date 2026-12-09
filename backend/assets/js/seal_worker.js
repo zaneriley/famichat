@@ -30,7 +30,7 @@ self.onmessage = async ({ data }) => {
     try {
       const out = {
         bytes,
-        blob: sealed.blob,
+        blob: sealed.takeBlob(),
         key: sealed.key,
         sha256: sealed.sha256,
         size: sealed.size,

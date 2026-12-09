@@ -103,10 +103,12 @@ impl SealedFile {
     }
 
     /// The bytes for the server, in segments of `SEGMENT + TAG` bytes (the
-    /// last can be shorter).
-    #[wasm_bindgen(getter)]
-    pub fn blob(&self) -> Vec<u8> {
-        self.0.blob.clone()
+    /// last can be shorter). They are given once and leave this object (a
+    /// second call gives nothing): the core does not keep a second copy of
+    /// a large file while the page takes it.
+    #[wasm_bindgen(js_name = takeBlob)]
+    pub fn take_blob(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0.blob)
     }
 }
 

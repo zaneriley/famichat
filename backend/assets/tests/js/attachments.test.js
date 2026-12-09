@@ -882,8 +882,9 @@ describe("upload and download through the server's rules", () => {
       (_, i) => (i * 7) & 0xff,
     );
     const sealed = sealFile(file);
+    const sealedBlob = sealed.takeBlob();
     const server = blobServer();
-    const id = await upload(server.api, "conv", sealed.blob);
+    const id = await upload(server.api, "conv", sealedBlob);
     const stored = server.blobs.get(id);
     expect(stored.parts.length).toBe(3);
     expect(blobSegments(sealed.size)).toBe(3);
@@ -893,7 +894,7 @@ describe("upload and download through the server's rules", () => {
     stored.tied = true;
 
     const blob = await download(server.api, id, blobSegments(sealed.size));
-    expect(blob).toEqual(sealed.blob);
+    expect(blob).toEqual(sealedBlob);
     const opened = openFile(sealed.key, sealed.sha256, sealed.size, blob);
     expect(opened).toEqual(file);
     // The key round-trips through the message as base64.
@@ -904,7 +905,7 @@ describe("upload and download through the server's rules", () => {
   it("bytes the server changed do not open", async () => {
     const sealed = sealFile(new Uint8Array(5000).fill(9));
     const server = blobServer();
-    const id = await upload(server.api, "conv", sealed.blob);
+    const id = await upload(server.api, "conv", sealed.takeBlob());
     server.blobs.get(id).tied = true;
     server.blobs.get(id).parts[0][100] ^= 1;
     const blob = await download(server.api, id, 1);
