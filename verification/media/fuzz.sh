@@ -15,7 +15,7 @@
 # Usage: verification/media/fuzz.sh [SECONDS per target, default 60]
 # Needs a nightly toolchain ($FUZZ_TOOLCHAIN) and cargo-fuzz 0.13. A crash
 # leaves its input in backend/infra/famichat_mls_core/fuzz/artifacts/ and
-# this script fails, after it prints each input as base64 (so the input is
+# this script fails, after it prints each input as gzip then base64 (so the input is
 # in the log of a CI run, not only in a file that needs a download). Seeds:
 # the photo and movie corpus in verification/media/corpus, cut to 300 kB,
 # and the hostile files of corpus/refused.
@@ -46,8 +46,10 @@ shown() {
   if [ "$status" -ne 0 ]; then
     for f in artifacts/*/*; do
       [ -f "$f" ] || continue
-      echo "fuzz: FAILED. Input $f ($(wc -c < "$f") bytes), base64:"
-      base64 -w 76 "$f" | head -n 200
+      # The whole input (2026-12-09: 200 lines cut a 36 kB input at
+      # 11 kB). To get it back: base64 -d | gunzip.
+      echo "fuzz: FAILED. Input $f ($(wc -c < "$f") bytes), gzip then base64:"
+      gzip -9c "$f" | base64 -w 76
     done
     echo "fuzz: FAILED (see the inputs above)"
   fi

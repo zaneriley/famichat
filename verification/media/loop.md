@@ -296,6 +296,27 @@ Checks added with M4:
   the change come out; a movie read 1, 7, 500 bytes at a time is the
   core's whole-file movie; a refused or cut movie rejects.
 
+Defect found by the fuzzer in CI on 2026-12-09 (D9, in the code since
+the HEIC round; not from M3 or M4): a HEIF file whose metadata item
+(EXIF) says that its data is at the file's first boxes. `heif()` filled
+those bytes with zeros and said "clean, 2 items": the result was not a
+HEIF file any more (a second pass said "not this format"). The same way,
+two items with one id, or a metadata item that points at the picture's
+bytes, could fill the picture with zeros. A phone does not make such a
+file; a person who gets one from somewhere and sends it would send a
+broken picture. Now zeros go only inside `idat` or a top-level `mdat`,
+never over bytes that another item also has, and an id that comes twice
+(in the item list or in the place list) is refused. The 3 real phone HEIC
+files and the corpus file clean as before (same sizes).
+Checks: `metadata.rs` test `heif_refuses_left_over_metadata_and_broken_files`
+(for every one-byte change that passes: the picture's bytes are the same
+and a second pass changes nothing; an EXIF item aimed at byte 0, 8, 40 or
+at the picture is refused and nothing is changed); the fuzzer's input is
+a seed (`corpus/refused/heif-metadata-item-over-the-file-boxes.heic`).
+Also fixed: the fuzz script printed only the first 200 lines of a crash
+input (11 kB of this one's 36 kB); it now prints all of it, gzip then
+base64.
+
 Defect found in M3 (D8): the core read the whole chunk table again for
 each chunk. A movie of 588 kB with 24,000 table entries and 60,000 chunks
 took 4.0 s to clean in a test build (1,150 million steps). Now one pass.
