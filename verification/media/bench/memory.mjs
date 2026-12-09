@@ -8,8 +8,8 @@
 // of the buffers that the page's own code holds at that time (the picked
 // file, the clean movie, the blob).
 //
-//   sender   = the seal worker: movieWithoutMetadata, sealFile, blob
-//   receiver = fetchFile: FileOpener.push for each segment, finish
+//   sender   = the seal worker: movieWithoutMetadata, then seal.js sealFile
+//   receiver = fetchFile: seal.js fileOpener, push for each segment, finish
 //
 // Usage: node verification/media/bench/memory.mjs [SIZE in MiB, default 64]
 // Prints one JSON line.
@@ -18,11 +18,15 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dir = resolve(here, "../../../backend/assets/wasm/core");
+const dir =
+  process.env.CORE_DIR ?? resolve(here, "../../../backend/assets/wasm/core");
 const core = await import(resolve(dir, "famichat_mls_core.js"));
 const wasm = core.initSync({
   module: readFileSync(resolve(dir, "famichat_mls_core_bg.wasm")),
 });
+const { fileOpener, sealFile } = await import(
+  resolve(here, "../../../backend/assets/js/seal.js"),
+);
 const MIB = 1 << 20;
 const held = () => wasm.memory.buffer.byteLength;
 const start = held();
@@ -95,35 +99,33 @@ const time = (step) => {
   return [out, Math.round(performance.now() - t)];
 };
 
-// Sender (seal_worker.js).
+// Sender (seal_worker.js): clean in the core, seal with seal.js.
 const [clean, cleanMs] = time(() => core.movieWithoutMetadata(file));
 const afterClean = held();
-const [sealed, sealMs] = time(() => core.sealFile(clean));
-const afterSeal = held();
-const [blob, blobMs] = time(() => sealed.takeBlob());
+let t = performance.now();
+const sealed = await sealFile(core, clean);
+const sealMs = Math.round(performance.now() - t);
 const sender = held();
-const key = sealed.key;
-const sha256 = sealed.sha256;
-const size = sealed.size;
-sealed.free();
+const { blob, key, sha256, size } = sealed;
 
-// Receiver (encrypted_chat.js fetchFile), in a core of its own.
+// Receiver (encrypted_chat.js fetchFile).
 const before = held();
 const segments = core.blobSegments(size);
-const [opened, openMs] = time(() => {
-  const opener = new core.FileOpener(key, sha256, size);
-  const out = new Uint8Array(size);
+t = performance.now();
+const opener = fileOpener(core, key, sha256, size);
+const opened = new Uint8Array(size);
+{
   const step = MIB + 16;
   let at = 0;
   for (let n = 0; n < segments; n++) {
-    const plain = opener.push(blob.subarray(n * step, (n + 1) * step));
-    out.set(plain, at);
+    const plain = await opener.push(blob.subarray(n * step, (n + 1) * step));
+    opened.set(plain, at);
     at += plain.length;
   }
   opener.finish();
   opener.free();
-  return out;
-});
+}
+const openMs = Math.round(performance.now() - t);
 const same =
   opened.length === clean.length && Buffer.compare(opened, clean) === 0;
 
@@ -132,11 +134,10 @@ console.log(
   JSON.stringify({
     file_bytes: file.length,
     blob_bytes: blob.length,
-    sender_ms: { clean: cleanMs, seal: sealMs, blob: blobMs },
+    sender_ms: { clean: cleanMs, seal: sealMs },
     receiver_ms: { open: openMs },
     core_x_file: {
       after_clean: x(afterClean - start),
-      after_seal: x(afterSeal - start),
       sender_peak: x(sender - start),
       receiver_growth: x(held() - before),
     },

@@ -19,6 +19,7 @@ import {
 import { openDevice } from "./core_client";
 import { pack, unpack, warm } from "./packing";
 import * as player from "./player";
+import { fileOpener, sealFile } from "./seal";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;
@@ -756,24 +757,20 @@ export async function startEncryptedChat(page) {
 // the message ({ blob, key, sha256, size }). `made(ref)` runs once the blob
 // exists, before its segments go up (see `upload`).
 async function sealAndUpload(core, api, conversationId, bytes, made) {
-  const sealed = core.sealFile(bytes);
-  try {
-    const ref = (blob) => ({
-      blob,
-      key: base64.encode(sealed.key),
-      sha256: base64.encode(sealed.sha256),
-      size: sealed.size,
-    });
-    const blob = await upload(
-      api,
-      conversationId,
-      sealed.takeBlob(),
-      made && ((id) => made(ref(id))),
-    );
-    return { ref: ref(blob) };
-  } finally {
-    sealed.free?.();
-  }
+  const sealed = await sealFile(core, bytes);
+  const ref = (blob) => ({
+    blob,
+    key: base64.encode(sealed.key),
+    sha256: base64.encode(sealed.sha256),
+    size: sealed.size,
+  });
+  const blob = await upload(
+    api,
+    conversationId,
+    sealed.blob,
+    made && ((id) => made(ref(id))),
+  );
+  return { ref: ref(blob) };
 }
 
 // One download at a time per blob: the arrival and the page can ask for the
@@ -792,7 +789,8 @@ export function fetchFile(api, core, store, ref) {
     }
     // Each segment is opened as it comes (video loop V3b): the whole
     // blob's hash is checked at the end, before the file is used.
-    const opener = new core.FileOpener(
+    const opener = fileOpener(
+      core,
       base64.decode(ref.key),
       base64.decode(ref.sha256),
       ref.size,
@@ -800,13 +798,18 @@ export function fetchFile(api, core, store, ref) {
     const opened = new Uint8Array(ref.size);
     let at = 0;
     try {
-      await download(api, ref.blob, core.blobSegments(ref.size), (part, n) => {
-        const plain = opener.push(part);
-        opened.set(plain, at);
-        at += plain.length;
-        // A player may show it now (Z decision DV2); see player.js.
-        if (plain.length > 0) player.opened(ref.blob, n, plain);
-      });
+      await download(
+        api,
+        ref.blob,
+        core.blobSegments(ref.size),
+        async (part, n) => {
+          const plain = await opener.push(part);
+          opened.set(plain, at);
+          at += plain.length;
+          // A player may show it now (Z decision DV2); see player.js.
+          if (plain.length > 0) player.opened(ref.blob, n, plain);
+        },
+      );
       opener.finish();
       player.finished(ref.blob, true);
     } catch (error) {
@@ -814,7 +817,7 @@ export function fetchFile(api, core, store, ref) {
       player.finished(ref.blob, false);
       throw error;
     } finally {
-      opener.free?.();
+      opener.free();
     }
     // A packed blob is kept unpacked, so it shows at once next time.
     const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;

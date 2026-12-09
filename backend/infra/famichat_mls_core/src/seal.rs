@@ -12,6 +12,22 @@
 //!   its place. The file size is in each segment's additional data, so a
 //!   blob opens only as a file of the size that the message names.
 
+//!
+//! Two ways to do the AES-256-GCM of a segment, one set of rules:
+//!
+//! - `Sealer` and `Checker` hold the rules and no cipher: the key, which
+//!   segment is next, its nonce and additional data, which file bytes and
+//!   how many zero bytes it holds, and the SHA-256 of the blob. The host
+//!   does the AES-GCM of each `Step` with its own code (in a browser:
+//!   WebCrypto, which uses the processor's AES instructions; media round
+//!   M2: 64 MiB sealed in 0.4 s, not 2.9 s). A nonce is given for the
+//!   next segment only, and the key is made in `Sealer::new`, so the rule
+//!   "one key, one file, each nonce once" stays in this module.
+//! - `seal`, `open` and `Opener` do the same with the AES-GCM of this
+//!   crate. `seal` and `Opener` run on `Sealer` and `Checker`, so both
+//!   ways give the same bytes (the page's tests seal with one and open
+//!   with the other).
+
 #![deny(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
@@ -24,7 +40,9 @@ use aes_gcm::aead::{Aead, AeadInOut, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce, Tag};
 use sha2::{Digest, Sha256};
 
-use crate::blob::{layout, nonce, TAG};
+use std::ops::Range;
+
+use crate::blob::{layout, nonce, Layout, TAG};
 
 /// One sealed file: what goes in the message (`key`, `sha256`, `size`) and
 /// what goes to the server (`blob`).
@@ -60,31 +78,195 @@ pub fn seal(file: &[u8]) -> Option<Sealed> {
 /// `seal` with a given key. Private: each key seals one file only.
 fn seal_with(key: [u8; 32], file: &[u8]) -> Option<Sealed> {
     let size = u64::try_from(file.len()).ok()?;
-    let l = layout(size)?;
+    let mut sealer = Sealer::with_key(key, size)?;
     let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from(key));
-    let mut blob = Vec::with_capacity(usize::try_from(l.sealed_len()?).ok()?);
-    for i in 0..l.count {
-        let range = l.plain_range(i)?;
-        let start = usize::try_from(range.start).ok()?;
-        let end = usize::try_from(range.end).ok()?;
+    let mut blob = Vec::with_capacity(usize::try_from(sealer.sealed_len()?).ok()?);
+    while let Some(step) = sealer.step() {
         // The file bytes of this segment, then zero bytes up to its end,
         // are put in the blob and sealed there (no copy of the segment);
         // its tag follows.
         let at = blob.len();
-        blob.extend_from_slice(file.get(start.min(file.len())..end.min(file.len()))?);
-        blob.resize(at.checked_add(end.checked_sub(start)?)?, 0);
+        let from = usize::try_from(step.file.start).ok()?;
+        let to = usize::try_from(step.file.end).ok()?;
+        blob.extend_from_slice(file.get(from..to)?);
+        blob.resize(
+            blob.len().checked_add(usize::try_from(step.zeros).ok()?)?,
+            0,
+        );
         let tag = cipher
-            .encrypt_inout_detached(&Nonce::from(nonce(i)), &l.aad(), blob.get_mut(at..)?.into())
+            .encrypt_inout_detached(
+                &Nonce::from(step.nonce),
+                &step.aad,
+                blob.get_mut(at..)?.into(),
+            )
             .ok()?;
         blob.extend_from_slice(&tag);
+        if !sealer.sealed(blob.get(at..)?) {
+            return None;
+        }
     }
-    let sha256: [u8; 32] = Sha256::digest(&blob).into();
+    let sha256 = sealer.finish()?;
     Some(Sealed {
         key,
         sha256,
         size,
         blob,
     })
+}
+
+/// One segment for the host to seal or open with AES-256-GCM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// The nonce of this segment.
+    pub nonce: [u8; 12],
+    /// The additional data of this segment.
+    pub aad: [u8; 9],
+    /// The file bytes that this segment holds (empty when it is all
+    /// padding).
+    pub file: Range<u64>,
+    /// The zero bytes after them: sealed with them, cut off when opened.
+    pub zeros: u64,
+}
+
+fn step_of(l: &Layout, i: u32) -> Option<Step> {
+    let (file, zeros) = l.held(i)?;
+    Some(Step {
+        nonce: nonce(i),
+        aad: l.aad(),
+        file,
+        zeros,
+    })
+}
+
+/// The rules of sealing one file, without the cipher (see the module
+/// documentation): for each segment in order, `step` says what to seal and
+/// `sealed` takes the result.
+pub struct Sealer {
+    key: [u8; 32],
+    layout: Layout,
+    hasher: Sha256,
+    next: u32,
+}
+
+impl Sealer {
+    /// A sealer for a file of `size` bytes, with a new random key, or
+    /// `None` when the random source fails or the size has no layout.
+    pub fn new(size: u64) -> Option<Self> {
+        let mut key = [0_u8; 32];
+        getrandom::fill(&mut key).ok()?;
+        Self::with_key(key, size)
+    }
+
+    fn with_key(key: [u8; 32], size: u64) -> Option<Self> {
+        Some(Self {
+            key,
+            layout: layout(size)?,
+            hasher: Sha256::new(),
+            next: 0,
+        })
+    }
+
+    /// The key of this file only.
+    pub fn key(&self) -> &[u8; 32] {
+        &self.key
+    }
+
+    /// The length of the whole blob.
+    pub fn sealed_len(&self) -> Option<u64> {
+        self.layout.sealed_len()
+    }
+
+    /// The next segment to seal, or `None` when every segment is sealed.
+    /// It is the same segment until `sealed` takes its result.
+    pub fn step(&self) -> Option<Step> {
+        step_of(&self.layout, self.next)
+    }
+
+    /// Takes the sealed bytes of the segment that `step` gave (the sealed
+    /// file bytes and zeros, then the tag). False when they do not have
+    /// that segment's length; nothing changes then.
+    pub fn sealed(&mut self, segment: &[u8]) -> bool {
+        let Some(range) = self.layout.sealed_range(self.next) else {
+            return false;
+        };
+        let Some(next) = self.next.checked_add(1) else {
+            return false;
+        };
+        if u64::try_from(segment.len()).ok() != range.end.checked_sub(range.start) {
+            return false;
+        }
+        self.hasher.update(segment);
+        self.next = next;
+        true
+    }
+
+    /// The SHA-256 of the blob, or `None` when a segment is not sealed
+    /// yet.
+    pub fn finish(self) -> Option<[u8; 32]> {
+        (self.next == self.layout.count).then(|| self.hasher.finalize().into())
+    }
+}
+
+/// The rules of opening one blob as its segments come, without the cipher
+/// (see the module documentation): `push` takes the next sealed segment
+/// and says how to open it; `finish` checks the SHA-256 of the whole blob.
+/// Until `finish` gives true, the bytes are only as sure as one segment's
+/// tag (Z decision DV2: a player may show them, and stops when `finish`
+/// fails).
+pub struct Checker {
+    layout: Layout,
+    sha256: [u8; 32],
+    hasher: Sha256,
+    next: u32,
+}
+
+impl Checker {
+    /// A checker for the blob that a message names, or `None` for a size
+    /// that has no layout.
+    pub fn new(sha256: &[u8; 32], size: u64) -> Option<Self> {
+        Some(Self {
+            layout: layout(size)?,
+            sha256: *sha256,
+            hasher: Sha256::new(),
+            next: 0,
+        })
+    }
+
+    /// Takes the next sealed segment and says how to open it: its nonce
+    /// and additional data, and how many of the opened bytes are file
+    /// bytes. `None` when the segment has the wrong length or the blob has
+    /// no more segments; after a `None`, every push and `finish` fail.
+    pub fn push(&mut self, segment: &[u8]) -> Option<Step> {
+        let step = self.check(segment);
+        if step.is_none() {
+            self.refuse();
+        }
+        step
+    }
+
+    fn check(&mut self, segment: &[u8]) -> Option<Step> {
+        let sealed = self.layout.sealed_range(self.next)?;
+        if u64::try_from(segment.len()).ok()? != sealed.end.checked_sub(sealed.start)? {
+            return None;
+        }
+        let step = step_of(&self.layout, self.next)?;
+        self.hasher.update(segment);
+        self.next = self.next.checked_add(1)?;
+        Some(step)
+    }
+
+    /// The host could not open the segment that `push` took: every later
+    /// push and `finish` fail.
+    pub fn refuse(&mut self) {
+        self.next = u32::MAX;
+    }
+
+    /// True when every segment was pushed and the whole blob has the
+    /// SHA-256 that the message names.
+    pub fn finish(self) -> bool {
+        let digest: [u8; 32] = self.hasher.finalize().into();
+        self.next == self.layout.count && digest == self.sha256
+    }
 }
 
 /// The file in `blob`, or `None` when the blob is not the one that the
@@ -132,10 +314,7 @@ pub fn open(key: &[u8; 32], sha256: &[u8; 32], size: u64, blob: &[u8]) -> Option
 /// a player may show them, and stops when `finish` fails).
 pub struct Opener {
     cipher: Aes256Gcm,
-    layout: crate::blob::Layout,
-    sha256: [u8; 32],
-    hasher: Sha256,
-    next: u32,
+    checker: Checker,
 }
 
 impl Opener {
@@ -144,10 +323,7 @@ impl Opener {
     pub fn new(key: &[u8; 32], sha256: &[u8; 32], size: u64) -> Option<Self> {
         Some(Self {
             cipher: Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key)),
-            layout: layout(size)?,
-            sha256: *sha256,
-            hasher: Sha256::new(),
-            next: 0,
+            checker: Checker::new(sha256, size)?,
         })
     }
 
@@ -156,41 +332,27 @@ impl Opener {
     /// or the blob has no more segments. After a `None`, every push and
     /// `finish` fail.
     pub fn push(&mut self, segment: &[u8]) -> Option<Vec<u8>> {
-        let opened = self.open_next(segment);
-        if opened.is_none() {
-            self.next = u32::MAX;
-        }
-        opened
-    }
-
-    fn open_next(&mut self, segment: &[u8]) -> Option<Vec<u8>> {
-        let sealed = self.layout.sealed_range(self.next)?;
-        if u64::try_from(segment.len()).ok()? != sealed.end.checked_sub(sealed.start)? {
+        let step = self.checker.push(segment)?;
+        let opened = self.cipher.decrypt(
+            &Nonce::from(step.nonce),
+            Payload {
+                msg: segment,
+                aad: &step.aad,
+            },
+        );
+        let Ok(mut plain) = opened else {
+            self.checker.refuse();
             return None;
-        }
-        self.hasher.update(segment);
-        let mut plain = self
-            .cipher
-            .decrypt(
-                &Nonce::from(nonce(self.next)),
-                Payload {
-                    msg: segment,
-                    aad: &self.layout.aad(),
-                },
-            )
-            .ok()?;
-        let range = self.layout.plain_range(self.next)?;
-        let file_end = range.end.min(self.layout.size);
-        plain.truncate(usize::try_from(file_end.saturating_sub(range.start)).ok()?);
-        self.next = self.next.checked_add(1)?;
+        };
+        let keep = step.file.end.saturating_sub(step.file.start);
+        plain.truncate(usize::try_from(keep).ok()?);
         Some(plain)
     }
 
     /// True when every segment was pushed and opened, and the whole blob
     /// has the SHA-256 that the message names.
     pub fn finish(self) -> bool {
-        let digest: [u8; 32] = self.hasher.finalize().into();
-        self.next == self.layout.count && digest == self.sha256
+        self.checker.finish()
     }
 }
 
@@ -400,5 +562,134 @@ mod tests {
             changed[at] ^= 1;
             assert_eq!(streamed(&s, &s.sha256, &changed).0, None);
         }
+    }
+
+    /// The steps of a sealer: every file byte once and in order, zeros
+    /// only as the layout pads, a nonce never given for two segments.
+    // req: ATT-01
+    #[test]
+    fn the_steps_hold_each_file_byte_once_and_no_nonce_twice() {
+        let segment = SEGMENT;
+        for size in [
+            0,
+            1,
+            4096,
+            segment - 1,
+            segment,
+            segment + 1,
+            9 * segment + 7,
+        ] {
+            let l = layout(size).expect("layout");
+            let mut sealer = Sealer::with_key([1; 32], size).expect("sealer");
+            let mut at = 0;
+            let mut nonces = std::collections::BTreeSet::new();
+            let mut padded = 0;
+            while let Some(step) = sealer.step() {
+                assert_eq!(sealer.step(), Some(step.clone()), "the same until sealed");
+                assert_eq!(step.file.start, at.min(size));
+                assert!(step.file.end <= size);
+                at = step.file.end.max(at);
+                padded += step.file.end - step.file.start + step.zeros;
+                assert!(nonces.insert(step.nonce), "a nonce came twice");
+                assert_eq!(step.aad, l.aad());
+                let len = usize::try_from(step.file.end - step.file.start + step.zeros + TAG)
+                    .unwrap_or(0);
+                // A wrong length is not taken, and the step stays.
+                assert!(!sealer.sealed(&vec![0; len + 1]));
+                assert!(!sealer.sealed(&vec![0; len - 1]));
+                assert_eq!(sealer.step(), Some(step));
+                assert!(sealer.sealed(&vec![0; len]));
+            }
+            assert_eq!(at, size);
+            assert_eq!(padded, l.padded);
+            assert_eq!(nonces.len() as u64, u64::from(l.count));
+            assert!(!sealer.sealed(&[]), "no segment after the last");
+            assert!(sealer.finish().is_some());
+        }
+        // Not every segment sealed: no hash.
+        let mut sealer = Sealer::with_key([1; 32], 3 * segment).expect("sealer");
+        assert!(sealer.sealed(&vec![0; usize::try_from(segment + TAG).unwrap_or(0)]));
+        assert_eq!(sealer.finish(), None);
+    }
+
+    /// A host that seals each step with its own AES-256-GCM (here: this
+    /// crate's, as a stand-in) makes the blob of `seal`, and the checker's
+    /// steps open it.
+    // req: ATT-01
+    #[test]
+    fn a_host_that_follows_the_steps_makes_the_same_blob_and_opens_it() {
+        let f = file(2 * usize::try_from(SEGMENT).unwrap_or(0) + 99);
+        let reference = seal_with([9; 32], &f).expect("seal");
+        let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from([9; 32]));
+        let mut sealer = Sealer::with_key([9; 32], f.len() as u64).expect("sealer");
+        let mut blob = Vec::new();
+        let mut segments = Vec::new();
+        while let Some(step) = sealer.step() {
+            let mut plain = f[step.file.start as usize..step.file.end as usize].to_vec();
+            plain.resize(plain.len() + step.zeros as usize, 0);
+            let sealed = cipher
+                .encrypt(
+                    &Nonce::from(step.nonce),
+                    Payload {
+                        msg: &plain,
+                        aad: &step.aad,
+                    },
+                )
+                .expect("encrypt");
+            assert!(sealer.sealed(&sealed));
+            blob.extend_from_slice(&sealed);
+            segments.push(sealed);
+        }
+        assert_eq!(sealer.finish(), Some(reference.sha256));
+        assert_eq!(blob, reference.blob);
+
+        let mut checker = Checker::new(&reference.sha256, reference.size).expect("checker");
+        let mut out = Vec::new();
+        for sealed in &segments {
+            let step = checker.push(sealed).expect("step");
+            let plain = cipher
+                .decrypt(
+                    &Nonce::from(step.nonce),
+                    Payload {
+                        msg: sealed,
+                        aad: &step.aad,
+                    },
+                )
+                .expect("decrypt");
+            out.extend_from_slice(&plain[..(step.file.end - step.file.start) as usize]);
+        }
+        assert!(checker.finish());
+        assert_eq!(out, f);
+    }
+
+    // req: ATT-01
+    #[test]
+    fn the_checker_fails_for_good_after_a_wrong_length_or_a_refusal() {
+        let s = seal(&file(3 * usize::try_from(SEGMENT).unwrap_or(0) + 10)).expect("seal");
+        let parts: Vec<&[u8]> = s
+            .blob
+            .chunks(usize::try_from(SEGMENT + TAG).unwrap_or(0))
+            .collect();
+        // The last (short) segment first: wrong length. Then nothing passes.
+        let mut checker = Checker::new(&s.sha256, s.size).expect("checker");
+        assert_eq!(checker.push(parts[3]), None);
+        assert_eq!(checker.push(parts[0]), None);
+        assert!(!checker.finish());
+        // The host says a segment did not open: finish fails, though every
+        // segment came and the hash is right.
+        let mut checker = Checker::new(&s.sha256, s.size).expect("checker");
+        assert!(checker.push(parts[0]).is_some());
+        checker.refuse();
+        for part in &parts[1..] {
+            assert_eq!(checker.push(part), None);
+        }
+        assert!(!checker.finish());
+        // One segment more than the blob has.
+        let mut checker = Checker::new(&s.sha256, s.size).expect("checker");
+        for part in &parts {
+            assert!(checker.push(part).is_some());
+        }
+        assert_eq!(checker.push(parts[3]), None);
+        assert!(!checker.finish());
     }
 }

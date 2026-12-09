@@ -97,9 +97,7 @@ impl SealedFile {
     /// The size of the file, in bytes.
     #[wasm_bindgen(getter)]
     pub fn size(&self) -> f64 {
-        #[expect(clippy::cast_precision_loss, reason = "a file is far below 2^53 bytes")]
-        let size = self.0.size as f64;
-        size
+        number(self.0.size)
     }
 
     /// The bytes for the server, in segments of `SEGMENT + TAG` bytes (the
@@ -129,33 +127,146 @@ pub fn open_file(key: &[u8], sha256: &[u8], size: f64, blob: &[u8]) -> Result<Ve
     crate::seal::open(key, sha256, whole(size)?, blob).ok_or_else(|| JsError::new("open"))
 }
 
-/// Opens a blob segment by segment as it downloads (`seal::Opener`, video
-/// loop V3). `push` gives the file bytes of the next segment or throws;
-/// `finish` throws unless every segment came and the whole blob has the
-/// message's SHA-256.
+/// One segment for the page to seal or open with WebCrypto AES-GCM
+/// (`seal::Step`).
 #[wasm_bindgen]
-pub struct FileOpener(Option<crate::seal::Opener>);
+pub struct FileStep(crate::seal::Step);
+
+#[wasm_bindgen]
+impl FileStep {
+    /// The nonce (`iv`) of this segment.
+    #[wasm_bindgen(getter)]
+    pub fn nonce(&self) -> Vec<u8> {
+        self.0.nonce.to_vec()
+    }
+
+    /// The additional data of this segment.
+    #[wasm_bindgen(getter)]
+    pub fn aad(&self) -> Vec<u8> {
+        self.0.aad.to_vec()
+    }
+
+    /// Where this segment's file bytes start in the file.
+    #[wasm_bindgen(getter)]
+    pub fn from(&self) -> f64 {
+        number(self.0.file.start)
+    }
+
+    /// Where they end (`from` when the segment is all padding).
+    #[wasm_bindgen(getter)]
+    pub fn to(&self) -> f64 {
+        number(self.0.file.end)
+    }
+
+    /// The zero bytes after them.
+    #[wasm_bindgen(getter)]
+    pub fn zeros(&self) -> f64 {
+        number(self.0.zeros)
+    }
+}
+
+fn number(n: u64) -> f64 {
+    #[expect(clippy::cast_precision_loss, reason = "a file is far below 2^53 bytes")]
+    let n = n as f64;
+    n
+}
+
+/// Seals a file segment by segment with the page's AES-GCM
+/// (`seal::Sealer`, media round M2): a new key, then for each `step` the
+/// page seals those file bytes and zeros and gives the result to `sealed`;
+/// `finish` gives the SHA-256 of the blob.
+#[wasm_bindgen]
+pub struct FileSealer(Option<crate::seal::Sealer>);
+
+#[wasm_bindgen]
+impl FileSealer {
+    #[wasm_bindgen(constructor)]
+    pub fn new(size: f64) -> Result<FileSealer, JsError> {
+        crate::seal::Sealer::new(whole(size)?)
+            .map(|s| FileSealer(Some(s)))
+            .ok_or_else(|| JsError::new("seal"))
+    }
+
+    /// The key of this file only.
+    #[wasm_bindgen(getter)]
+    pub fn key(&self) -> Result<Vec<u8>, JsError> {
+        self.0
+            .as_ref()
+            .map(|s| s.key().to_vec())
+            .ok_or_else(|| JsError::new("seal"))
+    }
+
+    /// The length of the whole blob.
+    #[wasm_bindgen(getter, js_name = sealedSize)]
+    pub fn sealed_size(&self) -> Result<f64, JsError> {
+        self.0
+            .as_ref()
+            .and_then(crate::seal::Sealer::sealed_len)
+            .map(number)
+            .ok_or_else(|| JsError::new("seal"))
+    }
+
+    /// The next segment to seal, or undefined when all are sealed.
+    pub fn step(&self) -> Option<FileStep> {
+        self.0
+            .as_ref()
+            .and_then(crate::seal::Sealer::step)
+            .map(FileStep)
+    }
+
+    /// Takes the sealed bytes of the segment that `step` gave, or throws
+    /// when they do not have its length.
+    pub fn sealed(&mut self, segment: &[u8]) -> Result<(), JsError> {
+        match self.0.as_mut().map(|s| s.sealed(segment)) {
+            Some(true) => Ok(()),
+            _ => Err(JsError::new("seal")),
+        }
+    }
+
+    /// The SHA-256 of the blob, or throws when a segment is not sealed.
+    pub fn finish(&mut self) -> Result<Vec<u8>, JsError> {
+        self.0
+            .take()
+            .and_then(crate::seal::Sealer::finish)
+            .map(|h| h.to_vec())
+            .ok_or_else(|| JsError::new("seal"))
+    }
+}
+
+/// Checks a blob segment by segment as it downloads (`seal::Checker`,
+/// video loop V3, media round M2). `push` takes the next sealed segment
+/// and says how the page opens it, or throws; `refuse` is for a segment
+/// that the page could not open; `finish` throws unless every segment came
+/// and the whole blob has the message's SHA-256.
+#[wasm_bindgen]
+pub struct FileOpener(Option<crate::seal::Checker>);
 
 #[wasm_bindgen]
 impl FileOpener {
     #[wasm_bindgen(constructor)]
-    pub fn new(key: &[u8], sha256: &[u8], size: f64) -> Result<FileOpener, JsError> {
-        let key: &[u8; 32] = key.try_into().map_err(|_| JsError::new("key"))?;
+    pub fn new(sha256: &[u8], size: f64) -> Result<FileOpener, JsError> {
         let sha256: &[u8; 32] = sha256.try_into().map_err(|_| JsError::new("sha256"))?;
-        crate::seal::Opener::new(key, sha256, whole(size)?)
+        crate::seal::Checker::new(sha256, whole(size)?)
             .map(|o| FileOpener(Some(o)))
             .ok_or_else(|| JsError::new("size"))
     }
 
-    pub fn push(&mut self, segment: &[u8]) -> Result<Vec<u8>, JsError> {
+    pub fn push(&mut self, segment: &[u8]) -> Result<FileStep, JsError> {
         self.0
             .as_mut()
             .and_then(|o| o.push(segment))
+            .map(FileStep)
             .ok_or_else(|| JsError::new("open"))
     }
 
+    pub fn refuse(&mut self) {
+        if let Some(o) = self.0.as_mut() {
+            o.refuse();
+        }
+    }
+
     pub fn finish(&mut self) -> Result<(), JsError> {
-        match self.0.take().map(crate::seal::Opener::finish) {
+        match self.0.take().map(crate::seal::Checker::finish) {
             Some(true) => Ok(()),
             _ => Err(JsError::new("open")),
         }

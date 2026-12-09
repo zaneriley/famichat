@@ -170,10 +170,11 @@ export class Core {
 if (Symbol.dispose) Core.prototype[Symbol.dispose] = Core.prototype.free;
 
 /**
- * Opens a blob segment by segment as it downloads (`seal::Opener`, video
- * loop V3). `push` gives the file bytes of the next segment or throws;
- * `finish` throws unless every segment came and the whole blob has the
- * message's SHA-256.
+ * Checks a blob segment by segment as it downloads (`seal::Checker`,
+ * video loop V3, media round M2). `push` takes the next sealed segment
+ * and says how the page opens it, or throws; `refuse` is for a segment
+ * that the page could not open; `finish` throws unless every segment came
+ * and the whole blob has the message's SHA-256.
  */
 export class FileOpener {
     __destroy_into_raw() {
@@ -200,26 +201,16 @@ export class FileOpener {
         }
     }
     /**
-     * @param {Uint8Array | number[]} key
      * @param {Uint8Array | number[]} sha256
      * @param {number} size
      */
-    constructor(key, sha256, size) {
+    constructor(sha256, size) {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            const val3 = +size;
-            let ptr0, len0, ptr1, len1;
-            try {
-                ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_export5);
-                len0 = WASM_VECTOR_LEN;
-                ptr1 = passArray8ToWasm0(sha256, wasm.__wbindgen_export5);
-                len1 = WASM_VECTOR_LEN;
-            } catch (e) {
-                if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
-                if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
-                throw e;
-            }
-            wasm.fileopener_new(retptr, ptr0, len0, ptr1, len1, val3);
+            const val2 = +size;
+            const ptr0 = passArray8ToWasm0(sha256, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.fileopener_new(retptr, ptr0, len0, val2);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -235,7 +226,7 @@ export class FileOpener {
     }
     /**
      * @param {Uint8Array | number[]} segment
-     * @returns {Uint8Array}
+     * @returns {FileStep}
      */
     push(segment) {
         try {
@@ -246,19 +237,232 @@ export class FileOpener {
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-            if (r3) {
-                throw takeFromExternrefTable0(r2);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
             }
-            var v2 = getArrayU8FromWasm0(r0, r1).slice();
-            wasm.__wbindgen_export4(r0, r1 * 1, 1);
-            return v2;
+            return FileStep.__wrap(r0);
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
+    refuse() {
+        wasm.fileopener_refuse(this.__wbg_ptr);
+    }
 }
 if (Symbol.dispose) FileOpener.prototype[Symbol.dispose] = FileOpener.prototype.free;
+
+/**
+ * Seals a file segment by segment with the page's AES-GCM
+ * (`seal::Sealer`, media round M2): a new key, then for each `step` the
+ * page seals those file bytes and zeros and gives the result to `sealed`;
+ * `finish` gives the SHA-256 of the blob.
+ */
+export class FileSealer {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        FileSealerFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_filesealer_free(ptr, 0);
+    }
+    /**
+     * The SHA-256 of the blob, or throws when a segment is not sealed.
+     * @returns {Uint8Array}
+     */
+    finish() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filesealer_finish(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The key of this file only.
+     * @returns {Uint8Array}
+     */
+    get key() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filesealer_key(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {number} size
+     */
+    constructor(size) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filesealer_new(retptr, size);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            this.__wbg_ptr = r0;
+            FileSealerFinalization.register(this, this.__wbg_ptr, this);
+            return this;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The length of the whole blob.
+     * @returns {number}
+     */
+    get sealedSize() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filesealer_sealedSize(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getFloat64(retptr + 8 * 0, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            return r0;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Takes the sealed bytes of the segment that `step` gave, or throws
+     * when they do not have its length.
+     * @param {Uint8Array | number[]} segment
+     */
+    sealed(segment) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(segment, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.filesealer_sealed(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * The next segment to seal, or undefined when all are sealed.
+     * @returns {FileStep | undefined}
+     */
+    step() {
+        const ret = wasm.filesealer_step(this.__wbg_ptr);
+        return ret === 0 ? undefined : FileStep.__wrap(ret);
+    }
+}
+if (Symbol.dispose) FileSealer.prototype[Symbol.dispose] = FileSealer.prototype.free;
+
+/**
+ * One segment for the page to seal or open with WebCrypto AES-GCM
+ * (`seal::Step`).
+ */
+export class FileStep {
+    static __wrap(ptr) {
+        const obj = Object.create(FileStep.prototype);
+        obj.__wbg_ptr = ptr;
+        FileStepFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        FileStepFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_filestep_free(ptr, 0);
+    }
+    /**
+     * The additional data of this segment.
+     * @returns {Uint8Array}
+     */
+    get aad() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filestep_aad(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Where this segment's file bytes start in the file.
+     * @returns {number}
+     */
+    get from() {
+        const ret = wasm.filestep_from(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The nonce (`iv`) of this segment.
+     * @returns {Uint8Array}
+     */
+    get nonce() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.filestep_nonce(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Where they end (`from` when the segment is all padding).
+     * @returns {number}
+     */
+    get to() {
+        const ret = wasm.filestep_to(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The zero bytes after them.
+     * @returns {number}
+     */
+    get zeros() {
+        const ret = wasm.filestep_zeros(this.__wbg_ptr);
+        return ret;
+    }
+}
+if (Symbol.dispose) FileStep.prototype[Symbol.dispose] = FileStep.prototype.free;
 
 /**
  * Cleans the pieces of a movie that is still being made (`movie::pieces`).
@@ -772,6 +976,12 @@ const CoreFinalization = (typeof FinalizationRegistry === 'undefined')
 const FileOpenerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_fileopener_free(ptr, 1));
+const FileSealerFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_filesealer_free(ptr, 1));
+const FileStepFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_filestep_free(ptr, 1));
 const MoviePiecesFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_moviepieces_free(ptr, 1));

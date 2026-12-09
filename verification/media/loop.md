@@ -250,10 +250,42 @@ file; "page" is what the page's own code holds on top of that.
 | start | main 2e800be with the D1 fix | blob 69,207,072 B for a file of 67,699,117 B (+2.2%, padding and tags) | clean 115 to 132 ms, seal 2,903 to 3,075 ms, blob out 67 to 74 ms | open 1,601 to 1,641 ms | yes | core 3.12x the file, page 3.02x; per step: seal 1.25x, open 1.12x, JPEG 1.83x, PNG 1.58x | |
 | M1 | no temporary copies: each segment is sealed and opened where it stays (`encrypt_inout_detached`), the page takes the blob out of the core (`takeBlob`, no clone), JPEG and PNG results are written into one buffer of the right size | same bytes (0%) | clean 135 to 138 ms, seal 2,771 to 3,188 ms (no change beyond noise), blob out 37 to 41 ms (-45%) | open 1,531 to 1,746 ms (no change beyond noise) | yes (opened file compared with the clean file in the bench; seal, open and metadata tests; fuzz target `seal`) | core 2.09x (-33%), page 3.02x; per step: seal 1.00x, open 1.00x, JPEG 1.00x, PNG 1.00x; limits in `tests/memory.rs` moved down to these | kept |
 
-Found in M1: the core seals at about 22 MB/s and opens at about 40 MB/s
-in WebAssembly (AES-GCM and SHA-256 without the processor's AES
-instructions). For a 46 MB phone movie that is about 2 s of the sender's
-time. The next round measures other ways to seal.
+| M2a (measured, not kept) | the core built for speed, not size (`opt-level = 3`), same AES-GCM inside the core | same bytes; core file 2,387 kB to 2,579 kB (+8%) | seal 2,229 to 2,340 ms (-22%) | open 1,070 to 1,140 ms (-31%) | yes | no change | not kept: M2 is 5 times faster than this |
+| M2b (measured, not kept) | M2a with WebAssembly SIMD (`+simd128`) | same bytes; core file 2,502 kB (+5%) | seal 1,765 to 1,843 ms (-39%) | open 941 to 1,062 ms (-37%) | yes | no change | not kept: same reason; AES in WebAssembly has no hardware instructions with or without SIMD |
+| M2 | the browser's own AES-256-GCM (WebCrypto, hardware AES) does each segment; the core still makes the key, gives each segment's nonce and additional data once and in order, says which file bytes and zeros it holds, and keeps the SHA-256 of the blob (`seal.rs` `Sealer`, `Checker`; page `seal.js`). The blob format does not change | same bytes on the wire (the core's own AES-GCM opens what the page sealed, and the page opens what the core sealed: `seal.test.js`) | seal 415 to 432 ms (-86%); 256 MiB: 1,442 ms (was 11,376 to 11,890) | open 368 to 396 ms (-77%); 256 MiB: 1,605 ms (was 6,023 to 6,305) | yes | core 2.09x (no change: sealing takes no core memory now, cleaning the movie sets the peak), page 3.02x | kept |
+
+Found in M1: the core sealed at about 22 MB/s and opened at about 40 MB/s
+in WebAssembly (AES-GCM without the processor's AES instructions; the
+core is also built for small size). For a 46 MB phone movie that was about
+2 s of the sender's time. Measured apart for 64 MiB: the browser's AES-GCM
+89 to 96 ms to seal and 69 to 71 ms to open, the browser's SHA-256 95 ms
+(one call, not in parts), the core's SHA-256 in WebAssembly 270 to 300 ms.
+After M2 the SHA-256 in the core is most of what is left (WebCrypto cannot
+hash in parts, and the receiver needs that).
+
+Checks added with M2: Kani proof `segments_hold_each_file_byte_once`
+(blob.rs: each segment holds file bytes inside the file, then zeros; the
+segments touch; first at 0, last at the end; 11 s; fails when `held` cuts
+at the padded size); unit tests for the sealer's and checker's rules
+(a nonce is given for one segment only, a wrong length is not taken, a
+refusal is final); `seal.test.js` (each side opens the other's blob; a
+changed bit, a swap, a cut, one segment more, another hash, key or size
+are refused; after a refused segment the right ones fail too).
+
+Next candidates, by what the numbers say:
+
+1. Memory: the sender still holds about 5 times the movie (core 2.09x
+   while it cleans, page 3.02x: picked file, clean movie, blob). Clean and
+   seal from slices of the picked file, segment by segment, so that
+   nothing grows with the file. It needs the new sample sizes before the
+   first byte goes, or user data units blanked at the same length.
+2. Speed: hash each sealed segment with WebCrypto and put the SHA-256 of
+   those hashes in the message (a format change): about 190 ms for 64 MiB.
+3. Memory: a PCM movie takes 2.01x in the core (a list entry of 8 bytes
+   for each 4-byte sample).
+4. Spec gaps of the review: WebP and BMP go as lossy JPEG; GIF, MP3, PDF
+   keep their metadata; video limit still 100 MB (500 MB approved).
+5. A fragmented MP4 is refused (D2): clean it in the core instead.
 
 ## To run a round again
 
