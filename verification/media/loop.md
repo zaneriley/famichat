@@ -192,11 +192,52 @@ check.py). Offsets stay 32-bit (`stco`) below 4 GiB; 64-bit (`co64`)
 tables made the Android file 6.5 kB larger. A first try cleaned the movie
 before the message: the frame on B went from 250 to 348 ms (Android), so the
 page now cleans it after the message. A movie the core refuses (fragmented,
-or samples in another file) still goes with its place boxes blanked.
+or samples in another file) went with its place boxes blanked until
+2026-12-09; it is now refused (see "Ratchet rounds", defect D2).
 
 V2 gives no speed by itself: the receiver still waits for the whole file.
 It is the base for playing while the file comes (V3, V4): a player needs
 `moov` first.
+
+## Ratchet rounds (from 2026-12-09)
+
+Z, 2026-12-09: send high-resolution media as fast and with as little loss
+as possible, and hold as little memory at one time as possible. Each round
+uses a different technique and gives one row: size, sender time, receiver
+time, same pixels or not, peak memory, kept or not. A defect found on the
+way gets a check that fails if it comes back.
+
+Peak memory is measured by `backend/infra/famichat_mls_core/tests/memory.rs`:
+a counting allocator gives the most bytes a step holds at one time above its
+input (the result is counted), as a multiple of the input size. Each step
+has a limit in that file; the test fails above it. The allocator refuses
+any single request above 256 MiB, so a file that claims a length that
+nothing checks stops the test at once.
+
+Start (main 2e800be with the D1 fix; `cargo test --release --test memory -- --nocapture`):
+
+| step | input (bytes) | peak above input (bytes) | times the input | limit |
+|---|---|---|---|---|
+| movie: 8 MiB, table of sizes | 8,462,765 | 8,668,534 | 1.02 | 1.03 |
+| movie: 8 MiB, PCM 4-byte samples | 8,397,229 | 16,918,359 | 2.01 | 2.02 |
+| movie: corpus phone | 8,919 | 10,533 | 1.18 | 1.19 |
+| pieces: corpus, one piece | 9,240 | 14,048 | 1.52 | 1.53 |
+| jpeg: corpus phone | 86,569 | 158,687 | 1.83 | 1.84 |
+| png: corpus screenshot | 330,160 | 524,648 | 1.58 | 1.59 |
+| seal: 8 MiB | 8,388,608 | 10,485,904 | 1.25 | 1.26 |
+| open: 8 MiB | 8,388,608 | 9,437,200 | 1.12 | 1.13 |
+
+A step that only changes a file cannot be below 1.00 while it gives its
+result as one new buffer. Below that needs a step that works in place or
+in a stream.
+
+Defects fixed in this start (2026-12-08 review):
+
+| defect | before | after | check that fails if it comes back |
+|---|---|---|---|
+| D1: a movie that claims 2^32 one-byte samples (6,324 bytes; the review's 449 bytes of boxes) | `movie()` took 8 bytes for each claimed sample: malloc of 4 GiB, abort. The nightly fuzz run on main failed on 2026-12-08 and nobody was told | the claimed count is checked against the file (one size for all) or against `stsz` (a table) before any memory is taken: refused (`Cut`), 0 bytes taken | `tests/memory.rs` (aborts in 15 s without the fix); corpus/refused/movie-claims-2e32-samples.mp4 is a fuzz seed; the fuzzer has -malloc_limit_mb=256 (it found the defect again in under 20 s without the fix) |
+| D2: a movie the core refuses (fragmented, or samples in another file) | the page sent it with only its place boxes blanked: make, model, serial number and encoder text stayed | the page refuses it (`cannot_prepare`); `stripPlace` and its 120 lines are gone | attachments.test.js "a movie the core refuses is refused, never sent as it was picked" |
+| Fuzz failures not seen | a failed nightly run was only a red mark in the Actions list; the crashing input was only in a zip | the script prints each crashing input as base64 in the log; a failed nightly run opens an issue (or adds to the open one) with the run's link; the pull request run starts on any change of the core's media files; new targets `pieces` and `seal` | fuzz.sh without the fix prints the input and exits 1 |
 
 ## To run a round again
 

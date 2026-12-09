@@ -1,9 +1,11 @@
 name: Fuzz
 
-# Coverage-guided fuzzing of message decoding and metadata removal in the
-# client core (verification/media/fuzz.sh). A pull request that changes the
-# core runs each target for 60 seconds; the nightly run gives each 20
-# minutes.
+# Coverage-guided fuzzing of message decoding, metadata removal, movie
+# pieces and file sealing in the client core (verification/media/fuzz.sh).
+# A pull request that changes those files runs each target for 60 seconds;
+# the nightly run gives each 12 minutes. A nightly run that fails opens an
+# issue (or adds a comment to the open one), so that a failure on main is
+# seen: the run of 2026-12-08 failed and nobody was told.
 
 on:
   pull_request:
@@ -11,6 +13,11 @@ on:
       - "backend/infra/famichat_mls_core/src/content.rs"
       - "backend/infra/famichat_mls_core/src/content/**"
       - "backend/infra/famichat_mls_core/src/metadata.rs"
+      - "backend/infra/famichat_mls_core/src/movie.rs"
+      - "backend/infra/famichat_mls_core/src/movie/**"
+      - "backend/infra/famichat_mls_core/src/seal.rs"
+      - "backend/infra/famichat_mls_core/src/blob.rs"
+      - "verification/media/corpus/**"
       - "backend/infra/famichat_mls_core/fuzz/**"
       - "verification/media/fuzz.sh"
       - ".github/workflows/fuzz.yml"
@@ -29,7 +36,10 @@ jobs:
   fuzz:
     name: Fuzz decode and metadata removal
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      issues: write
 
     steps:
       - name: Checkout
@@ -48,7 +58,7 @@ jobs:
           FUZZ_TOOLCHAIN: nightly-2026-08-21
         run: >
           verification/media/fuzz.sh
-          ${{ github.event_name == 'schedule' && '1200' || '60' }}
+          ${{ github.event_name == 'schedule' && '720' || '60' }}
 
       - name: Keep the crashing input
         if: failure()
@@ -56,3 +66,20 @@ jobs:
         with:
           name: fuzz-artifacts
           path: backend/infra/famichat_mls_core/fuzz/artifacts/
+
+      - name: Tell people that the nightly run failed
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly fuzz run failed"
+          body="The fuzz run on \`${GITHUB_REF_NAME}\` (${GITHUB_SHA}) failed: ${RUN_URL}
+
+          The log of the step \"Fuzz\" has each crashing input as base64. Make it a file with \`base64 -d\`, add it to verification/media/corpus/refused/ and add a test before the fix."
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"${title}\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

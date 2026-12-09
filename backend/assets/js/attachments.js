@@ -258,8 +258,8 @@ export function kindOf(head, mime, name) {
  * refused (`cannot_prepare`), never sent with its metadata. Other pictures
  * are drawn again (smaller, no metadata); one the browser cannot draw is
  * refused. A movie is made again by the core without its metadata
- * (`movieWithoutMetadata`); one the core refuses is sent after its place
- * boxes are blanked (`stripPlace`). A movie with a first frame gives
+ * (`movieWithoutMetadata`); one the core refuses is refused
+ * (`cannot_prepare`). A movie with a first frame gives
  * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`), and
  * `copy(each)` when it gets a display copy (`movieCopy`). A GIF or any
  * other file is sent as it is.
@@ -459,14 +459,14 @@ export function moviePicture(bytes) {
 // Video loop V2: the core makes the movie again with only its video and
 // sound, its index first (so it can play from its first bytes) and no
 // metadata. A movie the core refuses (a fragmented one, or samples in
-// another file) is sent with its place boxes blanked (`stripPlace`), or
-// refused when they cannot be found.
+// another file) is refused: no movie goes out as it was picked, because
+// only the core's result is known to be without the place, the make, the
+// model, the serial number and the encoder's text (media spec R2).
 function movieWithoutMetadata(bytes, core) {
   try {
     return core.movieWithoutMetadata(bytes);
   } catch {
-    if (!stripPlace(bytes)) throw new PrepareError("cannot_prepare");
-    return bytes;
+    throw new PrepareError("cannot_prepare");
   }
 }
 
@@ -701,128 +701,6 @@ async function preparePicture(file, mime, core, draw) {
   } finally {
     bitmap.close?.();
   }
-}
-
-// Boxes that hold other boxes, where a place box can be.
-const CONTAINERS = new Set([
-  "moov",
-  "trak",
-  "mdia",
-  "minf",
-  "udta",
-  "meta",
-  "ilst",
-]);
-// Place boxes: QuickTime "\u00A9xyz", 3GPP "loci".
-const PLACE_BOXES = new Set(["\u00A9xyz", "loci"]);
-// An ISO 6709 place ("+35.6586+139.7454/") or an XMP GPS field, in clear.
-const PLACE_TEXT =
-  /[+-]\d{1,3}\.\d{3,}[+-]\d{1,3}\.\d{3,}|GPS(Latitude|Longitude|Coordinates)/;
-
-/**
- * Blanks every place box of a movie (MP4, MOV, 3GP, M4A) in `bytes`, in
- * place: the box keeps its length and becomes a "free" box of zeros, so the
- * movie plays the same. Covers "\u00A9xyz" (Android, older iPhones), "loci" and
- * the "com.apple.quicktime.location.*" items of a QuickTime "meta" box
- * (iPhone). Then looks for any place text left outside the media data; if
- * there is some, or the boxes cannot be read, gives false and the file is
- * not sent.
- */
-export function stripPlace(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const type = (at) => String.fromCharCode(...bytes.subarray(at + 4, at + 8));
-  const blank = (at, size) => {
-    bytes.fill(0, at + 8, at + size);
-    bytes.set([0x66, 0x72, 0x65, 0x65], at + 4); // "free"
-  };
-  // The boxes from `start` to `end`, as [offset, size, type], or null.
-  const boxes = (start, end) => {
-    const found = [];
-    let at = start;
-    while (at + 8 <= end) {
-      let size = view.getUint32(at);
-      if (size === 1) {
-        if (at + 16 > end) return null;
-        size = Number(view.getBigUint64(at + 8));
-      } else if (size === 0) size = end - at;
-      if (size < 8 || at + size > end) return null;
-      found.push([at, size, type(at)]);
-      at += size;
-    }
-    return at === end ? found : null;
-  };
-
-  const walk = (start, end) => {
-    const children = boxes(start, end);
-    if (children === null) return false;
-    for (const [at, size, name] of children) {
-      if (PLACE_BOXES.has(name)) {
-        blank(at, size);
-        continue;
-      }
-      if (name === "meta") {
-        // ISO "meta" has 4 bytes of version and flags; QuickTime's has none.
-        const inner = view.getUint32(at + 8) === 0 ? at + 12 : at + 8;
-        if (!walkMeta(inner, at + size)) return false;
-        continue;
-      }
-      if (CONTAINERS.has(name) && !walk(at + 8, at + size)) return false;
-    }
-    return true;
-  };
-
-  // A QuickTime "meta": "keys" names each item of "ilst" by its number.
-  const walkMeta = (start, end) => {
-    const children = boxes(start, end);
-    if (children === null) return false;
-    const placeKeys = new Set();
-    const keys = children.find(([, , name]) => name === "keys");
-    if (keys) {
-      const [at, size] = keys;
-      const count = view.getUint32(at + 12);
-      let entry = at + 16;
-      for (let i = 1; i <= count; i++) {
-        if (entry + 8 > at + size) return false;
-        const length = view.getUint32(entry);
-        if (length < 8 || entry + length > at + size) return false;
-        const key = String.fromCharCode(
-          ...bytes.subarray(entry + 8, entry + length),
-        );
-        if (/location/i.test(key)) placeKeys.add(i);
-        entry += length;
-      }
-    }
-    for (const [at, size, name] of children) {
-      if (name !== "ilst") {
-        if (PLACE_BOXES.has(name)) blank(at, size);
-        continue;
-      }
-      const items = boxes(at + 8, at + size);
-      if (items === null) return false;
-      for (const [item, itemSize, itemName] of items) {
-        if (
-          placeKeys.has(view.getUint32(item + 4)) ||
-          PLACE_BOXES.has(itemName)
-        )
-          blank(item, itemSize);
-      }
-    }
-    return true;
-  };
-
-  const top = boxes(0, bytes.length);
-  if (top === null) return false;
-  for (const [at, size, name] of top) {
-    if (name === "moov" && !walk(at + 8, at + size)) return false;
-  }
-  // The safety net: no place text outside the media data.
-  const latin1 = new TextDecoder("latin1");
-  for (const [at, size, name] of top) {
-    if (name === "mdat" || name === "free") continue;
-    if (PLACE_TEXT.test(latin1.decode(bytes.subarray(at, at + size))))
-      return false;
-  }
-  return true;
 }
 
 function renamed(name, type) {

@@ -22,7 +22,6 @@ import {
   renderWaiting,
   safeName,
   sniff,
-  stripPlace,
   upload,
 } from "../../js/attachments.js";
 import * as core from "../../wasm/core/famichat_mls_core.js";
@@ -698,31 +697,6 @@ describe("a movie leaves without its place (ATT-06)", () => {
   const text = (bytes) => new TextDecoder("latin1").decode(bytes);
 
   // req: ATT-06
-  it("blanks the Android and iPhone place boxes and keeps everything else", () => {
-    const bytes = movie();
-    const length = bytes.length;
-    expect(text(bytes)).toContain("+35.6586");
-    expect(stripPlace(bytes)).toBe(true);
-    expect(bytes.length).toBe(length);
-    expect(text(bytes)).not.toContain("+35.6586");
-    expect(text(bytes)).toContain("Apple");
-    expect(text(bytes)).toContain("com.apple.quicktime.make");
-  });
-
-  // req: ATT-06
-  it("refuses a movie with a place it does not know, or boxes it cannot read", () => {
-    const xmp = box(
-      "uuid",
-      new Uint8Array(16),
-      "<exif:GPSLatitude>35,39.5N</exif:GPSLatitude>",
-    );
-    expect(stripPlace(movie({ extra: xmp }))).toBe(false);
-    const broken = movie();
-    broken[3] = 0xff; // the ftyp box now says it is longer than the file
-    expect(stripPlace(broken)).toBe(false);
-  });
-
-  // req: ATT-06
   it("prepare makes a real phone movie again: index first, video and sound only, no place", async () => {
     const bytes = corpus("movie-phone.mp4");
     const f = {
@@ -746,12 +720,23 @@ describe("a movie leaves without its place (ATT-06)", () => {
   });
 
   // req: ATT-06
-  it("a movie the core refuses still goes with its place boxes blanked, by its type or its first bytes", async () => {
-    for (const [type, name] of [
-      ["video/quicktime", "IMG_0001.MOV"],
-      ["", "clip"],
+  it("a movie the core refuses is refused, never sent as it was picked", async () => {
+    // A fragmented movie (it has a "moof") with a planted make, model and
+    // serial number, and a movie with no video or sound track: the core
+    // refuses both.
+    const fragmented = movie({
+      extra: [
+        ...box("udta", "PLANTEDMAKE PLANTEDMODEL SN-PLANTED"),
+        ...box("moof", box("mfhd", new Uint8Array(8))),
+      ],
+    });
+    for (const [type, name, bytes] of [
+      ["video/mp4", "fragmented.mp4", fragmented],
+      ["video/quicktime", "IMG_0001.MOV", movie()],
+      ["", "clip", movie()],
     ]) {
-      const bytes = movie();
+      expect(() => core.movieWithoutMetadata(bytes)).toThrow();
+      let read = 0;
       const f = {
         type,
         name,
@@ -759,11 +744,15 @@ describe("a movie leaves without its place (ATT-06)", () => {
         slice: (a, b) => ({
           arrayBuffer: async () => bytes.slice(a, b).buffer,
         }),
-        arrayBuffer: async () => bytes.slice().buffer,
+        arrayBuffer: async () => {
+          read += 1;
+          return bytes.slice().buffer;
+        },
       };
-      const ready = await prepare(f, core);
-      expect(text(ready.bytes)).not.toContain("+35.6586");
-      expect(ready.bytes.length).toBe(bytes.length);
+      await expect(prepare(f, core)).rejects.toMatchObject({
+        code: "cannot_prepare",
+      });
+      expect(read).toBe(1);
     }
   });
 });
@@ -794,9 +783,13 @@ describe("a movie's first frame goes in the message (ATT-11, video loop V1)", ()
   // req: ATT-11
   it("a movie the browser can decode goes with its first frame, blur, size and length", async () => {
     const frame = { width: 1920, height: 1080, duration_ms: 30000 };
-    const ready = await prepare(movieFile(movie()), core, draw(frame));
+    const ready = await prepare(
+      movieFile(corpus("movie-phone.mp4")),
+      core,
+      draw(frame),
+    );
     expect(ready.bytes).toBe(null);
-    expect(text(await ready.later())).not.toContain("+35.6586");
+    expect(text(await ready.later())).not.toContain("loci");
     expect([ready.width, ready.height, ready.duration_ms]).toEqual([
       1920, 1080, 30000,
     ]);
@@ -808,10 +801,14 @@ describe("a movie's first frame goes in the message (ATT-11, video loop V1)", ()
 
   // req: ATT-11
   it("a movie the browser cannot decode (HEVC in some browsers) still goes, without a frame", async () => {
-    const ready = await prepare(movieFile(movie()), core, draw(null));
+    const ready = await prepare(
+      movieFile(corpus("movie-phone.mp4")),
+      core,
+      draw(null),
+    );
     expect(ready.inline ?? new Uint8Array(0)).toHaveLength(0);
     expect(ready.preview).toHaveLength(0);
-    expect(text(ready.bytes)).not.toContain("+35.6586");
+    expect(text(ready.bytes)).not.toContain("loci");
   });
 
   // req: ATT-11
@@ -964,19 +961,23 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
   it("a movie in a codec no receiver plays, which this browser cannot decode, is refused", async () => {
     const look = { video: true, codec: "prores", decodable: false };
     await expect(
-      prepare(file(movie()), core, draw({ look })),
+      prepare(file(corpus("movie-phone.mp4")), core, draw({ look })),
     ).rejects.toMatchObject({ code: "unusual_movie" });
     await expect(
-      prepare(file(movie()), core, draw({ look: "throw" })),
+      prepare(file(corpus("movie-phone.mp4")), core, draw({ look: "throw" })),
     ).rejects.toMatchObject({ code: "unusual_movie" });
   });
 
   // req: ATT-12
   it("an HEVC movie this browser cannot decode still goes, as the original alone", async () => {
     const look = { video: true, codec: "hevc", decodable: false, needed: true };
-    const ready = await prepare(file(movie()), core, draw({ look }));
+    const ready = await prepare(
+      file(corpus("movie-phone.mp4")),
+      core,
+      draw({ look }),
+    );
     expect(ready.copy).toBe(null);
-    expect(text(await ready.later())).not.toContain("+35.6586");
+    expect(text(await ready.later())).not.toContain("loci");
   });
 
   // The top-level parts of a fragmented MP4, as the movie worker gives
@@ -1012,7 +1013,7 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
         return { bytes: made.length };
       },
     };
-    const ready = await prepare(file(movie()), core, drawn);
+    const ready = await prepare(file(corpus("movie-phone.mp4")), core, drawn);
     expect(ready.display).toBe(null);
     const parts = [];
     expect(await ready.copy((bytes) => parts.push(bytes))).toBe(true);
@@ -1026,16 +1027,24 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
     expect(text(parts[0])).toContain("mehd");
     expect(text(parts[1]).slice(4, 8)).toBe("moof");
     expect(moviePicture(parts[0])).toEqual({ width: 320, height: 180 });
-    expect(text(await ready.later())).not.toContain("+35.6586");
+    expect(text(await ready.later())).not.toContain("loci");
   });
 
   // req: ATT-12
   it("a low bit rate H.264 movie needs no copy, and a copy that stops says so", async () => {
     const small = { video: true, codec: "avc", decodable: true, needed: false };
-    const plain = await prepare(file(movie()), core, draw({ look: small }));
+    const plain = await prepare(
+      file(corpus("movie-phone.mp4")),
+      core,
+      draw({ look: small }),
+    );
     expect(plain.copy).toBe(null);
     // The encoder fails: no parts, and the answer is false.
-    const failed = await prepare(file(movie()), core, draw({ look: big }));
+    const failed = await prepare(
+      file(corpus("movie-phone.mp4")),
+      core,
+      draw({ look: big }),
+    );
     const parts = [];
     expect(await failed.copy((bytes) => parts.push(bytes))).toBe(false);
     expect(parts).toHaveLength(0);
@@ -1049,7 +1058,7 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
         each(chunks[0]);
       },
     };
-    const stopped = await prepare(file(movie()), core, wrong);
+    const stopped = await prepare(file(corpus("movie-phone.mp4")), core, wrong);
     expect(await stopped.copy((bytes) => parts.push(bytes))).toBe(false);
     expect(parts).toHaveLength(0);
   });

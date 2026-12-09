@@ -238,6 +238,26 @@ fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Vec<u6
     let fixed = be32(bytes, stsz.body.checked_add(4).ok_or(Refusal::Cut)?).ok_or(Refusal::Cut)?;
     let samples =
         be32(bytes, stsz.body.checked_add(8).ok_or(Refusal::Cut)?).ok_or(Refusal::Cut)? as usize;
+    // The claimed sample count is checked before any memory is taken for
+    // it: the samples must fit in the file (one size for all), or their
+    // sizes must fit in `stsz`. Without this, 449 bytes that claim 2^32
+    // samples made this function take 8 bytes for each (4 GiB and more).
+    let claimed = if fixed != 0 {
+        (samples as u64).checked_mul(u64::from(fixed))
+    } else {
+        (samples as u64)
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(12))
+    }
+    .ok_or(Refusal::Cut)?;
+    let room = if fixed != 0 {
+        bytes.len()
+    } else {
+        stsz.end.checked_sub(stsz.body).ok_or(Refusal::Cut)?
+    };
+    if claimed > room as u64 {
+        return Err(Refusal::Cut);
+    }
     let size_of = |n: usize| -> Result<u64, Refusal> {
         if fixed != 0 {
             return Ok(u64::from(fixed));
