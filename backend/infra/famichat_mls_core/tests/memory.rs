@@ -172,6 +172,29 @@ fn claims_samples(claimed: u32) -> Vec<u8> {
     m
 }
 
+/// A movie of about 530 kB whose chunk table (`stsc`) has an entry for
+/// each of the first 24,000 chunks, and 60,000 chunks: reading the entries
+/// again for each chunk took 1,150 million steps (6 s in a test build).
+fn many_chunk_entries() -> Vec<u8> {
+    let mut m = sound_movie(60_000, 1, 1, Sizes::Fixed);
+    let at = m.windows(4).position(|w| w == b"stsc").unwrap() - 4;
+    let old = u32::from_be_bytes(m[at..at + 4].try_into().unwrap()) as usize;
+    let mut body = full(&be(24_000));
+    for chunk in 1..=24_000 {
+        body.extend_from_slice(&[be(chunk), be(1), be(1)].concat());
+    }
+    let stsc = bx(b"stsc", &body);
+    let grown = stsc.len() - old;
+    m.splice(at..at + old, stsc);
+    // stbl, minf, mdia, trak and moov each hold it: their sizes grow.
+    for kind in [b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
+        let at = m.windows(4).position(|w| w == kind).unwrap() - 4;
+        let size = u32::from_be_bytes(m[at..at + 4].try_into().unwrap()) as usize;
+        m[at..at + 4].copy_from_slice(&be(size + grown));
+    }
+    m
+}
+
 /// One measured step: its name, peak bytes above the input, the input
 /// size, and its limit in hundredths of the input size.
 struct Row {
@@ -204,6 +227,23 @@ fn each_media_step_holds_no_more_than_its_limit() {
         );
     }
 
+    // A hostile chunk table: the work is one pass, not chunks x entries.
+    let input = many_chunk_entries();
+    let started = std::time::Instant::now();
+    let (out, taken) = peak(|| movie(&input));
+    assert_eq!(out.map(|o| o.len()), Ok(input.len()));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "a {} byte movie took {:?}",
+        input.len(),
+        started.elapsed()
+    );
+    assert!(
+        taken <= 16 * input.len(),
+        "{taken} bytes for {}",
+        input.len()
+    );
+
     // 2. Honest files: the peak of each step against its limit.
     let mut rows = Vec::new();
     let mut row = |name, input: usize, limit_percent, taken: usize| {
@@ -226,12 +266,12 @@ fn each_media_step_holds_no_more_than_its_limit() {
     let m = sound_movie(2 * 1024 * 1024, 4, 1024, Sizes::Fixed);
     let (out, taken) = peak(|| movie(&m));
     assert_eq!(out.unwrap().len(), m.len());
-    row("movie: 8 MiB, PCM 4-byte samples", m.len(), 202, taken);
+    row("movie: 8 MiB, PCM 4-byte samples", m.len(), 102, taken);
 
     let m = corpus("movie-phone.mp4");
     let (out, taken) = peak(|| movie(&m));
     out.unwrap();
-    row("movie: corpus phone (9 kB)", m.len(), 119, taken);
+    row("movie: corpus phone (9 kB)", m.len(), 118, taken);
 
     let m = corpus("movie-pieces.mp4");
     let (out, taken) = peak(|| Pieces::new(0).piece(&m));

@@ -204,6 +204,36 @@ fn sample_nal(bytes: &[u8], stbl: &[Part]) -> Result<Option<sei::Nal>, Refusal> 
     }))
 }
 
+/// The sizes of the samples of one chunk.
+enum Sizes {
+    /// Every sample has this size (`stsz` with one size for all: PCM
+    /// sound). No list: a 4-byte sample would cost an 8-byte entry.
+    Same { size: u64, count: usize },
+    /// The size of each sample.
+    Each(Vec<u32>),
+}
+
+impl Sizes {
+    fn total(&self) -> Option<u64> {
+        match self {
+            Sizes::Same { size, count } => size.checked_mul(u64::try_from(*count).ok()?),
+            Sizes::Each(list) => list
+                .iter()
+                .try_fold(0u64, |a, b| a.checked_add(u64::from(*b))),
+        }
+    }
+
+    fn each(&self) -> impl Iterator<Item = u64> + '_ {
+        let (same, list): (_, &[u32]) = match self {
+            Sizes::Same { size, count } => (Some((*size, *count)), &[]),
+            Sizes::Each(list) => (None, list),
+        };
+        same.into_iter()
+            .flat_map(|(size, count)| std::iter::repeat_n(size, count))
+            .chain(list.iter().map(|size| u64::from(*size)))
+    }
+}
+
 /// What a kept track needs to move its chunks: where each chunk is, how
 /// long, and where its offset table is in the new `moov`.
 struct Track {
@@ -213,7 +243,7 @@ struct Track {
     table: usize,
     /// For a video track whose samples lose their user data units: how to
     /// walk a sample, and the old sizes of the samples of each chunk.
-    cleaned: Option<(sei::Nal, Vec<Vec<u64>>)>,
+    cleaned: Option<(sei::Nal, Vec<Sizes>)>,
 }
 
 /// The lengths of the chunks of a track, from `stsc` (samples per chunk)
@@ -222,18 +252,13 @@ struct Track {
 fn chunk_lengths(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<u64>, Refusal> {
     chunk_samples(bytes, stbl, count)?
         .iter()
-        .map(|sizes| {
-            sizes
-                .iter()
-                .try_fold(0u64, |a, b| a.checked_add(*b))
-                .ok_or(Refusal::Cut)
-        })
+        .map(|sizes| sizes.total().ok_or(Refusal::Cut))
         .collect()
 }
 
 /// The sizes of the samples of each chunk of a track, from `stsc`
 /// (samples per chunk) and `stsz` (sample sizes).
-fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Vec<u64>>, Refusal> {
+fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Sizes>, Refusal> {
     let stsz = find(stbl, b"stsz").ok_or(Refusal::Unknown)?;
     let fixed = be32(bytes, stsz.body.checked_add(4).ok_or(Refusal::Cut)?).ok_or(Refusal::Cut)?;
     let samples =
@@ -258,10 +283,7 @@ fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Vec<u6
     if claimed > room as u64 {
         return Err(Refusal::Cut);
     }
-    let size_of = |n: usize| -> Result<u64, Refusal> {
-        if fixed != 0 {
-            return Ok(u64::from(fixed));
-        }
+    let size_of = |n: usize| -> Result<u32, Refusal> {
         let at = n
             .checked_mul(4)
             .and_then(|o| o.checked_add(stsz.body.checked_add(12)?))
@@ -269,7 +291,7 @@ fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Vec<u6
         if at.checked_add(4).ok_or(Refusal::Cut)? > stsz.end {
             return Err(Refusal::Cut);
         }
-        be32(bytes, at).map(u64::from).ok_or(Refusal::Cut)
+        be32(bytes, at).ok_or(Refusal::Cut)
     };
     let stsc = find(stbl, b"stsc").ok_or(Refusal::Unknown)?;
     let entries =
@@ -288,27 +310,39 @@ fn chunk_samples(bytes: &[u8], stbl: &[Part], count: usize) -> Result<Vec<Vec<u6
     };
     let mut lengths = Vec::with_capacity(count);
     let mut sample = 0usize;
+    // The last stsc entry whose first chunk is at or before the chunk: the
+    // entries before `taken`. It only moves forward, so each entry is read
+    // once (reading them again for each chunk took chunks times entries
+    // steps: seconds for a hostile file of 300 kB).
+    let mut taken = 0usize;
+    let mut per = None;
     for chunk in 1..=count {
-        // The last stsc entry whose first chunk is at or before this one.
-        let mut per = None;
-        for i in 0..entries {
-            let (first, n) = entry(i)?;
-            if first <= chunk {
-                per = Some(n);
-            } else {
+        while taken < entries {
+            let (first, n) = entry(taken)?;
+            if first > chunk {
                 break;
             }
+            per = Some(n);
+            taken = taken.checked_add(1).ok_or(Refusal::Cut)?;
         }
         let per = per.ok_or(Refusal::Unknown)?;
-        let mut sizes = Vec::with_capacity(per.min(4096));
-        for _ in 0..per {
-            if sample >= samples {
-                return Err(Refusal::Cut);
-            }
-            sizes.push(size_of(sample)?);
-            sample = sample.checked_add(1).ok_or(Refusal::Cut)?;
+        let end = sample.checked_add(per).ok_or(Refusal::Cut)?;
+        if end > samples {
+            return Err(Refusal::Cut);
         }
-        lengths.push(sizes);
+        lengths.push(if fixed != 0 {
+            Sizes::Same {
+                size: u64::from(fixed),
+                count: per,
+            }
+        } else {
+            let mut sizes = Vec::with_capacity(per);
+            for n in sample..end {
+                sizes.push(size_of(n)?);
+            }
+            Sizes::Each(sizes)
+        });
+        sample = end;
     }
     if sample != samples {
         return Err(Refusal::Unknown);
@@ -427,10 +461,7 @@ fn track(
     let per_chunk = chunk_samples(bytes, &stbl_parts, count)?;
     let mut chunks = Vec::with_capacity(count);
     for (i, sizes) in per_chunk.iter().enumerate() {
-        let length = sizes
-            .iter()
-            .try_fold(0u64, |a, b| a.checked_add(*b))
-            .ok_or(Refusal::Cut)?;
+        let length = sizes.total().ok_or(Refusal::Cut)?;
         let at = i
             .checked_mul(step)
             .and_then(|n| n.checked_add(offsets.body.checked_add(8)?))
@@ -458,12 +489,12 @@ fn track(
         for (chunk, old) in chunks.iter_mut().zip(&per_chunk) {
             let mut at = usize::try_from(chunk.0).map_err(|_| Refusal::Cut)?;
             let mut total = 0u64;
-            for size in old {
+            for size in old.each() {
                 let end = at
-                    .checked_add(usize::try_from(*size).map_err(|_| Refusal::Cut)?)
+                    .checked_add(usize::try_from(size).map_err(|_| Refusal::Cut)?)
                     .ok_or(Refusal::Cut)?;
                 let kept = kept_len(slice(bytes, at, end)?, nal)?;
-                changed |= kept != *size;
+                changed |= kept != size;
                 sizes.push(u32::try_from(kept).map_err(|_| Refusal::Cut)?);
                 total = total.checked_add(kept).ok_or(Refusal::Cut)?;
                 at = end;
@@ -731,9 +762,9 @@ fn written(input: &[u8], wide: bool) -> Result<Option<Vec<u8>>, Refusal> {
             None => out.extend_from_slice(chunk),
             Some((nal, per_chunk)) => {
                 let mut at = 0usize;
-                for size in per_chunk.get(*c).ok_or(Refusal::Cut)? {
+                for size in per_chunk.get(*c).ok_or(Refusal::Cut)?.each() {
                     let end = at
-                        .checked_add(usize::try_from(*size).map_err(|_| Refusal::Cut)?)
+                        .checked_add(usize::try_from(size).map_err(|_| Refusal::Cut)?)
                         .ok_or(Refusal::Cut)?;
                     let sample = slice(chunk, at, end)?;
                     for range in sei::kept(sample, *nal)? {

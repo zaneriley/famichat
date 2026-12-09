@@ -254,6 +254,15 @@ file; "page" is what the page's own code holds on top of that.
 | M2b (measured, not kept) | M2a with WebAssembly SIMD (`+simd128`) | same bytes; core file 2,502 kB (+5%) | seal 1,765 to 1,843 ms (-39%) | open 941 to 1,062 ms (-37%) | yes | no change | not kept: same reason; AES in WebAssembly has no hardware instructions with or without SIMD |
 | M2 | the browser's own AES-256-GCM (WebCrypto, hardware AES) does each segment; the core still makes the key, gives each segment's nonce and additional data once and in order, says which file bytes and zeros it holds, and keeps the SHA-256 of the blob (`seal.rs` `Sealer`, `Checker`; page `seal.js`). The blob format does not change | same bytes on the wire (the core's own AES-GCM opens what the page sealed, and the page opens what the core sealed: `seal.test.js`) | seal 415 to 432 ms (-86%); 256 MiB: 1,442 ms (was 11,376 to 11,890) | open 368 to 396 ms (-77%); 256 MiB: 1,605 ms (was 6,023 to 6,305) | yes | core 2.09x (no change: sealing takes no core memory now, cleaning the movie sets the peak), page 3.02x | kept |
 
+| M3 | movie tables: the sample sizes of a chunk are one entry when all samples have one size (PCM sound), else 4 bytes for each sample (was 8); the chunk table (`stsc`) is read once, not once for each chunk | same bytes: old and new code give the same file for the 3 corpus movies and 3 made ones (PCM, table of sizes, 1,999 chunk entries), compared with `cmp` | clean 148 to 167 ms (no change) | no change | yes | movie with PCM sound 2.01x to 1.01x; corpus phone movie 1.18x to 1.17x; limits moved down | kept |
+
+Defect found in M3 (D8): the core read the whole chunk table again for
+each chunk. A movie of 588 kB with 24,000 table entries and 60,000 chunks
+took 4.0 s to clean in a test build (1,150 million steps). Now one pass.
+Check: `tests/memory.rs` cleans that movie and fails above 2 s (the old
+code fails it with 3.97 s) and above 16 times its size in memory (9.5
+times now: about 100 bytes of lists for each chunk, open).
+
 Found in M1: the core sealed at about 22 MB/s and opened at about 40 MB/s
 in WebAssembly (AES-GCM without the processor's AES instructions; the
 core is also built for small size). For a 46 MB phone movie that was about
@@ -281,8 +290,7 @@ Next candidates, by what the numbers say:
    first byte goes, or user data units blanked at the same length.
 2. Speed: hash each sealed segment with WebCrypto and put the SHA-256 of
    those hashes in the message (a format change): about 190 ms for 64 MiB.
-3. Memory: a PCM movie takes 2.01x in the core (a list entry of 8 bytes
-   for each 4-byte sample).
+3. Done in M3.
 4. Spec gaps of the review: WebP and BMP go as lossy JPEG; GIF, MP3, PDF
    keep their metadata; video limit still 100 MB (500 MB approved).
 5. A fragmented MP4 is refused (D2): clean it in the core instead.
