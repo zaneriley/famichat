@@ -71,7 +71,7 @@ defmodule Famichat.MixProject do
       {:phoenix_html, "~> 4.4.0"},
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_live_reload, "~> 1.7.0", only: :dev},
-      {:phoenix_live_view, "~> 1.2.15"},
+      {:phoenix_live_view, "~> 1.2.16"},
       {:plug_cowboy, "~> 2.9"},
       {:postgrex, "~> 0.23.0"},
       {:rustler, "~> 0.38.0", runtime: false},
