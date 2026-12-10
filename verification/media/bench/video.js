@@ -218,7 +218,19 @@ async function signIn(browser, who, invite) {
         } catch { fail(); }
       };
     });
-    const m = files.filter((f) => new TextDecoder("latin1").decode(f.subarray(4, 8)) === "ftyp").sort((x, y) => y.length - x.length).find((f) => f.length > 4000000);
+    // A received movie is a file on the disk, or a Blob in the store (media
+    // rounds M5, M6); the bench reads it whole here, after the times.
+    const whole = [];
+    for (const f of files) if (f instanceof Blob) { if (f.size > 4000000) whole.push(new Uint8Array(await f.arrayBuffer())); } else whole.push(f);
+    try {
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("files");
+      for await (const [name, handle] of folder.entries()) {
+        if (name.endsWith(".part")) continue;
+        const file = await handle.getFile();
+        if (file.size > 4000000) whole.push(new Uint8Array(await file.arrayBuffer()));
+      }
+    } catch {}
+    const m = whole.filter((f) => new TextDecoder("latin1").decode(f.subarray(4, 8)) === "ftyp").sort((x, y) => y.length - x.length).find((f) => f.length > 4000000);
     if (m) window.__movie = m;
     return m ? { at: performance.timeOrigin + performance.now(), size: m.length } : null;
   };
