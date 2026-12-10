@@ -296,21 +296,26 @@ Checks added with M4:
   the change come out; a movie read 1, 7, 500 bytes at a time is the
   core's whole-file movie; a refused or cut movie rejects.
 
-| M5 | the receiver does not hold a movie or a document whole in the page: each opened segment goes into a Blob (the browser holds it, and may put it on the disk), the Blob is used only after the hash of the whole blob passed, and the device keeps the Blob. A picture is still bytes (the page reads its type and size). A file with a display copy is not given to the player's list of parts | same bytes (the save link gives a file of the same length and bytes: bench; `fetch_file.test.js`) | no change | 100 MiB in headless Chromium: 1,753 to 1,523 ms (-13%) | yes | all browser processes above idle, 64 MiB: 455 to 295 MiB (-35%); 100 MiB: 678 to 469 MiB (-31%); the page's process: 331 to 166 MiB and 592 to 211 MiB (-64%). 128 MiB: the old code never finished (D10); now 553 MiB, page 265 MiB. 256 MiB: 821 MiB, page 524 MiB | kept |
+| M5 | the receiver does not hold a movie or a document whole in the page: each opened segment goes into a Blob (the browser holds it), the Blob is used only after the hash of the whole blob passed, and the device keeps the Blob. A picture is still bytes (the page reads its type and size). A file with a display copy is not given to the player's list of parts | same bytes (`fetch_file.test.js`; the bench reads the saved file's length and a byte) | no change | 100 MiB: 1,801 to 2,022 ms (one run each; within noise of the other runs) | yes | all browser processes above idle, 64 MiB: 505 to 221 MiB (-56%); 100 MiB: 724 to 314 MiB (-57%). The page's process: 406 to 166 MiB and 639 to 208 MiB. 128 MiB and more: the old code never finished (D10); 256 MiB now 520 MiB | kept |
+| M6 | where the browser can, each opened segment goes to a file in the browser's private file system for the site (`<blob id>.part`), and the file gets the blob's id as its name only after the whole blob's hash passed. The device store finds it there the next time. Else the Blob of M5 | same bytes | no change | 100 MiB: 1,873 to 1,935 ms; 256 MiB: 4,042 to 5,069 ms (against M5's 2,022 and 4,502: no clear change) | yes | all browser processes, 64 MiB: 221 to 163 MiB; 100 MiB: 314 to 216 MiB; 256 MiB: 520 to 289 MiB; 500 MiB: 293 MiB. The browser's own process: 263 to 9 MiB for 256 MiB. From 256 to 500 MiB the memory does not grow | kept |
 
-M5 is measured with `node verification/media/bench/receiver.mjs SIZE [ASSETS]`:
-the page's own `fetchFile` in headless Chromium with a real IndexedDB and
-the save link's object URL; resident memory of the browser's processes
-from /proc each 50 ms. ASSETS can be another commit's `backend/assets`,
-so old and new run under one script. One run for each number, cloud
-machine with 16 GB (Chromium keeps Blobs in memory up to a part of the
-machine's memory, so a phone moves them to the disk sooner).
+M5 and M6 are measured with `node verification/media/bench/receiver.mjs SIZE [ASSETS]`:
+the page's own `fetchFile` and `openStore` in headless Chromium with a
+profile on the disk; resident memory of the browser's processes from
+/proc each 50 ms, by kind of process. ASSETS can be another commit's
+`backend/assets`, so old and new run under one script. One or two runs
+for each number, cloud machine with 16 GB.
 
-Still held after M5: about 2 times the file in the page's process while
-it comes (the downloaded segment, the opened segment, and what the
-collector has not freed yet) and the Blob in the browser's process. Next:
-write each segment to a file of the browser's private file system, so
-that nothing grows with the file.
+Two faults of the bench itself, found and fixed before these numbers: it
+read the whole saved file back to compare it (that was 1x of the file in
+the browser's process, not the page's doing), and it ran without a
+profile, where Chromium keeps IndexedDB, files and the HTTP cache in
+memory (a private window does the same: there M6 gains nothing).
+
+Still held after M6: 160 to 285 MiB in the page's process while a large
+file comes, and it does not grow past that. It is the downloaded and the
+opened segments (2 MiB for each MiB of file) that the collector has not
+freed yet. Not yet tried: fewer or reused buffers.
 
 Defect found in M5 (D10): Chrome refuses a value of bytes over
 133,169,152 bytes (127 MiB) in IndexedDB, and tells the transaction's
@@ -326,6 +331,13 @@ rejects within 200 ms; a file is given when the store has no room; a
 changed, missing or swapped segment or another hash gives and keeps
 nothing); the bench at 128 MiB (old code: error from the store; new: the
 file).
+
+Checks added with M6 (`fetch_file.test.js`, a stand-in file system): the
+file on the disk has the same bytes and is found again without a
+download; when a segment or the whole hash fails, no file is left under
+any name; a blob id that is not a plain name (`../up`, a dot, empty), a
+browser without the writer or without rename, and a picture do not use
+the disk.
 
 Defect found by the fuzzer in CI on 2026-12-09 (D9, in the code since
 the HEIC round; not from M3 or M4): a HEIF file whose metadata item

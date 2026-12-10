@@ -16,7 +16,8 @@
 // another commit's page code can be measured with the same script.
 // Prints one JSON line.
 import { execSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -52,27 +53,13 @@ const ref = {
 };
 
 const entry = `
-import { fetchFile } from ${JSON.stringify(resolve(assets, "js/encrypted_chat.js"))};
+import { fetchFile, openStore } from ${JSON.stringify(resolve(assets, "js/encrypted_chat.js"))};
 import * as core from ${JSON.stringify(resolve(assets, "wasm/core/famichat_mls_core.js"))};
 window.run = async (ref) => {
   await core.default({ module_or_path: "/core.wasm" });
-  const db = await new Promise((done, fail) => {
-    const open = indexedDB.open("bench", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("files");
-    open.onsuccess = () => done(open.result);
-    open.onerror = () => fail(open.error);
-  });
-  const run = (mode, work) => new Promise((done, fail) => {
-    const tx = db.transaction("files", mode);
-    const request = work(tx.objectStore("files"));
-    tx.oncomplete = () => done(request.result);
-    tx.onerror = () => fail(tx.error);
-    tx.onabort = () => fail(tx.error ?? new Error("the store stopped the write"));
-  });
-  const store = {
-    getFile: (key) => run("readonly", (s) => s.get(key)).then((v) => v ?? null),
-    putFile: (key, value) => run("readwrite", (s) => s.put(value, key)),
-  };
+  // The page's own store (IndexedDB, and files on the disk where the page
+  // code has them).
+  const store = await openStore();
   const api = async (_method, path) => {
     const got = await fetch("/seg/" + path.split("/").pop());
     return { status: got.status, body: new Uint8Array(await got.arrayBuffer()) };
@@ -82,10 +69,12 @@ window.run = async (ref) => {
   // The save link, as the page makes it.
   window.link = URL.createObjectURL(new Blob([got], { type: "application/octet-stream" }));
   const ms = Math.round(performance.now() - t);
-  // The file as the link gives it: its length and a few bytes.
-  const saved = await (await fetch(window.link)).blob();
+  // The file as it would be saved: its length and one byte of it (the
+  // whole is not read here: that would be this script's memory, not the
+  // page's).
+  const saved = new Blob([got]);
   const probe = new Uint8Array(await saved.slice(4096 * 7, 4096 * 7 + 1).arrayBuffer())[0];
-  return { ms, kind: got instanceof Blob ? "Blob" : "bytes", saved: saved.size, probe };
+  return { ms, kind: got instanceof File ? "file on the disk" : got instanceof Blob ? "Blob" : "bytes", saved: saved.size, probe };
 };
 `;
 const built = await esbuild.build({
@@ -132,7 +121,10 @@ function resident(root) {
   return out;
 }
 
-const browser = await chromium.launch();
+// A profile on the disk, as a person's browser has: a page without one
+// (a private window) keeps IndexedDB, files and the HTTP cache in memory.
+const profile = mkdtempSync(resolve(tmpdir(), "receiver-bench-"));
+const browser = await chromium.launchPersistentContext(profile);
 const page = await browser.newPage();
 // A page that dies gives no result: say so, and stop.
 page.on("crash", () => {
@@ -153,16 +145,33 @@ const sum = (m) => [...m.values()].reduce((a, b) => a + b, 0);
 const before = resident(root);
 let peak = 0;
 let pagePeak = 0;
+// The most of each kind of process (page, network, storage, browser).
+const kinds = new Map();
+const kindOf = (pid) => {
+  try {
+    const line = readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    const type = /--type=([a-z-]+)/.exec(line)?.[1] ?? "browser";
+    const sub = /--utility-sub-type=([A-Za-z.]+)/.exec(line)?.[1];
+    return sub ? sub.split(".").slice(-2).join(".") : type;
+  } catch {
+    return "gone";
+  }
+};
 const timer = setInterval(() => {
   const now = resident(root);
   peak = Math.max(peak, sum(now) - sum(before));
-  for (const [pid, value] of now)
-    pagePeak = Math.max(pagePeak, value - (before.get(pid) ?? 0));
+  for (const [pid, value] of now) {
+    const grew = value - (before.get(pid) ?? 0);
+    pagePeak = Math.max(pagePeak, grew);
+    const kind = kindOf(pid);
+    kinds.set(kind, Math.max(kinds.get(kind) ?? 0, Math.round(grew)));
+  }
 }, 50);
 const result = await page.evaluate((r) => window.run(r), ref);
 clearInterval(timer);
 await browser.close();
 server.close();
+rmSync(profile, { recursive: true, force: true });
 const ok = result.saved === file.length && result.probe === 7;
 console.log(
   JSON.stringify({
@@ -171,6 +180,7 @@ console.log(
     ms: result.ms,
     peak_mib: Math.round(peak),
     largest_process_peak_mib: Math.round(pagePeak),
+    by_process_mib: Object.fromEntries(kinds),
     saved_same: ok,
   }),
 );

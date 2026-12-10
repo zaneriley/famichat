@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { fetchFile, openStore } from "../../js/encrypted_chat.js";
+import { diskStore, fetchFile, openStore } from "../../js/encrypted_chat.js";
 import { sealFile } from "../../js/seal.js";
 import * as core from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
@@ -160,5 +160,141 @@ describe("the device store", () => {
       new Promise((done) => setTimeout(() => done("no answer"), 200)),
     ]);
     expect(waited).toBe("the store stopped the write");
+  });
+});
+
+// A stand-in for the browser's private file system: folders and files in
+// a Map, with the writer that puts bytes in place only on close.
+function fakeDisk({ move = true } = {}) {
+  const files = new Map();
+  const missing = () => {
+    throw new DOMException("not here", "NotFoundError");
+  };
+  const handleOf = (name) => {
+    const handle = {
+      name,
+      getFile: async () =>
+        files.has(handle.name)
+          ? new File(files.get(handle.name), "f")
+          : missing(),
+      createWritable: async () => {
+        const written = [];
+        return {
+          write: async (bytes) => void written.push(bytes.slice()),
+          close: async () => void files.set(handle.name, written),
+          abort: async () => {},
+        };
+      },
+    };
+    if (move)
+      handle.move = async (to) => {
+        files.set(to, files.get(handle.name));
+        files.delete(handle.name);
+        handle.name = to;
+      };
+    return handle;
+  };
+  const folder = {
+    getFileHandle: async (name, { create = false } = {}) => {
+      if (!files.has(name) && !create) missing();
+      if (!files.has(name)) files.set(name, []);
+      return handleOf(name);
+    },
+    removeEntry: async (name) => void files.delete(name),
+  };
+  const storage = {
+    getDirectory: async () => ({ getDirectoryHandle: async () => folder }),
+  };
+  return { storage, files };
+}
+
+// Media round M6: where the browser can, each opened segment goes to a
+// file on the disk. The file has the blob's name only when it is whole
+// and checked.
+describe("a file that the receiver writes to the disk as it comes (ATT-01)", () => {
+  const file = fileOf(2 * SEGMENT + 4321);
+  const movie = { mime: "video/mp4", name: "m.mp4" };
+  const storeOn = (s, disk) => ({ ...s.store, ...diskStore(disk.storage) });
+
+  // req: ATT-01
+  it("is the same bytes, is found again without a download, and is not kept a second time", async () => {
+    const s = await sent(file);
+    const disk = fakeDisk();
+    const store = storeOn(s, disk);
+    const ref = { ...s.ref, ...movie, blob: "blob_1-A" };
+    const got = await fetchFile(s.api, core, store, ref);
+    expect(got).toBeInstanceOf(File);
+    expect(Buffer.compare(await bytesOf(got), file)).toBe(0);
+    expect([...disk.files.keys()]).toEqual(["blob_1-A"]);
+    expect(s.files.size).toBe(0);
+    const again = await store.getFile("blob_1-A");
+    expect(Buffer.compare(await bytesOf(again), file)).toBe(0);
+  });
+
+  // req: ATT-01
+  it("leaves no file, under no name, when the check fails", async () => {
+    for (const change of [
+      (blob) => {
+        const out = blob.slice();
+        out[2 * STEP + 3] ^= 1;
+        return out;
+      },
+      (blob) => blob.slice(0, 2 * STEP),
+    ]) {
+      const s = await sent(file, change);
+      const disk = fakeDisk();
+      const ref = { ...s.ref, ...movie, blob: "blob2" };
+      await expect(
+        fetchFile(s.api, core, storeOn(s, disk), ref),
+      ).rejects.toThrow();
+      expect([...disk.files.keys()]).toEqual([]);
+      expect(await diskStore(disk.storage).getFile("blob2")).toBe(null);
+    }
+    // Another hash in the message: every segment opens, the whole fails.
+    const s = await sent(file);
+    const disk = fakeDisk();
+    const ref = {
+      ...s.ref,
+      ...movie,
+      blob: "blob3",
+      sha256: b64(new Uint8Array(32).fill(7)),
+    };
+    await expect(
+      fetchFile(s.api, core, storeOn(s, disk), ref),
+    ).rejects.toThrow();
+    expect([...disk.files.keys()]).toEqual([]);
+  });
+
+  // req: ATT-01
+  it("goes to a Blob when the name is not a plain id or the browser cannot write files", async () => {
+    const cases = [
+      [fakeDisk(), "../up"],
+      [fakeDisk(), "a.part"],
+      [fakeDisk(), ""],
+      [fakeDisk({ move: false }), "blob4"],
+      [{ storage: undefined, files: new Map() }, "blob5"],
+    ];
+    for (const [disk, blob] of cases) {
+      const s = await sent(file);
+      const ref = { ...s.ref, ...movie, blob };
+      const got = await fetchFile(s.api, core, storeOn(s, disk), ref);
+      expect(got).not.toBeInstanceOf(File);
+      expect(Buffer.compare(await bytesOf(got), file)).toBe(0);
+      expect(
+        [...disk.files.keys()].filter((k) => !k.endsWith(".part")),
+      ).toEqual([]);
+      expect(s.files.get(blob)).toBe(got);
+    }
+  });
+
+  // A picture is bytes in the page: nothing goes to the disk this way.
+  // req: ATT-01
+  it("is not used for a picture", async () => {
+    const s = await sent(file);
+    const disk = fakeDisk();
+    const ref = { ...s.ref, mime: "image/jpeg", name: "p.jpg", blob: "blob6" };
+    const got = await fetchFile(s.api, core, storeOn(s, disk), ref);
+    expect(got).toBeInstanceOf(Uint8Array);
+    expect(disk.files.size).toBe(0);
   });
 });
