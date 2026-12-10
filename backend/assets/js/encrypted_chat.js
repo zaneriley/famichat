@@ -13,6 +13,7 @@ import {
   blurOf,
   download,
   moviePicture,
+  PICTURES,
   prepare,
   upload,
 } from "./attachments";
@@ -48,6 +49,12 @@ export function openStore(indexedDB = globalThis.indexedDB) {
           const result = work(tx.objectStore(name));
           tx.oncomplete = () => done(result.result);
           tx.onerror = () => fail(tx.error);
+          // A write that the browser stops (no room, or a value over its
+          // limit: Chrome takes at most 127 MiB of bytes in one value)
+          // ends here, not in `onerror`. Without this the caller waited
+          // for ever (found in media round M5).
+          tx.onabort = () =>
+            fail(tx.error ?? new Error("the store stopped the write"));
         });
       resolve({
         get: (key) =>
@@ -798,7 +805,23 @@ function keepWhenSent(store, blob, kept) {
   work.finally(() => fetching.delete(blob)).catch(() => {});
 }
 
-/** The bytes of a file: kept on this device, or downloaded and opened. */
+// True for the file of an attachment that the page does not show as a
+// picture (a movie, a document): the page never needs its bytes, only a
+// link that saves it or a player that gets its segments. A display copy
+// and a piece of one (no name) are held as bytes.
+function keptApart(ref) {
+  return (
+    typeof ref.name === "string" &&
+    !ref.packing &&
+    !PICTURES.includes(ref.mime) &&
+    typeof Blob !== "undefined"
+  );
+}
+
+/**
+ * A file: kept on this device, or downloaded and opened. Its bytes, or a
+ * Blob for a file that the page does not show as a picture (`keptApart`).
+ */
 export function fetchFile(api, core, store, ref) {
   const running = fetching.get(ref.blob);
   if (running) return running;
@@ -819,7 +842,13 @@ export function fetchFile(api, core, store, ref) {
       base64.decode(ref.sha256),
       ref.size,
     );
-    const opened = new Uint8Array(ref.size);
+    // A file that the page only saves or plays is never held whole (media
+    // round M5): each opened segment goes into a Blob, which the browser
+    // keeps outside the page's memory. A picture is held as bytes: the
+    // page reads its type and size before it shows it.
+    const apart = keptApart(ref);
+    const opened = apart ? null : new Uint8Array(ref.size);
+    const parts = [];
     let at = 0;
     try {
       await download(
@@ -828,13 +857,19 @@ export function fetchFile(api, core, store, ref) {
         core.blobSegments(ref.size),
         async (part, n) => {
           const plain = await opener.push(part);
-          opened.set(plain, at);
+          if (apart) parts.push(new Blob([plain]));
+          else opened.set(plain, at);
           at += plain.length;
-          // A player may show it now (Z decision DV2); see player.js.
-          if (plain.length > 0) player.opened(ref.blob, n, plain);
+          // A player may show it now (Z decision DV2); see player.js. A
+          // file with a display copy is never played itself.
+          if (plain.length > 0 && !(apart && ref.display))
+            player.opened(ref.blob, n, plain);
         },
       );
+      // Nothing of the file is used before this passes (but what a player
+      // showed while it came).
       opener.finish();
+      if (at !== ref.size) throw new Error("the file is not whole");
       player.finished(ref.blob, true);
     } catch (error) {
       // The player stops: a segment did not open, or the hash is wrong.
@@ -844,10 +879,18 @@ export function fetchFile(api, core, store, ref) {
       opener.free();
     }
     // A packed blob is kept unpacked, so it shows at once next time.
-    const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;
-    if (bytes === null) throw new Error("the file cannot be unpacked");
-    await store.putFile(ref.blob, bytes);
-    return bytes;
+    const file = apart
+      ? new Blob(parts)
+      : ref.packing === "lepton"
+        ? await unpack(opened)
+        : opened;
+    if (file === null) throw new Error("the file cannot be unpacked");
+    // A device with no room keeps nothing, and still shows the file: it
+    // is here and checked.
+    await store
+      .putFile(ref.blob, file)
+      .catch((error) => console.error("[core] file not kept", error));
+    return file;
   })();
   fetching.set(ref.blob, work);
   work.finally(() => fetching.delete(ref.blob)).catch(() => {});

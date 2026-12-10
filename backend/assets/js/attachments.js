@@ -36,7 +36,7 @@ export const DISPLAY_SIDE = 1600;
 export const DISPLAY_MIN_BYTES = 300_000;
 const MAX_NAME_BYTES = 255;
 
-const PICTURES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+export const PICTURES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 // A picture larger than this is a download: drawing it could stop the page.
 const MAX_PIXELS = 50_000_000;
 
@@ -111,6 +111,9 @@ export function pictureSize(bytes) {
  * most `maxPixels` pixels.
  */
 export function displayOf(mime, bytes, maxPixels = MAX_PIXELS) {
+  // A file kept as a Blob (a movie, a document) is never a picture here.
+  if (!(bytes instanceof Uint8Array))
+    return { kind: "file", type: "application/octet-stream" };
   const found = sniff(bytes);
   const size = pictureSize(bytes);
   if (

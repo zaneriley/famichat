@@ -296,6 +296,37 @@ Checks added with M4:
   the change come out; a movie read 1, 7, 500 bytes at a time is the
   core's whole-file movie; a refused or cut movie rejects.
 
+| M5 | the receiver does not hold a movie or a document whole in the page: each opened segment goes into a Blob (the browser holds it, and may put it on the disk), the Blob is used only after the hash of the whole blob passed, and the device keeps the Blob. A picture is still bytes (the page reads its type and size). A file with a display copy is not given to the player's list of parts | same bytes (the save link gives a file of the same length and bytes: bench; `fetch_file.test.js`) | no change | 100 MiB in headless Chromium: 1,753 to 1,523 ms (-13%) | yes | all browser processes above idle, 64 MiB: 455 to 295 MiB (-35%); 100 MiB: 678 to 469 MiB (-31%); the page's process: 331 to 166 MiB and 592 to 211 MiB (-64%). 128 MiB: the old code never finished (D10); now 553 MiB, page 265 MiB. 256 MiB: 821 MiB, page 524 MiB | kept |
+
+M5 is measured with `node verification/media/bench/receiver.mjs SIZE [ASSETS]`:
+the page's own `fetchFile` in headless Chromium with a real IndexedDB and
+the save link's object URL; resident memory of the browser's processes
+from /proc each 50 ms. ASSETS can be another commit's `backend/assets`,
+so old and new run under one script. One run for each number, cloud
+machine with 16 GB (Chromium keeps Blobs in memory up to a part of the
+machine's memory, so a phone moves them to the disk sooner).
+
+Still held after M5: about 2 times the file in the page's process while
+it comes (the downloaded segment, the opened segment, and what the
+collector has not freed yet) and the Blob in the browser's process. Next:
+write each segment to a file of the browser's private file system, so
+that nothing grows with the file.
+
+Defect found in M5 (D10): Chrome refuses a value of bytes over
+133,169,152 bytes (127 MiB) in IndexedDB, and tells the transaction's
+`onabort`. The device store listened only to `onerror`, so the write
+never ended: with a file of 128 MiB the receiver waited for ever and the
+save link never came (the sender's own copy the same before M4). No
+movie was that large yet (limit 100 MB); the approved 500 MB limit would
+have met it. Now the store rejects such a write, a file that cannot be
+kept is still shown (it is here and checked), and movies and documents
+are kept as Blobs, which have no such limit.
+Checks: `fetch_file.test.js` (a store whose write the browser stops
+rejects within 200 ms; a file is given when the store has no room; a
+changed, missing or swapped segment or another hash gives and keeps
+nothing); the bench at 128 MiB (old code: error from the store; new: the
+file).
+
 Defect found by the fuzzer in CI on 2026-12-09 (D9, in the code since
 the HEIC round; not from M3 or M4): a HEIF file whose metadata item
 (EXIF) says that its data is at the file's first boxes. `heif()` filled
