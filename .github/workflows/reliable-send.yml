@@ -167,6 +167,12 @@ jobs:
       - name: Install dependencies
         run: |
           (cd backend && mix deps.get && mix compile)
+          # The validator NIF is copied to priv/native when its module is
+          # compiled. priv/native is not in the cache: with a cache that
+          # needs no compile, the NIF is not there, the server takes no
+          # message, and every text stays pending (2026-12-10).
+          (cd backend && { [ -f priv/native/famichat_mls_validator_nif.so ] || mix compile --force; })
+          test -f backend/priv/native/famichat_mls_validator_nif.so
           (cd backend/assets && npm ci && npx playwright install --with-deps chromium)
 
       - name: Build assets
