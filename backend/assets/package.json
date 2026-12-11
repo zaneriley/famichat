@@ -3,7 +3,7 @@
   "private": true,
   "dependencies": {
     "mediabunny": "1.66.5",
-    "phoenix": "1.8.17",
+    "phoenix": "1.8.18",
     "phoenix_html": "4.4.0",
     "phoenix_live_view": "1.2.16",
     "topbar": "3.0.1"

@@ -66,7 +66,7 @@ defmodule Famichat.MixProject do
       {:logfmt_ex, "~> 0.4.2"},
       {:mox, "~> 1.3.2", only: :test},
       {:stream_data, "~> 1.4", only: :test},
-      {:phoenix, "~> 1.8.17"},
+      {:phoenix, "~> 1.8.18"},
       {:phoenix_ecto, "~> 4.7.0"},
       {:phoenix_html, "~> 4.4.0"},
       {:phoenix_live_dashboard, "~> 0.9.1"},
