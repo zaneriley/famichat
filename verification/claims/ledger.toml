@@ -108,3 +108,45 @@ find = "const PART_MAX_AGE_MS = 24 * 60 * 60 * 1000;"
 replace = "const PART_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;"
 expect = "an old one is removed at the next start"
 
+
+[[claim]]
+id = "see-through-pictures"
+says = "A picture with see-through pixels that is drawn again (BMP, ICO) is sent as a PNG with the same pixels by Pillow's reading, and without words that were after its pixels."
+why = "Peer review 2026-12-11, R1, fixed for a 32-bit BMP only, by sending it as it was. The loop round of the same day found the same loss for an ICO (3,068 of 4,096 pixels) and planted words still in the sent BMP."
+needs = "browser"
+check = "node verification/media/browser/prepare.mjs"
+
+[[claim.control]]
+name = "a see-through picture goes through the canvas"
+file = "backend/assets/js/attachments.js"
+find = "if (draw.seeThrough(bitmap))"
+replace = "if (false)"
+expect = "pixels differ"
+
+[[claim.control]]
+name = "the pixels are read multiplied by alpha"
+file = "backend/assets/js/attachments.js"
+find = "premultiplyAlpha: \"none\","
+replace = "premultiplyAlpha: \"premultiply\","
+expect = "pixels differ"
+
+[[claim]]
+id = "png-writer"
+says = "The page's PNG writer gives back each pixel it was given."
+why = "New code of the loop round of 2026-12-11; the test reads the PNG with Node's zlib and its own row reader."
+needs = "js"
+check = "cd backend/assets && npx vitest run --project unit tests/js/attachments.test.js"
+
+[[claim.control]]
+name = "the filter of a row uses the wrong neighbour"
+file = "backend/assets/js/png.js"
+find = "const from = filter === 0 ? 0 : filter === 1 ? left : up;"
+replace = "const from = filter === 0 ? 0 : filter === 1 ? up : left;"
+expect = "a picture with see-through pixels is a PNG of its pixels"
+
+[[claim.control]]
+name = "a see-through picture is drawn by the canvas"
+file = "backend/assets/js/attachments.js"
+find = "if (draw.seeThrough(bitmap))"
+replace = "if (false)"
+expect = "a picture with see-through pixels is a PNG of its pixels"

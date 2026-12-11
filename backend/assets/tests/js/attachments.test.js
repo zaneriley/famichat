@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { inflateSync } from "node:zlib";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   base64,
@@ -302,6 +303,33 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     },
     rgba: (_bitmap, width, height) =>
       new Uint8Array(width * height * 4).fill(90),
+    seeThrough: () => false,
+  };
+  // Reads a PNG that has one IDAT part (8 bits, RGBA; filters none, left,
+  // up): the test's own reader, with Node's zlib.
+  const unPng = (png) => {
+    const view = new DataView(png.buffer, png.byteOffset, png.length);
+    const width = view.getUint32(16);
+    const height = view.getUint32(20);
+    expect([...png.subarray(24, 29)]).toEqual([8, 6, 0, 0, 0]);
+    const idat = png.indexOf(0x49, 33) - 4;
+    expect(String.fromCharCode(...png.subarray(idat + 4, idat + 8))).toBe(
+      "IDAT",
+    );
+    const rows = inflateSync(
+      png.subarray(idat + 8, idat + 8 + view.getUint32(idat)),
+    );
+    const stride = width * 4;
+    const rgba = new Uint8Array(stride * height);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < stride; x++) {
+        const filter = rows[y * (stride + 1)];
+        const left = x >= 4 ? rgba[y * stride + x - 4] : 0;
+        const up = y > 0 ? rgba[(y - 1) * stride + x] : 0;
+        rgba[y * stride + x] =
+          rows[y * (stride + 1) + 1 + x] + [0, left, up][filter];
+      }
+    return { width, height, rgba };
   };
   beforeEach(() => {
     draws.length = 0;
@@ -670,16 +698,36 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
-  // req: ATT-06 (peer review 2026-12-11, R1)
-  it("a BMP with 32 bits for each pixel is sent as it is, with a display copy", async () => {
+  // req: ATT-06 (peer review 2026-12-11, R1; the ICO and the words after
+  // a BMP's pixels came from the planted-fault round of the same day)
+  it("a picture with see-through pixels is a PNG of its pixels with alpha apart, never from the canvas, never as it is", async () => {
+    const width = 5;
+    const height = 3;
+    const rgba = Uint8Array.from({ length: width * height * 4 }, (_, i) =>
+      i % 4 === 3 ? (i * 7) % 256 : (i * 37 + 11) % 256,
+    );
+    const through = {
+      ...draw,
+      seeThrough: () => true,
+      unmultiplied: async () => ({ width, height, rgba }),
+    };
     const bmp = corpus("bmp-alpha.bmp");
-    const ready = await prepare(file("image/bmp", "logo.bmp", bmp), core, draw);
-    expect(ready).toMatchObject({ mime: "image/bmp", name: "logo.bmp" });
-    expect(ready.bytes).toEqual(bmp);
-    // Never through the canvas as a PNG: that changes see-through pixels.
+    const ready = await prepare(
+      file("image/bmp", "logo.bmp", bmp),
+      core,
+      through,
+    );
+    expect(ready).toMatchObject({ mime: "image/png", name: "logo.png" });
     expect(draws.filter((d) => d.type === "image/png").length).toBe(0);
-    // No receiver draws a BMP itself: it shows the display copy.
-    expect(await ready.display).not.toBeNull();
+    expect(unPng(ready.bytes)).toEqual({ width, height, rgba });
+    // A browser that cannot read the pixels so: not sent.
+    const cannot = {
+      ...through,
+      unmultiplied: async () => Promise.reject(new Error("no WebGL")),
+    };
+    await expect(
+      prepare(file("image/bmp", "logo.bmp", bmp), core, cannot),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
   it("sends another file as it is", async () => {

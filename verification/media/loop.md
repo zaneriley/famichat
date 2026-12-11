@@ -496,10 +496,61 @@ Defects found by the peer review of 2026-12-11, fixed the same day:
 | R3 | an unfinished file on the disk stayed for ever when the tab closed | at start, each `.part` file older than a day is removed | `fetch_file.test.js` |
 | limit test | `blobs_test.exs` passed with any limit over 500 MB | the test names the exact largest size | the test |
 
-Still open from the review: any other picture with see-through pixels
-that goes through the canvas (AVIF, TIFF, ICO where the browser draws
-them) loses the same way, and has metadata, so it cannot go as it is; the
-device never deletes files it kept; a colour profile passes byte for byte.
+Still open from the review: the device never deletes files it kept. A
+colour profile passes byte for byte: Z's decision of 2026-12-11 is that
+the colour profile and the MP3 encoder frame stay, as the two named
+exceptions.
+
+### Planted faults (loop of 2026-12-11)
+
+Z, 2026-12-11: the earlier rounds made claims that their checks did not
+prove, and this loop must close those gaps. The method: each claim is in
+`verification/claims/ledger.toml` with a check and one or more planted
+faults (a change to the app's code that makes the claim false).
+`verification/claims/run.py` runs the check on the code as it is (must
+pass) and with each fault planted (must fail, with the named words in the
+output). CI runs it in the job that has the tools.
+
+Round 1, limits and old unfinished files. Faults planted against the
+checks as they were at 59be250:
+
+| claim | planted fault | checks before | checks now |
+|---|---|---|---|
+| the page refuses a movie over 500 MB | the movie limit is 5 GB | NOT SEEN (the test used the code's `MAX_MOVIE_BYTES`) | seen |
+| the server takes the largest size | the largest size itself is refused | NOT SEEN (no test made a blob of that size) | seen |
+| the server holds a family to 5 GB | the family limit is 50 GB | NOT SEEN (the test always set its own limit of 300 bytes) | seen |
+| the page removes old unfinished downloads at start | the page never runs the removal | NOT SEEN (the test called the removal itself) | seen |
+| 7 more edges of the same limits | limit itself refused, one byte over taken, 1 GB for other files, a year for unfinished files | 6 seen, 1 not tested | seen |
+
+The limits are now in `verification/media/limits.json`; the tests of the
+page and of the server read them from there.
+
+Round 2, see-through pictures. The fix for R1 above was for a BMP with
+32 bits for each pixel only, and it sent the file as it was. Two probes
+with files that were not in the corpus:
+
+| probe | result at 59be250 | now |
+|---|---|---|
+| an ICO with see-through pixels (64 x 64, alphas 3 to 255), sent file read by Pillow | 3,068 of 4,096 pixels differ (the browser against itself: same) | same pixels |
+| the BMP of R1 with planted words after its pixels | sent with the words (`PLANTED`, `Tokyo`, `35.6586`, `iPhone`) | PNG, 440 bytes, no words |
+
+Now there is one rule for every picture that is drawn again: when a pixel
+is not opaque (`draw.seeThrough`), the page reads the pixels with alpha
+apart (a WebGL texture from `createImageBitmap` with
+`premultiplyAlpha: "none"`) and writes the PNG itself (`js/png.js`: IHDR,
+IDAT, IEND only). A browser that cannot read them so does not send the
+picture. The rule for the 32-bit BMP is gone, and no picture goes as it
+is. Measured in the cloud Chromium (software graphics): `bmp-alpha.bmp`
+and `ico-alpha.ico` both give Pillow the same 4,096 pixels; a noise ICO
+(every colour and alpha random) too. Controls in the ledger: the picture
+through the canvas, and the pixels read multiplied by alpha, must both
+make Pillow see other pixels (seen: 3,041 and more of 4,096).
+
+Not known: whether a graphics card gives the same bytes as the software
+path (to run on the Mac and a phone). A noise PNG inside an ICO came out
+18 bytes larger than the ICO (14,684 against 14,666): the writer has no
+size ratchet yet. The largest side is the browser's `MAX_TEXTURE_SIZE`;
+a larger see-through picture is refused.
 
 Not done, and what follows:
 
