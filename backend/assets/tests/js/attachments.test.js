@@ -11,9 +11,7 @@ import {
   INLINE_QUALITY,
   jpegScale,
   jpegSize,
-  MAX_FILE_BYTES,
   MAX_INLINE_BYTES,
-  MAX_MOVIE_BYTES,
   MAX_PREVIEW_BYTES,
   moviePicture,
   pictureSize,
@@ -38,6 +36,16 @@ import { load as loadPdf } from "../../wasm/pdf/run.js";
 beforeAll(() => {
   initSync({ module: wasmBytes });
 });
+
+// The size limits, from the list that the server's tests also read. They
+// are not taken from attachments.js: a test that asks the code for its own
+// limit passes with any limit (peer review 2026-12-11).
+const LIMITS = JSON.parse(
+  readFileSync(
+    resolve(__dirname, "../../../../verification/media/limits.json"),
+    "utf8",
+  ),
+);
 
 // Picture headers with a given size (enough of each format for its size).
 const jpeg = (w, h) =>
@@ -765,17 +773,24 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     const nothing = new Uint8Array(64);
     for (const huge of [
       {
-        ...unread("video/mp4", "big.mp4", MAX_MOVIE_BYTES + 1, nothing),
+        ...unread("video/mp4", "big.mp4", LIMITS.movie_bytes + 1, nothing),
         slice: () => {
           throw new Error("read");
         },
       },
-      unread("application/zip", "big.zip", MAX_FILE_BYTES + 1, nothing),
-      unread("image/png", "big.png", MAX_FILE_BYTES + 1, PNG),
+      unread("application/zip", "big.zip", LIMITS.file_bytes + 1, nothing),
+      unread("image/png", "big.png", LIMITS.file_bytes + 1, PNG),
     ])
       await expect(prepare(huge, core, draw)).rejects.toMatchObject({
         code: "too_large",
       });
+    // A file of the limit itself goes.
+    const zip = Uint8Array.from(ascii("PK plain bytes"));
+    const most = {
+      ...file("application/zip", "most.zip", zip),
+      size: LIMITS.file_bytes,
+    };
+    expect((await prepare(most, core, draw)).bytes).toEqual(zip);
   });
 });
 
@@ -1174,20 +1189,23 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
         movieFrame: async () => null,
       },
     };
-    const ready = await prepare(large(MAX_FILE_BYTES + 1), core, ways.all);
+    const ready = await prepare(large(LIMITS.file_bytes + 1), core, ways.all);
     expect(ready.bytes).toBe(null);
     expect(ready.copy).not.toBe(null);
     expect(typeof ready.sealed).toBe("function");
     // The whole-file way is closed for it.
     await expect(ready.later()).rejects.toMatchObject({ code: "too_large" });
-    await prepare(large(MAX_MOVIE_BYTES), core, ways.all);
+    await prepare(large(LIMITS.movie_bytes), core, ways.all);
+    await expect(
+      prepare(large(LIMITS.movie_bytes + 1), core, ways.all),
+    ).rejects.toMatchObject({ code: "too_large" });
     for (const way of ["noWorker", "noCopy", "notDecoded", "noFrame"]) {
       await expect(
-        prepare(large(MAX_FILE_BYTES + 1), core, ways[way]),
+        prepare(large(LIMITS.file_bytes + 1), core, ways[way]),
         way,
       ).rejects.toMatchObject({ code: "too_large" });
       // At the limit of other files, each of these ways still sends it.
-      await prepare(large(MAX_FILE_BYTES), core, ways[way]);
+      await prepare(large(LIMITS.file_bytes), core, ways[way]);
     }
   });
 

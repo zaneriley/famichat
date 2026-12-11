@@ -104,6 +104,11 @@ jobs:
         working-directory: backend
         run: ./run ci:test
 
+      # The claim ledger (verification/claims): the server's claims, each
+      # with its planted fault that the check must see.
+      - name: Claim ledger (the server's claims)
+        run: python3 verification/claims/run.py --needs elixir --summary "$GITHUB_STEP_SUMMARY"
+
       - name: Check known_failure count
         working-directory: backend
         # Tests tagged known_failure are excluded from ci:test. The count must

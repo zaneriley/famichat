@@ -1,0 +1,110 @@
+# The claim ledger. run.py (here) reads it; its top comment says what a
+# claim and a control are. Add a claim when a pull request says something
+# about the app that a reader cannot see from the diff. Write the control
+# first: a check that still passes with the fault planted is not a check.
+#
+#   id, says   the claim: a name and one sentence
+#   why        where the claim or the gap came from
+#   needs      the CI job that has the tools: js, rust, elixir, browser, media
+#   check      a command, run from the repository root, that must pass
+#   control    one or more planted faults: `find` (once in `file`) becomes
+#              `replace`; the check must then fail with `expect` in its output
+
+[[claim]]
+id = "limit-page"
+says = "The page refuses a movie over 500 MB and any other file over 100 MB, and takes a file of the limit itself."
+why = "Peer review 2026-12-11: the test asked the code for its own limit, so a 5 GB limit passed. The numbers now come from verification/media/limits.json."
+needs = "js"
+check = "cd backend/assets && npx vitest run --project unit tests/js/attachments.test.js"
+
+[[claim.control]]
+name = "the movie limit is 5 GB"
+file = "backend/assets/js/attachments.js"
+find = "export const MAX_MOVIE_BYTES = 500_000_000;"
+replace = "export const MAX_MOVIE_BYTES = 5_000_000_000;"
+expect = "a movie over 100 MB goes only when no device holds it whole"
+
+[[claim.control]]
+name = "a movie of the limit itself is refused"
+file = "backend/assets/js/attachments.js"
+find = "if (file.size > MAX_MOVIE_BYTES) throw"
+replace = "if (file.size >= MAX_MOVIE_BYTES) throw"
+expect = "a movie over 100 MB goes only when no device holds it whole"
+
+[[claim.control]]
+name = "the limit of other files is 1 GB"
+file = "backend/assets/js/attachments.js"
+find = "export const MAX_FILE_BYTES = 100_000_000;"
+replace = "export const MAX_FILE_BYTES = 1_000_000_000;"
+expect = "a file over 500 MB, and a file over 100 MB that is no movie"
+
+[[claim.control]]
+name = "another file of the limit itself is refused"
+file = "backend/assets/js/attachments.js"
+find = "if (file.size > MAX_FILE_BYTES && kind !== \"movie\")"
+replace = "if (file.size >= MAX_FILE_BYTES && kind !== \"movie\")"
+expect = "a file over 500 MB, and a file over 100 MB that is no movie"
+
+[[claim]]
+id = "limit-server"
+says = "The server refuses a blob larger than a sealed 500 MB file and a family's bytes over 5 GB, and takes the largest size and the last byte."
+why = "Peer review 2026-12-11: the limit test passed with a 5 GB limit. Planted faults then showed two more holes: a server that refused its own largest size passed, and so did a 50 GB family limit."
+needs = "elixir"
+check = "cd backend && mix test test/famichat/chat/blobs_test.exs"
+
+[[claim.control]]
+name = "the file limit is 5 GB"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "defaults = [max_file_bytes: 500_000_000,"
+replace = "defaults = [max_file_bytes: 5_000_000_000,"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "the largest size itself is refused"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "if size <= max_size(), do: :ok"
+replace = "if size < max_size(), do: :ok"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "one byte over the largest size is taken"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "if size <= max_size(), do: :ok"
+replace = "if size <= max_size() + 1, do: :ok"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "the family limit is 50 GB"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "family_limit: 5_000_000_000]"
+replace = "family_limit: 50_000_000_000]"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "a family's last byte is refused"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "if kept + size > config(:family_limit),"
+replace = "if kept + size >= config(:family_limit),"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim]]
+id = "unfinished-files-removed"
+says = "When the page opens its store, it removes each unfinished download older than a day and keeps newer ones and whole files."
+why = "Peer review 2026-12-11, R3. The fix had a test of the removal alone; with the call at the start taken out, that test still passed."
+needs = "js"
+check = "cd backend/assets && npx vitest run --project unit tests/js/fetch_file.test.js"
+
+[[claim.control]]
+name = "the page never runs the removal"
+file = "backend/assets/js/encrypted_chat.js"
+find = "  disk.sweep();\n"
+replace = ""
+expect = "the page runs the removal when it opens its store"
+
+[[claim.control]]
+name = "an unfinished file is kept for a year"
+file = "backend/assets/js/encrypted_chat.js"
+find = "const PART_MAX_AGE_MS = 24 * 60 * 60 * 1000;"
+replace = "const PART_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;"
+expect = "an old one is removed at the next start"
+

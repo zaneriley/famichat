@@ -329,4 +329,31 @@ describe("unfinished files on the disk", () => {
     expect(await diskStore(undefined).sweep(now)).toBe(0);
     expect(await diskStore(fakeDisk().storage).sweep(now)).toBe(0);
   });
+
+  // The removal must run when the page opens its store: a removal that no
+  // start calls removes nothing (the test above alone passed without the
+  // call).
+  it("the page runs the removal when it opens its store", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const files = new Map([
+      ["old.part", Date.now() - 2 * day],
+      ["new.part", Date.now()],
+    ]);
+    const folder = {
+      async *entries() {
+        for (const [name, lastModified] of [...files])
+          yield [
+            name,
+            { kind: "file", getFile: async () => ({ lastModified }) },
+          ];
+      },
+      removeEntry: async (name) => void files.delete(name),
+    };
+    const storage = {
+      getDirectory: async () => ({ getDirectoryHandle: async () => folder }),
+    };
+    // The database never opens here: only the start of the store counts.
+    void openStore({ open: () => ({}) }, storage);
+    await expect.poll(() => [...files.keys()]).toEqual(["new.part"]);
+  });
 });

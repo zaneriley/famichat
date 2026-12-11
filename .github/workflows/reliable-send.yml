@@ -48,6 +48,13 @@ jobs:
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
 
+      # The claim ledger: each claim's check must pass, and must fail when
+      # the claim's planted fault is in the code (verification/claims).
+      - name: Claim ledger (self-test, then the page's claims)
+        run: |
+          python3 verification/claims/selftest.py
+          python3 verification/claims/run.py --needs js --summary "$GITHUB_STEP_SUMMARY"
+
       # MEM-07: a removed person's live channel gets no later row and closes.
       - name: Removal design model (TLA+)
         run: verification/membership/tla/check.sh
