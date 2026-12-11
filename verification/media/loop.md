@@ -572,6 +572,25 @@ write is not changed in the second file, so `blind.py` does not see it
 by earlier rules, and so the same in both files: the orientation, the
 JPEG's dots per inch (JFIF), and the Adobe colour flag.
 
+Round 4, memory of the code the page runs. The `seal` and `open` rows of
+`tests/memory.rs` measure the core's own cipher; the page has not sealed
+with it since M2. The rows now say so. The page's own way (`seal.js`
+`sealFile`) has its check: `bench/seal_memory.mjs` runs it in Node on a
+64 MiB and a 128 MiB file, each in its own process, and divides the growth
+of the most memory by the growth of the file.
+
+| run | max RSS, 64 MiB file | max RSS, 128 MiB file | multiple of the file | limit |
+|---|---|---|---|---|
+| 1 | 209 MiB | 338 MiB | 2.03 | 2.2 |
+| 2 | 208 MiB | 336 MiB | 2.00 | 2.2 |
+| 3 | 210 MiB | 337 MiB | 1.99 | 2.2 |
+| control: a third copy of the file is held | | | over the limit (seen) | |
+| control: each sealed segment is kept a second time | | | over the limit (seen) | |
+
+This is Node's memory, not a browser's: the page's JavaScript and the core
+are the same files, the AES-GCM is Node's. The picked file itself (one
+more time the file in a browser) is not in this number.
+
 Not known: whether a graphics card gives the same bytes as the software
 path (to run on the Mac and a phone). A noise PNG inside an ICO came out
 18 bytes larger than the ICO (14,684 against 14,666): the writer has no

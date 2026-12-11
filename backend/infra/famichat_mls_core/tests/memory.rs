@@ -360,12 +360,7 @@ fn each_media_step_holds_no_more_than_its_limit() {
     let (opened, taken) =
         peak(|| seal::open(&sealed.key, &sealed.sha256, sealed.size, &sealed.blob).unwrap());
     assert_eq!(opened.len(), file.len());
-    row(
-        "core's open, not the page's: 8 MiB",
-        file.len(),
-        100,
-        taken,
-    );
+    row("core's open, not the page's: 8 MiB", file.len(), 100, taken);
 
     println!(
         "\n{:<36} {:>10} {:>10} {:>7} {:>7}",
