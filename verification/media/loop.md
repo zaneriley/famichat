@@ -265,6 +265,14 @@ for each way, so the most memory of the process is of that way only):
     node verification/media/bench/sender.mjs whole /tmp/m.mp4
     node verification/media/bench/sender.mjs parts /tmp/m.mp4
 
+Correction to M2 (peer review 2026-12-11): the start row's seal time of
+2,903 to 3,075 ms was the first run of a new process. The review measured
+the core's own cipher at 1,364 to 1,769 ms once warm. So the gain of M2 is
+about 4 times, not 7. The rows of `tests/memory.rs` for seal and open
+measure the core's cipher, which the page has not used since M2; the page
+that seals a whole file (not a movie) holds 3.02 times the file, and no
+test guards that number.
+
 Not measured yet for M4: the browser itself with a phone movie on the
 phone network (the page still holds the display copy, and the receiver
 still holds the whole original: next candidates).
@@ -482,6 +490,20 @@ Playwright than alone (alone: flat at 125 to 170 MiB). A forced collection
 on the page does not lower the 1,064. The browser's main process holds the
 sender's kept copy of the movie as a Blob (490 MiB; 19 MiB with no kept
 copy at 165 MB).
+
+Defects found by the peer review of 2026-12-11, fixed the same day:
+
+| defect | what was wrong | fix | check that fails if it comes back |
+|---|---|---|---|
+| R1 | M9 was not lossless for a BMP with see-through pixels: the canvas keeps colours times alpha. 3,041 of 4,096 pixels of `bmp-alpha.bmp` differ (Pillow). CI compared the browser with itself and saw nothing | a BMP with 32 bits for each pixel goes as it is (a BMP has no place for a camera or a place); receivers show its display copy | `browser/prepare.mjs`: the sent bytes are the picked bytes; every still picture is also read by Pillow; control: Pillow must see the 3,041 pixels in a PNG from the canvas. `attachments.test.js` |
+| R2 | `mp3` refused files that every player plays: a last frame cut by the end of the file, zero bytes before the sound or after it | zeros between tags are dropped; a cut last frame stays byte for byte; the walk back over the tags tries each tag that fits (an APE tag's name has `TAG` in it, which read as an ID3v1 tag once zeros came after) | unit tests in `mp3.rs`; the review's three files give the same decoded packets (ffmpeg). With zeros before the sound ffmpeg does not find the encoder's index, so it plays 1,105 samples more at the start of the picked file: the cleaned file plays as the encoder meant |
+| R3 | an unfinished file on the disk stayed for ever when the tab closed | at start, each `.part` file older than a day is removed | `fetch_file.test.js` |
+| limit test | `blobs_test.exs` passed with any limit over 500 MB | the test names the exact largest size | the test |
+
+Still open from the review: any other picture with see-through pixels
+that goes through the canvas (AVIF, TIFF, ICO where the browser draws
+them) loses the same way, and has metadata, so it cannot go as it is; the
+device never deletes files it kept; a colour profile passes byte for byte.
 
 Not done, and what follows:
 

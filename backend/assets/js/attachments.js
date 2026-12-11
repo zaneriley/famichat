@@ -298,6 +298,21 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
     throw new PrepareError("too_large");
   if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
+  // A BMP that can have see-through pixels goes as it is: the browser's
+  // canvas keeps colours times alpha, so a PNG made from it does not give
+  // each such pixel back (peer review 2026-12-11, R1). A BMP has no place
+  // for a camera, a place or a name. The receiver shows its display copy.
+  if (kind === "picture" && seeThroughBmp(head)) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const shown = await describe(bytes, "image/bmp", core, draw);
+    return {
+      bytes,
+      packed: Promise.resolve(null),
+      mime: "image/bmp",
+      name: safeName(file.name),
+      ...shown,
+    };
+  }
   // A picture with no rule of its own goes on as a PNG of its pixels.
   const drawn = kind === "picture";
   const as = drawn ? "png" : kind;
@@ -348,6 +363,13 @@ const TYPES = {
   gif: "image/gif",
   mp3: "audio/mpeg",
 };
+
+/** True for a BMP with 32 bits for each pixel: 8 of them can be alpha. */
+function seeThroughBmp(head) {
+  return (
+    head[0] === 0x42 && head[1] === 0x4d && head[28] === 32 && head[29] === 0
+  );
+}
 
 /** True for a WebP whose header says it is an animation. */
 function movingWebp(bytes) {

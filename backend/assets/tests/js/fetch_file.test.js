@@ -298,3 +298,35 @@ describe("a file that the receiver writes to the disk as it comes (ATT-01)", () 
     expect(disk.files.size).toBe(0);
   });
 });
+
+// Peer review 2026-12-11, R3: a tab that closes before the last segment
+// leaves an unfinished file.
+describe("unfinished files on the disk", () => {
+  it("an old one is removed at the next start; a new one and whole files stay", async () => {
+    const now = 1_800_000_000_000;
+    const hour = 60 * 60 * 1000;
+    const files = new Map([
+      ["old.part", now - 25 * hour],
+      ["new.part", now - 1 * hour],
+      ["whole", now - 90 * 24 * hour],
+    ]);
+    const folder = {
+      async *entries() {
+        for (const [name, lastModified] of [...files])
+          yield [
+            name,
+            { kind: "file", getFile: async () => ({ lastModified }) },
+          ];
+      },
+      removeEntry: async (name) => void files.delete(name),
+    };
+    const storage = {
+      getDirectory: async () => ({ getDirectoryHandle: async () => folder }),
+    };
+    expect(await diskStore(storage).sweep(now)).toBe(1);
+    expect([...files.keys()]).toEqual(["new.part", "whole"]);
+    // A browser with no such file system: nothing to do, no error.
+    expect(await diskStore(undefined).sweep(now)).toBe(0);
+    expect(await diskStore(fakeDisk().storage).sweep(now)).toBe(0);
+  });
+});

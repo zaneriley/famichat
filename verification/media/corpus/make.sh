@@ -121,6 +121,19 @@ frames[0].save("gif-moving.gif", save_all=True, append_images=frames[1:],
 # 11. A BMP (round M9): no metadata fields; the page sends it as a PNG
 #     with the same pixels.
 little.convert("RGB").resize((64, 48)).save("bmp-scan.bmp")
+# 12. A BMP with see-through pixels (peer review 2026-12-11, R1): 32 bits
+#     for each pixel, every alpha from 3 to 255. The page sends it as it is.
+import struct
+W = H = 64
+px = [(x * 4 % 256, y * 4 % 256, (x * y) % 256, (x * 4 + 3) % 256)
+      for y in range(H) for x in range(W)]
+info = struct.pack("<IiiHHIIiiII", 108, W, H, 1, 32, 3, W * H * 4, 2835, 2835, 0, 0)
+info += struct.pack("<IIII", 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
+info += struct.pack("<I", 0x73524742) + bytes(48)
+rows = b"".join(struct.pack("<BBBB", b, g, r, a)
+                for yy in range(H) for (r, g, b, a) in px[(H - 1 - yy) * W:(H - yy) * W])
+open("bmp-alpha.bmp", "wb").write(
+    struct.pack("<2sIHHI", b"BM", 14 + len(info) + len(rows), 0, 0, 14 + len(info)) + info + rows)
 PY
 exiftool -q -overwrite_original "${tags[@]}" webp-drawing.webp
 exiftool -q -overwrite_original "${tags[@]}" webp-moving.webp

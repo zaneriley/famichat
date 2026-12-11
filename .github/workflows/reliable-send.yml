@@ -203,9 +203,12 @@ jobs:
 
       # Media rounds M7 to M10: the page's own prepare step in the browser,
       # on the WebP, GIF, BMP and MP3 corpus files. The browser must show or
-      # play the file to send as it shows or plays the picked file.
+      # play the file to send as it shows or plays the picked file, and
+      # Pillow (a second decoder) must read the same pixels.
       - name: Prepare check (WebP, GIF, BMP, MP3 in the browser)
-        run: node verification/media/browser/prepare.mjs
+        run: |
+          python3 -m pip install --break-system-packages pillow==13.0.0
+          node verification/media/browser/prepare.mjs
 
       # ATT-01, ATT-05 to ATT-08: photos, HEIC, SVG, movie between two real
       # browsers.

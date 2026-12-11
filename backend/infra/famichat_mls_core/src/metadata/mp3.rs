@@ -134,74 +134,118 @@ fn lyrics_start(input: &[u8], end: usize) -> Option<usize> {
     (input.get(start..start.checked_add(11)?)? == b"LYRICSBEGIN").then_some(start)
 }
 
-/// Where the tag that ends at `end` starts, for each kind of tag that
+/// Where a tag that ends at `end` can start, for each kind of tag that
 /// writers put after the sound: ID3v1 (128 bytes), its longer form
-/// (227 bytes before it), APE and Lyrics3.
-fn tag_before(input: &[u8], end: usize) -> Option<usize> {
+/// (227 bytes before it), APE, Lyrics3 and ID3v2 with a footer. More than
+/// one can fit by chance (the name of an APE tag has `TAG` in it), so
+/// the caller tries each.
+fn tags_before(input: &[u8], end: usize) -> [Option<usize>; 5] {
     let starts_with = |length: usize, name: &[u8]| -> Option<usize> {
         let start = end.checked_sub(length)?;
         (input.get(start..start.checked_add(name.len())?)? == name).then_some(start)
     };
-    starts_with(128, b"TAG")
-        .or_else(|| starts_with(227, b"TAG+"))
-        .or_else(|| ape_start(input, end))
-        .or_else(|| lyrics_start(input, end))
-        .or_else(|| {
-            // An ID3v2 tag put after the sound has a footer: `3DI`, then
-            // the same fields as the header.
-            let foot = input.get(end.checked_sub(10)?..end)?;
-            if foot.get(..3)? != b"3DI" {
-                return None;
-            }
-            let mut size = 0_usize;
-            for byte in foot.get(6..10)? {
-                size = size << 7 | usize::from(byte & 0x7F);
-            }
-            end.checked_sub(size.checked_add(20)?)
-        })
+    let id3v2 = || -> Option<usize> {
+        // An ID3v2 tag put after the sound has a footer: `3DI`, then the
+        // same fields as the header.
+        let foot = input.get(end.checked_sub(10)?..end)?;
+        if foot.get(..3)? != b"3DI" {
+            return None;
+        }
+        let mut size = 0_usize;
+        for byte in foot.get(6..10)? {
+            size = size << 7 | usize::from(byte & 0x7F);
+        }
+        end.checked_sub(size.checked_add(20)?)
+    };
+    [
+        starts_with(128, b"TAG"),
+        starts_with(227, b"TAG+"),
+        ape_start(input, end),
+        lyrics_start(input, end),
+        id3v2(),
+    ]
+}
+
+/// True when the bytes from `from` to the end are tags and zero bytes
+/// only, one after the other. It walks back from the end; where a tag
+/// and a zero both fit, it tries each way, and each place only once.
+fn only_tags_and_zeros(input: &[u8], from: usize) -> bool {
+    let mut seen = vec![false; input.len().saturating_sub(from).saturating_add(1)];
+    let mut todo = vec![input.len()];
+    while let Some(end) = todo.pop() {
+        if end == from {
+            return true;
+        }
+        let Some(mark) = end.checked_sub(from).and_then(|i| seen.get_mut(i)) else {
+            continue;
+        };
+        if core::mem::replace(mark, true) {
+            continue;
+        }
+        if input.get(end.saturating_sub(1)) == Some(&0) {
+            todo.push(end.saturating_sub(1));
+        }
+        todo.extend(
+            tags_before(input, end)
+                .into_iter()
+                .flatten()
+                .filter(|before| (from..end).contains(before)),
+        );
+    }
+    false
 }
 
 /// The sound frames of an MP3 (or MP2) file, byte for byte, and nothing
 /// else. It drops the tags before the sound (ID3v2, with its text,
-/// pictures and place) and after it (ID3v1, APE, Lyrics3, ID3v2). The
-/// sound must be whole frames, one after the other, and what comes after
-/// the last frame must be those tags to the last byte: anything else is
-/// refused, because it could hold a tag that this module does not know. The first frame can be the encoder's index
-/// of the file (its name and version, the number of frames): players need
-/// it for the length and for jumps, so it stays.
+/// pictures and place) and after it (ID3v1, APE, Lyrics3, ID3v2), and
+/// zero bytes between them (padding that some encoders and recorders
+/// write). The sound must be whole frames, one after the other; the last
+/// one can be cut by the end of the file (a recording that stopped), and
+/// its bytes stay. What comes after the last whole frame must be those
+/// tags and zeros to the last byte: anything else is refused, because it
+/// could hold a tag that this module does not know. The first frame can
+/// be the encoder's index of the file (its name and version, the number
+/// of frames): players need it for the length and for jumps, so it stays.
 pub fn mp3(input: &[u8]) -> Result<Vec<u8>, Refusal> {
     let mut start = 0_usize;
     while let Some(length) = id3v2_len(input, start) {
         start = start.checked_add(length).ok_or(Refusal::Cut)?;
     }
+    while input.get(start) == Some(&0) {
+        start = start.saturating_add(1);
+    }
     let mut at = start;
     while let Some(length) = frame_len(input, at) {
-        at = at.checked_add(length).ok_or(Refusal::Cut)?;
-        if at > input.len() {
-            return Err(Refusal::Cut);
+        let next = at.checked_add(length).ok_or(Refusal::Cut)?;
+        if next > input.len() {
+            // The file ends inside this frame: nothing can come after it.
+            if at == start {
+                return Err(Refusal::Cut);
+            }
+            return Ok(input.get(start..).ok_or(Refusal::Cut)?.to_vec());
         }
+        at = next;
     }
     if at == start {
         return Err(Refusal::NotThisFormat);
     }
-    // What comes after the last frame must be tags, to the last byte.
-    let mut end = input.len();
-    while end > at {
-        end = tag_before(input, end)
-            .filter(|before| (at..end).contains(before))
-            .ok_or(Refusal::Unknown)?;
+    // What comes after the last frame must be tags and zeros, to the last
+    // byte.
+    if !only_tags_and_zeros(input, at) {
+        return Err(Refusal::Unknown);
     }
     Ok(input.get(start..at).ok_or(Refusal::Cut)?.to_vec())
 }
 
-/// True when `out` is whole sound frames from its first byte to its last,
-/// and at least one. It is the check that tests and the fuzzer use on the
-/// output of `mp3`.
+/// True when `out` is sound frames from its first byte to its last: whole
+/// ones, at least one, and then at most one that the end cuts. It is the
+/// check that tests and the fuzzer use on the output of `mp3`.
 pub fn mp3_clean(out: &[u8]) -> bool {
     let mut at = 0_usize;
     while let Some(length) = frame_len(out, at) {
         match at.checked_add(length) {
-            Some(next) if length > 0 => at = next,
+            Some(next) if length > 0 && next <= out.len() => at = next,
+            Some(_) if length > 0 => return at > 0,
             _ => return false,
         }
     }
@@ -288,6 +332,52 @@ mod tests {
         bytes.windows(word.len()).any(|w| w == word)
     }
 
+    // Peer review 2026-12-11, R2: files that every player plays.
+    #[test]
+    fn a_cut_last_frame_and_zero_padding_are_no_reason_to_refuse() {
+        // A recording that stopped inside its last frame: its bytes stay.
+        let cut = sound();
+        let cut = &cut[..cut.len() - 40];
+        assert_eq!(mp3(cut).unwrap(), cut);
+        assert!(mp3_clean(cut));
+        let tagged = [id3v2(b"PLANTED", false), cut.to_vec()].concat();
+        assert_eq!(mp3(&tagged).unwrap(), cut);
+        // Zeros before the sound, after it, and between the tags.
+        let zeros = vec![0_u8; 700];
+        for file in [
+            [sound(), zeros.clone(), ape(true)].concat(),
+            [sound(), ape(true), zeros.clone(), id3v1()].concat(),
+            [sound(), id3v1(), zeros.clone()].concat(),
+            [zeros.clone(), sound()].concat(),
+            [sound(), zeros.clone()].concat(),
+            [
+                id3v2(b"PLANTED", false),
+                zeros.clone(),
+                sound(),
+                zeros.clone(),
+                id3v1(),
+            ]
+            .concat(),
+            [
+                sound(),
+                zeros.clone(),
+                ape(true),
+                zeros.clone(),
+                id3v1(),
+                zeros,
+            ]
+            .concat(),
+        ] {
+            assert_eq!(mp3(&file), Ok(sound()), "{}", file.len());
+        }
+        // Zeros are no cover for other bytes.
+        let hidden = [sound(), vec![0; 8], b"PLANTED".to_vec(), vec![0; 8]].concat();
+        assert_eq!(mp3(&hidden), Err(Refusal::Unknown));
+        // The check takes one cut frame at the end, and only there.
+        assert!(!mp3_clean(&frame(1)[..100]));
+        assert!(!mp3_clean(&[cut.to_vec(), frame(1)].concat()));
+    }
+
     #[test]
     fn frame_lengths_are_the_lengths_the_format_gives() {
         // Version and layer, bit rate index, rate index, padding: length.
@@ -359,9 +449,9 @@ mod tests {
         assert_eq!(mp3(&between), Err(Refusal::Unknown));
         let before = [b"PLANTED".to_vec(), sound()].concat();
         assert_eq!(mp3(&before), Err(Refusal::NotThisFormat));
-        // The last frame is cut.
-        let cut = sound();
-        assert_eq!(mp3(&cut[..cut.len() - 1]), Err(Refusal::Cut));
+        // The only frame is cut: no sound to keep.
+        let one = frame(1);
+        assert_eq!(mp3(&one[..one.len() - 1]), Err(Refusal::Cut));
         // A tag whose length points before the sound.
         let mut wrong = ape(false);
         let at = wrong.len() - 32 + 12;
@@ -409,6 +499,7 @@ mod tests {
         assert!(!mp3_clean(&[]));
         assert!(!mp3_clean(&[sound(), id3v1()].concat()));
         assert!(!mp3_clean(&[id3v2(b"t", false), sound()].concat()));
-        assert!(!mp3_clean(&sound()[..200]));
+        assert!(mp3_clean(&sound()[..200]));
+        assert!(!mp3_clean(&sound()[..100]));
     }
 }

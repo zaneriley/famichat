@@ -92,14 +92,44 @@ async function diskWriter(storage, key) {
   }
 }
 
+// An unfinished file (`<key>.part`) stays when the tab closes before its
+// last segment (peer review 2026-12-11, R3). No download takes this long,
+// so an older one belongs to no open tab.
+const PART_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// Removes each unfinished file older than `PART_MAX_AGE_MS`; gives their
+// number.
+async function diskSweep(storage, now) {
+  let removed = 0;
+  try {
+    const folder = await diskFolder(storage, false);
+    if (!folder?.entries) return 0;
+    const old = [];
+    for await (const [name, handle] of folder.entries()) {
+      if (!name.endsWith(".part") || handle.kind !== "file") continue;
+      const file = await handle.getFile();
+      if (now - file.lastModified > PART_MAX_AGE_MS) old.push(name);
+    }
+    for (const name of old) {
+      await folder.removeEntry(name);
+      removed++;
+    }
+  } catch {
+    // A file that is in use or already gone: the next start tries again.
+  }
+  return removed;
+}
+
 /**
  * The files of this site on the disk (see above): `getFile(key)` gives a
- * kept file or null, `writeFile(key)` a writer or null.
+ * kept file or null, `writeFile(key)` a writer or null, `sweep(now)`
+ * removes old unfinished files.
  */
 export function diskStore(storage = globalThis.navigator?.storage) {
   return {
     getFile: (key) => diskFile(storage, key),
     writeFile: (key) => diskWriter(storage, key),
+    sweep: (now = Date.now()) => diskSweep(storage, now),
   };
 }
 
@@ -109,6 +139,7 @@ export function openStore(
   storage = globalThis.navigator?.storage,
 ) {
   const disk = diskStore(storage);
+  disk.sweep();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {

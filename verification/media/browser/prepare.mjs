@@ -18,9 +18,11 @@
 //
 // Usage: node verification/media/browser/prepare.mjs   (prints one JSON
 // line for each file)
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,6 +47,8 @@ const FILES = [
   ["webp-moving.webp", "image/webp", "image/webp", "moving"],
   ["gif-moving.gif", "image/gif", "image/gif", "moving"],
   ["bmp-scan.bmp", "image/bmp", "image/png", "still"],
+  // 32 bits for each pixel, alphas from 3 to 255: must go byte for byte.
+  ["bmp-alpha.bmp", "image/bmp", "image/bmp", "bytes"],
   ["mp3-voice.mp3", "audio/mpeg", "audio/mpeg", "sound"],
 ];
 const PLANTED = ["PLANTED", "35.6586", "139.7454", "Tokyo", "iPhone"];
@@ -99,7 +103,11 @@ window.run = async (name, type, how, base64) => {
   const sent = ready.bytes;
   const out = { name, picked: picked.length, sent: sent.length, mime: ready.mime, sent_name: ready.name, width: ready.width, height: ready.height };
   out.text = new TextDecoder("latin1").decode(sent);
-  if (how === "still") {
+  out.base64 = btoa(Array.from(sent, (b) => String.fromCharCode(b)).join(""));
+  if (how === "bytes") {
+    out.same = same(picked, sent);
+    out.control = true;
+  } else if (how === "still") {
     const a = await still(picked, type);
     const b = await still(sent, ready.mime);
     out.size = [b.width, b.height];
@@ -146,12 +154,43 @@ const server = createServer((request, response) => {
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 
+let failed = 0;
 const browser = await chromium.launch();
 const page = await browser.newPage();
 page.on("pageerror", (error) => console.log("page error:", error.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
 await page.waitForFunction(() => typeof window.run === "function", null, { timeout: 20000 });
-let failed = 0;
+const work = mkdtempSync(resolve(tmpdir(), "prepare-"));
+// Every pixel of both files as RGBA, by Pillow.
+const pillow = (a, b) =>
+  execFileSync("python3", ["-I", "-c", `
+import sys
+from PIL import Image
+a, b = (Image.open(p).convert("RGBA") for p in sys.argv[1:3])
+if a.size != b.size: print("sizes differ")
+else:
+    x, y = a.tobytes(), b.tobytes()
+    n = sum(1 for i in range(0, len(x), 4) if x[i:i + 4] != y[i:i + 4])
+    print("same" if n == 0 else f"{n} of {a.size[0] * a.size[1]} pixels differ")
+`, a, b]).toString().trim();
+// Control: Pillow must see what the canvas does to see-through pixels.
+{
+  const alpha = resolve(corpus, "bmp-alpha.bmp");
+  const page2 = await browser.newPage();
+  const png = await page2.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/bmp" }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    const out = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+    return btoa(Array.from(out, (b) => String.fromCharCode(b)).join(""));
+  }, readFileSync(alpha).toString("base64"));
+  await page2.close();
+  writeFileSync(resolve(work, "canvas.png"), Buffer.from(png, "base64"));
+  const seen = pillow(alpha, resolve(work, "canvas.png"));
+  console.log(JSON.stringify({ control: "a PNG from the canvas of bmp-alpha.bmp", pillow: seen, result: seen === "same" ? "FAIL" : "pass" }));
+  if (seen === "same") failed += 1;
+}
 for (const [name, type, sends, how] of FILES) {
   const picked = readFileSync(resolve(corpus, name));
   let out;
@@ -165,6 +204,14 @@ for (const [name, type, sends, how] of FILES) {
   else {
     const left = PLANTED.filter((word) => out.text.includes(word));
     delete out.text;
+    // A second decoder, not the browser's (peer review 2026-12-11, R1:
+    // the browser against itself does not see what its canvas loses).
+    if (how === "still") {
+      writeFileSync(resolve(work, "sent"), Buffer.from(out.base64, "base64"));
+      out.pillow = pillow(resolve(corpus, name), resolve(work, "sent"));
+      if (out.pillow !== "same") problems.push(`Pillow: ${out.pillow}`);
+    }
+    delete out.base64;
     if (left.length) problems.push(`planted words left: ${left}`);
     if (out.mime !== sends) problems.push(`sent as ${out.mime}, not ${sends}`);
     if (!out.same) problems.push("the browser does not show or play the same");
@@ -176,4 +223,5 @@ for (const [name, type, sends, how] of FILES) {
 }
 await browser.close();
 server.close();
+rmSync(work, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

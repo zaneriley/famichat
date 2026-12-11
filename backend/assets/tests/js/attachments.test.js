@@ -661,6 +661,18 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
+  // req: ATT-06 (peer review 2026-12-11, R1)
+  it("a BMP with 32 bits for each pixel is sent as it is, with a display copy", async () => {
+    const bmp = corpus("bmp-alpha.bmp");
+    const ready = await prepare(file("image/bmp", "logo.bmp", bmp), core, draw);
+    expect(ready).toMatchObject({ mime: "image/bmp", name: "logo.bmp" });
+    expect(ready.bytes).toEqual(bmp);
+    // Never through the canvas as a PNG: that changes see-through pixels.
+    expect(draws.filter((d) => d.type === "image/png").length).toBe(0);
+    // No receiver draws a BMP itself: it shows the display copy.
+    expect(await ready.display).not.toBeNull();
+  });
+
   it("sends another file as it is", async () => {
     const pdfBytes = Uint8Array.from(ascii("%PDF-1.7 ..."));
     const pdf = await prepare(
