@@ -20,6 +20,7 @@ on:
       - "backend/infra/famichat_mls_core/src/blob.rs"
       - "verification/media/corpus/**"
       - "backend/infra/famichat_mls_core/fuzz/**"
+      - "backend/infra/pdf/**"
       - "verification/media/fuzz.sh"
       - ".github/workflows/fuzz.yml"
   schedule:
@@ -66,7 +67,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-artifacts
-          path: backend/infra/famichat_mls_core/fuzz/artifacts/
+          path: |
+            backend/infra/famichat_mls_core/fuzz/artifacts/
+            backend/infra/pdf/fuzz/artifacts/
 
       - name: Tell people that the nightly run failed
         if: failure() && github.event_name != 'pull_request'

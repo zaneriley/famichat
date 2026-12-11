@@ -71,6 +71,8 @@ const config = {
     copyStaticFiles({ src: "./wasm/core", dest: `${copyDest}/js/core` }),
     // Packing (Lepton) runs in a worker from /js/packing/.
     copyStaticFiles({ src: "./wasm/packing", dest: `${copyDest}/js/packing` }),
+    // The PDF module (lopdf) runs in a worker from /js/pdf/.
+    copyStaticFiles({ src: "./wasm/pdf", dest: `${copyDest}/js/pdf` }),
   ],
 };
 

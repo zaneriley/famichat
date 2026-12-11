@@ -2443,6 +2443,16 @@ function packing:wasm:check {
   cmd bash scripts/build-packing-wasm.sh --check
 }
 
+function pdf:wasm:build {
+  # Build the PDF module (infra/pdf, lopdf) as WebAssembly into assets/wasm/pdf/
+  cmd bash scripts/build-pdf-wasm.sh
+}
+
+function pdf:wasm:check {
+  # Fail if assets/wasm/pdf/famichat_pdf.wasm does not match infra/pdf
+  cmd bash scripts/build-pdf-wasm.sh --check
+}
+
 function core:wasm:build {
   # Build the client core (infra/famichat_mls_core) as WebAssembly with its
   # JavaScript binding into assets/wasm/core/
@@ -2850,6 +2860,7 @@ function ci:lint {
     outbox:wasm:check
     core:wasm:check
     packing:wasm:check
+    pdf:wasm:check
     js:fix:check
     css:lint:check
 }

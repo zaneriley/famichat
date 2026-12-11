@@ -45,7 +45,7 @@ memory=(-malloc_limit_mb=256 -rss_limit_mb=1024)
 shown() {
   local status=$?
   if [ "$status" -ne 0 ]; then
-    for f in artifacts/*/*; do
+    for f in "$fuzz"/artifacts/*/* "$here"/../../backend/infra/pdf/fuzz/artifacts/*/*; do
       [ -f "$f" ] || continue
       # The whole input (2026-12-09: 200 lines cut a 36 kB input at
       # 11 kB). To get it back: base64 -d | gunzip.
@@ -66,4 +66,13 @@ cargo fuzz run -O pieces "$work/pieces" -- \
   -max_total_time="$seconds" -max_len=300000 "${memory[@]}"
 cargo fuzz run -O seal "$work/seal" -- \
   -max_total_time="$seconds" -max_len=300000 "${memory[@]}"
+# The PDF module (media round M13) has its own fuzz crate.
+mkdir -p "$work/pdf"
+for f in "$here"/corpus/*.pdf; do
+  head -c 300000 "$f" > "$work/pdf/$(basename "$f")"
+done
+cd "$here/../../backend/infra/pdf/fuzz"
+cargo fuzz build -O
+cargo fuzz run -O pdf "$work/pdf" -- \
+  -max_total_time="$seconds" -max_len=300000 -timeout=20 "${memory[@]}"
 echo "fuzz: no crash in ${seconds} s per target"

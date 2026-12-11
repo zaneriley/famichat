@@ -26,6 +26,8 @@
  * when the message arrives: the display copy first.
  */
 
+import { cleanPdf } from "./pdf";
+
 /** The most bytes of a preview (content.rs MAX_PREVIEW_BYTES). */
 export const MAX_PREVIEW_BYTES = 64;
 // The picture that a preview is made from: at most 100 x 100 (ThumbHash).
@@ -234,6 +236,9 @@ const PLAYED_CODECS = ["avc", "hevc"];
  * The first bytes decide first, then the type and the name: a browser may
  * give no type for HEIC.
  */
+// `%PDF-`
+const PDF_HEAD = [0x25, 0x50, 0x44, 0x46, 0x2d];
+
 export function kindOf(head, mime, name) {
   const found = sniff(head);
   const brand = brandOf(head);
@@ -259,6 +264,8 @@ export function kindOf(head, mime, name) {
     return "unusual_movie";
   if (["audio/mpeg", "audio/mp3"].includes(mime) || extension === "mp3")
     return "mp3";
+  if (PDF_HEAD.every((byte, i) => head[i] === byte)) return "pdf";
+  if (mime === "application/pdf" || extension === "pdf") return "pdf";
   return "other";
 }
 
@@ -289,7 +296,13 @@ export function kindOf(head, mime, name) {
  *   draw.encode(bitmap, width, height, type, quality) => { bytes, type }
  *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
  */
-export async function prepare(file, core, draw = browserDraw, pack = noPack) {
+export async function prepare(
+  file,
+  core,
+  draw = browserDraw,
+  pack = noPack,
+  pdf = cleanPdf,
+) {
   if (file.size > MAX_MOVIE_BYTES) throw new PrepareError("too_large");
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
@@ -298,6 +311,7 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
     throw new PrepareError("too_large");
   if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
+  if (kind === "pdf") return preparePdf(file, pdf);
   // A BMP that can have see-through pixels goes as it is: the browser's
   // canvas keeps colours times alpha, so a PNG made from it does not give
   // each such pixel back (peer review 2026-12-11, R1). A BMP has no place
@@ -340,6 +354,22 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
     return { bytes: clean, packed, mime: type, name, ...shown };
   }
   return asItIs(bytes, mime, name);
+}
+
+// Media round M13 (Z's decision of 2026-12-11): a PDF is written again
+// by the PDF module in its own worker (`pdf.js`), without its metadata and
+// old versions. A PDF with a password or a digital signature cannot be
+// written again (the first cannot be read, any change breaks the second):
+// it goes as it is. A PDF that the module does not read is not sent.
+async function preparePdf(file, pdf) {
+  const picked = new Uint8Array(await file.arrayBuffer());
+  const { what, bytes } = await pdf(picked);
+  if (what === "refused") throw new PrepareError("cannot_prepare");
+  return asItIs(
+    what === "clean" ? bytes : picked,
+    "application/pdf",
+    safeName(file.name),
+  );
 }
 
 function asItIs(bytes, mime, name) {

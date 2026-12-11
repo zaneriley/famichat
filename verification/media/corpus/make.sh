@@ -163,4 +163,9 @@ assert data[-128:-125] == b"TAG"
 open(sys.argv[2], "wb").write(data[:-128] + ape + data[-128:])
 PY
 
+# 13. PDFs (round M13): a report with every kind of metadata and an old
+#     version, the same in the compact form, two locked ones and one with
+#     a signature dictionary. Needs pikepdf.
+python3 make_pdf.py . .
+
 ls -l

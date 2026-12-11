@@ -10,6 +10,8 @@
 //   - an animation (WebP, GIF) does not decode to the same frames with the
 //     same times, or does not play the same number of times;
 //   - the MP3 does not decode to the same samples;
+//   - a PDF is not the bytes that the PDF module writes for it (the page
+//     must give it to its worker), or a locked or signed PDF is changed;
 //   - the type to send is not the one in the table below, or the file to
 //     send is larger than the limit there (BMP: than the picked file).
 // Controls (each must be seen, or the comparisons prove nothing): a JPEG
@@ -50,6 +52,12 @@ const FILES = [
   // 32 bits for each pixel, alphas from 3 to 255: must go byte for byte.
   ["bmp-alpha.bmp", "image/bmp", "image/bmp", "bytes"],
   ["mp3-voice.mp3", "audio/mpeg", "audio/mpeg", "sound"],
+  // M13: the page gives a PDF to its worker (/js/pdf/worker.js). What
+  // comes back must be what the module writes; pdf_check.py (check.sh)
+  // checks that output for metadata and for the same pages.
+  ["pdf-report.pdf", "application/pdf", "application/pdf", "pdf"],
+  ["pdf-locked.pdf", "application/pdf", "application/pdf", "bytes"],
+  ["pdf-signed.pdf", "application/pdf", "application/pdf", "bytes"],
 ];
 const PLANTED = ["PLANTED", "35.6586", "139.7454", "Tokyo", "iPhone"];
 
@@ -107,6 +115,10 @@ window.run = async (name, type, how, base64) => {
   if (how === "bytes") {
     out.same = same(picked, sent);
     out.control = true;
+  } else if (how === "pdf") {
+    // Compared outside the page, with the module's own output.
+    out.same = true;
+    out.control = !same(picked, sent);
   } else if (how === "still") {
     const a = await still(picked, type);
     const b = await still(sent, ready.mime);
@@ -146,7 +158,11 @@ const served = {
   "/b.js": [built.outputFiles[0].contents, "text/javascript"],
   "/core.wasm": [readFileSync(resolve(assets, "wasm/core/famichat_mls_core_bg.wasm")), "application/wasm"],
   "/js/draw_worker.js": [readFileSync(resolve(assets, "static/js/draw_worker.js")), "text/javascript"],
+  "/js/pdf/worker.js": [readFileSync(resolve(assets, "wasm/pdf/worker.js")), "text/javascript"],
+  "/js/pdf/run.js": [readFileSync(resolve(assets, "wasm/pdf/run.js")), "text/javascript"],
+  "/js/pdf/famichat_pdf.wasm": [readFileSync(resolve(assets, "wasm/pdf/famichat_pdf.wasm")), "application/wasm"],
 };
+const pdfModule = await (await import(resolve(assets, "wasm/pdf/run.js"))).load(served["/js/pdf/famichat_pdf.wasm"][0]);
 const server = createServer((request, response) => {
   const [body, type] = served[request.url] ?? ['<script type="module" src="/b.js"></script>', "text/html"];
   response.writeHead(200, { "content-type": type });
@@ -211,8 +227,17 @@ for (const [name, type, sends, how] of FILES) {
       out.pillow = pillow(resolve(corpus, name), resolve(work, "sent"));
       if (out.pillow !== "same") problems.push(`Pillow: ${out.pillow}`);
     }
+    if (how === "pdf") {
+      const module = pdfModule.clean(new Uint8Array(picked));
+      if (module.what !== "clean" || !Buffer.from(module.bytes).equals(Buffer.from(out.base64, "base64")))
+        problems.push("the page did not send what the PDF module writes");
+    }
     delete out.base64;
-    if (left.length) problems.push(`planted words left: ${left}`);
+    // A locked or signed PDF is the named exception of M13: it goes as it
+    // is, so its metadata stays, and the line says so.
+    const exception = how === "bytes" && name.endsWith(".pdf");
+    if (exception) out.exception = "sent as it is: its metadata stays";
+    else if (left.length) problems.push(`planted words left: ${left}`);
     if (out.mime !== sends) problems.push(`sent as ${out.mime}, not ${sends}`);
     if (!out.same) problems.push("the browser does not show or play the same");
     if (!out.control) problems.push("the control was not seen");

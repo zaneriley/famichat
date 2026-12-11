@@ -442,11 +442,7 @@ What is not done, and why:
   that a decoder skips inside them stay.
 - A colour profile stays byte for byte (it has a creation time): the same
   open point as for JPEG (review D7).
-- PDF and Office files still go with their metadata. To take the author,
-  the dates and old versions of the text out of a PDF, the core must read
-  the whole PDF structure (compressed object tables, added versions,
-  encryption). That is a large parser for the pure core, or a library.
-  Needs a choice from Z.
+- PDF: done in M13 (below). Office files still go with their metadata.
 - An animation gets no preview and no still display copy (as a GIF
   before).
 - These rounds were not run through the real app between two browsers:
@@ -520,6 +516,102 @@ Not done, and what follows:
   size takes a 500 MB file with its padding; one byte more is refused).
   The family limit stays 5 GB of sealed bytes: about nine such movies.
 
+### PDF without its metadata and old versions (M13, 2026-12-11)
+
+Z's choice of 2026-12-11: a Rust PDF library in a worker, not a parser in
+the pure core. The library is lopdf 0.48.0 (MIT). `backend/infra/pdf` is
+its own crate and its own WebAssembly module (1,122,326 bytes, loaded
+when the first PDF is picked), and runs in its own worker
+(`/js/pdf/worker.js`): bad bytes that stop it do not touch the client
+core. `cargo deny` lets only this crate use lopdf.
+
+Before this round a PDF went as it was: title, author, program, dates,
+XMP, each earlier saved version, and the EXIF of each photo inside.
+
+| round | change | size | sender | receiver | same document | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| M13 | PDF: read to its newest version and written again from the objects that this version uses. Gone: document information and identifier, XMP streams, program-private data, dates, the author and time of notes, old versions, and EXIF, XMP, Photoshop data, comments and bytes after the end of each camera JPEG inside (coded picture byte for byte). Written with packed object tables | corpus: 93,306 to 73,218 (report with a photo, a note, a form field, an attached file and one old version), 88,857 to 73,237 (the same report saved the compact way). 1,021 real PDFs: 137,383,347 to 119,542,604 bytes (-13.0%); 15 of them grow, by at most 34 bytes (and one file with Brotli streams, which no tool here reads back to compare, by 2,605). A scan of 18 photo pages, 90,659,509 bytes: 90,652,191 (only its metadata goes; the photos are not coded again) | module step in WebAssembly: 9 to 15 ms for the 93 kB report, 77 ms for 8.1 MB, 315 to 358 ms for the 90.7 MB scan; real set (native): median under 1 ms, slowest 1,450 ms | no change | every page of the corpus files draws to the same pixels at 100 dots an inch (poppler), same text, same attached file, same form field and note text. Real set: of 1,021 cleaned files, 1,014 draw the same (first 5 pages, 50 dots an inch), 0 draw differently, 0 lose or gain a page, 7 cannot be compared (poppler does not draw the picked file, or draws it differently each time); text the same in 1,020 (the other one is the Brotli file: poppler reads no text from the picked file) | WebAssembly memory 2.02 x the file (175 MiB for the 90.7 MB scan); first version of the round 5.52 x (477 MiB) | kept |
+
+What is not cleaned, by name:
+
+- A PDF with a password or other protection (26 of the 1,127 real
+  files) cannot be read without the password. It goes as it is, with its
+  metadata. The same for a PDF that only an owner password protects (it
+  opens without a password): not opened and written again here.
+- A PDF with a digital signature (6 of 1,127) goes as it is: any change
+  breaks the signature.
+- A PDF that the library does not read whole is refused (74 of 1,127:
+  the person sees "cannot be prepared"). The set is the test files of
+  pdf.js, many made to break readers; a normal office PDF is read. The
+  first version of this round let the library repair damaged files: 7 of
+  them lost pages or page content with no word (one went from 1.15 MB to
+  342 kB). Now the file must be read with no repair, every object that
+  its table names must be there, every stream must have the length it
+  says, and no object may point at nothing. Else: refused.
+- JPEG 2000 and other pictures inside a PDF are not opened: metadata
+  inside them stays. Text that the person wrote on a page stays, and so
+  does the name inside an attached file. A form field keeps its name.
+- Colour profiles stay byte for byte (as for a JPEG).
+
+One more thing goes that the rule did not name at first: what the file's
+trailer holds beside the document itself. LibreOffice can put the whole
+source document into the PDF there ("hybrid PDF": 410 kB of the 918 kB
+of one real file, with the source's own metadata). It draws nothing. The
+written file keeps only the document's root, so that copy is gone, and
+LibreOffice can no longer open such a PDF for editing.
+
+How it is checked:
+
+- `pdf/src/lib.rs` `problems`: reads a file and names each thing the rule
+  forbids. 7 unit tests; one changes a clean file in 10 ways (among them
+  Info, XMP, a date, a note's time and author, an unused object, a JPEG
+  part) and each must be named.
+- `verification/media/pdf_check.py` (in `check.sh`, in CI), written apart
+  from the module, with other tools: exiftool must name no field outside
+  a short list (version, page count, page layout, language); the planted
+  words must not be in the bytes, in the bytes that qpdf opens, or in any
+  picture that poppler takes out; every page must draw to the same pixels
+  and give the same text; the attached file must be the same bytes.
+  Controls: the picked files must fail the first part, and a file with a
+  changed page must fail the second.
+- `browser/prepare.mjs` (in CI): Chromium's page gives the corpus PDF to
+  its worker and gets the bytes that the module writes; a locked and a
+  signed PDF come back byte for byte.
+- Fuzz target `pdf` (nightly, and on each change of the crate): any
+  bytes; a written file must pass `problems` and must not change on a
+  second pass. It found four defects in this round, each now a test:
+  1. A clean file with the word `/Encrypt` inside a stream near its end
+     was named locked on a second pass (a search in the bytes). Now the
+     library's view says if a file that it read is locked.
+  2. A metadata stream under a changed name (`Metada|a`) was taken out
+     but still pointed at: the written file did not pass the module's own
+     reading. Now the stream is made empty, and goes only when nothing
+     points at it.
+  3. A note with a changed `Subtype` name kept its author and time. Now
+     every object that a page lists as an annotation is cleaned, whatever
+     it says it is.
+  4. The document information under a changed name in the trailer
+     (`Inf0`) stayed in the file, with the author. Now only the root
+     stays in the trailer.
+  The last run on the final code: 648,995 runs in 501 s, no finding.
+- `verification/media/real/pdfs.py` (not in CI, about 15 minutes): the
+  run over the 1,127 real files above. It found the loss on repaired
+  files, and that the library writes its table of objects with no
+  compression (one file of 65,000 objects grew from 1,535,205 to
+  1,870,186 bytes; with the table packed it is 1,354,805).
+
+Not done:
+
+- No run through the real app between two browsers (the page step and
+  the worker ran in Chromium with no server), and no phone.
+- The page holds the picked PDF and the cleaned one (2 x the file), and
+  the module 2 x in its worker, at the same time: about 4 x a 100 MB PDF
+  at the peak. Not measured in a browser.
+- Office files (Word, Excel, PowerPoint) still go with their metadata.
+- A PDF gets no preview picture.
+- No test holds the module's 2.02 x memory: the number is from one run
+  by hand (Node, the module's own memory size after the call).
+
 Next candidates, by what the numbers say:
 
 1. Done for the sender's original in M4. Left: the receiver holds the
@@ -530,7 +622,7 @@ Next candidates, by what the numbers say:
    those hashes in the message (a format change): about 190 ms for 64 MiB.
 3. Done in M3.
 4. Spec gaps of the review: WebP, BMP, GIF and MP3 done in M7 to M10.
-   Left: PDF and Office metadata (needs a choice), other sound files
+   PDF done in M13. Left: Office metadata, other sound files
    (WAV, FLAC, OGG go as they are), and M9b for slow networks. The video
    limit is 500 MB since 2026-12-11. Left from it: the sender's kept copy
    on the disk, and a run on a real phone.

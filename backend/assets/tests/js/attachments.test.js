@@ -33,6 +33,7 @@ import {
 } from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
 import { load as loadPacking } from "../../wasm/packing/run.js";
+import { load as loadPdf } from "../../wasm/pdf/run.js";
 
 beforeAll(() => {
   initSync({ module: wasmBytes });
@@ -674,19 +675,76 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   });
 
   it("sends another file as it is", async () => {
-    const pdfBytes = Uint8Array.from(ascii("%PDF-1.7 ..."));
-    const pdf = await prepare(
-      file("application/pdf", "x.pdf", pdfBytes),
+    const zipBytes = Uint8Array.from(ascii("PK\u0003\u0004 ..."));
+    const zip = await prepare(
+      file("application/zip", "x.zip", zipBytes),
       core,
       draw,
     );
     expect(draws).toEqual([]);
-    expect(pdf.bytes).toEqual(pdfBytes);
-    expect(pdf).toMatchObject({
-      mime: "application/pdf",
+    expect(zip.bytes).toEqual(zipBytes);
+    expect(zip).toMatchObject({
+      mime: "application/zip",
       width: 0,
       display: null,
     });
+  });
+
+  // req: ATT-07 (media round M13)
+  it("a PDF is written again without its metadata; a locked or signed one goes as it is", async () => {
+    const module = await loadPdf(readFileSync("wasm/pdf/famichat_pdf.wasm"));
+    const pdf = async (bytes) => module.clean(bytes);
+    const send = (name, type = "application/pdf") =>
+      prepare(file(type, name, corpus(name)), core, draw, undefined, pdf);
+    const text = (bytes) => Buffer.from(bytes).toString("latin1");
+    for (const name of ["pdf-report.pdf", "pdf-compact.pdf"]) {
+      expect(text(corpus(name))).toContain("PLANTED");
+      // Known by its first bytes, whatever type the browser gives.
+      const ready = await send(
+        name,
+        name === "pdf-report.pdf" ? "" : undefined,
+      );
+      expect(ready).toMatchObject({
+        mime: "application/pdf",
+        name,
+        width: 0,
+        display: null,
+      });
+      expect(text(ready.bytes).startsWith("%PDF-")).toBe(true);
+      expect(text(ready.bytes)).not.toContain("PLANTED");
+      expect(text(ready.bytes)).not.toContain("/Info");
+      expect(ready.bytes.length).toBeLessThan(corpus(name).length);
+      // A clean file cleaned again is the same bytes.
+      expect((await pdf(ready.bytes)).bytes).toEqual(ready.bytes);
+    }
+    for (const name of [
+      "pdf-locked.pdf",
+      "pdf-owner-locked.pdf",
+      "pdf-signed.pdf",
+    ]) {
+      expect((await send(name)).bytes).toEqual(corpus(name));
+    }
+    expect(draws).toEqual([]);
+    // Not a PDF that the module reads, or the module stopped: not sent.
+    const broken = file(
+      "application/pdf",
+      "x.pdf",
+      Uint8Array.from(ascii("%PDF-1.7 ...")),
+    );
+    await expect(
+      prepare(broken, core, draw, undefined, pdf),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+    await expect(prepare(broken, core, draw)).rejects.toMatchObject({
+      code: "cannot_prepare",
+    });
+    const named = file(
+      "text/plain",
+      "notes.pdf",
+      Uint8Array.from(ascii("hello")),
+    );
+    await expect(
+      prepare(named, core, draw, undefined, pdf),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
   // req: ATT-04

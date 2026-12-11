@@ -7,7 +7,11 @@
 # Each JPEG is then packed (infra/packing, Lepton, as the browser does):
 # the size that counts is the packed size.
 #
-# Needs: cargo, exiftool, ffmpeg, python3 with Pillow and pillow-heif.
+# A PDF is cleaned by the PDF module (infra/pdf) and judged by
+# pdf_check.py.
+#
+# Needs: cargo, exiftool, ffmpeg, python3 with Pillow and pillow-heif;
+# for PDFs also qpdf and poppler-utils.
 # Usage: verification/media/check.sh [--save]
 #        verification/media/check.sh --set DIR --limits FILE [--save]
 #   The second form checks another set, for example the real photos that
@@ -35,3 +39,12 @@ cargo run --quiet --manifest-path "$manifest" \
 cargo run --quiet --release --manifest-path "$manifest" \
   -p famichat_packing --example pack -- "$out"/*.jpg
 python3 "$here/check.py" "$set_dir" "$out" --limits "$limits" "${save[@]}"
+# PDF (media round M13): the PDF module, then a check from outside it
+# (exiftool, qpdf, poppler, Pillow).
+pdfs=("$set_dir"/*.pdf)
+if [ "${#pdfs[@]}" -gt 0 ]; then
+  mkdir "$out/pdf"
+  cargo run --quiet --release --manifest-path "$manifest" \
+    -p famichat_pdf --example clean_pdf -- "$out/pdf" "${pdfs[@]}" | tee "$out/pdf.txt"
+  python3 "$here/pdf_check.py" "$set_dir" "$out/pdf" "$out/pdf.txt"
+fi
