@@ -1,0 +1,3 @@
+#!/bin/sh
+# Attribution guard: no AI attribution in the message, allowed author only.
+exec python3 "$(git rev-parse --show-toplevel)/.githooks/attribution.py" commit-msg "$1"

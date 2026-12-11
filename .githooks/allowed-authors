@@ -1,0 +1,5 @@
+# Who may author and commit in this repository (project rule: commits are
+# authored as zaneriley, never as an AI). One `Name <email>` per line. The
+# first line is the identity the Claude Code SessionStart hook sets when the
+# configured one is not allowed. Read by .githooks/attribution.py.
+Zane Riley <zaneriley@gmail.com>
