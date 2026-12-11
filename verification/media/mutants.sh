@@ -11,16 +11,24 @@
 # number in mutants.json, so that the number only goes down.
 #
 # Needs: cargo-mutants (CI pins 27.1.0), python3. About 20 minutes on 4
-# cores. Usage: verification/media/mutants.sh
+# cores with 2 jobs (MUTANTS_JOBS). Usage: verification/media/mutants.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cd "$here/../../backend/infra"
+# cargo-mutants builds a copy of the workspace for each job. Without debug
+# data a copy is much smaller: the first CI run (3 jobs, with debug data)
+# lost its runner after 37 minutes.
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+# Some changes make a cleaner ask for memory without end. With a limit of
+# 6 GB for each process that test stops (the change is caught), and the
+# machine is not the thing that stops.
+ulimit -v 6000000
 # Exit 2 (some missed) and 3 (some timed out) are judged below.
 cargo mutants -p famichat_mls_core \
   --file 'famichat_mls_core/src/metadata.rs' --file 'famichat_mls_core/src/metadata/*.rs' \
-  -j "${MUTANTS_JOBS:-3}" -o "$out" --timeout 60 --cargo-arg=--lib -- metadata \
+  -j "${MUTANTS_JOBS:-2}" -o "$out" --timeout 60 --cargo-arg=--lib -- metadata \
   | grep -vE '^(caught|ok|unviable) ' || [ "${PIPESTATUS[0]}" -le 3 ]
 python3 - "$out/mutants.out" "$here/mutants.json" <<'PY'
 import json, sys
