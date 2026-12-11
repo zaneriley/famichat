@@ -207,3 +207,25 @@ file = "backend/assets/js/seal.js"
 find = "        sealer.sealed(sealed);\n        blob.set(sealed, at);\n        at += sealed.length;\n      } finally {\n        step.free?.();\n      }\n    }\n    return { key, sha256: sealer.finish(), size: bytes.length, blob };"
 replace = "        sealer.sealed(sealed);\n        blob.set(sealed, at);\n        (globalThis.kept ??= []).push(sealed);\n        at += sealed.length;\n      } finally {\n        step.free?.();\n      }\n    }\n    return { key, sha256: sealer.finish(), size: bytes.length, blob };"
 expect = "\"result\":\"FAIL\""
+
+[[claim]]
+id = "mp3-every-frame-kind"
+says = "The MP3 cleaner takes sound of every sample rate and bit rate that ffmpeg writes (layer II and III), and ffmpeg decodes the same sound from the cleaned file."
+why = "Mutation run of 2026-12-11 on metadata/mp3.rs: 6 rows of the frame length rules could be deleted and every check still passed (the corpus has one MP3)."
+needs = "media"
+timeout = 1200
+check = "cd backend/infra && cargo build -q -p famichat_mls_core --example remove_metadata && python3 ../../verification/media/mp3_matrix.py \"${CARGO_TARGET_DIR:-target}/debug/examples/remove_metadata\""
+
+[[claim.control]]
+name = "the sample rates of MPEG 2.5 are not known"
+file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
+find = "        (0, 0) => 11_025,\n        (0, 1) => 12_000,\n"
+replace = ""
+expect = "FAIL mp3 matrix layer-III-11025"
+
+[[claim.control]]
+name = "layer II of MPEG 1 uses the bit rates of layer III"
+file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
+find = "        (3, 2) => 1,\n"
+replace = ""
+expect = "FAIL mp3 matrix layer-II-"

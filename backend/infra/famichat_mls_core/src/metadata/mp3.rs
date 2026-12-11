@@ -406,6 +406,72 @@ mod tests {
         }
     }
 
+    // Every header that gives a length: 3 versions, 3 layers, 14 bit
+    // rates, 3 sample rates, with and without padding (756 headers). The
+    // bit rates and the formulas are typed again here from the standard
+    // (ISO/IEC 11172-3 and 13818-3), not read from the table above: a
+    // mutation run of 2026-12-11 took 6 arms out of `frame_len` and the 7
+    // cases above still passed.
+    #[test]
+    fn frame_lengths_for_every_version_layer_bit_rate_and_sample_rate() {
+        const MPEG1: [[usize; 14]; 3] = [
+            [
+                32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+            ],
+            [
+                32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+            ],
+            [
+                32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+            ],
+        ];
+        const MPEG2: [[usize; 14]; 2] = [
+            [
+                32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+            ],
+            [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+        ];
+        // The version bits, and the three sample rates of that version.
+        let versions: [(u8, [usize; 3]); 3] = [
+            (3, [44_100, 48_000, 32_000]),
+            (2, [22_050, 24_000, 16_000]),
+            (0, [11_025, 12_000, 8_000]),
+        ];
+        let mut seen = 0;
+        for (version, hertz) in versions {
+            // Layer bits: 3 is layer I, 2 is layer II, 1 is layer III.
+            for layer in [3_u8, 2, 1] {
+                let number = usize::from(4 - layer);
+                let rates = match (version, number) {
+                    (3, n) => MPEG1[n - 1],
+                    (_, 1) => MPEG2[0],
+                    _ => MPEG2[1],
+                };
+                for (rate_at, kbit) in rates.into_iter().enumerate() {
+                    for (hertz_at, hz) in hertz.into_iter().enumerate() {
+                        for padding in [0_usize, 1] {
+                            let want = match (version, number) {
+                                (_, 1) => (12 * kbit * 1000 / hz + padding) * 4,
+                                (3, _) | (_, 2) => 144 * kbit * 1000 / hz + padding,
+                                _ => 72 * kbit * 1000 / hz + padding,
+                            };
+                            let head = [
+                                0xFF,
+                                0xE0 | version << 3 | layer << 1 | 1,
+                                u8::try_from((rate_at + 1) << 4 | hertz_at << 2 | padding << 1)
+                                    .unwrap(),
+                                0x00,
+                            ];
+                            assert_eq!(frame_len(&head, 0), Some(want), "{head:02X?}");
+                            seen += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, 756);
+    }
+
     #[test]
     fn mp3_keeps_the_sound_and_drops_each_tag() {
         let tails: [Vec<u8>; 7] = [

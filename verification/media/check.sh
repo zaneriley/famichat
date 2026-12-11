@@ -47,6 +47,11 @@ python3 "$here/check.py" "$set_dir" "$out" --limits "$limits" "${save[@]}"
 # other metadata (exiftool, ffmpeg) and compares the two cleaned files.
 target="${CARGO_TARGET_DIR:-$here/../../backend/infra/target}"
 python3 "$here/blind.py" "$set_dir" "$target/debug/examples/remove_metadata"
+# The MP3 cleaner on files that ffmpeg makes at every sample rate and bit
+# rate (the corpus has one MP3); only with the corpus, not with each set.
+if [ "$set_dir" = "$here/corpus" ]; then
+  python3 "$here/mp3_matrix.py" "$target/debug/examples/remove_metadata"
+fi
 # PDF (media round M13): the PDF module, then a check from outside it
 # (exiftool, qpdf, poppler, Pillow).
 pdfs=("$set_dir"/*.pdf)

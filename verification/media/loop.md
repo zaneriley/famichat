@@ -591,6 +591,46 @@ This is Node's memory, not a browser's: the page's JavaScript and the core
 are the same files, the AES-GCM is Node's. The picked file itself (one
 more time the file in a browser) is not in this number.
 
+Round 5, mutation run on the Rust cleaners. cargo-mutants 27.1.0 makes
+each small change it knows in `metadata.rs` and `metadata/*.rs` and runs
+the unit tests of `metadata`. No workflow ran it before.
+
+| file | changes | caught | missed at 59be250 | missed now |
+|---|---|---|---|---|
+| `metadata.rs` (JPEG, PNG, HEIF) | 193 | 149 | 40 | 40 |
+| `metadata/mp3.rs` | 113 | 101 (and 4 that never end: a test stops them) | 14 | 8 |
+| `metadata/webp.rs` | 109 | 98 | 11 | 11 |
+| `metadata/gif.rs` | 54 | 50 | 4 | 4 |
+| all | 469 | 398 | 69 | 63 |
+
+The numbers for each file are from one run for each file. The run of all
+files at once (`mutants.sh`, 13 minutes on 4 cores) gave 397 caught, 63
+missed, 5 that do not build and 4 that never end.
+
+What the 14 of the MP3 cleaner showed: 6 rows of the frame length rules
+(MPEG 1 layer I and II, MPEG 2 and 2.5 sample rates) could be deleted and
+every check passed, because the corpus has one MP3 and the unit test had
+7 headers. Two new checks:
+
+- a unit test of all 756 headers that give a length, with the bit rates
+  and formulas typed again from the standard: the 6 are caught;
+- `mp3_matrix.py` (run by `check.sh`): ffmpeg makes 198 files (layer III
+  at 9 sample rates, layer II at 6, every bit rate), the cleaner must take
+  each one, and ffmpeg must decode the same sound from the cleaned file.
+  198 of 198 pass. Controls in the ledger: without the MPEG 2.5 sample
+  rates, and with layer II read by layer III's bit rates, the check fails.
+
+Of the 63 still missed, 17 are in the checks of the cleaners' own output
+(`clean_parts`, `webp_clean`, `frame_clean`, `gif_clean`, `mp3_clean`).
+The fuzz target trusts these checks: a weaker one would pass the fuzzer.
+They are the first candidates for the next round. 11 are in the reading of
+a HEIF file's item places and box sizes (`locations`, `boxes`, `u64_be`,
+`read_n`); a few are changes with no effect (`|` to `^` on bits that do
+not meet). `verification/media/mutants.sh` runs the whole thing and
+compares with `mutants.json`: more missed fails, and fewer missed fails
+until the smaller number is written there. CI job "Mutation run on the
+metadata cleaners" (fuzz.yml), when a cleaner changes.
+
 Not known: whether a graphics card gives the same bytes as the software
 path (to run on the Mac and a phone). A noise PNG inside an ICO came out
 18 bytes larger than the ICO (14,684 against 14,666): the writer has no
