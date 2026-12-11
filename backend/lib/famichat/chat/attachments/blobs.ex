@@ -53,7 +53,9 @@ defmodule Famichat.Chat.Blobs do
 
   @doc """
   The largest sealed size accepted: a file of `max_file_bytes` (Z's choice,
-  default 100 MB) after padding (at most 1/8 more) and a tag per segment.
+  default 500 MB, the limit of a movie; the page takes other files up to
+  100 MB, and the server cannot tell them apart) after padding (at most 1/8
+  more) and a tag per segment.
   """
   @spec max_size() :: pos_integer()
   def max_size do
@@ -315,7 +317,7 @@ defmodule Famichat.Chat.Blobs do
   end
 
   defp config(key) do
-    defaults = [max_file_bytes: 100_000_000, family_limit: 5_000_000_000]
+    defaults = [max_file_bytes: 500_000_000, family_limit: 5_000_000_000]
 
     :famichat
     |> Application.get_env(__MODULE__, [])

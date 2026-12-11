@@ -30,3 +30,17 @@ path = "fuzz_targets/metadata.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "pieces"
+path = "fuzz_targets/pieces.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seal"
+path = "fuzz_targets/seal.rs"
+test = false
+doc = false
+bench = false

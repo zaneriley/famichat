@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   Core,
-  FileOpener,
   initSync,
   openFile,
   pieceInto,
@@ -248,8 +247,10 @@ describe("a file sealed in the page", () => {
     expect(sealed.key.length).toBe(32);
     expect(sealed.sha256.length).toBe(32);
     // Two segments: 1 MiB and the padded rest, each with its tag.
-    expect(sealed.blob.length).toBeGreaterThan(file.length + 2 * TAG);
-    const blob = sealed.blob;
+    const blob = sealed.takeBlob();
+    expect(blob.length).toBeGreaterThan(file.length + 2 * TAG);
+    // The blob is given once: the core keeps no second copy of the file.
+    expect(sealed.takeBlob().length).toBe(0);
 
     expect(openFile(sealed.key, sealed.sha256, sealed.size, blob)).toEqual(
       file,
@@ -271,31 +272,11 @@ describe("a file sealed in the page", () => {
     expect(() => openFile(sealed.key, sealed.sha256, 0.5, blob)).toThrow();
   });
 
-  it("opens segment by segment to the same bytes, and finish checks the hash", () => {
-    const sealed = sealFile(file);
-    const step = SEGMENT + TAG;
-    const parts = [0, step].map((at) => sealed.blob.slice(at, at + step));
-    const opener = new FileOpener(sealed.key, sealed.sha256, sealed.size);
-    const out = [...opener.push(parts[0]), ...opener.push(parts[1])];
-    expect(Uint8Array.from(out)).toEqual(file);
-    opener.finish();
-
-    const otherHash = sealed.sha256.slice();
-    otherHash[0] ^= 1;
-    const wrong = new FileOpener(sealed.key, otherHash, sealed.size);
-    wrong.push(parts[0]);
-    wrong.push(parts[1]);
-    expect(() => wrong.finish()).toThrow();
-
-    const swapped = new FileOpener(sealed.key, sealed.sha256, sealed.size);
-    expect(() => swapped.push(parts[1])).toThrow();
-  });
-
   it("uses a new key each time", () => {
     const a = sealFile(file);
     const b = sealFile(file);
     expect(a.key).not.toEqual(b.key);
-    expect(a.blob).not.toEqual(b.blob);
+    expect(a.takeBlob()).not.toEqual(b.takeBlob());
   });
 });
 

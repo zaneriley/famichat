@@ -63,13 +63,13 @@ jobs:
       # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
       # metadata and keeps its pixels and samples; exiftool, Pillow and
       # ffmpeg judge it; size ratchet.
-      - name: Install media check tools (exiftool, ffmpeg, Pillow)
+      - name: Install media check tools (exiftool, ffmpeg, Pillow, qpdf, poppler)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libimage-exiftool-perl ffmpeg
+          sudo apt-get install -y -q libimage-exiftool-perl ffmpeg qpdf poppler-utils
           python3 -m pip install --break-system-packages pillow==13.0.0 pillow-heif==1.9.0
 
-      - name: Media checks (photos, movies)
+      - name: Media checks (photos, movies, PDF)
         run: verification/media/check.sh
 
       # The same checks and a size ratchet on real photos at phone sizes
@@ -167,6 +167,12 @@ jobs:
       - name: Install dependencies
         run: |
           (cd backend && mix deps.get && mix compile)
+          # The validator NIF is copied to priv/native when its module is
+          # compiled. priv/native is not in the cache: with a cache that
+          # needs no compile, the NIF is not there, the server takes no
+          # message, and every text stays pending (2026-12-10).
+          (cd backend && { [ -f priv/native/famichat_mls_validator_nif.so ] || mix compile --force; })
+          test -f backend/priv/native/famichat_mls_validator_nif.so
           (cd backend/assets && npm ci && npx playwright install --with-deps chromium)
 
       - name: Build assets
@@ -194,6 +200,15 @@ jobs:
       # ATT-07 in the browser: exiftool reads the files the receiver opened.
       - name: Install exiftool
         run: sudo apt-get update -q && sudo apt-get install -y -q libimage-exiftool-perl
+
+      # Media rounds M7 to M10: the page's own prepare step in the browser,
+      # on the WebP, GIF, BMP and MP3 corpus files. The browser must show or
+      # play the file to send as it shows or plays the picked file, and
+      # Pillow (a second decoder) must read the same pixels.
+      - name: Prepare check (WebP, GIF, BMP, MP3 in the browser)
+        run: |
+          python3 -m pip install --break-system-packages pillow==13.0.0
+          node verification/media/browser/prepare.mjs
 
       # ATT-01, ATT-05 to ATT-08: photos, HEIC, SVG, movie between two real
       # browsers.

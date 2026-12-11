@@ -159,6 +159,19 @@ export function opened(blob, n, bytes) {
   post(blob, n, bytes);
 }
 
+/**
+ * fetchFile tells: this device kept the whole file as a Blob (a movie it
+ * sent, media round M4). A player gets it one segment at a time.
+ */
+export async function kept(blob, file) {
+  downloads.delete(blob);
+  if (!playing.has(blob)) return;
+  for (let n = 0; n * PLAIN_SEGMENT < file.size; n++) {
+    const part = file.slice(n * PLAIN_SEGMENT, (n + 1) * PLAIN_SEGMENT);
+    post(blob, n, new Uint8Array(await part.arrayBuffer()));
+  }
+}
+
 /** fetchFile tells: the whole file is here and checked, or it failed. */
 export function finished(blob, ok, bytes = null) {
   downloads.delete(blob);

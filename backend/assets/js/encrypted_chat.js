@@ -13,12 +13,14 @@ import {
   blurOf,
   download,
   moviePicture,
+  PICTURES,
   prepare,
   upload,
 } from "./attachments";
 import { openDevice } from "./core_client";
 import { pack, unpack, warm } from "./packing";
 import * as player from "./player";
+import { fileOpener, sealFile } from "./seal";
 
 const DB_NAME = "famichat-device";
 const DB_VERSION = 2;
@@ -28,8 +30,116 @@ const TEXTS = "texts";
 // its message (30 days at most), the device keeps the file.
 const FILES = "files";
 
+// Large files that this device received are kept in the browser's private
+// file system for this site (media round M6), one file for each blob id:
+// a segment goes to the disk when it is opened, so nothing of the file
+// stays in memory. A name is a blob id only when it has these characters.
+const DISK_FOLDER = "files";
+const DISK_NAME = /^[A-Za-z0-9_-]{1,128}$/;
+
+async function diskFolder(storage, create) {
+  if (!storage?.getDirectory) return null;
+  try {
+    const root = await storage.getDirectory();
+    return await root.getDirectoryHandle(DISK_FOLDER, { create });
+  } catch {
+    return null;
+  }
+}
+
+// The file kept for `key`, or null.
+async function diskFile(storage, key) {
+  if (!DISK_NAME.test(key)) return null;
+  try {
+    const folder = await diskFolder(storage, false);
+    return (await (await folder?.getFileHandle(key))?.getFile()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A writer for the file of `key`, or null when this browser cannot write
+// files this way. `write(bytes)` adds bytes at the end. The bytes go to a
+// file with another name (`<key>.part`; a blob id has no dot). `keep()`
+// gives that file the name `key` and gives the file; `drop()` removes it.
+// So a file that is here under a blob id was written to its end, and the
+// caller calls `keep` only when its check passed.
+async function diskWriter(storage, key) {
+  if (!DISK_NAME.test(key)) return null;
+  try {
+    const folder = await diskFolder(storage, true);
+    const part = `${key}.part`;
+    const handle = await folder?.getFileHandle(part, { create: true });
+    if (!handle?.createWritable || !handle.move) {
+      await folder?.removeEntry(part).catch(() => {});
+      return null;
+    }
+    const stream = await handle.createWritable();
+    return {
+      write: (bytes) => stream.write(bytes),
+      keep: async () => {
+        await stream.close();
+        await handle.move(key);
+        return handle.getFile();
+      },
+      drop: async () => {
+        await stream.abort().catch(() => {});
+        await folder.removeEntry(part).catch(() => {});
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+// An unfinished file (`<key>.part`) stays when the tab closes before its
+// last segment (peer review 2026-12-11, R3). No download takes this long,
+// so an older one belongs to no open tab.
+const PART_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// Removes each unfinished file older than `PART_MAX_AGE_MS`; gives their
+// number.
+async function diskSweep(storage, now) {
+  let removed = 0;
+  try {
+    const folder = await diskFolder(storage, false);
+    if (!folder?.entries) return 0;
+    const old = [];
+    for await (const [name, handle] of folder.entries()) {
+      if (!name.endsWith(".part") || handle.kind !== "file") continue;
+      const file = await handle.getFile();
+      if (now - file.lastModified > PART_MAX_AGE_MS) old.push(name);
+    }
+    for (const name of old) {
+      await folder.removeEntry(name);
+      removed++;
+    }
+  } catch {
+    // A file that is in use or already gone: the next start tries again.
+  }
+  return removed;
+}
+
+/**
+ * The files of this site on the disk (see above): `getFile(key)` gives a
+ * kept file or null, `writeFile(key)` a writer or null, `sweep(now)`
+ * removes old unfinished files.
+ */
+export function diskStore(storage = globalThis.navigator?.storage) {
+  return {
+    getFile: (key) => diskFile(storage, key),
+    writeFile: (key) => diskWriter(storage, key),
+    sweep: (now = Date.now()) => diskSweep(storage, now),
+  };
+}
+
 /** A small promise wrapper around one IndexedDB database. */
-export function openStore(indexedDB = globalThis.indexedDB) {
+export function openStore(
+  indexedDB = globalThis.indexedDB,
+  storage = globalThis.navigator?.storage,
+) {
+  const disk = diskStore(storage);
+  disk.sweep();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
@@ -47,6 +157,12 @@ export function openStore(indexedDB = globalThis.indexedDB) {
           const result = work(tx.objectStore(name));
           tx.oncomplete = () => done(result.result);
           tx.onerror = () => fail(tx.error);
+          // A write that the browser stops (no room, or a value over its
+          // limit: Chrome takes at most 127 MiB of bytes in one value)
+          // ends here, not in `onerror`. Without this the caller waited
+          // for ever (found in media round M5).
+          tx.onabort = () =>
+            fail(tx.error ?? new Error("the store stopped the write"));
         });
       resolve({
         get: (key) =>
@@ -56,10 +172,12 @@ export function openStore(indexedDB = globalThis.indexedDB) {
           run(TEXTS, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         putText: (key, value) =>
           run(TEXTS, "readwrite", (s) => s.put(value, key)),
-        getFile: (key) =>
-          run(FILES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
+        getFile: async (key) =>
+          (await run(FILES, "readonly", (s) => s.get(key))) ??
+          (await disk.getFile(key)),
         putFile: (key, value) =>
           run(FILES, "readwrite", (s) => s.put(value, key)),
+        writeFile: disk.writeFile,
       });
     };
   });
@@ -660,17 +778,26 @@ export async function startEncryptedChat(page) {
           size: prepared.size,
           packing: null,
         });
-        await upload(
-          tabApi(),
-          id,
-          prepared.blob,
-          async (blob) => {
-            await store.putFile(blob, prepared.bytes);
-            await followUp({ file: fileOf(blob) });
-            performance.mark("famichat:file:followed");
-          },
-          afterPiece,
-        );
+        try {
+          await upload(
+            tabApi(),
+            id,
+            prepared.blob,
+            async (blob) => {
+              // This device keeps the movie when its last segment has gone;
+              // until then, whoever asks here for the file waits for that
+              // (and does not download what is still going up).
+              keepWhenSent(store, blob, prepared.kept);
+              await followUp({ file: fileOf(blob) });
+              performance.mark("famichat:file:followed");
+            },
+            afterPiece,
+          );
+        } catch (error) {
+          // The worker lets go of the movie; who waits for it here fails.
+          prepared.drop();
+          throw error;
+        }
       } else {
         // A movie with a first frame is read and cleaned only now.
         const bytes = ready.bytes ?? (await ready.later());
@@ -692,6 +819,7 @@ export async function startEncryptedChat(page) {
       }
       performance.mark("famichat:file:original");
       await copying;
+      performance.mark("famichat:file:done");
     },
     /** A log row that the channel pushed. */
     row: (row) => ask({ type: "row", row }),
@@ -756,71 +884,131 @@ export async function startEncryptedChat(page) {
 // the message ({ blob, key, sha256, size }). `made(ref)` runs once the blob
 // exists, before its segments go up (see `upload`).
 async function sealAndUpload(core, api, conversationId, bytes, made) {
-  const sealed = core.sealFile(bytes);
-  try {
-    const ref = (blob) => ({
-      blob,
-      key: base64.encode(sealed.key),
-      sha256: base64.encode(sealed.sha256),
-      size: sealed.size,
-    });
-    const blob = await upload(
-      api,
-      conversationId,
-      sealed.blob,
-      made && ((id) => made(ref(id))),
-    );
-    return { ref: ref(blob) };
-  } finally {
-    sealed.free?.();
-  }
+  const sealed = await sealFile(core, bytes);
+  const ref = (blob) => ({
+    blob,
+    key: base64.encode(sealed.key),
+    sha256: base64.encode(sealed.sha256),
+    size: sealed.size,
+  });
+  const blob = await upload(
+    api,
+    conversationId,
+    sealed.blob,
+    made && ((id) => made(ref(id))),
+  );
+  return { ref: ref(blob) };
 }
 
 // One download at a time per blob: the arrival and the page can ask for the
 // same file together.
 const fetching = new Map();
 
-/** The bytes of a file: kept on this device, or downloaded and opened. */
+// A movie that this device sends from the seal worker: `kept` is a promise
+// of its Blob (null when the upload failed).
+function keepWhenSent(store, blob, kept) {
+  const work = kept.then(async (file) => {
+    if (!file) throw new Error("the file did not go up");
+    await store.putFile(blob, file);
+    return file;
+  });
+  fetching.set(blob, work);
+  work.finally(() => fetching.delete(blob)).catch(() => {});
+}
+
+// True for the file of an attachment that the page does not show as a
+// picture (a movie, a document): the page never needs its bytes, only a
+// link that saves it or a player that gets its segments. A display copy
+// and a piece of one (no name) are held as bytes.
+function keptApart(ref) {
+  return (
+    typeof ref.name === "string" &&
+    !ref.packing &&
+    !PICTURES.includes(ref.mime) &&
+    typeof Blob !== "undefined"
+  );
+}
+
+/**
+ * A file: kept on this device, or downloaded and opened. Its bytes, or a
+ * Blob for a file that the page does not show as a picture (`keptApart`).
+ */
 export function fetchFile(api, core, store, ref) {
   const running = fetching.get(ref.blob);
   if (running) return running;
   const work = (async () => {
     const kept = await store.getFile(ref.blob);
     if (kept) {
-      player.finished(ref.blob, true, kept);
+      // A movie that this device sent is kept as a Blob, not as bytes
+      // (media round M4): a link saves it without a copy in the page.
+      if (kept instanceof Blob) await player.kept(ref.blob, kept);
+      else player.finished(ref.blob, true, kept);
       return kept;
     }
     // Each segment is opened as it comes (video loop V3b): the whole
     // blob's hash is checked at the end, before the file is used.
-    const opener = new core.FileOpener(
+    const opener = fileOpener(
+      core,
       base64.decode(ref.key),
       base64.decode(ref.sha256),
       ref.size,
     );
-    const opened = new Uint8Array(ref.size);
+    // A file that the page only saves or plays is never held whole (media
+    // round M5): each opened segment goes into a Blob, which the browser
+    // keeps outside the page's memory. A picture is held as bytes: the
+    // page reads its type and size before it shows it.
+    const apart = keptApart(ref);
+    // Where the browser can, each segment goes to a file on the disk
+    // (media round M6); else into a Blob.
+    const disk = apart ? ((await store.writeFile?.(ref.blob)) ?? null) : null;
+    const opened = apart ? null : new Uint8Array(ref.size);
+    const parts = [];
     let at = 0;
     try {
-      await download(api, ref.blob, core.blobSegments(ref.size), (part, n) => {
-        const plain = opener.push(part);
-        opened.set(plain, at);
-        at += plain.length;
-        // A player may show it now (Z decision DV2); see player.js.
-        if (plain.length > 0) player.opened(ref.blob, n, plain);
-      });
+      await download(
+        api,
+        ref.blob,
+        core.blobSegments(ref.size),
+        async (part, n) => {
+          const plain = await opener.push(part);
+          // A player may show it now (Z decision DV2); see player.js. A
+          // file with a display copy is never played itself.
+          if (plain.length > 0 && !(apart && ref.display))
+            player.opened(ref.blob, n, plain);
+          if (disk) await disk.write(plain);
+          else if (apart) parts.push(new Blob([plain]));
+          else opened.set(plain, at);
+          at += plain.length;
+        },
+      );
+      // Nothing of the file is used before this passes (but what a player
+      // showed while it came).
       opener.finish();
+      if (at !== ref.size) throw new Error("the file is not whole");
       player.finished(ref.blob, true);
     } catch (error) {
       // The player stops: a segment did not open, or the hash is wrong.
       player.finished(ref.blob, false);
+      await disk?.drop();
       throw error;
     } finally {
-      opener.free?.();
+      opener.free();
     }
+    // The file on the disk gets its name only now.
+    if (disk) return disk.keep();
     // A packed blob is kept unpacked, so it shows at once next time.
-    const bytes = ref.packing === "lepton" ? await unpack(opened) : opened;
-    if (bytes === null) throw new Error("the file cannot be unpacked");
-    await store.putFile(ref.blob, bytes);
-    return bytes;
+    const file = apart
+      ? new Blob(parts)
+      : ref.packing === "lepton"
+        ? await unpack(opened)
+        : opened;
+    if (file === null) throw new Error("the file cannot be unpacked");
+    // A device with no room keeps nothing, and still shows the file: it
+    // is here and checked.
+    await store
+      .putFile(ref.blob, file)
+      .catch((error) => console.error("[core] file not kept", error));
+    return file;
   })();
   fetching.set(ref.blob, work);
   work.finally(() => fetching.delete(ref.blob)).catch(() => {});

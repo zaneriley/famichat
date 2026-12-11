@@ -1,5 +1,5 @@
 //! Removes the metadata of each file named on the command line with the
-//! same code as the browser (`metadata::jpeg`, `metadata::png`, `metadata::heif`,
+//! same code as the browser (`metadata::jpeg`, `metadata::png`, `metadata::webp`, `metadata::gif`, `metadata::mp3`, `metadata::heif`,
 //! `movie::movie`, or `movie::pieces` for a movie in fragments) and writes
 //! the result to the output folder under the same name. Used by
 //! verification/media/check.sh. A refused file is listed, not written.
@@ -55,6 +55,12 @@ fn main() -> std::io::Result<()> {
             movie::movie(&bytes).or_else(|_| in_pieces(&bytes))
         } else if lower.ends_with(".png") {
             metadata::png(&bytes)
+        } else if lower.ends_with(".webp") {
+            metadata::webp(&bytes)
+        } else if lower.ends_with(".gif") {
+            metadata::gif(&bytes)
+        } else if lower.ends_with(".mp3") {
+            metadata::mp3(&bytes)
         } else {
             metadata::heif(&mut bytes).map(|_| bytes)
         };

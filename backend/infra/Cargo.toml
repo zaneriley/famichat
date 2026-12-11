@@ -1,5 +1,5 @@
 [workspace]
-members = ["famichat_mls_core", "mls_test_client", "mls_validator", "mls_validator_nif", "outbox", "packing"]
+members = ["famichat_mls_core", "mls_test_client", "mls_validator", "mls_validator_nif", "outbox", "packing", "pdf"]
 resolver = "2"
 
 [workspace.package]

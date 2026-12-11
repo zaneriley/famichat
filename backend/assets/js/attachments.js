@@ -11,12 +11,13 @@
  * `application/octet-stream`, so the browser never opens it in the page.
  * Names and captions go in as text, never as HTML.
  *
- * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG, PNG or
- * HEIC is sent as it is, picture byte for byte, with its metadata removed
- * by the client core (`jpegWithoutMetadata`, `pngWithoutMetadata`,
- * `heifWithoutMetadata`); a file the core refuses is not sent. Other
- * pictures (WebP, ...) are still drawn again at most 2560 pixels long
- * until their own rules land. A GIF is sent as it is.
+ * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG, PNG, WebP,
+ * GIF or HEIC is sent as it is, picture byte for byte, with its metadata
+ * removed by the client core (`jpegWithoutMetadata`, `pngWithoutMetadata`,
+ * `webpWithoutMetadata`, `gifWithoutMetadata`, `heifWithoutMetadata`), and
+ * an MP3 keeps its sound and loses its tags (`mp3WithoutMetadata`); a file
+ * the core refuses is not sent. Any other picture that the browser draws
+ * (BMP, ...) is sent as a PNG of the same pixels (media round M9).
  *
  * Shows at once (ATT-08, rule R4): each picture has a preview (a ThumbHash
  * of about 25 bytes in the message, drawn as a blur) and, when the file is
@@ -25,7 +26,8 @@
  * when the message arrives: the display copy first.
  */
 
-export const MAX_SIDE = 2560;
+import { cleanPdf } from "./pdf";
+
 /** The most bytes of a preview (content.rs MAX_PREVIEW_BYTES). */
 export const MAX_PREVIEW_BYTES = 64;
 // The picture that a preview is made from: at most 100 x 100 (ThumbHash).
@@ -36,7 +38,7 @@ export const DISPLAY_SIDE = 1600;
 export const DISPLAY_MIN_BYTES = 300_000;
 const MAX_NAME_BYTES = 255;
 
-const PICTURES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+export const PICTURES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 // A picture larger than this is a download: drawing it could stop the page.
 const MAX_PIXELS = 50_000_000;
 
@@ -111,6 +113,9 @@ export function pictureSize(bytes) {
  * most `maxPixels` pixels.
  */
 export function displayOf(mime, bytes, maxPixels = MAX_PIXELS) {
+  // A file kept as a Blob (a movie, a document) is never a picture here.
+  if (!(bytes instanceof Uint8Array))
+    return { kind: "file", type: "application/octet-stream" };
   const found = sniff(bytes);
   const size = pictureSize(bytes);
   if (
@@ -158,8 +163,16 @@ export function safeMime(type) {
     : "application/octet-stream";
 }
 
-/** The largest file a person can send (Z's choice; the server has the same). */
+/** The largest file a person can send that is not a movie (Z's choice). */
 export const MAX_FILE_BYTES = 100_000_000;
+/**
+ * The largest movie (Z, 2026-12-06: 500 MB; the server's limit for a
+ * blob). A movie over `MAX_FILE_BYTES` is taken only when no device holds
+ * it whole in memory: a worker cleans and seals it from parts of the file
+ * (media round M4), and the receiver plays its display copy while the
+ * original goes to a file (rounds M5, M6). See `prepareMovie`.
+ */
+export const MAX_MOVIE_BYTES = 500_000_000;
 
 /**
  * Why a file is not sent: `too_large`, `cannot_prepare`, or `unusual_movie`
@@ -216,13 +229,16 @@ const UNUSUAL_MOVIES = [
 const PLAYED_CODECS = ["avc", "hevc"];
 
 /**
- * What a file to send is: `jpeg` and `heif` (metadata removed by the core,
- * picture kept), `picture` (drawn again), `gif` (sent as it is: no place
- * field), `movie` (made again without metadata), `unusual_movie` (refused) or
- * `other`.
+ * What a file to send is: `jpeg`, `png`, `webp`, `gif`, `heif` and `mp3`
+ * (metadata removed by the core, picture or sound kept), `picture` (sent as
+ * a PNG of the same pixels), `movie` (made again without metadata),
+ * `unusual_movie` (refused) or `other`.
  * The first bytes decide first, then the type and the name: a browser may
  * give no type for HEIC.
  */
+// `%PDF-`
+const PDF_HEAD = [0x25, 0x50, 0x44, 0x46, 0x2d];
+
 export function kindOf(head, mime, name) {
   const found = sniff(head);
   const brand = brandOf(head);
@@ -233,7 +249,7 @@ export function kindOf(head, mime, name) {
   if (found === "image/gif") return "gif";
   if (found === "image/jpeg") return "jpeg";
   if (found === "image/png") return "png";
-  if (found) return "picture";
+  if (found === "image/webp") return "webp";
   if (brand !== null) return IMAGE_BRANDS.includes(brand) ? "heif" : "movie";
   if (mime === "image/gif") return "gif";
   if (mime.startsWith("image/") && mime !== "image/svg+xml") return "picture";
@@ -246,6 +262,10 @@ export function kindOf(head, mime, name) {
   if (["mp4", "mov", "m4v", "3gp", "m4a"].includes(extension)) return "movie";
   if (mime.startsWith("video/") || UNUSUAL_MOVIES.includes(extension))
     return "unusual_movie";
+  if (["audio/mpeg", "audio/mp3"].includes(mime) || extension === "mp3")
+    return "mp3";
+  if (PDF_HEAD.every((byte, i) => head[i] === byte)) return "pdf";
+  if (mime === "application/pdf" || extension === "pdf") return "pdf";
   return "other";
 }
 
@@ -255,14 +275,15 @@ export function kindOf(head, mime, name) {
  * where `display` is null or { bytes, mime, width, height }. A file over
  * `MAX_FILE_BYTES` is refused before it is read. A JPEG or HEIC keeps its
  * picture and loses its metadata (`core`); a file that the core refuses is
- * refused (`cannot_prepare`), never sent with its metadata. Other pictures
- * are drawn again (smaller, no metadata); one the browser cannot draw is
- * refused. A movie is made again by the core without its metadata
- * (`movieWithoutMetadata`); one the core refuses is sent after its place
- * boxes are blanked (`stripPlace`). A movie with a first frame gives
+ * refused (`cannot_prepare`), never sent with its metadata. The same holds
+ * for a PNG, a WebP, a GIF and an MP3. Any other picture is drawn as a PNG
+ * of the same size, which has its pixels and no metadata; one the browser
+ * cannot draw is refused. A movie is made again by the core without its metadata
+ * (`movieWithoutMetadata`); one the core refuses is refused
+ * (`cannot_prepare`). A movie with a first frame gives
  * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`), and
- * `copy(each)` when it gets a display copy (`movieCopy`). A GIF or any
- * other file is sent as it is.
+ * `copy(each)` when it gets a display copy (`movieCopy`). Any other file
+ * is sent as it is.
  *
  * A JPEG is also packed (`pack`, see packing.js): `packed` is a promise of
  * the smaller blob that unpacks to `bytes`, or null when it is sent as it is
@@ -275,46 +296,115 @@ export function kindOf(head, mime, name) {
  *   draw.encode(bitmap, width, height, type, quality) => { bytes, type }
  *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
  */
-export async function prepare(file, core, draw = browserDraw, pack = noPack) {
-  if (file.size > MAX_FILE_BYTES) throw new PrepareError("too_large");
+export async function prepare(
+  file,
+  core,
+  draw = browserDraw,
+  pack = noPack,
+  pdf = cleanPdf,
+) {
+  if (file.size > MAX_MOVIE_BYTES) throw new PrepareError("too_large");
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
   const kind = kindOf(head, mime, file.name);
-  if (kind === "picture") return preparePicture(file, mime, core, draw);
-
+  if (file.size > MAX_FILE_BYTES && kind !== "movie")
+    throw new PrepareError("too_large");
   if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (kind === "jpeg" || kind === "png" || kind === "heif") {
-    let clean;
-    try {
-      clean = WITHOUT_METADATA[kind](core, bytes);
-    } catch {
-      throw new PrepareError("cannot_prepare");
-    }
-    const type = kind === "heif" ? heifType(head) : `image/${kind}`;
-    // Packing runs in a worker while the page draws the preview and the
-    // display copy. It is not waited for here, so that the display copy can
-    // go first.
-    const packed = kind === "jpeg" ? pack(clean) : Promise.resolve(null);
-    const shown = await describe(clean, type, core, draw);
+  if (kind === "pdf") return preparePdf(file, pdf);
+  // A BMP that can have see-through pixels goes as it is: the browser's
+  // canvas keeps colours times alpha, so a PNG made from it does not give
+  // each such pixel back (peer review 2026-12-11, R1). A BMP has no place
+  // for a camera, a place or a name. The receiver shows its display copy.
+  if (kind === "picture" && seeThroughBmp(head)) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const shown = await describe(bytes, "image/bmp", core, draw);
     return {
-      bytes: clean,
-      packed,
-      mime: type,
+      bytes,
+      packed: Promise.resolve(null),
+      mime: "image/bmp",
       name: safeName(file.name),
       ...shown,
     };
   }
+  // A picture with no rule of its own goes on as a PNG of its pixels.
+  const drawn = kind === "picture";
+  const as = drawn ? "png" : kind;
+  const bytes = drawn
+    ? await asPng(file, draw)
+    : new Uint8Array(await file.arrayBuffer());
+  const name = safeName(drawn ? renamed(file.name) : file.name);
+  if (as in WITHOUT_METADATA) {
+    let clean;
+    try {
+      clean = WITHOUT_METADATA[as](core, bytes);
+    } catch {
+      throw new PrepareError("cannot_prepare");
+    }
+    const type = TYPES[as] ?? heifType(head);
+    // An animation and a sound get no preview and no display copy (a
+    // display copy is one still picture).
+    if (as === "gif" || as === "mp3" || (as === "webp" && movingWebp(clean)))
+      return asItIs(clean, type, name);
+    // Packing runs in a worker while the page draws the preview and the
+    // display copy. It is not waited for here, so that the display copy can
+    // go first.
+    const packed = as === "jpeg" ? pack(clean) : Promise.resolve(null);
+    const shown = await describe(clean, type, core, draw);
+    return { bytes: clean, packed, mime: type, name, ...shown };
+  }
+  return asItIs(bytes, mime, name);
+}
+
+// Media round M13 (Z's decision of 2026-12-11): a PDF is written again
+// by the PDF module in its own worker (`pdf.js`), without its metadata and
+// old versions. A PDF with a password or a digital signature cannot be
+// written again (the first cannot be read, any change breaks the second):
+// it goes as it is. A PDF that the module does not read is not sent.
+async function preparePdf(file, pdf) {
+  const picked = new Uint8Array(await file.arrayBuffer());
+  const { what, bytes } = await pdf(picked);
+  if (what === "refused") throw new PrepareError("cannot_prepare");
+  return asItIs(
+    what === "clean" ? bytes : picked,
+    "application/pdf",
+    safeName(file.name),
+  );
+}
+
+function asItIs(bytes, mime, name) {
   return {
     bytes,
-    mime: kind === "gif" ? "image/gif" : mime,
-    name: safeName(file.name),
+    mime,
+    name,
     width: 0,
     height: 0,
     preview: new Uint8Array(0),
     display: null,
   };
+}
+
+// The type that goes in the message for each kind the core cleans (a HEIF
+// file: `heifType`).
+const TYPES = {
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  mp3: "audio/mpeg",
+};
+
+/** True for a BMP with 32 bits for each pixel: 8 of them can be alpha. */
+function seeThroughBmp(head) {
+  return (
+    head[0] === 0x42 && head[1] === 0x4d && head[28] === 32 && head[29] === 0
+  );
+}
+
+/** True for a WebP whose header says it is an animation. */
+function movingWebp(bytes) {
+  const isExtended = String.fromCharCode(...bytes.subarray(12, 16)) === "VP8X";
+  return isExtended && (bytes[20] & 0x02) !== 0;
 }
 
 const noPack = async () => null;
@@ -366,6 +456,14 @@ async function prepareMovie(file, mime, core, draw) {
   // frame, and the copy's pieces follow it.
   const copy = frame ? early : null;
   const name = safeName(file.name);
+  // A movie over the limit of other files goes only the way that holds it
+  // whole nowhere: sealed from parts by the worker, and played from a
+  // display copy on the receiver.
+  const large = file.size > MAX_FILE_BYTES;
+  if (large && !(copy && draw.sealMovie)) {
+    frame?.bitmap.close?.();
+    throw new PrepareError("too_large");
+  }
   if (!frame) {
     return {
       bytes: await read(),
@@ -380,7 +478,9 @@ async function prepareMovie(file, mime, core, draw) {
   try {
     return {
       bytes: null,
-      later: read,
+      // The whole-file way (when the worker cannot seal it) is not for a
+      // large movie.
+      later: large ? () => Promise.reject(new PrepareError("too_large")) : read,
       sealed: draw.sealMovie ? () => draw.sealMovie(file) : null,
       copy,
       mime,
@@ -459,22 +559,26 @@ export function moviePicture(bytes) {
 // Video loop V2: the core makes the movie again with only its video and
 // sound, its index first (so it can play from its first bytes) and no
 // metadata. A movie the core refuses (a fragmented one, or samples in
-// another file) is sent with its place boxes blanked (`stripPlace`), or
-// refused when they cannot be found.
+// another file) is refused: no movie goes out as it was picked, because
+// only the core's result is known to be without the place, the make, the
+// model, the serial number and the encoder's text (media spec R2).
 function movieWithoutMetadata(bytes, core) {
   try {
     return core.movieWithoutMetadata(bytes);
   } catch {
-    if (!stripPlace(bytes)) throw new PrepareError("cannot_prepare");
-    return bytes;
+    throw new PrepareError("cannot_prepare");
   }
 }
 
-// The core's metadata removal per kind: each keeps the picture byte for
-// byte (a PNG keeps its pixels: photo loop round 4).
+// The core's metadata removal per kind: each keeps the picture or the
+// sound byte for byte (a PNG keeps its pixels: photo loop round 4; WebP,
+// GIF and MP3: media rounds M7, M8 and M10).
 const WITHOUT_METADATA = {
   jpeg: (core, bytes) => core.jpegWithoutMetadata(bytes),
   png: (core, bytes) => core.pngWithoutMetadata(bytes),
+  webp: (core, bytes) => core.webpWithoutMetadata(bytes),
+  gif: (core, bytes) => core.gifWithoutMetadata(bytes),
+  mp3: (core, bytes) => core.mp3WithoutMetadata(bytes),
   heif: (core, bytes) => core.heifWithoutMetadata(bytes),
 };
 
@@ -675,7 +779,10 @@ function previewOf(bitmap, core, draw) {
   }
 }
 
-async function preparePicture(file, mime, core, draw) {
+// A picture with no rule of its own (BMP, ...), as a PNG of the same size
+// (media round M9): the pixels that the browser draws, and no metadata.
+// It was a JPEG of quality 0.85 at most 2560 pixels long before.
+async function asPng(file, draw) {
   let bitmap;
   try {
     bitmap = await draw.bitmap(file);
@@ -684,151 +791,20 @@ async function preparePicture(file, mime, core, draw) {
     throw new PrepareError("cannot_prepare");
   }
   try {
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const type = mime === "image/png" ? "image/png" : "image/jpeg";
-    const { bytes } = await draw.encode(bitmap, width, height, type, 0.85);
-    return {
-      bytes,
-      mime: type,
-      name: safeName(renamed(file.name, type)),
-      width,
-      height,
-      preview: previewOf(bitmap, core, draw),
-      display: null,
-    };
+    const { width, height } = bitmap;
+    const png = await draw.encode(bitmap, width, height, "image/png");
+    if (png.type !== "image/png") throw new Error("not a PNG");
+    return png.bytes;
+  } catch {
+    throw new PrepareError("cannot_prepare");
   } finally {
     bitmap.close?.();
   }
 }
 
-// Boxes that hold other boxes, where a place box can be.
-const CONTAINERS = new Set([
-  "moov",
-  "trak",
-  "mdia",
-  "minf",
-  "udta",
-  "meta",
-  "ilst",
-]);
-// Place boxes: QuickTime "\u00A9xyz", 3GPP "loci".
-const PLACE_BOXES = new Set(["\u00A9xyz", "loci"]);
-// An ISO 6709 place ("+35.6586+139.7454/") or an XMP GPS field, in clear.
-const PLACE_TEXT =
-  /[+-]\d{1,3}\.\d{3,}[+-]\d{1,3}\.\d{3,}|GPS(Latitude|Longitude|Coordinates)/;
-
-/**
- * Blanks every place box of a movie (MP4, MOV, 3GP, M4A) in `bytes`, in
- * place: the box keeps its length and becomes a "free" box of zeros, so the
- * movie plays the same. Covers "\u00A9xyz" (Android, older iPhones), "loci" and
- * the "com.apple.quicktime.location.*" items of a QuickTime "meta" box
- * (iPhone). Then looks for any place text left outside the media data; if
- * there is some, or the boxes cannot be read, gives false and the file is
- * not sent.
- */
-export function stripPlace(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const type = (at) => String.fromCharCode(...bytes.subarray(at + 4, at + 8));
-  const blank = (at, size) => {
-    bytes.fill(0, at + 8, at + size);
-    bytes.set([0x66, 0x72, 0x65, 0x65], at + 4); // "free"
-  };
-  // The boxes from `start` to `end`, as [offset, size, type], or null.
-  const boxes = (start, end) => {
-    const found = [];
-    let at = start;
-    while (at + 8 <= end) {
-      let size = view.getUint32(at);
-      if (size === 1) {
-        if (at + 16 > end) return null;
-        size = Number(view.getBigUint64(at + 8));
-      } else if (size === 0) size = end - at;
-      if (size < 8 || at + size > end) return null;
-      found.push([at, size, type(at)]);
-      at += size;
-    }
-    return at === end ? found : null;
-  };
-
-  const walk = (start, end) => {
-    const children = boxes(start, end);
-    if (children === null) return false;
-    for (const [at, size, name] of children) {
-      if (PLACE_BOXES.has(name)) {
-        blank(at, size);
-        continue;
-      }
-      if (name === "meta") {
-        // ISO "meta" has 4 bytes of version and flags; QuickTime's has none.
-        const inner = view.getUint32(at + 8) === 0 ? at + 12 : at + 8;
-        if (!walkMeta(inner, at + size)) return false;
-        continue;
-      }
-      if (CONTAINERS.has(name) && !walk(at + 8, at + size)) return false;
-    }
-    return true;
-  };
-
-  // A QuickTime "meta": "keys" names each item of "ilst" by its number.
-  const walkMeta = (start, end) => {
-    const children = boxes(start, end);
-    if (children === null) return false;
-    const placeKeys = new Set();
-    const keys = children.find(([, , name]) => name === "keys");
-    if (keys) {
-      const [at, size] = keys;
-      const count = view.getUint32(at + 12);
-      let entry = at + 16;
-      for (let i = 1; i <= count; i++) {
-        if (entry + 8 > at + size) return false;
-        const length = view.getUint32(entry);
-        if (length < 8 || entry + length > at + size) return false;
-        const key = String.fromCharCode(
-          ...bytes.subarray(entry + 8, entry + length),
-        );
-        if (/location/i.test(key)) placeKeys.add(i);
-        entry += length;
-      }
-    }
-    for (const [at, size, name] of children) {
-      if (name !== "ilst") {
-        if (PLACE_BOXES.has(name)) blank(at, size);
-        continue;
-      }
-      const items = boxes(at + 8, at + size);
-      if (items === null) return false;
-      for (const [item, itemSize, itemName] of items) {
-        if (
-          placeKeys.has(view.getUint32(item + 4)) ||
-          PLACE_BOXES.has(itemName)
-        )
-          blank(item, itemSize);
-      }
-    }
-    return true;
-  };
-
-  const top = boxes(0, bytes.length);
-  if (top === null) return false;
-  for (const [at, size, name] of top) {
-    if (name === "moov" && !walk(at + 8, at + size)) return false;
-  }
-  // The safety net: no place text outside the media data.
-  const latin1 = new TextDecoder("latin1");
-  for (const [at, size, name] of top) {
-    if (name === "mdat" || name === "free") continue;
-    if (PLACE_TEXT.test(latin1.decode(bytes.subarray(at, at + size))))
-      return false;
-  }
-  return true;
-}
-
-function renamed(name, type) {
-  const extension = type === "image/png" ? ".png" : ".jpg";
+function renamed(name) {
   const base = String(name ?? "photo").replace(/\.[^.]*$/, "");
-  return `${base || "photo"}${extension}`;
+  return `${base || "photo"}.png`;
 }
 
 // One worker makes movie copies (video loop V5); it starts on first use.
@@ -859,8 +835,13 @@ function askMovieWorker(op, file, each = noop) {
 }
 
 // One worker prepares the originals of movies (video loop V8); it starts
-// on first use. Null when there is no worker or it could not prepare the
-// movie: the page then does it.
+// on first use. It gives null when there is no worker or it could not
+// prepare the movie (the page then does it), or the sealed movie:
+// `{ key, sha256, size, blob, kept, drop }`. `blob` is `{ length, next() }`:
+// `next()` gives each sealed segment in order (see `upload`); the movie is
+// never held whole (media round M4). `kept` is a promise of a Blob of the
+// movie without metadata, there when the last segment was taken (null
+// when the worker failed).
 let sealWorker = null;
 let sealId = 0;
 const sealWaiting = new Map();
@@ -870,18 +851,43 @@ function askSealWorker(file) {
   if (!sealWorker) {
     sealWorker = new Worker("/js/seal_worker.js");
     sealWorker.onmessage = ({ data }) => {
-      sealWaiting.get(data.id)?.(data.sealed ?? null);
+      const done = sealWaiting.get(data.id);
       sealWaiting.delete(data.id);
+      done?.(data);
     };
     sealWorker.onerror = () => {
-      for (const done of sealWaiting.values()) done(null);
+      for (const done of sealWaiting.values()) done({ error: "worker" });
       sealWaiting.clear();
     };
   }
   const id = ++sealId;
-  return new Promise((done) => {
-    sealWaiting.set(id, done);
-    sealWorker.postMessage({ id, file });
+  const ask = (message) =>
+    new Promise((done) => {
+      sealWaiting.set(id, done);
+      sealWorker.postMessage({ id, ...message });
+    });
+  return ask({ file }).then(({ made }) => {
+    if (!made) return null;
+    let keep;
+    const kept = new Promise((done) => {
+      keep = done;
+    });
+    const next = async () => {
+      const answer = await ask({ next: true });
+      if (answer.error) {
+        keep(null);
+        throw new Error(`seal: ${answer.error}`);
+      }
+      if (answer.segment === null) keep(answer.kept);
+      return answer.segment;
+    };
+    // After a failed upload: the worker lets go of the movie.
+    const drop = () => {
+      keep(null);
+      sealWorker.postMessage({ id, drop: true });
+    };
+    const { key, sha256, size, length } = made;
+    return { key, sha256, size, blob: { length, next }, kept, drop };
   });
 }
 
@@ -1018,7 +1024,9 @@ const browserDraw = {
 
 /**
  * Uploads sealed bytes as a blob of a conversation and gives its id. `api`
- * is the device API (`deviceApi`); a segment is sent as raw bytes.
+ * is the device API (`deviceApi`); a segment is sent as raw bytes. `sealed`
+ * is the bytes, or `{ length, next() }` for a blob that is not held whole:
+ * `next()` gives a promise of each segment in order.
  * `made(id)` runs once the blob exists, before the first segment: the page
  * names the blob in a message then, so the receiver downloads each segment
  * while the rest uploads (video loop V3).
@@ -1039,16 +1047,20 @@ export async function upload(
   const { id, segments, segment_bytes: step } = created.body.data;
   await made(id);
   for (let n = 0; n < segments; n++) {
-    const part = sealed.subarray(
-      n * step,
-      Math.min((n + 1) * step, sealed.length),
-    );
     // `turn` lets another upload go first (the pieces of a movie's copy
     // before its original, video loop V8).
     await turn();
+    const part = sealed.next
+      ? await sealed.next()
+      : sealed.subarray(n * step, Math.min((n + 1) * step, sealed.length));
+    if (!part || part.length !== Math.min(step, sealed.length - n * step))
+      throw new Error(`segment ${n}: not the bytes of the blob`);
     const put = await api("PUT", `/api/v1/blobs/${id}/segments/${n}`, part);
     if (put.status !== 204) throw new Error(`segment ${n}: ${put.status}`);
   }
+  // A blob given by segments ends here (its maker then lets go of it).
+  if (sealed.next && (await sealed.next()) !== null)
+    throw new Error("blob: more segments than its size");
   return id;
 }
 

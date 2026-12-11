@@ -149,8 +149,12 @@ async function phonePhoto(page) {
 }
 
 // The files B's device opened (IndexedDB "files"), as arrays of bytes.
-const deviceFiles = (page) => page.evaluate(async () => {
-  const files = await new Promise((done, fail) => {
+// The files that a device keeps: the values of its store (bytes, or a
+// Blob), and the files it wrote to the browser's private file system for
+// the site (media round M6; a movie or a document that it received).
+// `parts` is the names of files there that were not finished.
+const deviceKept = (page) => page.evaluate(async () => {
+  const values = await new Promise((done, fail) => {
     const open = indexedDB.open("famichat-device");
     open.onerror = () => fail(open.error);
     open.onsuccess = () => {
@@ -159,8 +163,25 @@ const deviceFiles = (page) => page.evaluate(async () => {
       all.onerror = () => fail(all.error);
     };
   });
-  return files.map((f) => [...f]);
-}).then((files) => files.map((f) => Buffer.from(f)));
+  const files = [];
+  for (const value of values)
+    files.push([...(value instanceof Blob ? new Uint8Array(await value.arrayBuffer()) : value)]);
+  const parts = [];
+  let onDisk = 0;
+  try {
+    const root = await navigator.storage.getDirectory();
+    const folder = await root.getDirectoryHandle("files");
+    for await (const [name, handle] of folder.entries()) {
+      if (name.endsWith(".part")) parts.push(name);
+      else {
+        files.push([...new Uint8Array(await (await handle.getFile()).arrayBuffer())]);
+        onDisk++;
+      }
+    }
+  } catch {}
+  return { files, parts, onDisk };
+}).then((kept) => ({ ...kept, files: kept.files.map((f) => Buffer.from(f)) }));
+const deviceFiles = async (page) => (await deviceKept(page)).files;
 
 // exiftool's R2 check on bytes: the list of problems ([] passes).
 function r2(bytes, name) {
@@ -456,6 +477,12 @@ function r2(bytes, name) {
   const originals = kept.filter((f) => codecOf(f) === "vp09");
   check(copies.length === 1, "B gets an H.264 copy of the VP9 movie");
   check(originals.length === 1, "B gets the VP9 original");
+  // Media round M6: what B does not show as a picture (the SVG, the HEIC,
+  // the two movies) went to files on the disk, each under its blob's name
+  // once it was whole and checked; nothing unfinished is left.
+  const onB = await deviceKept(b);
+  check(onB.onDisk >= 4, `B wrote the files it does not draw to the disk (${onB.onDisk})`);
+  check(onB.parts.length === 0, `B has no unfinished file on the disk (${onB.parts.join(", ")})`);
   for (const [what, file] of [["copy", copies[0]], ["original", originals[0]]]) {
     if (!file) continue;
     const problems = r2(file, "movie.mp4");

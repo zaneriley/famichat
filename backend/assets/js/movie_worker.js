@@ -25,8 +25,11 @@ import {
   Input,
   Mp4OutputFormat,
   Output,
+  registerVideoSampleTransformer,
   StreamTarget,
+  VideoSample,
 } from "mediabunny";
+import { canMakeSmaller, i420Bytes, layoutOf, smaller } from "./scale.js";
 
 /** The short side of the copy, in pixels. */
 export const COPY_SIDE = 720;
@@ -38,6 +41,52 @@ export const COPY_FPS = 30;
 const EARLY_KEYS = [0.5, 1];
 /** A movie at or under these plays everywhere and needs no copy. */
 const PLAYS_EVERYWHERE_BITRATE = 3_000_000;
+
+// Frames are made smaller from their own planes, not on a canvas (media
+// round M11, scale.js): a canvas held about 500 MiB more while the copy
+// was made. A frame that `smaller` cannot make (10-bit, flipped, cropped)
+// gets null here, and Mediabunny then draws it on its canvas as before.
+const room = {};
+registerVideoSampleTransformer(async (sample, wanted) => {
+  const frame = sample.toVideoFrame();
+  try {
+    if (!canMakeSmaller(frame, wanted)) return null;
+    const { width, height } = frame.visibleRect;
+    const bytes = i420Bytes(width, height);
+    if (!room.frame || room.frame.length < bytes)
+      room.frame = new Uint8Array(bytes);
+    await frame.copyTo(room.frame, {
+      layout: layoutOf(frame.format, width, height),
+    });
+    const data = smaller(
+      room.frame,
+      frame.format,
+      width,
+      height,
+      wanted.width,
+      wanted.height,
+      wanted.rotation,
+      room,
+    );
+    const made = new VideoFrame(data, {
+      format: "I420",
+      codedWidth: wanted.width,
+      codedHeight: wanted.height,
+      timestamp: frame.timestamp,
+      duration: frame.duration ?? undefined,
+      colorSpace: frame.colorSpace,
+      transfer: [data.buffer],
+    });
+    return new VideoSample(made, {
+      timestamp: sample.timestamp,
+      duration: sample.duration,
+      rotation: 0,
+      encodeOptions: sample.encodeOptions,
+    });
+  } finally {
+    frame.close();
+  }
+});
 
 const inputOf = (file) =>
   new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
