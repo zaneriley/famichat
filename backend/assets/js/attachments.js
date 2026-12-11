@@ -11,12 +11,13 @@
  * `application/octet-stream`, so the browser never opens it in the page.
  * Names and captions go in as text, never as HTML.
  *
- * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG, PNG or
- * HEIC is sent as it is, picture byte for byte, with its metadata removed
- * by the client core (`jpegWithoutMetadata`, `pngWithoutMetadata`,
- * `heifWithoutMetadata`); a file the core refuses is not sent. Other
- * pictures (WebP, ...) are still drawn again at most 2560 pixels long
- * until their own rules land. A GIF is sent as it is.
+ * Prepare (ATT-06, ATT-07, media spec rules R2 and R3): a JPEG, PNG, WebP,
+ * GIF or HEIC is sent as it is, picture byte for byte, with its metadata
+ * removed by the client core (`jpegWithoutMetadata`, `pngWithoutMetadata`,
+ * `webpWithoutMetadata`, `gifWithoutMetadata`, `heifWithoutMetadata`), and
+ * an MP3 keeps its sound and loses its tags (`mp3WithoutMetadata`); a file
+ * the core refuses is not sent. Any other picture that the browser draws
+ * (BMP, ...) is sent as a PNG of the same pixels (media round M9).
  *
  * Shows at once (ATT-08, rule R4): each picture has a preview (a ThumbHash
  * of about 25 bytes in the message, drawn as a blur) and, when the file is
@@ -25,7 +26,6 @@
  * when the message arrives: the display copy first.
  */
 
-export const MAX_SIDE = 2560;
 /** The most bytes of a preview (content.rs MAX_PREVIEW_BYTES). */
 export const MAX_PREVIEW_BYTES = 64;
 // The picture that a preview is made from: at most 100 x 100 (ThumbHash).
@@ -219,10 +219,10 @@ const UNUSUAL_MOVIES = [
 const PLAYED_CODECS = ["avc", "hevc"];
 
 /**
- * What a file to send is: `jpeg` and `heif` (metadata removed by the core,
- * picture kept), `picture` (drawn again), `gif` (sent as it is: no place
- * field), `movie` (made again without metadata), `unusual_movie` (refused) or
- * `other`.
+ * What a file to send is: `jpeg`, `png`, `webp`, `gif`, `heif` and `mp3`
+ * (metadata removed by the core, picture or sound kept), `picture` (sent as
+ * a PNG of the same pixels), `movie` (made again without metadata),
+ * `unusual_movie` (refused) or `other`.
  * The first bytes decide first, then the type and the name: a browser may
  * give no type for HEIC.
  */
@@ -236,7 +236,7 @@ export function kindOf(head, mime, name) {
   if (found === "image/gif") return "gif";
   if (found === "image/jpeg") return "jpeg";
   if (found === "image/png") return "png";
-  if (found) return "picture";
+  if (found === "image/webp") return "webp";
   if (brand !== null) return IMAGE_BRANDS.includes(brand) ? "heif" : "movie";
   if (mime === "image/gif") return "gif";
   if (mime.startsWith("image/") && mime !== "image/svg+xml") return "picture";
@@ -249,6 +249,8 @@ export function kindOf(head, mime, name) {
   if (["mp4", "mov", "m4v", "3gp", "m4a"].includes(extension)) return "movie";
   if (mime.startsWith("video/") || UNUSUAL_MOVIES.includes(extension))
     return "unusual_movie";
+  if (["audio/mpeg", "audio/mp3"].includes(mime) || extension === "mp3")
+    return "mp3";
   return "other";
 }
 
@@ -258,14 +260,15 @@ export function kindOf(head, mime, name) {
  * where `display` is null or { bytes, mime, width, height }. A file over
  * `MAX_FILE_BYTES` is refused before it is read. A JPEG or HEIC keeps its
  * picture and loses its metadata (`core`); a file that the core refuses is
- * refused (`cannot_prepare`), never sent with its metadata. Other pictures
- * are drawn again (smaller, no metadata); one the browser cannot draw is
- * refused. A movie is made again by the core without its metadata
+ * refused (`cannot_prepare`), never sent with its metadata. The same holds
+ * for a PNG, a WebP, a GIF and an MP3. Any other picture is drawn as a PNG
+ * of the same size, which has its pixels and no metadata; one the browser
+ * cannot draw is refused. A movie is made again by the core without its metadata
  * (`movieWithoutMetadata`); one the core refuses is refused
  * (`cannot_prepare`). A movie with a first frame gives
  * `bytes: null` and `later()`, a promise of its bytes (`prepareMovie`), and
- * `copy(each)` when it gets a display copy (`movieCopy`). A GIF or any
- * other file is sent as it is.
+ * `copy(each)` when it gets a display copy (`movieCopy`). Any other file
+ * is sent as it is.
  *
  * A JPEG is also packed (`pack`, see packing.js): `packed` is a promise of
  * the smaller blob that unpacks to `bytes`, or null when it is sent as it is
@@ -283,41 +286,63 @@ export async function prepare(file, core, draw = browserDraw, pack = noPack) {
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
   const kind = kindOf(head, mime, file.name);
-  if (kind === "picture") return preparePicture(file, mime, core, draw);
-
   if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (kind === "jpeg" || kind === "png" || kind === "heif") {
+  // A picture with no rule of its own goes on as a PNG of its pixels.
+  const drawn = kind === "picture";
+  const as = drawn ? "png" : kind;
+  const bytes = drawn
+    ? await asPng(file, draw)
+    : new Uint8Array(await file.arrayBuffer());
+  const name = safeName(drawn ? renamed(file.name) : file.name);
+  if (as in WITHOUT_METADATA) {
     let clean;
     try {
-      clean = WITHOUT_METADATA[kind](core, bytes);
+      clean = WITHOUT_METADATA[as](core, bytes);
     } catch {
       throw new PrepareError("cannot_prepare");
     }
-    const type = kind === "heif" ? heifType(head) : `image/${kind}`;
+    const type = TYPES[as] ?? heifType(head);
+    // An animation and a sound get no preview and no display copy (a
+    // display copy is one still picture).
+    if (as === "gif" || as === "mp3" || (as === "webp" && movingWebp(clean)))
+      return asItIs(clean, type, name);
     // Packing runs in a worker while the page draws the preview and the
     // display copy. It is not waited for here, so that the display copy can
     // go first.
-    const packed = kind === "jpeg" ? pack(clean) : Promise.resolve(null);
+    const packed = as === "jpeg" ? pack(clean) : Promise.resolve(null);
     const shown = await describe(clean, type, core, draw);
-    return {
-      bytes: clean,
-      packed,
-      mime: type,
-      name: safeName(file.name),
-      ...shown,
-    };
+    return { bytes: clean, packed, mime: type, name, ...shown };
   }
+  return asItIs(bytes, mime, name);
+}
+
+function asItIs(bytes, mime, name) {
   return {
     bytes,
-    mime: kind === "gif" ? "image/gif" : mime,
-    name: safeName(file.name),
+    mime,
+    name,
     width: 0,
     height: 0,
     preview: new Uint8Array(0),
     display: null,
   };
+}
+
+// The type that goes in the message for each kind the core cleans (a HEIF
+// file: `heifType`).
+const TYPES = {
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  mp3: "audio/mpeg",
+};
+
+/** True for a WebP whose header says it is an animation. */
+function movingWebp(bytes) {
+  const isExtended = String.fromCharCode(...bytes.subarray(12, 16)) === "VP8X";
+  return isExtended && (bytes[20] & 0x02) !== 0;
 }
 
 const noPack = async () => null;
@@ -473,11 +498,15 @@ function movieWithoutMetadata(bytes, core) {
   }
 }
 
-// The core's metadata removal per kind: each keeps the picture byte for
-// byte (a PNG keeps its pixels: photo loop round 4).
+// The core's metadata removal per kind: each keeps the picture or the
+// sound byte for byte (a PNG keeps its pixels: photo loop round 4; WebP,
+// GIF and MP3: media rounds M7, M8 and M10).
 const WITHOUT_METADATA = {
   jpeg: (core, bytes) => core.jpegWithoutMetadata(bytes),
   png: (core, bytes) => core.pngWithoutMetadata(bytes),
+  webp: (core, bytes) => core.webpWithoutMetadata(bytes),
+  gif: (core, bytes) => core.gifWithoutMetadata(bytes),
+  mp3: (core, bytes) => core.mp3WithoutMetadata(bytes),
   heif: (core, bytes) => core.heifWithoutMetadata(bytes),
 };
 
@@ -678,7 +707,10 @@ function previewOf(bitmap, core, draw) {
   }
 }
 
-async function preparePicture(file, mime, core, draw) {
+// A picture with no rule of its own (BMP, ...), as a PNG of the same size
+// (media round M9): the pixels that the browser draws, and no metadata.
+// It was a JPEG of quality 0.85 at most 2560 pixels long before.
+async function asPng(file, draw) {
   let bitmap;
   try {
     bitmap = await draw.bitmap(file);
@@ -687,29 +719,20 @@ async function preparePicture(file, mime, core, draw) {
     throw new PrepareError("cannot_prepare");
   }
   try {
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const type = mime === "image/png" ? "image/png" : "image/jpeg";
-    const { bytes } = await draw.encode(bitmap, width, height, type, 0.85);
-    return {
-      bytes,
-      mime: type,
-      name: safeName(renamed(file.name, type)),
-      width,
-      height,
-      preview: previewOf(bitmap, core, draw),
-      display: null,
-    };
+    const { width, height } = bitmap;
+    const png = await draw.encode(bitmap, width, height, "image/png");
+    if (png.type !== "image/png") throw new Error("not a PNG");
+    return png.bytes;
+  } catch {
+    throw new PrepareError("cannot_prepare");
   } finally {
     bitmap.close?.();
   }
 }
 
-function renamed(name, type) {
-  const extension = type === "image/png" ? ".png" : ".jpg";
+function renamed(name) {
   const base = String(name ?? "photo").replace(/\.[^.]*$/, "");
-  return `${base || "photo"}${extension}`;
+  return `${base || "photo"}.png`;
 }
 
 // One worker makes movie copies (video loop V5); it starts on first use.

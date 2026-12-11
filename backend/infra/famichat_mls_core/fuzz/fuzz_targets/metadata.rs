@@ -6,7 +6,9 @@
 //! same bytes as from the whole file, and a second copy is the same again.
 #![no_main]
 
-use famichat_mls_core::metadata::{heif, jpeg, jpeg_clean, png};
+use famichat_mls_core::metadata::{
+    gif, gif_clean, heif, jpeg, jpeg_clean, mp3, mp3_clean, png, webp, webp_clean,
+};
 use famichat_mls_core::movie::{movie, Cleaner};
 use libfuzzer_sys::fuzz_target;
 
@@ -36,6 +38,24 @@ fuzz_target!(|bytes: &[u8]| {
     }
     if let Ok(out) = png(bytes) {
         assert_eq!(png(&out).as_deref(), Ok(out.as_slice()));
+    }
+    // Rounds M7, M8, M10: what each gives passes the check written apart
+    // from it, a second pass gives the same bytes, and it is not longer
+    // than the file (a GIF: by the end byte at most).
+    if let Ok(out) = webp(bytes) {
+        assert!(webp_clean(&out));
+        assert!(out.len() <= bytes.len());
+        assert_eq!(webp(&out).as_deref(), Ok(out.as_slice()));
+    }
+    if let Ok(out) = gif(bytes) {
+        assert!(gif_clean(&out));
+        assert!(out.len() <= bytes.len() + 1);
+        assert_eq!(gif(&out).as_deref(), Ok(out.as_slice()));
+    }
+    if let Ok(out) = mp3(bytes) {
+        assert!(mp3_clean(&out));
+        assert!(out.len() <= bytes.len());
+        assert_eq!(mp3(&out).as_deref(), Ok(out.as_slice()));
     }
     let whole = movie(bytes);
     if let Ok(out) = &whole {

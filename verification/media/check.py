@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""The media checks for photos (media spec rules R2 and R3), on the corpus.
+"""The media checks for photos, movies and sound (media spec rules R2 and
+R3), on the corpus. A WebP or GIF animation is compared frame by frame,
+with the time of each frame and the number of times it plays; an MP3 by
+the samples and the packets that ffmpeg reads from it.
 
 For each corpus file, `remove_metadata` (the same Rust code as the browser)
 writes the file to send. Then:
@@ -47,7 +50,7 @@ def _image():
     return Image
 
 ALLOWED_GROUPS = re.compile(
-    r"^(ExifTool|System|File|JFIF|Adobe|Composite|QuickTime|Meta|ICC.*|IFD0)$"
+    r"^(ExifTool|System|File|JFIF|Adobe|Composite|QuickTime|Meta|ICC.*|IFD0|RIFF|GIF|MPEG)$"
 )
 # Composite fields are made by exiftool from others: only these two may be
 # there (a GPSPosition would mean a place is left).
@@ -62,6 +65,30 @@ ALLOWED_PNG = {
     "Palette", "Transparency", "ProfileName", "AnimationFrames",
     "AnimationPlays", "SignificantBits",
 }
+# What webp, gif and mp3 (metadata/, rounds M7, M8, M10) keep: the shape of
+# the picture, how an animation plays, and how the sound is coded.
+ALLOWED_BY_GROUP = {
+    "RIFF": {
+        "WebP_Flags", "ImageWidth", "ImageHeight", "VP8Version",
+        "HorizontalScale", "VerticalScale", "BackgroundColor",
+        "AnimationLoopCount", "Duration", "FrameCount", "AlphaPreprocessing",
+        "AlphaFiltering", "AlphaCompression",
+    },
+    "GIF": {
+        "GIFVersion", "ImageWidth", "ImageHeight", "HasColorMap",
+        "ColorResolutionDepth", "BitsPerPixel", "BackgroundColor",
+        "PixelAspectRatio", "AnimationIterations", "FrameCount", "Duration",
+        "TransparentColor",
+    },
+    "MPEG": {
+        "MPEGAudioVersion", "AudioLayer", "AudioBitrate", "SampleRate",
+        "ChannelMode", "MSStereo", "IntensityStereo", "ModeExtension",
+        "CopyrightFlag", "OriginalMedia", "Emphasis", "VBRFrames", "VBRBytes",
+        "VBRScale", "Encoder", "LameVBRQuality", "LameQuality", "LameMethod",
+        "LameLowPassFilter", "LameBitrate", "LameStereoMode",
+    },
+}
+SOUNDS = {"MP3"}
 # A movie (video loop V2, movie.rs) keeps only the fields that play it: the
 # movie and track headers (with zero times), the sample entries' shape and
 # colours, and the handler types. Nothing else in QuickTime or a track.
@@ -134,6 +161,11 @@ def r2(path):
         elif group == "PNG":
             if name not in ALLOWED_PNG:
                 bad.append(f"field {key}")
+        elif group in ALLOWED_BY_GROUP:
+            if name not in ALLOWED_BY_GROUP[group]:
+                bad.append(f"field {key}")
+        elif group == "Composite" and name == "Duration" and found.get("File:FileType") in SOUNDS:
+            pass
         elif not ALLOWED_GROUPS.match(group):
             bad.append(f"group {key}")
         elif group == "Composite" and name not in ALLOWED_COMPOSITE:
@@ -150,9 +182,19 @@ def r2(path):
 
 
 def pixels(data):
+    """Every frame of the picture with its time, and the number of times
+    an animation plays."""
+    from PIL import ImageSequence
+
     image = _image().open(io.BytesIO(data))
     image.load()
-    return image.mode, image.size, image.tobytes()
+    if getattr(image, "n_frames", 1) == 1:
+        return image.mode, image.size, image.tobytes()
+    frames = [
+        (frame.convert("RGBA").tobytes(), frame.info.get("duration"))
+        for frame in ImageSequence.Iterator(image)
+    ]
+    return image.size, image.info.get("loop"), frames
 
 
 def orientation(path):
@@ -170,6 +212,21 @@ def r3(original, sent_bytes, sent_path=None):
 
 
 MOVIES = (".mp4", ".mov")
+SOUND_FILES = (".mp3",)
+
+
+def r3_sound(original, sent_path):
+    """R3 for a sound file: ffmpeg decodes the same samples from both, and
+    reads the same packets, byte for byte."""
+    def played(path):
+        return [
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a", *args, "-f", "md5", "-"],
+                check=True, capture_output=True,
+            ).stdout
+            for args in ([], ["-c", "copy"])
+        ]
+    return [] if played(original) == played(sent_path) else ["sound differs"]
 
 
 def packets(path):
@@ -231,15 +288,18 @@ def main(corpus, sent, save=False, limits_path=None):
     limits = json.loads(limits_path.read_text()) if limits_path.exists() else {}
     sizes = {}
     for original in sorted(Path(corpus).glob("*")):
-        if original.suffix.lower() not in (".jpg", ".jpeg", ".png", ".heic") + MOVIES:
+        kept = (".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif")
+        if original.suffix.lower() not in kept + MOVIES + SOUND_FILES:
             continue
-        movie = original.suffix.lower() in MOVIES
+        sound = original.suffix.lower() in SOUND_FILES
+        movie = original.suffix.lower() in MOVIES or sound
+        r3_played = r3_sound if sound else r3_movie
         out = Path(sent) / original.name
         if not out.exists():
             print(f"FAIL {original.name}: refused, not sent")
             failed = True
             continue
-        problems = r2(out) + (r3_movie(original, out) if movie else r3(original, out.read_bytes(), out))
+        problems = r2(out) + (r3_played(original, out) if movie else r3(original, out.read_bytes(), out))
         print(
             f"{'FAIL' if problems else 'pass'} {original.name}: "
             f"{original.stat().st_size} -> {out.stat().st_size} bytes "
@@ -271,7 +331,7 @@ def main(corpus, sent, save=False, limits_path=None):
             data = bytearray(out.read_bytes())
             data[-1] ^= 0xFF
             changed.write_bytes(bytes(data))
-            refused = bool(r3_movie(original, changed))
+            refused = bool(r3_played(original, changed))
             changed.unlink()
             print(f"{'pass' if refused else 'FAIL'} control R3 {original.name}: "
                   f"{'changed byte refused' if refused else 'changed byte passed'}")

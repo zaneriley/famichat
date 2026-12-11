@@ -4,7 +4,7 @@
 #
 #   content_decode  any message bytes: decode never panics, and bytes that
 #                   decode encode back to themselves (one meaning);
-#   metadata        any picked file: JPEG, PNG, HEIF and movie removal never
+#   metadata        any picked file: JPEG, PNG, WebP, GIF, MP3, HEIF and movie removal never
 #                   panic, the JPEG result is clean, and a second pass
 #                   changes nothing; a movie cleaned from parts of the file
 #                   is the same as from the whole file;
@@ -31,7 +31,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 fuzz="$here/../../backend/infra/famichat_mls_core/fuzz"
 work="${FUZZ_WORK:-$(mktemp -d)}"
 mkdir -p "$work/content_decode" "$work/metadata" "$work/pieces" "$work/seal"
-for f in "$here"/corpus/*.jpg "$here"/corpus/*.png "$here"/corpus/*.heic "$here"/corpus/*.mp4; do
+for f in "$here"/corpus/*.jpg "$here"/corpus/*.png "$here"/corpus/*.heic "$here"/corpus/*.mp4 \
+  "$here"/corpus/*.webp "$here"/corpus/*.gif "$here"/corpus/*.mp3; do
   head -c 300000 "$f" > "$work/metadata/$(basename "$f")"
 done
 cp "$here"/corpus/refused/* "$work/metadata/"

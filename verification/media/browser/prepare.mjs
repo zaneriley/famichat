@@ -1,0 +1,179 @@
+// The page's own `prepare` (attachments.js) in a real browser, on the
+// corpus files of media rounds M7 to M10: what the browser shows or plays
+// from the file to send is what it shows or plays from the picked file.
+// No app server: this script serves the page code and the client core.
+//
+// For each file it fails (exit 1) when:
+//   - a planted word (place, name, camera) is left in the bytes to send;
+//   - a still picture (WebP, BMP) does not draw to the same pixels, or to
+//     another size;
+//   - an animation (WebP, GIF) does not decode to the same frames with the
+//     same times, or does not play the same number of times;
+//   - the MP3 does not decode to the same samples;
+//   - the type to send is not the one in the table below, or the file to
+//     send is larger than the limit there (BMP: than the picked file).
+// Controls (each must be seen, or the comparisons prove nothing): a JPEG
+// copy of quality 0.9 of each still picture, an animation without its last
+// frame, and the sound with one frame less must all differ.
+//
+// Usage: node verification/media/browser/prepare.mjs   (prints one JSON
+// line for each file)
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const assets = resolve(here, "../../../backend/assets");
+const corpus = resolve(here, "../corpus");
+const esbuild = createRequire(resolve(assets, "package.json"))("esbuild");
+// Playwright: the one that has its browser here (NODE_PATH in CI), else
+// the one of the assets packages.
+const { chromium } = (() => {
+  try {
+    return createRequire(import.meta.url)("playwright");
+  } catch {
+    return createRequire(resolve(assets, "package.json"))("playwright");
+  }
+})();
+
+// name, the type the browser gives, the type to send, how it is compared.
+const FILES = [
+  ["webp-photo.webp", "image/webp", "image/webp", "still"],
+  ["webp-drawing.webp", "image/webp", "image/webp", "still"],
+  ["webp-moving.webp", "image/webp", "image/webp", "moving"],
+  ["gif-moving.gif", "image/gif", "image/gif", "moving"],
+  ["bmp-scan.bmp", "image/bmp", "image/png", "still"],
+  ["mp3-voice.mp3", "audio/mpeg", "audio/mpeg", "sound"],
+];
+const PLANTED = ["PLANTED", "35.6586", "139.7454", "Tokyo", "iPhone"];
+
+const entry = `
+import { prepare } from ${JSON.stringify(resolve(assets, "js/attachments.js"))};
+import * as core from ${JSON.stringify(resolve(assets, "wasm/core/famichat_mls_core.js"))};
+
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// The pixels that the browser draws (RGBA), turned as the file says.
+async function still(bytes, type) {
+  const bitmap = await createImageBitmap(new Blob([bytes], { type }), { imageOrientation: "from-image" });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0);
+  return { width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data };
+}
+
+// Every frame of an animation: pixels and time; and the number of plays.
+async function moving(bytes, type, drop = 0) {
+  const decoder = new ImageDecoder({ data: bytes, type });
+  await decoder.tracks.ready;
+  await decoder.completed;
+  const track = decoder.tracks.selectedTrack;
+  const frames = [];
+  for (let i = 0; i < track.frameCount - drop; i += 1) {
+    const { image } = await decoder.decode({ frameIndex: i });
+    const canvas = new OffscreenCanvas(image.displayWidth, image.displayHeight);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    frames.push({ time: image.duration, pixels: context.getImageData(0, 0, canvas.width, canvas.height).data });
+    image.close();
+  }
+  return { plays: track.repetitionCount, frames };
+}
+const sameMoving = (a, b) =>
+  a.plays === b.plays && a.frames.length === b.frames.length &&
+  a.frames.every((f, i) => f.time === b.frames[i].time && same(f.pixels, b.frames[i].pixels));
+
+async function sound(bytes) {
+  const context = new OfflineAudioContext(1, 1, 44100);
+  const audio = await context.decodeAudioData(bytes.slice().buffer);
+  return Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
+}
+const sameSound = (a, b) => a.length === b.length && a.every((c, i) => same(c, b[i]));
+
+window.run = async (name, type, how, base64) => {
+  await core.default({ module_or_path: "/core.wasm" });
+  const picked = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const ready = await prepare(new File([picked], name, { type }), core);
+  const sent = ready.bytes;
+  const out = { name, picked: picked.length, sent: sent.length, mime: ready.mime, sent_name: ready.name, width: ready.width, height: ready.height };
+  out.text = new TextDecoder("latin1").decode(sent);
+  if (how === "still") {
+    const a = await still(picked, type);
+    const b = await still(sent, ready.mime);
+    out.size = [b.width, b.height];
+    out.same = a.width === b.width && a.height === b.height && same(a.pixels, b.pixels);
+    const canvas = new OffscreenCanvas(a.width, a.height);
+    canvas.getContext("2d").putImageData(new ImageData(a.pixels, a.width, a.height), 0, 0);
+    const lossy = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 })).arrayBuffer());
+    out.control = !same(a.pixels, (await still(lossy, "image/jpeg")).pixels);
+  } else if (how === "moving") {
+    const a = await moving(picked, type);
+    const b = await moving(sent, ready.mime);
+    out.frames = b.frames.length;
+    out.plays = b.plays;
+    out.same = a.frames.length > 1 && sameMoving(a, b);
+    out.control = !sameMoving(a, await moving(sent, ready.mime, 1));
+  } else {
+    const a = await sound(picked);
+    const b = await sound(sent);
+    out.samples = b[0].length;
+    out.same = b[0].length > 1000 && sameSound(a, b);
+    // The sound without its last frame (a frame of this file: 104 bytes).
+    out.control = !sameSound(a, await sound(sent.slice(0, sent.length - 104)));
+  }
+  return out;
+};
+`;
+
+const built = await esbuild.build({
+  stdin: { contents: entry, resolveDir: assets, loader: "js" },
+  bundle: true,
+  format: "esm",
+  write: false,
+  logLevel: "silent",
+});
+const served = {
+  "/b.js": [built.outputFiles[0].contents, "text/javascript"],
+  "/core.wasm": [readFileSync(resolve(assets, "wasm/core/famichat_mls_core_bg.wasm")), "application/wasm"],
+  "/js/draw_worker.js": [readFileSync(resolve(assets, "static/js/draw_worker.js")), "text/javascript"],
+};
+const server = createServer((request, response) => {
+  const [body, type] = served[request.url] ?? ['<script type="module" src="/b.js"></script>', "text/html"];
+  response.writeHead(200, { "content-type": type });
+  response.end(body);
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+page.on("pageerror", (error) => console.log("page error:", error.message));
+await page.goto(`http://127.0.0.1:${server.address().port}/`);
+await page.waitForFunction(() => typeof window.run === "function", null, { timeout: 20000 });
+let failed = 0;
+for (const [name, type, sends, how] of FILES) {
+  const picked = readFileSync(resolve(corpus, name));
+  let out;
+  try {
+    out = await page.evaluate(([n, t, h, b]) => window.run(n, t, h, b), [name, type, how, picked.toString("base64")]);
+  } catch (error) {
+    out = { name, error: String(error.message ?? error).split("\n")[0] };
+  }
+  const problems = [];
+  if (out.error) problems.push(out.error);
+  else {
+    const left = PLANTED.filter((word) => out.text.includes(word));
+    delete out.text;
+    if (left.length) problems.push(`planted words left: ${left}`);
+    if (out.mime !== sends) problems.push(`sent as ${out.mime}, not ${sends}`);
+    if (!out.same) problems.push("the browser does not show or play the same");
+    if (!out.control) problems.push("the control was not seen");
+    if (out.sent > out.picked) problems.push("larger than the picked file");
+  }
+  failed += problems.length ? 1 : 0;
+  console.log(JSON.stringify({ ...out, result: problems.length ? "FAIL" : "pass", problems }));
+}
+await browser.close();
+server.close();
+process.exit(failed ? 1 : 0);

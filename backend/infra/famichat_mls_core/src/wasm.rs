@@ -383,6 +383,27 @@ pub fn png_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::metadata::png(file).map_err(|_| JsError::new("metadata"))
 }
 
+/// A WebP without its metadata (`metadata::webp`, media round M7). Throws
+/// `metadata` when the file is refused.
+#[wasm_bindgen(js_name = webpWithoutMetadata)]
+pub fn webp_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::metadata::webp(file).map_err(|_| JsError::new("metadata"))
+}
+
+/// A GIF without its metadata (`metadata::gif`, media round M8). Throws
+/// `metadata` when the file is refused.
+#[wasm_bindgen(js_name = gifWithoutMetadata)]
+pub fn gif_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::metadata::gif(file).map_err(|_| JsError::new("metadata"))
+}
+
+/// The sound frames of an MP3 without its tags (`metadata::mp3`, media
+/// round M10). Throws `metadata` when the file is refused.
+#[wasm_bindgen(js_name = mp3WithoutMetadata)]
+pub fn mp3_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::metadata::mp3(file).map_err(|_| JsError::new("metadata"))
+}
+
 /// Makes a movie again without its metadata from parts of the file
 /// (`movie::Cleaner`, media round M4): the page reads `wantLength` bytes
 /// or more at `wantAt` and gives them; `give` answers with the next bytes

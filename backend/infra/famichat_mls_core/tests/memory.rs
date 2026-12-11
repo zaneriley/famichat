@@ -331,6 +331,23 @@ fn each_media_step_holds_no_more_than_its_limit() {
     out.unwrap();
     row("png: corpus screenshot (330 kB)", p.len(), 100, taken);
 
+    // Rounds M7, M8, M10: one buffer of the size of the file (a GIF: one
+    // byte more, for an end byte that the file may not have).
+    let w = corpus("webp-photo.webp");
+    let (out, taken) = peak(|| metadata::webp(&w));
+    out.unwrap();
+    row("webp: corpus photo (19 kB)", w.len(), 100, taken);
+
+    let g = corpus("gif-moving.gif");
+    let (out, taken) = peak(|| metadata::gif(&g));
+    out.unwrap();
+    row("gif: corpus animation (44 kB)", g.len(), 101, taken);
+
+    let s = corpus("mp3-voice.mp3");
+    let (out, taken) = peak(|| metadata::mp3(&s));
+    out.unwrap();
+    row("mp3: corpus voice (8 kB)", s.len(), 100, taken);
+
     let file = vec![7u8; 8 << 20];
     let (sealed, taken) = peak(|| seal::seal(&file).unwrap());
     row("seal: 8 MiB", file.len(), 101, taken);

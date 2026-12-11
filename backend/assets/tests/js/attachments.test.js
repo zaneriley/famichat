@@ -14,7 +14,6 @@ import {
   MAX_FILE_BYTES,
   MAX_INLINE_BYTES,
   MAX_PREVIEW_BYTES,
-  MAX_SIDE,
   moviePicture,
   pictureSize,
   prepare,
@@ -547,42 +546,128 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
-  // req: ATT-06
-  it("other pictures are still drawn again at most 2560 pixels long", async () => {
-    const webp = webpX(4000, 3000);
-    const ready = await prepare(file("image/webp", "x.webp", webp), core, draw);
-    expect(ready).toMatchObject({
-      mime: "image/jpeg",
-      width: MAX_SIDE,
-      height: 1920,
+  // req: ATT-07 (media round M7)
+  it("a WebP keeps its picture chunks byte for byte and loses its metadata", async () => {
+    for (const name of ["webp-photo.webp", "webp-drawing.webp"]) {
+      const original = corpus(name);
+      expect(planted(original)).not.toEqual([]);
+      // The first bytes decide, not the type the browser gives.
+      const ready = await prepare(file("", name, original), core, draw);
+      expect(ready.mime).toBe("image/webp");
+      expect(planted(ready.bytes)).toEqual([]);
+      expect(ready.bytes).toEqual(core.webpWithoutMetadata(original));
+      expect(ready.bytes.length).toBeLessThan(original.length);
+      // Not drawn again: the only drawings are the preview and the copies.
+      expect(draws.every((d) => d.type === "image/jpeg")).toBe(true);
+      expect(ready.width).toBe(4000);
+      draws.length = 0;
+    }
+    // An animation gets no still display copy.
+    const moving = await prepare(
+      file("image/webp", "m.webp", corpus("webp-moving.webp")),
+      core,
+      draw,
+    );
+    expect(planted(moving.bytes)).toEqual([]);
+    expect(moving).toMatchObject({
+      mime: "image/webp",
+      width: 0,
+      display: null,
     });
+    expect(draws).toEqual([]);
+    // A WebP the core refuses (only a header here) is not sent.
+    await expect(
+      prepare(file("image/webp", "x.webp", webpX(4000, 3000)), core, draw),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+  });
+
+  // req: ATT-07 (media round M8)
+  it("a GIF keeps its pictures byte for byte and loses its comment and XMP", async () => {
+    const original = corpus("gif-moving.gif");
+    expect(planted(original)).not.toEqual([]);
+    const ready = await prepare(file("", "m.gif", original), core, draw);
+    expect(ready).toMatchObject({ mime: "image/gif", width: 0, display: null });
+    expect(planted(ready.bytes)).toEqual([]);
+    expect(ready.bytes).toEqual(core.gifWithoutMetadata(original));
+    expect(draws).toEqual([]);
+    await expect(
+      prepare(file("image/gif", "x.gif", gif(4, 3)), core, draw),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+  });
+
+  // req: ATT-07 (media round M10)
+  it("an MP3 keeps its sound frames and loses its tags", async () => {
+    const original = corpus("mp3-voice.mp3");
+    expect(planted(original)).not.toEqual([]);
+    for (const [type, name] of [
+      ["audio/mpeg", "voice"],
+      ["", "voice.MP3"],
+    ]) {
+      const ready = await prepare(file(type, name, original), core, draw);
+      expect(ready).toMatchObject({ mime: "audio/mpeg", display: null });
+      expect(planted(ready.bytes)).toEqual([]);
+      expect(ready.bytes).toEqual(core.mp3WithoutMetadata(original));
+    }
+    // A file called MP3 that is not sound frames is not sent.
+    await expect(
+      prepare(
+        file("audio/mpeg", "x.mp3", Uint8Array.from(ascii("ID3 no sound"))),
+        core,
+        draw,
+      ),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+  });
+
+  // req: ATT-06 (media round M9)
+  it("any other picture is sent as a PNG of the same size", async () => {
+    const png = core.pngWithoutMetadata(corpus("png-screenshot.png"));
+    const asPng = {
+      ...draw,
+      encode: async (bitmap, width, height, type, quality) => {
+        const made = await draw.encode(bitmap, width, height, type, quality);
+        return type === "image/png" ? { bytes: png, type } : made;
+      },
+    };
+    const bmp = corpus("bmp-scan.bmp");
+    const ready = await prepare(
+      file("image/bmp", "scan.bmp", bmp),
+      core,
+      asPng,
+    );
+    expect(ready).toMatchObject({ mime: "image/png", name: "scan.png" });
+    expect(ready.bytes).toEqual(png);
+    // Drawn once at its full size, as a PNG: never smaller, never a JPEG.
     expect(draws[0]).toMatchObject({
-      width: 2560,
-      height: 1920,
-      type: "image/jpeg",
+      width: 4000,
+      height: 3000,
+      type: "image/png",
     });
+    expect(draws.filter((d) => d.type === "image/png").length).toBe(1);
+    // A browser that cannot draw it, or that gives no PNG: not sent.
     const broken = {
       ...draw,
       bitmap: async () => Promise.reject(new Error("no")),
     };
     await expect(
-      prepare(file("image/webp", "x.webp", webp), core, broken),
-    ).rejects.toMatchObject({
-      code: "cannot_prepare",
-    });
+      prepare(file("image/bmp", "x.bmp", bmp), core, broken),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
+    const noPng = {
+      ...draw,
+      encode: async () => ({ bytes: png, type: "image/jpeg" }),
+    };
+    await expect(
+      prepare(file("image/bmp", "x.bmp", bmp), core, noPng),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
-  it("sends a GIF or another file as it is", async () => {
-    const moving = gif(4, 3);
+  it("sends another file as it is", async () => {
     const pdfBytes = Uint8Array.from(ascii("%PDF-1.7 ..."));
-    const sent = await prepare(file("image/gif", "x.gif", moving), core, draw);
     const pdf = await prepare(
       file("application/pdf", "x.pdf", pdfBytes),
       core,
       draw,
     );
     expect(draws).toEqual([]);
-    expect(sent.bytes).toEqual(moving);
     expect(pdf.bytes).toEqual(pdfBytes);
     expect(pdf).toMatchObject({
       mime: "application/pdf",

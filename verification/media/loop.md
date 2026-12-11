@@ -385,6 +385,65 @@ refusal is final); `seal.test.js` (each side opens the other's blob; a
 changed bit, a swap, a cut, one segment more, another hash, key or size
 are refused; after a refused segment the right ones fail too).
 
+### Formats that had no rule (2026-12-11)
+
+Before these rounds a WebP and a BMP were drawn again by the browser as a
+JPEG of quality 0.85, at most 2,560 pixels long (lossy, and smaller in
+pixels), and a GIF and an MP3 were sent with everything in them.
+
+| round | change | size | sender | receiver | same picture or sound | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| M7 | WebP: the core makes the file again from its picture chunks, byte for byte (`VP8 `, `VP8L`, `ALPH`, colour profile, animation frames); EXIF, XMP, unknown chunks and bytes after the end are dropped; an orientation from 2 to 8 is written again as the only EXIF field | corpus: 19,288 to 15,770 (photo), 18,896 to 15,382 (drawing), 9,768 to 6,254 (animation). Phone size (3,992 x 2,992, 2.99 MB): 2,986,990 bytes sent; the old way sent 1,172,264 bytes of a 2,560 x 1,919 JPEG | 268 to 303 ms with its display copy of 278 kB (old way 275 to 279 ms, no display copy) | shows the display copy first, as for a JPEG | yes: every pixel (Pillow; Chromium); every frame, each frame's time and the loop count of an animation. Old way: no | core 1.00 x file | kept |
+| M8 | GIF: the core keeps the header, colours, pictures, control blocks (time, transparent colour), the loop count and a colour profile; comments, text blocks, XMP and other application blocks, and bytes after the end are dropped | corpus animation: 44,218 to 40,844 | core step only (under 1 ms for 44 kB) | no change | yes: 4 of 4 frames, times, loop count 3 (Pillow; Chromium) | core 1.00 x file + 1 byte | kept |
+| M9 | BMP and any other picture that the browser draws: sent as a PNG of the same size (was: JPEG 0.85, at most 2,560 long), then the PNG rule of round 4 | corpus: 9,270 to 7,782. Phone size (3,992 x 2,992, 35.8 MB BMP): 22,491,089 bytes (-37%); the old way sent 1,184,035 bytes, lossy and smaller in pixels | 863 to 873 ms with the display copy (old way 158 to 161 ms) | shows the display copy (279 kB) first | yes: every pixel as Chromium draws it. Old way: no | browser's drawing: one canvas of the picture | kept |
+| M9b (measured, not kept) | the same as lossless WebP from the browser's canvas (quality 1) | 12,530,372 bytes (-65% of the BMP, -44% of the PNG) | encode alone 4,546 ms (PNG: 443 ms) | no change | yes | not measured | not kept: 4.1 s more on the sender, and Safari's canvas writes no WebP. On a 10 Mbit/s uplink the 10 MB less would win 8 s: a candidate for slow networks |
+| M10 | MP3: the core keeps the sound frames, byte for byte, and nothing else: ID3v2 before the sound (text, cover picture), and ID3v1, APE, Lyrics3 and ID3v2 after it are dropped. Bytes that are no frame and no such tag: refused | corpus voice note: 7,539 to 4,466 | core step only | no change | yes: ffmpeg decodes the same samples and reads the same packets; Chromium decodes the same 44,100 samples | core 1.00 x file | kept |
+
+How it is checked:
+
+- `metadata/webp.rs`, `metadata/gif.rs`, `metadata/mp3.rs` (pure, in the
+  purity lint). Each has a check written apart from it, on the rule only
+  (`webp_clean`, `gif_clean`, `mp3_clean`), and tests: the exact bytes
+  kept; every cut and a set of one-byte changes at every place is refused
+  or gives a clean file that a second pass does not change; each thing
+  the rule forbids fails the check.
+- Fuzzer (`metadata` target): for any bytes, what each gives passes its
+  check, is not longer than the file (GIF: one byte, the end byte) and a
+  second pass gives the same bytes.
+- `check.sh` on the corpus (6 new files with planted place, camera, names,
+  a cover picture, tags and bytes after the end): exiftool finds no field
+  outside the allowed ones, no planted word is in the bytes, Pillow gives
+  the same frames, ffmpeg the same sound; controls fail on the originals,
+  on a lossy copy and on a changed byte; sizes are in `sizes.json`.
+- `browser/prepare.mjs` (new, in CI): the page's own `prepare` in
+  Chromium. The file to send draws to the same pixels (WebP, BMP), decodes
+  to the same frames, times and loop count (WebP and GIF animations) and
+  to the same samples (MP3). Controls: a JPEG 0.9 copy, an animation less
+  its last frame and the sound less one frame must differ.
+- `tests/memory.rs`: one buffer of the file's size for each.
+
+What is not done, and why:
+
+- Orientation of a WebP: Chromium does not turn a WebP by its EXIF field
+  (measured: 640 x 480 with orientation 6 draws 640 x 480). The field is
+  kept, so each reader shows the file as it showed the picked one.
+- The first frame of an MP3 can be the encoder's index of the file. It
+  has the encoder's name and version (for example `LAME3.100`), no
+  person's data. Players use it for the length and for jumps: it stays.
+- A GIF's picture data and a WebP's coded data are not decoded: bytes
+  that a decoder skips inside them stay.
+- A colour profile stays byte for byte (it has a creation time): the same
+  open point as for JPEG (review D7).
+- PDF and Office files still go with their metadata. To take the author,
+  the dates and old versions of the text out of a PDF, the core must read
+  the whole PDF structure (compressed object tables, added versions,
+  encryption). That is a large parser for the pure core, or a library.
+  Needs a choice from Z.
+- An animation gets no preview and no still display copy (as a GIF
+  before).
+- These rounds were not run through the real app between two browsers:
+  the way from `prepare` to the receiver is the one of JPEG and PNG.
+
 Next candidates, by what the numbers say:
 
 1. Done for the sender's original in M4. Left: the receiver holds the
@@ -394,8 +453,10 @@ Next candidates, by what the numbers say:
 2. Speed: hash each sealed segment with WebCrypto and put the SHA-256 of
    those hashes in the message (a format change): about 190 ms for 64 MiB.
 3. Done in M3.
-4. Spec gaps of the review: WebP and BMP go as lossy JPEG; GIF, MP3, PDF
-   keep their metadata; video limit still 100 MB (500 MB approved).
+4. Spec gaps of the review: WebP, BMP, GIF and MP3 done in M7 to M10.
+   Left: PDF and Office metadata (needs a choice), other sound files
+   (WAV, FLAC, OGG go as they are), the video limit (100 MB; 500 MB
+   approved), and M9b for slow networks.
 5. A fragmented MP4 is refused (D2): clean it in the core instead.
 
 ## To run a round again

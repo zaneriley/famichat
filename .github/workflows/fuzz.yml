@@ -13,6 +13,7 @@ on:
       - "backend/infra/famichat_mls_core/src/content.rs"
       - "backend/infra/famichat_mls_core/src/content/**"
       - "backend/infra/famichat_mls_core/src/metadata.rs"
+      - "backend/infra/famichat_mls_core/src/metadata/**"
       - "backend/infra/famichat_mls_core/src/movie.rs"
       - "backend/infra/famichat_mls_core/src/movie/**"
       - "backend/infra/famichat_mls_core/src/seal.rs"

@@ -6,7 +6,7 @@
 # picture or a motion clip, as phones add) and orientation.
 #
 # Needs: ImageMagick (convert), exiftool, heif-enc (libheif with x265),
-# python3 with Pillow. The files are committed; run this only to change
+# cwebp, ffmpeg with libmp3lame, python3 with Pillow. The files are committed; run this only to change
 # them. Usage: verification/media/corpus/make.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -95,5 +95,59 @@ ffmpeg -v error -y -i "$work/vp9.mp4" -c copy \
 ffmpeg -v error -y -i movie-phone.mp4 -c copy \
   -movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 300000 \
   movie-pieces.mp4
+
+# 9. WebP (media round M7): a lossy photo turned on its side with a
+#    second file after its end, a lossless drawing that is partly
+#    transparent, and an animation with a colour profile. Each has EXIF
+#    (place, camera) and XMP chunks.
+convert -size 160x120 -seed 7 plasma:fractal -blur 0x1 "$work/little.png"
+cwebp -quiet -q 80 "$work/base.png" -o webp-photo.webp
+exiftool -q -overwrite_original "${tags[@]}" -Orientation#=6 webp-photo.webp
+printf 'PLANTED +35.6586+139.7454/' >>webp-photo.webp
+python3 - "$work/little.png" <<'PY'
+import sys
+from PIL import Image, ImageCms, ImageDraw
+little = Image.open(sys.argv[1])
+drawing = little.convert("RGBA")
+ImageDraw.Draw(drawing).ellipse((30, 20, 110, 100), fill=(255, 0, 0, 90))
+drawing.save("webp-drawing.webp", lossless=True)
+icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+frames = [little.convert("RGB").rotate(a) for a in (0, 90, 180, 270)]
+frames[0].save("webp-moving.webp", save_all=True, append_images=frames[1:],
+               duration=120, loop=3, icc_profile=icc, quality=70)
+# 10. A GIF animation (round M8) that plays 3 times, with a comment.
+frames[0].save("gif-moving.gif", save_all=True, append_images=frames[1:],
+               duration=120, loop=3, comment=b"PLANTED comment Tokyo")
+# 11. A BMP (round M9): no metadata fields; the page sends it as a PNG
+#     with the same pixels.
+little.convert("RGB").resize((64, 48)).save("bmp-scan.bmp")
+PY
+exiftool -q -overwrite_original "${tags[@]}" webp-drawing.webp
+exiftool -q -overwrite_original "${tags[@]}" webp-moving.webp
+# The GIF also gets an XMP block and bytes after its end.
+exiftool -q -overwrite_original -XMP:Creator="PLANTED Creator" \
+  -XMP:GPSLatitude=35.6586 -XMP:GPSLongitude=139.7454 gif-moving.gif
+printf 'PLANTED +35.6586+139.7454/' >>gif-moving.gif
+
+# 12. An MP3 voice note (round M10): 1 s, with an ID3v2 tag (title,
+#     artist, a comment with the place, a cover picture), then after the
+#     sound an APE tag and an ID3v1 tag.
+ffmpeg -v error -y -f lavfi -i "sine=frequency=440:duration=1" \
+  -i "$work/thumb.jpg" -map 0:a -map 1:v -c:a libmp3lame -b:a 32k -ar 22050 \
+  -c:v copy -disposition:v attached_pic -id3v2_version 3 -write_id3v1 1 \
+  -metadata title="PLANTED title" -metadata artist="PLANTED Artist" \
+  -metadata comment="PLANTED +35.6586+139.7454/" "$work/voice.mp3"
+python3 - "$work/voice.mp3" mp3-voice.mp3 <<'PY'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+value = b"PLANTED Artist"
+items = struct.pack("<II", len(value), 0) + b"Artist\0" + value
+def block(flags):
+    return b"APETAGEX" + struct.pack("<IIII", 2000, len(items) + 32, 1, flags) + bytes(8)
+ape = block(0xA0000000) + items + block(0x80000000)
+# The APE tag goes between the sound and the ID3v1 tag.
+assert data[-128:-125] == b"TAG"
+open(sys.argv[2], "wb").write(data[:-128] + ape + data[-128:])
+PY
 
 ls -l

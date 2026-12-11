@@ -20,6 +20,10 @@
 //!   palette, transparency, data, colour and animation chunks), byte for
 //!   byte. It drops every other ancillary chunk (text, EXIF, time) and
 //!   anything after the end chunk. An unknown critical chunk is refused.
+//! - `webp`, `gif` and `mp3` (in `metadata/`) make a new file from the
+//!   chunks, blocks or frames that draw the picture or play the sound,
+//!   byte for byte, and drop the rest. `webp_clean`, `gif_clean` and
+//!   `mp3_clean` are the checks on what they give.
 //! - `jpeg_clean` is the check that tests and proofs use on the output of
 //!   `jpeg`. It is written apart from `jpeg`, on the rule only.
 //!
@@ -36,6 +40,14 @@
     clippy::expect_used,
     clippy::panic
 )]
+
+mod gif;
+mod mp3;
+mod webp;
+
+pub use gif::{gif, gif_clean};
+pub use mp3::{mp3, mp3_clean};
+pub use webp::{webp, webp_clean};
 
 /// Why the metadata of a file was not removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
