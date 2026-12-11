@@ -161,8 +161,16 @@ export function safeMime(type) {
     : "application/octet-stream";
 }
 
-/** The largest file a person can send (Z's choice; the server has the same). */
+/** The largest file a person can send that is not a movie (Z's choice). */
 export const MAX_FILE_BYTES = 100_000_000;
+/**
+ * The largest movie (Z, 2026-12-06: 500 MB; the server's limit for a
+ * blob). A movie over `MAX_FILE_BYTES` is taken only when no device holds
+ * it whole in memory: a worker cleans and seals it from parts of the file
+ * (media round M4), and the receiver plays its display copy while the
+ * original goes to a file (rounds M5, M6). See `prepareMovie`.
+ */
+export const MAX_MOVIE_BYTES = 500_000_000;
 
 /**
  * Why a file is not sent: `too_large`, `cannot_prepare`, or `unusual_movie`
@@ -282,10 +290,12 @@ export function kindOf(head, mime, name) {
  *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
  */
 export async function prepare(file, core, draw = browserDraw, pack = noPack) {
-  if (file.size > MAX_FILE_BYTES) throw new PrepareError("too_large");
+  if (file.size > MAX_MOVIE_BYTES) throw new PrepareError("too_large");
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const mime = safeMime(file.type);
   const kind = kindOf(head, mime, file.name);
+  if (file.size > MAX_FILE_BYTES && kind !== "movie")
+    throw new PrepareError("too_large");
   if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
   // A picture with no rule of its own goes on as a PNG of its pixels.
@@ -394,6 +404,14 @@ async function prepareMovie(file, mime, core, draw) {
   // frame, and the copy's pieces follow it.
   const copy = frame ? early : null;
   const name = safeName(file.name);
+  // A movie over the limit of other files goes only the way that holds it
+  // whole nowhere: sealed from parts by the worker, and played from a
+  // display copy on the receiver.
+  const large = file.size > MAX_FILE_BYTES;
+  if (large && !(copy && draw.sealMovie)) {
+    frame?.bitmap.close?.();
+    throw new PrepareError("too_large");
+  }
   if (!frame) {
     return {
       bytes: await read(),
@@ -408,7 +426,9 @@ async function prepareMovie(file, mime, core, draw) {
   try {
     return {
       bytes: null,
-      later: read,
+      // The whole-file way (when the worker cannot seal it) is not for a
+      // large movie.
+      later: large ? () => Promise.reject(new PrepareError("too_large")) : read,
       sealed: draw.sealMovie ? () => draw.sealMovie(file) : null,
       copy,
       mime,

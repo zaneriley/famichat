@@ -13,6 +13,7 @@ import {
   jpegSize,
   MAX_FILE_BYTES,
   MAX_INLINE_BYTES,
+  MAX_MOVIE_BYTES,
   MAX_PREVIEW_BYTES,
   moviePicture,
   pictureSize,
@@ -677,20 +678,34 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   });
 
   // req: ATT-04
-  it("a file over 100 MB is refused before a byte of it is read", async () => {
-    const huge = {
-      ...file("video/mp4", "big.mp4"),
-      size: MAX_FILE_BYTES + 1,
-      slice: () => {
-        throw new Error("read");
+  it("a file over 500 MB, and a file over 100 MB that is no movie, is refused before it is read", async () => {
+    const unread = (type, name, size, head) => ({
+      type,
+      name,
+      size,
+      // Only the first bytes may be read, to know what the file is.
+      slice: (from, to) => {
+        if (from !== 0 || to > 64) throw new Error("read");
+        return { arrayBuffer: async () => head.buffer };
       },
       arrayBuffer: async () => {
         throw new Error("read");
       },
-    };
-    await expect(prepare(huge, core, draw)).rejects.toMatchObject({
-      code: "too_large",
     });
+    const nothing = new Uint8Array(64);
+    for (const huge of [
+      {
+        ...unread("video/mp4", "big.mp4", MAX_MOVIE_BYTES + 1, nothing),
+        slice: () => {
+          throw new Error("read");
+        },
+      },
+      unread("application/zip", "big.zip", MAX_FILE_BYTES + 1, nothing),
+      unread("image/png", "big.png", MAX_FILE_BYTES + 1, PNG),
+    ])
+      await expect(prepare(huge, core, draw)).rejects.toMatchObject({
+        code: "too_large",
+      });
   });
 });
 
@@ -1064,6 +1079,46 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
     );
     expect(ready.copy).toBe(null);
     expect(text(await ready.later())).not.toContain("loci");
+  });
+
+  // req: ATT-04 (media round M11)
+  it("a movie over 100 MB goes only when no device holds it whole", async () => {
+    const movie = corpus("movie-phone.mp4");
+    const large = (size) => ({ ...file(movie, "video/mp4", "long.mp4"), size });
+    const sealMovie = async () => null;
+    const ways = {
+      all: { ...draw({ look: big }), sealMovie },
+      // No worker that seals from parts of the file.
+      noWorker: draw({ look: big }),
+      // No display copy: the movie plays everywhere, or it cannot be
+      // decoded here; the receiver's player would hold the original.
+      noCopy: { ...draw({ look: { ...big, needed: false } }), sealMovie },
+      notDecoded: {
+        ...draw({ look: { ...big, decodable: false } }),
+        sealMovie,
+      },
+      // No first frame: the movie would be read whole.
+      noFrame: {
+        ...draw({ look: big }),
+        sealMovie,
+        movieFrame: async () => null,
+      },
+    };
+    const ready = await prepare(large(MAX_FILE_BYTES + 1), core, ways.all);
+    expect(ready.bytes).toBe(null);
+    expect(ready.copy).not.toBe(null);
+    expect(typeof ready.sealed).toBe("function");
+    // The whole-file way is closed for it.
+    await expect(ready.later()).rejects.toMatchObject({ code: "too_large" });
+    await prepare(large(MAX_MOVIE_BYTES), core, ways.all);
+    for (const way of ["noWorker", "noCopy", "notDecoded", "noFrame"]) {
+      await expect(
+        prepare(large(MAX_FILE_BYTES + 1), core, ways[way]),
+        way,
+      ).rejects.toMatchObject({ code: "too_large" });
+      // At the limit of other files, each of these ways still sends it.
+      await prepare(large(MAX_FILE_BYTES), core, ways[way]);
+    }
   });
 
   // The top-level parts of a fragmented MP4, as the movie worker gives

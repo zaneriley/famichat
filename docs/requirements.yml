@@ -432,7 +432,7 @@ requirements:
     area: "Attachments"
     title: "Storage quota and cleanup"
     status: done
-    now: "Family limit (5 GB of sealed bytes kept, 413 family_limit), file limit (100 MB file), blob creation counts in the send rate limit; BlobSweeper deletes blobs no entry names after 24 hours"
+    now: "Family limit (5 GB of sealed bytes kept, 413 family_limit), file limit (500 MB file: the largest movie; the page holds other files to 100 MB), blob creation counts in the send rate limit; BlobSweeper deletes blobs no entry names after 24 hours"
     api: "413 over quota"
     must_hold: "Blobs not named in 24 h are erased. Family quota holds."
     who: server
@@ -450,7 +450,7 @@ requirements:
     area: "Attachments"
     title: "Prepare a photo on the device"
     status: done
-    now: "attachments.js prepare: a file over 100 MB is refused before it is read. A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). A PNG, a WebP, a GIF and an MP3 are made again by the client core from the parts that draw or play them (media rounds M7, M8, M10). Any other picture the browser can draw (BMP) is sent as a PNG of the same size and pixels (round M9), which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is made again by the client core (movie.rs, video loop V2): its index first, only its video and sound tracks with every sample byte kept, no udta/meta/other tracks, times zero, names and vendor zeroed; a movie the core refuses (fragmented, samples in another file) is refused (cannot_prepare), never sent as it was picked. Other files (PDF, Office, WAV, FLAC) go as they are. Browser checks verification/blobs/browser/photo.js and verification/media/browser/prepare.mjs"
+    now: "attachments.js prepare: a file over 100 MB, or a movie over 500 MB, is refused before it is read; a movie over 100 MB goes only the way that never holds it whole (seal worker, first frame, display copy). A JPEG or HEIC keeps its picture and loses its metadata in the client core (ATT-07). A PNG, a WebP, a GIF and an MP3 are made again by the client core from the parts that draw or play them (media rounds M7, M8, M10). Any other picture the browser can draw (BMP) is sent as a PNG of the same size and pixels (round M9), which drops every metadata field; a picture the browser cannot draw is refused. A movie (MP4, MOV, 3GP, M4A) is made again by the client core (movie.rs, video loop V2): its index first, only its video and sound tracks with every sample byte kept, no udta/meta/other tracks, times zero, names and vendor zeroed; a movie the core refuses (fragmented, samples in another file) is refused (cannot_prepare), never sent as it was picked. Other files (PDF, Office, WAV, FLAC) go as they are. Browser checks verification/blobs/browser/photo.js and verification/media/browser/prepare.mjs"
     api: "Chat page"
     must_hold: "The device removes metadata (place first) before it seals a file, and never sends a photo it could not clean."
     who: encrypted

@@ -788,6 +788,7 @@ export async function startEncryptedChat(page) {
       }
       performance.mark("famichat:file:original");
       await copying;
+      performance.mark("famichat:file:done");
     },
     /** A log row that the channel pushed. */
     row: (row) => ask({ type: "row", row }),

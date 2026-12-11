@@ -444,6 +444,60 @@ What is not done, and why:
 - These rounds were not run through the real app between two browsers:
   the way from `prepare` to the receiver is the one of JPEG and PNG.
 
+### The 500 MB movie, and what the sender holds (2026-12-11)
+
+The approved limit for a movie is 500 MB; the page and the server stopped
+at 100 MB. Before the limit could go up, the page had to hold a 500 MB
+movie on both sides. Movie for these rounds: 484,249,403 bytes, 264 s,
+1,080 lines, H.264 at 14.5 Mbit/s. All browser runs: headless Chromium,
+software only, on the cloud box (no graphics card).
+
+| round | change | size | sender | receiver | same picture or sound | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| M11 | The display copy's frames are made smaller from their own planes (area filter in `scale.js`, given to Mediabunny as its frame step) and no longer drawn on a canvas | copy: no change in rate (2 Mbit/s) | copy of a 30 s movie made in 3,445 ms (was 3,373); noise clip 8,204 (was 8,466); 4K 6,647 (was 6,269) | no change | the copy is the named lossy exception. SSIM of the copy's luma to the source at the copy's size: 0.831 (was 0.809), noise 0.9758 (was 0.9753), 4K 0.808 (was 0.788). Turned movies (90, 180, 270): same way up as before | copy worker's process, 1,080 lines: 682 to 176 MiB; noise 737 to 229; 4K 804 to 293; turned 682 to 684 before, 202 to 211 now | kept |
+| M12 (measured, not kept) | Empty each array of bytes when its use ends (`transfer(0)`): the worker's read, plain and sealed bytes, and the page's segment after its PUT | no change | no change (12.1 to 12.3 s for the 484 MB movie's two sealings with no network) | not measured | not touched | page's process during the original's upload (`bench/upload.mjs`): 373 to 389 MiB before; worker only: 373 to 385; worker and page: 625 to 633, and growing by 1.04 MiB for each MiB sent | not kept |
+| limit | Movies up to 500 MB (page `MAX_MOVIE_BYTES`, server `max_file_bytes`); other files stay at 100 MB. A movie over 100 MB goes only the way that never holds it whole: seal worker, a first frame and a display copy. Else it is refused (`too_large`) | - | 484 MB, no network limit: whole on the receiver about 49 s after the pick; display copy done at 91 s; 0 stalls | as left | original: byte-identical samples (M4's rule) | see below | kept |
+
+What M12 shows: the browser frees an array of bytes when it next collects,
+and it decides when to collect from the bytes it counts. An emptied array
+is no longer counted, but the browser's own request still holds the body
+of the PUT until a collection. So the page collected never, and grew
+without end. With no emptying the page goes up and down between 170 and
+390 MiB. The round is out of the code; `upload.mjs MOVIE ASSETS release`
+shows it again.
+
+What the two sides hold for the 484 MB movie:
+
+| what | MiB | how measured |
+|---|---|---|
+| sender, page's process, original's upload only | 373 to 389 | `bench/upload.mjs`: the real seal worker, no test driver, PUT to a local sink |
+| sender, copy worker | 176 to 293 | the worker alone (M11 row) |
+| sender, all processes, real app under Playwright | 1,607 to 1,634 (page's process 1,064 to 1,089, browser's main process 490 to 492) | `bench/video.js --memory` |
+| receiver, all processes, real app under Playwright | 543 to 558 (page's process 482 to 485) | the same |
+
+The real-app number for the sender is too high, and by how much is known
+only in part. A browser that Playwright drives keeps request bodies for
+the driver: a bare page that PUTs 1 MiB bodies holds 290 MiB more under
+Playwright than alone (alone: flat at 125 to 170 MiB). A forced collection
+on the page does not lower the 1,064. The browser's main process holds the
+sender's kept copy of the movie as a Blob (490 MiB; 19 MiB with no kept
+copy at 165 MB).
+
+Not done, and what follows:
+
+- No run on a real phone or on the Mac. The cloud browser has no graphics
+  card and never feels short of memory, so it collects late. M11 reads
+  each frame back from the decoder (`copyTo`); with a hardware decoder
+  that cost is not measured.
+- The sender's kept copy should go to a file on the disk (as the
+  receiver's in M6), not into a Blob: next candidate.
+- `photo.js` in CI does not make a copy smaller (its movies are 360 lines
+  high), so M11 is covered by `scale.test.js` (weights sum to 256, exact
+  values, turns, both plane layouts) and by the bench only.
+- The server's side of the limit: `blobs_test.exs` (the largest sealed
+  size takes a 500 MB file with its padding; one byte more is refused).
+  The family limit stays 5 GB of sealed bytes: about nine such movies.
+
 Next candidates, by what the numbers say:
 
 1. Done for the sender's original in M4. Left: the receiver holds the
@@ -455,8 +509,9 @@ Next candidates, by what the numbers say:
 3. Done in M3.
 4. Spec gaps of the review: WebP, BMP, GIF and MP3 done in M7 to M10.
    Left: PDF and Office metadata (needs a choice), other sound files
-   (WAV, FLAC, OGG go as they are), the video limit (100 MB; 500 MB
-   approved), and M9b for slow networks.
+   (WAV, FLAC, OGG go as they are), and M9b for slow networks. The video
+   limit is 500 MB since 2026-12-11. Left from it: the sender's kept copy
+   on the disk, and a run on a real phone.
 5. A fragmented MP4 is refused (D2): clean it in the core instead.
 
 ## To run a round again

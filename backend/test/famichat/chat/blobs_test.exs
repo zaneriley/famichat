@@ -500,8 +500,8 @@ defmodule Famichat.Chat.BlobsTest do
                100
              )
 
-    # A 100 MB file seals to at most max_size bytes.
-    assert max >= 100_000_000 + div(100_000_000, 8)
+    # A 500 MB movie seals to at most max_size bytes.
+    assert max >= 500_000_000 + div(500_000_000, 8)
 
     Application.put_env(:famichat, Blobs, family_limit: 300)
     on_exit(fn -> Application.delete_env(:famichat, Blobs) end)
