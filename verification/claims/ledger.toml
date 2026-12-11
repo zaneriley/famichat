@@ -186,3 +186,24 @@ file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
 find = "        starts_with(128, b\"TAG\"),\n"
 replace = "        None,\n"
 expect = "FAIL blind mp3-voice.mp3"
+
+[[claim]]
+id = "page-seal-memory"
+says = "The page's sealing of a whole file holds the file and the blob and no third copy (at most 2.2 times the file)."
+why = "Peer review 2026-12-11: the seal and open rows of tests/memory.rs measure the core's own cipher, which the page has not used since round M2. No check measured the code the page runs."
+needs = "js"
+check = "node verification/media/bench/seal_memory.mjs"
+
+[[claim.control]]
+name = "the page holds a third copy of the file"
+file = "backend/assets/js/seal.js"
+find = "    const blob = new Uint8Array(sealer.sealedSize);\n    let at = 0;\n    for (let step = sealer.step(); step; step = sealer.step()) {\n      try {\n        let plain = bytes.subarray(step.from, step.to);\n        if (step.zeros > 0) {"
+replace = "    const blob = new Uint8Array(sealer.sealedSize);\n    globalThis.held = bytes.slice();\n    let at = 0;\n    for (let step = sealer.step(); step; step = sealer.step()) {\n      try {\n        let plain = bytes.subarray(step.from, step.to);\n        if (step.zeros > 0) {"
+expect = "\"result\":\"FAIL\""
+
+[[claim.control]]
+name = "the page keeps each sealed segment a second time"
+file = "backend/assets/js/seal.js"
+find = "        sealer.sealed(sealed);\n        blob.set(sealed, at);\n        at += sealed.length;\n      } finally {\n        step.free?.();\n      }\n    }\n    return { key, sha256: sealer.finish(), size: bytes.length, blob };"
+replace = "        sealer.sealed(sealed);\n        blob.set(sealed, at);\n        (globalThis.kept ??= []).push(sealed);\n        at += sealed.length;\n      } finally {\n        step.free?.();\n      }\n    }\n    return { key, sha256: sealer.finish(), size: bytes.length, blob };"
+expect = "\"result\":\"FAIL\""
