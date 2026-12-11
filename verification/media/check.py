@@ -73,6 +73,8 @@ ALLOWED_BY_GROUP = {
         "HorizontalScale", "VerticalScale", "BackgroundColor",
         "AnimationLoopCount", "Duration", "FrameCount", "AlphaPreprocessing",
         "AlphaFiltering", "AlphaCompression",
+        # Newer exiftool versions name this bit of the lossless header.
+        "AlphaIsUsed",
     },
     "GIF": {
         "GIFVersion", "ImageWidth", "ImageHeight", "HasColorMap",
