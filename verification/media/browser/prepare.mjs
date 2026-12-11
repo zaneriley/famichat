@@ -178,8 +178,10 @@ await page.goto(`http://127.0.0.1:${server.address().port}/`);
 await page.waitForFunction(() => typeof window.run === "function", null, { timeout: 20000 });
 const work = mkdtempSync(resolve(tmpdir(), "prepare-"));
 // Every pixel of both files as RGBA, by Pillow.
+// -P and not -I: CI installs Pillow for the user, and -I does not look
+// there (the first CI run of this check failed on that).
 const pillow = (a, b) =>
-  execFileSync("python3", ["-I", "-c", `
+  execFileSync("python3", ["-P", "-c", `
 import sys
 from PIL import Image
 a, b = (Image.open(p).convert("RGBA") for p in sys.argv[1:3])
