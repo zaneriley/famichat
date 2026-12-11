@@ -561,6 +561,8 @@ the encoder frame), cleans both, and compares the bytes.
 | `mp3-voice.mp3` | pass | the same 4,284 sound bytes; one frame of 182 bytes at the start differs, and it is the encoder frame (`Info`, `Lavc60.31`) |
 | `photo-phone.heic` | open | 3,493 of 36,846 bytes are zeros in the place of the metadata; with other metadata the file is 152 bytes longer and 6 size bytes differ: the length of the metadata can be read from the sent file |
 | `webp-photo.webp`, `movie-pieces.mp4` | skip | exiftool cannot write them (bytes after the end; a movie in pieces) |
+| 3 real phone HEIC photos (1.2 to 3.0 MB) | open | 7,194 or 7,195 bytes of zeros; with other metadata +317 bytes, and 76 to 114 bytes of the table of places differ, nothing more |
+| 4 real JPEG photos | pass | the same bytes with other metadata |
 
 Controls in the ledger (each makes `blind.py` fail): a WebP that keeps its
 XMP chunk, a JPEG that keeps its comments, an MP3 that keeps the tag after
