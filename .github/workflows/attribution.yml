@@ -3,7 +3,7 @@ name: Attribution guard
 # The last of four gates for the project rule "commits and PRs are authored as
 # zaneriley, with no AI attribution". The earlier gates run on the writer's
 # machine: Claude Code hooks (.claude/settings.json) and git hooks
-# (.githooks/). This job runs the same rules from .githooks/attribution.py on
+# (.claude/hooks/git/, and .lefthook.yml where lefthook is installed). This job runs the same rules from .claude/hooks/attribution.py on
 # what GitHub holds: the PR title and body, every commit of the PR, and the
 # rule that the guard's own files change in a PR of their own.
 
@@ -31,7 +31,7 @@ jobs:
 
       # The guard's own tests, with a planted-fault control for each rule.
       - name: Guard tests
-        run: python3 -m unittest discover -s .githooks -p 'test_*.py' -v
+        run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
 
       - name: Check this PR
-        run: python3 .githooks/attribution.py ci
+        run: python3 .claude/hooks/attribution.py ci

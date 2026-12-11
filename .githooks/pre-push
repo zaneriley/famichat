@@ -1,3 +1,0 @@
-#!/bin/sh
-# Attribution guard: every pushed commit, and the branch's open PR text.
-exec python3 "$(git rev-parse --show-toplevel)/.githooks/attribution.py" pre-push "$1"

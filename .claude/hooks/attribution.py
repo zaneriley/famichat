@@ -10,15 +10,17 @@ pattern, so they pass; a test keeps it so.
 
 The same functions run at every gate, from earliest to last:
 
-  claude-session-start  Claude Code SessionStart: turns on .githooks and sets
-                        an allowed commit identity when the current one is not.
+  claude-session-start  Claude Code SessionStart: turns on the git hooks in
+                        .claude/hooks/git (unless lefthook runs them) and
+                        sets an allowed commit identity when the current one
+                        is not.
   claude-pre            Claude Code PreToolUse: refuses a PR write or a commit
                         before it runs (exit 2, reason on stderr).
   claude-post           Claude Code PostToolUse: after a PR write, reads the PR
                         back from GitHub and checks what GitHub stored.
   claude-stop           Claude Code Stop: checks the open PR of this branch
                         before the agent ends its turn.
-  commit-msg FILE       git commit-msg hook.
+  commit-msg FILE       git commit-msg hook (.claude/hooks/git, or lefthook).
   pre-push REMOTE URL   git pre-push hook (every commit in the pushed range,
                         and the open PR of the branch).
   ci                    GitHub Actions, pull_request event: title, body, every
@@ -55,7 +57,11 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 # Files whose change must go in a PR of its own (see guard_paths_alone).
-GUARD_PATHS = (".githooks/", ".claude/settings.json", ".github/workflows/attribution.yml")
+GUARD_PATHS = (".claude/hooks/", ".claude/settings.json", ".lefthook.yml", ".github/workflows/attribution.yml")
+
+# Where the git hooks live. With lefthook installed, .lefthook.yml runs the
+# same modes instead and core.hooksPath stays unset.
+HOOKS_PATH = ".claude/hooks/git"
 
 GITHUB_COMMITTER = "GitHub <noreply@github.com>"
 
@@ -86,7 +92,7 @@ def identity_problem(ident: str, role: str = "author", allow_github: bool = Fals
     ident = re.sub(r"\s+\d+\s+[+-]\d{4}$", "", ident.strip())  # git var adds a time
     if ident in allowed_authors() or (allow_github and ident == GITHUB_COMMITTER):
         return None
-    return f"{role} {ident!r} is not in .githooks/allowed-authors"
+    return f"{role} {ident!r} is not in .claude/hooks/allowed-authors"
 
 
 # ---------------------------------------------------------------- shell commands
@@ -156,8 +162,8 @@ def command_problems(command: str, cwd: str) -> list[str]:
     if commit and _commit_short_flags_have_n(command):
         problems.append("git commit -n skips the git hooks")
     for match in re.finditer(r"core\.hooksPath(?:\s*=\s*|\s+)['\"]?([^\s'\"]*)", command):
-        if match.group(1) != ".githooks":
-            problems.append("core.hooksPath may only be .githooks")
+        if match.group(1) != HOOKS_PATH:
+            problems.append(f"core.hooksPath may only be {HOOKS_PATH}")
 
     if not (commit or is_pr_write(command)):
         return problems
@@ -381,9 +387,14 @@ def claude_session_start(event: dict) -> int:
     top = _git(["rev-parse", "--show-toplevel"], cwd)
     if not top:
         return 0
-    _git(["config", "core.hooksPath", ".githooks"], top)
+    git_dir = _git(["rev-parse", "--git-common-dir"], top) or ".git"
+    installed = Path(top, git_dir, "hooks", "pre-push")
+    if installed.is_file() and "lefthook" in installed.read_text(errors="replace"):
+        notes = ["Attribution guard: git hooks run through lefthook (.lefthook.yml)."]
+    else:
+        _git(["config", "core.hooksPath", HOOKS_PATH], top)
+        notes = [f"Attribution guard: git hooks are on (core.hooksPath={HOOKS_PATH})."]
     name, email = _git(["config", "user.name"], top), _git(["config", "user.email"], top)
-    notes = ["Attribution guard: git hooks are on (core.hooksPath=.githooks)."]
     if name is None or email is None or identity_problem(f"{name} <{email}>"):
         first = allowed_authors()[0]
         m = re.fullmatch(r"(.+?)\s*<([^>]+)>", first)

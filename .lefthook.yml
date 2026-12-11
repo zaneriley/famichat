@@ -27,29 +27,40 @@ pre-commit:
       run: cd .. && ./run js:fix {staged_files}
       stage_fixed: true
 
+commit-msg:
+  commands:
+    # Attribution guard: no AI attribution in the message, allowed author only.
+    attribution:
+      run: python3 .claude/hooks/attribution.py commit-msg {1}
+
 pre-push:
   piped: true
   commands:
-    start_containers:
+    # Attribution guard first: every pushed commit and the branch's open PR.
+    attribution:
       priority: 1
+      run: python3 .claude/hooks/attribution.py pre-push {1}
+      use_stdin: true
+    start_containers:
+      priority: 2
       root: "backend/"
       run: docker compose up -d
     wait_for_web:
-      priority: 2
+      priority: 3
       run: for i in $(seq 1 30); do if curl -fs http://localhost:8001/up > /dev/null 2>&1; then echo "Web service is up!"; exit 0; fi; echo "Waiting for web service... (attempt $i)"; sleep 1; done; echo "Web service did not come up in time"; exit 1
     format_check_elixir:
-      priority: 3
+      priority: 4
       root: "backend/"
       run: ./run elixir:format:check
     compile_check_elixir:
-      priority: 4
+      priority: 5
       root: "backend/"
       run: ./run elixir:compile:check
     lint_elixir:
-      priority: 5
+      priority: 6
       root: "backend/"
       run: ./run elixir:lint
     test_elixir:
-      priority: 6
+      priority: 7
       root: "backend/"
       run: ./run elixir:test

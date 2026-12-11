@@ -2,7 +2,7 @@
 and a case that must pass, and every pattern has a planted-fault control:
 with the pattern removed, its sample must pass, so a dead pattern fails here.
 
-Run: python3 -m unittest discover -s .githooks -p 'test_*.py' -v
+Run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
 """
 
 from __future__ import annotations
@@ -61,13 +61,12 @@ def make_repo(tmp: str, hooks: bool = True) -> str:
     git(repo, "config", "user.email", OK_EMAIL)
     if hooks:
         # The real hooks, as a clone has them.
-        hooks_dir = Path(repo) / ".githooks"
-        hooks_dir.mkdir()
-        for name in ("attribution.py", "allowed-authors", "commit-msg", "pre-push"):
-            src = SCRIPT.parent / name
-            (hooks_dir / name).write_bytes(src.read_bytes())
-            (hooks_dir / name).chmod(src.stat().st_mode)
-        git(repo, "config", "core.hooksPath", ".githooks")
+        for name in ("attribution.py", "allowed-authors", "git/commit-msg", "git/pre-push"):
+            src, dst = SCRIPT.parent / name, Path(repo, ".claude", "hooks", name)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(src.read_bytes())
+            dst.chmod(src.stat().st_mode)
+        git(repo, "config", "core.hooksPath", guard.HOOKS_PATH)
     return repo
 
 
@@ -186,7 +185,8 @@ class ClaudePreHook(unittest.TestCase):
         self.assertRefused("git push --no-verify origin b", "--no-verify")
         self.assertRefused("git -c core.hooksPath=/dev/null commit -m x", "core.hooksPath")
         self.assertRefused("git config core.hooksPath ''", "core.hooksPath")
-        self.assertAllowed("git config core.hooksPath .githooks")
+        self.assertAllowed("git config core.hooksPath .claude/hooks/git")
+        self.assertRefused("git config core.hooksPath .githooks", "core.hooksPath")
 
     def test_mcp_github_tool(self):
         event = {"tool_name": "mcp__github__create_pull_request", "tool_input": {"title": "T", "body": FOOTER}}
@@ -332,12 +332,12 @@ class CiMode(unittest.TestCase):
         self.assertEqual(self.ci("Summary", message="Fix\n\nCo-Authored-By: C <noreply@anthropic.com>").returncode, 1)
 
     def test_guard_files_change_alone(self):
-        out = self.ci("Summary", files=(".githooks/attribution.py", "backend/x.ex"))
+        out = self.ci("Summary", files=(".claude/hooks/attribution.py", "backend/x.ex"))
         self.assertEqual(out.returncode, 1)
         self.assertIn("PR of its own", out.stdout)
 
     def test_guard_files_alone_pass(self):
-        self.assertEqual(self.ci("Summary", files=(".githooks/attribution.py",)).returncode, 0)
+        self.assertEqual(self.ci("Summary", files=(".claude/hooks/attribution.py",)).returncode, 0)
 
 
 class SessionStart(unittest.TestCase):
@@ -348,13 +348,30 @@ class SessionStart(unittest.TestCase):
             git(repo, "config", "user.email", "noreply@anthropic.com")
             out = run(["claude-session-start"], repo, json.dumps({"cwd": repo}))
             self.assertEqual(out.returncode, 0, out.stderr)
-            self.assertEqual(git(repo, "config", "core.hooksPath"), ".githooks")
+            self.assertEqual(git(repo, "config", "core.hooksPath"), guard.HOOKS_PATH)
             self.assertEqual(f"{git(repo, 'config', 'user.name')} <{git(repo, 'config', 'user.email')}>", OK_AUTHOR)
+
+
+    def test_leaves_lefthook_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, hooks=False)
+            Path(repo, ".git", "hooks", "pre-push").write_text("#!/bin/sh\n# lefthook\nlefthook run pre-push\n")
+            out = run(["claude-session-start"], repo, json.dumps({"cwd": repo}))
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("lefthook", out.stdout)
+            self.assertEqual(subprocess.run(["git", "config", "core.hooksPath"], cwd=repo, capture_output=True).returncode, 1)
+
+
+class Lefthook(unittest.TestCase):
+    def test_lefthook_runs_both_modes_first(self):
+        text = (SCRIPT.parent.parent.parent / ".lefthook.yml").read_text()
+        self.assertIn(".claude/hooks/attribution.py commit-msg {1}", text)
+        self.assertIn(".claude/hooks/attribution.py pre-push", text)
 
 
 class Settings(unittest.TestCase):
     def test_claude_settings_wire_every_hook(self):
-        settings = json.loads((SCRIPT.parent.parent / ".claude" / "settings.json").read_text())
+        settings = json.loads((SCRIPT.parent.parent / "settings.json").read_text())
         hooks = settings["hooks"]
         wired = {
             event: " ".join(h["command"] for entry in hooks[event] for h in entry["hooks"])
