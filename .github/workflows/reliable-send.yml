@@ -79,6 +79,12 @@ jobs:
       - name: Media checks (photos, movies, PDF)
         run: verification/media/check.sh
 
+      # The cleaner's claims in the ledger, each with its planted fault (a
+      # WebP that keeps XMP, a JPEG that keeps comments, an MP3 that keeps
+      # a tag): the metadata blind check must see each one.
+      - name: Claim ledger (the cleaner's claims)
+        run: python3 verification/claims/run.py --needs media --summary "$GITHUB_STEP_SUMMARY"
+
       # The same checks and a size ratchet on real photos at phone sizes
       # (downloaded, pinned by SHA-256): JPEGs are packed (ATT-09).
       - name: Media checks (real photos)

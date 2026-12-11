@@ -546,6 +546,32 @@ and `ico-alpha.ico` both give Pillow the same 4,096 pixels; a noise ICO
 through the canvas, and the pixels read multiplied by alpha, must both
 make Pillow see other pixels (seen: 3,041 and more of 4,096).
 
+Round 3, the two named exceptions. Z's decision of 2026-12-11: the
+colour profile and the MP3 encoder frame stay; a check must fail on any
+other leftover. `check.py` reads the fields that exiftool knows, so it
+cannot see a leftover that exiftool does not name. `blind.py` (run by
+`check.sh`) does not read fields: it makes a second file with other
+metadata (exiftool; for MP3, ffmpeg's copy with other tags and without
+the encoder frame), cleans both, and compares the bytes.
+
+| corpus file | result | measured |
+|---|---|---|
+| 3 JPEG, PNG, 2 WebP, GIF, 2 movies | pass | the same bytes with other metadata (35,213 to 328,744 bytes) |
+| `jpeg-progressive.jpg`, `webp-moving.webp` | pass | the colour profile is the same 588 bytes before and after |
+| `mp3-voice.mp3` | pass | the same 4,284 sound bytes; one frame of 182 bytes at the start differs, and it is the encoder frame (`Info`, `Lavc60.31`) |
+| `photo-phone.heic` | open | 3,493 of 36,846 bytes are zeros in the place of the metadata; with other metadata the file is 152 bytes longer and 6 size bytes differ: the length of the metadata can be read from the sent file |
+| `webp-photo.webp`, `movie-pieces.mp4` | skip | exiftool cannot write them (bytes after the end; a movie in pieces) |
+
+Controls in the ledger (each makes `blind.py` fail): a WebP that keeps its
+XMP chunk, a JPEG that keeps its comments, an MP3 that keeps the tag after
+its sound, and a copy of the MP3 that also has an encoder frame.
+
+What this round does not show: metadata in a place that exiftool does not
+write is not changed in the second file, so `blind.py` does not see it
+(`check.py`'s planted words and the fuzz target cover other places). Kept
+by earlier rules, and so the same in both files: the orientation, the
+JPEG's dots per inch (JFIF), and the Adobe colour flag.
+
 Not known: whether a graphics card gives the same bytes as the software
 path (to run on the Mac and a phone). A noise PNG inside an ICO came out
 18 bytes larger than the ICO (14,684 against 14,666): the writer has no
