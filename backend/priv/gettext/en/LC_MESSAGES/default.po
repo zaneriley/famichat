@@ -1359,3 +1359,23 @@ msgstr "Save original"
 #, elixir-autogen, elixir-format
 msgid "This photo couldn’t be opened."
 msgstr "This photo couldn’t be opened."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Member"
+msgstr "Member"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Conversation details for %{name}"
+msgstr "Conversation details for %{name}"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show all message times"
+msgstr "Show all message times"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Toggle message times"
+msgstr "Toggle message times"

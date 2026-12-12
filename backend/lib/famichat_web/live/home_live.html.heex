@@ -244,25 +244,12 @@
       >
         <header class="ac-chat-header">
           <div class="ac-chat-identity">
-            <div class="ac-chat-title">
-              <.typography
-                id="chat-title"
-                tag="h1"
-                size="md"
-                color="main"
-                class="ac-chat-name"
-              >
-                <bdi>{@chat_title}</bdi>
-              </.typography>
-              <.typography
-                :if={@conversation_type != "family"}
-                tag="p"
-                size="2xs"
-                color="deemphasized"
-              >
-                <bdi>{@family.name}</bdi>
-              </.typography>
-            </div>
+            <.chat_heading
+              title={@chat_title}
+              type={@conversation_type}
+              family={@family.name}
+              others={@chat_members}
+            />
             <div class="ac-chat-actions">
               <.appearance_picker
                 choices={@appearance}
@@ -285,6 +272,15 @@
             </div>
           </div>
         </header>
+        <.chat_details
+          title={
+            if @conversation_type == "direct",
+              do: gettext("Direct chat"),
+              else: @chat_title
+          }
+          me={@current_user.username}
+          others={@chat_members}
+        />
         <%!-- TODO: At L2 (3+ members), restore family switcher and invite button to header --%>
 
         <div class="ac-chat-notices">
@@ -382,6 +378,15 @@
               data-group-start={message.group_start}
             >
               <.day_line :if={message.new_day} time={message.local_time} />
+              <.typography
+                :if={message.after_pause && message.local_time}
+                tag="span"
+                size="2xs"
+                color="deemphasized"
+                class="ac-chat-day ac-chat-pause"
+              >
+                <bdi>{Calendar.strftime(message.local_time, "%H:%M")}</bdi>
+              </.typography>
               <.message
                 side={message_side(message)}
                 client_id={message.client_message_id}
@@ -400,10 +405,20 @@
                 <% end %>
                 <:meta :if={message.local_time && !message.system_message}>
                   <.typography tag="span" size="2xs" color="deemphasized">
-                    <time datetime={DateTime.to_iso8601(message.timestamp)}>
+                    <time
+                      dir="ltr"
+                      datetime={DateTime.to_iso8601(message.timestamp)}
+                    >
                       {Calendar.strftime(message.local_time, "%H:%M")}
                     </time>
                   </.typography>
+                  <button
+                    type="button"
+                    class="ac-chat-time"
+                    aria-controls="messages-list"
+                    aria-label={gettext("Toggle message times")}
+                    phx-click={toggle_times()}
+                  />
                 </:meta>
               </.message>
             </div>

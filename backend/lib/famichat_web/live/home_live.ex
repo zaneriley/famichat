@@ -15,6 +15,7 @@ defmodule FamichatWeb.HomeLive do
   # Messages from one person that come within this time of each other are
   # shown as one group.
   @group_window_seconds 300
+  @pause_seconds 30 * 60
 
   @impl true
   def mount(params, session, socket) do
@@ -420,6 +421,24 @@ defmodule FamichatWeb.HomeLive do
     {:noreply, assign(socket, channel_joined: false, topic: nil)}
   end
 
+  # Recheck the current conversation on open. A family may contain people
+  # who cannot read this chat, and a group can change while the tab is open.
+  @impl true
+  def handle_event("chat-details", _params, socket) do
+    %{conversation_id: id, user_id: user_id} = socket.assigns
+
+    case Membership.fetch(id, user_id) do
+      {:ok, conversation} ->
+        {:noreply,
+         socket
+         |> assign_audience(conversation)
+         |> push_event("open-chat-details", %{})}
+
+      {:error, :not_found} ->
+        {:noreply, push_navigate(socket, to: locale_path(socket, "/"))}
+    end
+  end
+
   # A page that still runs an old script (loaded before a deploy) pushes the
   # text of a channel push. The channel pushes no text any more and the page
   # reads the log, so the event shows nothing.
@@ -444,6 +463,7 @@ defmodule FamichatWeb.HomeLive do
           |> Map.merge(%{
             local_time: local_time(timestamp, socket.assigns.time_zone),
             new_day: false,
+            after_pause: false,
             group_start: true
           })
 
@@ -885,8 +905,8 @@ defmodule FamichatWeb.HomeLive do
   # the template needs:
   #
   #   * `group_start` - the first message of a group. A group is the messages
-  #     of one person that come close together. Only its last message shows
-  #     the time (the style sheet does that) and only its first shows the name.
+  #     of one person that come close together. Only its first shows the name.
+  #   * `after_pause` - a gap worth marking even with individual times off.
   #   * `new_day` - the first message of a day, in the reader's time zone. It
   #     gets a date line.
   #   * `local_time` - the time in the reader's time zone. It is nil before the
@@ -906,21 +926,30 @@ defmodule FamichatWeb.HomeLive do
     day = local_time && DateTime.to_date(local_time)
     new_day = not is_nil(day) and (is_nil(last_shown) or last_shown.day != day)
 
+    gap = time_since_last(item, last_shown)
+
     group_start =
       new_day or is_nil(last_shown) or item.system_message or
-        last_shown.sender_id != item.sender_id or
-        DateTime.diff(item.timestamp, last_shown.timestamp) >
-          @group_window_seconds
+        last_shown.sender_id != item.sender_id or gap > @group_window_seconds
 
     shown =
       Map.merge(item, %{
         local_time: local_time,
         new_day: new_day,
+        after_pause: pause?(item, new_day, gap),
         group_start: group_start
       })
 
     {shown, %{sender_id: item.sender_id, timestamp: item.timestamp, day: day}}
   end
+
+  defp time_since_last(_, nil), do: 0
+
+  defp time_since_last(item, last),
+    do: DateTime.diff(item.timestamp, last.timestamp)
+
+  defp pause?(%{system_message: false}, false, gap), do: gap >= @pause_seconds
+  defp pause?(_, _, _), do: false
 
   defp local_time(_timestamp, nil), do: nil
 
@@ -945,6 +974,15 @@ defmodule FamichatWeb.HomeLive do
   # The family may contain people outside this conversation. Derive the
   # audience and appearance from the same membership as the channel.
   defp select_conversation(socket, conversation) do
+    socket
+    |> assign_audience(conversation)
+    |> assign(
+      :appearance,
+      Appearance.choices(conversation, socket.assigns.family)
+    )
+  end
+
+  defp assign_audience(socket, conversation) do
     %{family: family, user_id: user_id} = socket.assigns
     members = Membership.list(conversation)
 
@@ -969,13 +1007,20 @@ defmodule FamichatWeb.HomeLive do
       conversation_type: Atom.to_string(type),
       chat_title: title,
       chat_members: others,
-      group_admin:
-        type == :group and is_nil(conversation.closed_at) and
-          Enum.any?(members, &(&1.user_id == user_id and &1.role == :admin)),
-      appearance: Appearance.choices(conversation, family)
+      group_admin: group_admin?(conversation, members, user_id)
     )
     |> assign_page_metadata(title)
   end
+
+  defp group_admin?(
+         %{conversation_type: :group, closed_at: nil},
+         members,
+         user_id
+       ) do
+    Enum.any?(members, &(&1.user_id == user_id and &1.role == :admin))
+  end
+
+  defp group_admin?(_, _, _), do: false
 
   defp message_side(%{system_message: true}), do: "system"
   defp message_side(%{outgoing: true}), do: "outgoing"
@@ -1022,7 +1067,7 @@ defmodule FamichatWeb.HomeLive do
         msg.sender.username
 
       true ->
-        "Family Member"
+        gettext("Member")
     end
   end
 

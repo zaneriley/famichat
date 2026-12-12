@@ -200,6 +200,55 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     assert Famichat.Repo.reload!(chat).metadata["appearance"] == "homelab"
   end
 
+  describe "conversation details" do
+    test "refreshes only this conversation when the title is opened", ctx do
+      view = open_chat(ctx.conn, "Etc/UTC")
+      assert has_element?(view, ".ac-chat-heading", "2 members")
+      assert has_element?(view, "#chat-times[aria-pressed=false]")
+
+      assert has_element?(
+               view,
+               "#chat-details li",
+               "#{ctx.user.username} (you)"
+             )
+
+      third =
+        ChatFixtures.user_fixture(%{family_id: ctx.family.id, role: :member})
+
+      ChatFixtures.membership_fixture(third, ctx.family, :member)
+
+      view |> element(".ac-chat-details-trigger") |> render_click()
+      assert_push_event(view, "open-chat-details", %{})
+      assert has_element?(view, ".ac-chat-heading", "3 members")
+      assert has_element?(view, "#chat-details li", third.username)
+    end
+
+    test "a direct chat never lists family outside that chat", ctx do
+      third =
+        ChatFixtures.user_fixture(%{family_id: ctx.family.id, role: :member})
+
+      ChatFixtures.membership_fixture(third, ctx.family, :member)
+
+      ChatFixtures.conversation_fixture(%{
+        family: ctx.family,
+        user1: ctx.user,
+        user2: ctx.other,
+        conversation_type: :direct
+      })
+
+      view = open_chat(ctx.conn, "Etc/UTC")
+
+      render_click(view, "chat-details", %{
+        "conversation_id" => ctx.conversation.id
+      })
+
+      assert_push_event(view, "open-chat-details", %{})
+      assert has_element?(view, "#chat-details li", ctx.other.username)
+      refute has_element?(view, "#chat-details", third.username)
+      assert length(texts(doc(view), "#chat-details li")) == 2
+    end
+  end
+
   describe "times" do
     setup %{conversation: conversation, other: other} do
       store_at!(conversation, other, "hello", "2020-03-01T20:26:00Z")
@@ -233,6 +282,28 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
   end
 
   describe "date lines" do
+    test "half-hour pauses use local time and never double up with a date",
+         ctx do
+      for {body, at} <- [
+            {"one", "2026-11-28T12:00:00Z"},
+            {"two", "2026-11-28T12:29:59Z"},
+            {"three", "2026-11-28T12:59:59Z"},
+            {"four", "2026-11-28T15:00:00Z"}
+          ] do
+        store_at!(ctx.conversation, ctx.other, body, at)
+      end
+
+      page = ctx.conn |> open_chat("Asia/Tokyo") |> doc()
+      assert texts(page, ".ac-chat-pause") == ["21:59"]
+
+      assert texts(page, ".ac-chat-meta time") == [
+               "21:00",
+               "21:29",
+               "21:59",
+               "00:00"
+             ]
+    end
+
     test "a new day in the reader's zone starts with a date line",
          %{conn: conn, conversation: conversation, other: other} do
       # 23:59 and 00:01 in Tokyo. The two are on one day in UTC.

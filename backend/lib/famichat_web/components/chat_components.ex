@@ -7,6 +7,125 @@ defmodule FamichatWeb.ChatComponents do
   """
   use FamichatWeb, :html
 
+  attr :title, :string, required: true
+  attr :type, :string, required: true
+  attr :family, :string, required: true
+  attr :others, :list, required: true
+
+  @spec chat_heading(map()) :: Phoenix.LiveView.Rendered.t()
+  def chat_heading(assigns) do
+    assigns =
+      assigns
+      |> assign(:faces, Enum.take(assigns.others, 2))
+      |> assign(:count, length(assigns.others) + 1)
+
+    ~H"""
+    <div class="ac-chat-title">
+      <div :if={@faces != []} class="ac-chat-faces" aria-hidden="true">
+        <.monogram :for={person <- @faces} name={person.username} />
+      </div>
+      <div class="ac-chat-heading">
+        <.typography
+          id="chat-title"
+          tag="h1"
+          size="md"
+          color="main"
+          class="ac-chat-name"
+        >
+          <bdi>{@title}</bdi>
+        </.typography>
+        <.typography tag="p" size="2xs" color="deemphasized">
+          <bdi :if={@type != "family"}>{@family}</bdi>
+          <%= if @type == "group" do %>
+            ·
+          <% end %>
+          <%= if @type in ["family", "group"] do %>
+            {ngettext("%{count} member", "%{count} members", @count)}
+          <% end %>
+        </.typography>
+      </div>
+      <button
+        type="button"
+        class="ac-chat-details-trigger"
+        aria-haspopup="dialog"
+        aria-controls="chat-details"
+        aria-label={gettext("Conversation details for %{name}", name: @title)}
+        phx-click="chat-details"
+      >
+        <Heroicons.chevron_right class="ac-icon" />
+      </button>
+    </div>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :me, :string, required: true
+  attr :others, :list, required: true
+
+  @spec chat_details(map()) :: Phoenix.LiveView.Rendered.t()
+  def chat_details(assigns) do
+    ~H"""
+    <dialog
+      id="chat-details"
+      aria-labelledby="chat-details-title"
+      phx-mounted={JS.ignore_attributes("open")}
+    >
+      <form method="dialog">
+        <.typography tag="h2" id="chat-details-title" size="1xl" color="main">
+          <bdi>{@title}</bdi>
+        </.typography>
+        <button type="submit" class="ac-icon-button" aria-label={gettext("Close")}>
+          <Heroicons.x_mark class="ac-icon" />
+        </button>
+      </form>
+      <ul aria-label={gettext("Members")}>
+        <li :for={person <- @others} :key={person.id}>
+          <.monogram name={person.username} />
+          <.typography tag="span" size="md" color="main">
+            <bdi>{person.username || gettext("Member")}</bdi>
+          </.typography>
+        </li>
+        <li>
+          <.monogram name={@me} />
+          <.typography tag="span" size="md" color="main">
+            <bdi>{gettext("%{name} (you)", name: @me)}</bdi>
+          </.typography>
+        </li>
+      </ul>
+      <button
+        id="chat-times"
+        type="button"
+        aria-pressed="false"
+        aria-controls="messages-list"
+        phx-click={toggle_times()}
+      >
+        <.typography tag="span" size="1xs" color="main">
+          {gettext("Show all message times")}
+        </.typography>
+        <Heroicons.check class="ac-icon" />
+      </button>
+    </dialog>
+    """
+  end
+
+  @spec toggle_times() :: JS.t()
+  def toggle_times do
+    JS.toggle_attribute({"aria-pressed", "true", "false"}, to: "#chat-times")
+  end
+
+  attr :name, :string, required: true
+
+  defp monogram(assigns) do
+    name = String.trim(assigns.name || "")
+    assigns = assign(assigns, :initial, String.first(name) || "?")
+
+    ~H"""
+    <span class="ac-monogram" aria-hidden="true">
+      <.typography tag="span" size="1xs"><bdi>{@initial}</bdi></.typography>
+    </span>
+    """
+  end
+
   attr :choices, :map, required: true
   attr :family_admin, :boolean, required: true
   attr :community_admin, :boolean, required: true
@@ -46,7 +165,7 @@ defmodule FamichatWeb.ChatComponents do
       <dialog id="appearance-picker" aria-labelledby="appearance-title">
         <form class="appearance-form">
           <div class="appearance-body">
-            <.typography tag="h2" id="appearance-title" size="lg" color="main">
+            <.typography tag="h2" id="appearance-title" size="1xl" color="main">
               {gettext("Appearance")}
             </.typography>
             <label for="appearance-scope">
@@ -156,15 +275,17 @@ defmodule FamichatWeb.ChatComponents do
       data-client-id={@client_id}
       class={["ac-chat-message", row_class(@side)]}
     >
-      <.typography
-        :if={@sender}
-        tag="span"
-        size="2xs"
-        color="deemphasized"
-        class="ac-chat-sender"
-      >
-        <bdi>{@sender}</bdi>
-      </.typography>
+      <div :if={@sender} class="ac-speaker">
+        <.monogram name={@sender} />
+        <.typography
+          tag="span"
+          size="2xs"
+          color="deemphasized"
+          class="ac-chat-sender"
+        >
+          <bdi>{@sender}</bdi>
+        </.typography>
+      </div>
       <div
         data-message-body
         class={["ac-chat-bubble", "ac-chat-bubble-#{@side}"]}

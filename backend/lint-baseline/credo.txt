@@ -134,7 +134,6 @@ lib/famichat_web/live/home_live.ex|Design.AliasUsage|FamichatWeb.HomeLive.sync_i
 lib/famichat_web/live/home_live.ex|Readability.AliasOrder|FamichatWeb.HomeLive|Famichat.Auth.Onboarding|1
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|1
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|2
-lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount_with_family|mount_with_family|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount|mount|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.sync_incremental_messages|sync_incremental_messages|1
 lib/famichat_web/live/live_helpers.ex|Design.AliasUsage|FamichatWeb.LiveHelpers.on_mount|Famichat.Auth.Sessions|1

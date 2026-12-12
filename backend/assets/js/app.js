@@ -53,6 +53,11 @@ const Hooks = {
   CopyToClipboard: CopyToClipboardHook,
 };
 
+// LiveView sends this after refreshing the current conversation's members.
+window.addEventListener("phx:open-chat-details", () => {
+  document.getElementById("chat-details")?.showModal();
+});
+
 // Get CSRF token
 const csrfToken = document
   .querySelector("meta[name='csrf-token']")

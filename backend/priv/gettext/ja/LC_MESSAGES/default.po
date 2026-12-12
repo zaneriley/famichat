@@ -1368,3 +1368,23 @@ msgstr "元のファイルを保存"
 #, elixir-autogen, elixir-format
 msgid "This photo couldn’t be opened."
 msgstr "写真を開けませんでした。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Member"
+msgstr "メンバー"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Conversation details for %{name}"
+msgstr "%{name}の会話の詳細"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show all message times"
+msgstr "すべてのメッセージの時刻を表示"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Toggle message times"
+msgstr "メッセージの時刻の表示を切り替える"

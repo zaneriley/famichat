@@ -233,9 +233,50 @@ body:has(.ac-chat) nav[role="banner"] {
   cursor: pointer;
 }
 
-/* Only the last message of a group shows its time. */
-.ac-chat-item:has(+ .ac-chat-item:not([data-group-start])) .ac-chat-meta {
+/* Only the last visible message gets a time button, even when every
+   clock is visible. Skip hidden photos in a stack and unopened rows.
+   The outbox keeps its own retry and pending controls. */
+#messages-list .ac-chat-meta,
+.ac-chat-time,
+.ac-chat:has(#chat-times[aria-pressed="true"]) .ac-chat-pause {
   display: none;
+}
+
+#messages-list
+  .ac-chat-item:nth-last-child(
+    1 of :not(
+      [data-buried],
+      [hidden],
+      :has([data-encrypted-seq]:not([data-filled])),
+      :has([data-side="system"])
+    )
+  ) {
+  & .ac-chat-pause {
+    display: none;
+  }
+
+  & .ac-chat-meta:has(time) {
+    display: flex;
+    align-items: center;
+    position: relative;
+    min-block-size: 2rem;
+  }
+
+  & .ac-chat-time {
+    display: block;
+    position: absolute;
+    inset: 0;
+  }
+
+  & .ac-chat-meta:has(.ac-chat-time:is(:hover, :focus-visible)) {
+    text-decoration: underline;
+  }
+}
+
+.ac-chat:has(#chat-times[aria-pressed="true"])
+  #messages-list
+  .ac-chat-meta:has(time) {
+  display: flex;
 }
 
 .ac-chat-bubble {
@@ -439,10 +480,16 @@ body:has(.ac-chat) nav[role="banner"] {
 /* A caption gets its own line and direction, even with a long file name.
    Use the intrinsic size for short text, and one bounded media frame
    through the blur, thumbnail, player and final download. */
-.ac-chat .ac-chat-bubble [data-filled]:has(
-  .ac-attachment-file, .ac-attachment-caption, .ac-attachment-waiting,
-  .ac-attachment-picture, .ac-attachment-movie, .ac-attachment-preview
-) {
+.ac-chat
+  .ac-chat-bubble
+  [data-filled]:has(
+    .ac-attachment-file,
+    .ac-attachment-caption,
+    .ac-attachment-waiting,
+    .ac-attachment-picture,
+    .ac-attachment-movie,
+    .ac-attachment-preview
+  ) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
@@ -459,11 +506,19 @@ body:has(.ac-chat) nav[role="banner"] {
   overflow-wrap: anywhere;
 }
 
-.ac-chat-message:has([data-frame], .ac-attachment-picture, .ac-attachment-movie) {
+.ac-chat-message:has(
+  [data-frame],
+  .ac-attachment-picture,
+  .ac-attachment-movie
+) {
   inline-size: min(85%, 22rem);
 }
 
-.ac-chat-bubble:has([data-frame], .ac-attachment-picture, .ac-attachment-movie) {
+.ac-chat-bubble:has(
+  [data-frame],
+  .ac-attachment-picture,
+  .ac-attachment-movie
+) {
   inline-size: 100%;
 }
 
