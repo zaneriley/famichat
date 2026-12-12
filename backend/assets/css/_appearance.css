@@ -639,6 +639,7 @@
 }
 
 #chat-details,
+#contact-check,
 #device-link {
   inset: 50% auto auto 50%;
   translate: -50% -50%;
@@ -654,6 +655,7 @@
 }
 
 #chat-details::backdrop,
+#contact-check::backdrop,
 #device-link::backdrop {
   background: #09182888;
 }
@@ -743,12 +745,14 @@
   }
 }
 
-#device-link {
+#device-link,
+#contact-check {
   & > div,
+  & [data-compare]:not([hidden]),
   & [data-link-input]:not([hidden]),
   & label {
     display: grid;
-    gap: var(--space-sm);
+    gap: var(--space-1xs);
     min-inline-size: 0;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -774,13 +778,81 @@
     cursor: pointer;
   }
 
-  & [data-link-submit] {
+  & [data-link-submit],
+  & [data-match] {
     background: var(--text-base);
     color: var(--surface-primary);
     border-radius: var(--plate);
   }
 }
 
+#contact-check {
+  & [data-contact-heading] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1xs);
+    overflow-wrap: anywhere;
+  }
+
+  & [data-dismiss] {
+    flex: none;
+  }
+
+  & canvas {
+    inline-size: min(100%, 11.5rem);
+  }
+
+  & [data-scan] {
+    position: relative;
+    place-items: center;
+    min-block-size: 2.75rem;
+    border: thin solid currentcolor;
+    border-radius: var(--plate);
+    overflow: hidden;
+  }
+
+  & [data-scan]:focus-within {
+    outline: medium solid currentcolor;
+    outline-offset: var(--space-2xs);
+  }
+
+  & input {
+    position: absolute;
+    inset: 0;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  & [data-compare]:has(details[open]) :is(canvas, label) {
+    display: none;
+  }
+
+  & summary {
+    text-align: center;
+    align-content: center;
+  }
+}
+
+#contact-check [data-fingerprint] {
+  display: block;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  font-family: monospace;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+#chat-details [data-check-person] {
+  flex: 1 0 min-content;
+  justify-content: end;
+  text-align: end;
+}
+
+#chat-details [data-check-person],
+#contact-warning button,
 #link-device,
 #link-needed button {
   min-block-size: 2.75rem;

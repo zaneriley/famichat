@@ -140,6 +140,11 @@ export async function openDevice({
           admitted = trust.check(device, conversationId, sending);
         }
       }
+      if (sending || event.type === "roster" || event.type === "stale") {
+        const paused = await trust.paused(conversationId);
+        on.contactState?.(conversationId, paused);
+        if (sending && paused) throw new Error("Contact comparison paused");
+      }
       for (const output of outputs) {
         if (on.stage && (output.type === "show" || output.type === "sent"))
           publish.push(await on.stage(conversationId, output, writes));

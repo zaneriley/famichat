@@ -58,6 +58,84 @@ export function approveRequest(device, request) {
   return JSON.stringify({ signer, signature });
 }
 
+// Contact decisions are local to this browser and apply across chats.
+// Include both people's full active device sets, independent of roster order.
+// A name, account session or approval alone never marks anyone as checked.
+function binding(me, user, members) {
+  const entries = [...members.values()].filter(
+    (p) => p.user_id === me.user_id || p.user_id === user,
+  );
+  requireTrust(user !== me.user_id && entries.some((p) => p.user_id === user));
+  entries.sort((a, b) => (a.device_id < b.device_id ? -1 : 1));
+  return JSON.stringify([
+    "famichat-contact-v1",
+    entries.map((p) => [p.user_id, p.device_id, p.signature_key]),
+  ]);
+}
+
+const recordKey = (me, user) =>
+  `famichat:contact:${me.user_id}:${me.device_id}:${user}`;
+
+// Called only by a local gesture. Recheck the exact displayed identities on
+// confirmation. A mismatch must still be recordable when the network is down.
+export async function contactCheck(store, me, user, readRoster) {
+  requireTrust(!store.volatile && uuid.test(user) && user !== me.user_id);
+  const key = recordKey(me, user);
+  const readBinding = async () => {
+    const pins = new Map(
+      JSON.parse(
+        (await store.get(`famichat:trust:${me.user_id}:${me.device_id}`)) ??
+          "[]",
+      ).map((p) => [p.device_id, identity(p)]),
+    );
+    pin(pins, identity(me));
+    const state = await readRoster();
+    const members = new Map();
+    for (const row of state.roster) {
+      if (row.user_id !== me.user_id && row.user_id !== user) continue;
+      const entry = identity({
+        ...row,
+        signature_key: state.device_keys?.[row.device_id]?.signature_key,
+      });
+      requireTrust(pins.has(entry.device_id) && !members.has(entry.device_id));
+      pin(pins, entry);
+      members.set(entry.device_id, entry);
+    }
+    requireTrust(members.has(me.device_id));
+    return binding(me, user, members);
+  };
+  const before = await store.get(key);
+  const snapshot = await readBinding();
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(snapshot),
+  );
+  const code = Array.from(new Uint8Array(bytes), (n) =>
+    n.toString(16).padStart(2, "0"),
+  )
+    .join("")
+    .toUpperCase();
+  const qr = (sender) => `famichat-contact-v1:${sender}:${code}`;
+  return {
+    code,
+    qr: qr(me.user_id),
+    matches: (value) => value === qr(user),
+    status:
+      before == null
+        ? "unchecked"
+        : before === snapshot
+          ? "checked"
+          : before.startsWith("paused:")
+            ? "paused"
+            : "changed",
+    pause: () => store.put(key, `paused:${crypto.randomUUID()}`),
+    async confirm() {
+      requireTrust((await readBinding()) === snapshot);
+      await store.replace(key, before, snapshot);
+    },
+  };
+}
+
 export async function deviceTrust(store, me) {
   const key = `famichat:trust:${me.user_id}:${me.device_id}`;
   let pins = new Map(
@@ -132,6 +210,23 @@ export async function deviceTrust(store, me) {
       }
       await persist(next);
       active.set(conversationId, { members, version: state.roster_version });
+    },
+
+    // Read through to storage so a pause in a different tab also stops
+    // retries. Never suppress a membership commit needed to reconcile devices.
+    async paused(conversationId) {
+      const members = active.get(conversationId)?.members;
+      requireTrust(members);
+      const users = new Set([...members.values()].map((p) => p.user_id));
+      users.delete(me.user_id);
+      const peers = [...users];
+      const keys = peers.map((user) => recordKey(me, user));
+      const records = store.getMany
+        ? await store.getMany(keys)
+        : await Promise.all(keys.map((key) => store.get(key)));
+      return records.some(
+        (saved, i) => saved != null && saved !== binding(me, peers[i], members),
+      );
     },
 
     // A forged claim response can have a perfectly valid KeyPackage with

@@ -34,6 +34,54 @@ async function send(page, text) {
   await page.locator("#messages-list").getByText(text, { exact: true }).waitFor();
 }
 
+// ALPHA-02. No verification state comes from the server. Both sides must
+// compare the same identities, but only the confirming browser is marked.
+async function compare(page) {
+  await page.click(".ac-chat-details-trigger");
+  await page.locator("[data-check-person]").first().click();
+  await page.waitForSelector("#contact-check [data-compare]:visible", { timeout: 10000 });
+  await page.click("[data-call] summary");
+  const code = await page.locator("[data-fingerprint]").innerText();
+  assert.match(code, /^(?:[0-9A-F]{4}\s){15}[0-9A-F]{4}$/);
+  return code;
+}
+
+async function finish(page) {
+  await page.click("[data-dismiss]");
+  await page.waitForSelector("#chat-details[open]");
+  await page.keyboard.press("Escape");
+}
+
+async function comparePair(first, peer) {
+  const codes = await Promise.all([compare(first), compare(peer)]);
+  assert.equal(codes[0], codes[1]);
+  for (const page of [first, peer]) await page.click("[data-call] summary");
+  const png = await peer.locator("#contact-check canvas").evaluate(async canvas =>
+    Array.from(new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve))).arrayBuffer())));
+  await first.locator("#contact-check input").setInputFiles({
+    name: "contact.png", mimeType: "image/png", buffer: Buffer.from(png),
+  });
+  await first.waitForSelector('[data-result="matched"]:visible');
+  await first.click("[data-match]");
+  await first.waitForSelector('[data-result="checked"]:visible');
+  assert.ok(await peer.locator('[data-result="unchecked"]').isVisible());
+  await peer.click("[data-differ]");
+  await peer.waitForSelector('[data-result="different"]:visible');
+  await Promise.all([finish(first),finish(peer)]);
+  await peer.reload({waitUntil:"networkidle"});
+  await peer.waitForSelector("#contact-warning:visible");
+  await peer.fill("#message-input", "Hold this draft");
+  await peer.click("#send-message-button");
+  assert.equal(await peer.inputValue("#message-input"), "Hold this draft");
+  assert.equal(await compare(peer),codes[0]);
+  await peer.waitForSelector('[data-result="paused"]:visible');
+  await peer.click("[data-match]");
+  await peer.waitForSelector('[data-result="checked"]:visible');
+  await finish(peer);
+  await peer.waitForSelector("#contact-warning",{state:"hidden"});
+  console.log("ok   independent comparison, local confirmation, pause, reload and recheck");
+}
+
 async function check(browser) {
   const { page: first, credentials } = await open(browser);
   await first.goto(base, { waitUntil: "networkidle" });
@@ -52,6 +100,7 @@ async function check(browser) {
   await peer.waitForSelector("#message-input");
   await peer.goto(base + "/en", { waitUntil: "networkidle" });
   await first.reload({ waitUntil: "networkidle" });
+  await comparePair(first,peer);
   await send(first, "Before linking");
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
   const { page: next } = await open(browser, (await credentials()).credentials[0]);
@@ -67,6 +116,7 @@ async function check(browser) {
   await first.waitForSelector('[data-link-step="response"]:visible');
   const accepted = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201);
   await scan(first, next);
+  await first.click("[data-link-close]");
   await accepted;
   await next.waitForSelector("#device-link[open]", { state: "detached" });
   console.log("ok   both QR codes scanned and the server verified the signature");
@@ -75,6 +125,18 @@ async function check(browser) {
   await next.waitForSelector("#link-waiting", { state: "hidden" });
   await send(next, "Joined");
   await peer.locator("#messages-list").getByText("Joined", { exact: true }).waitFor();
+  // A linked device changes the verified set. A fresh comparison is needed.
+  await peer.waitForSelector("#contact-warning:visible");
+  await first.waitForSelector("#contact-warning:visible");
+  assert.equal(await compare(first),await compare(peer));
+  for (const page of [first,peer]) {
+    await page.waitForSelector('[data-result="changed"]:visible');
+    await page.click("[data-match]");
+    await page.waitForSelector('[data-result="checked"]:visible');
+    await finish(page);
+    await page.waitForSelector("#contact-warning",{state:"hidden"});
+  }
+  console.log("ok   device change required a new comparison on both browsers");
   await send(peer, "After linking");
   await next.locator("#messages-list").getByText("After linking").waitFor();
   assert.equal(await next.locator("#messages-list").getByText("Before linking").count(), 0);

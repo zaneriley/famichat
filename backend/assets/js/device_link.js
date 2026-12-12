@@ -1,6 +1,6 @@
 import { encode } from "uqr";
 
-function draw(canvas, value) {
+export function draw(canvas, value) {
   const { size, data } = encode(value);
   canvas.width = canvas.height = (size + 8) * 6;
   const ctx = canvas.getContext("2d");

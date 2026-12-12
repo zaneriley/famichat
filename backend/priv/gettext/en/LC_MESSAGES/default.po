@@ -1459,3 +1459,87 @@ msgstr "Device approved. Keep your other device online until this chat is ready.
 #, elixir-autogen, elixir-format
 msgid "Link this device to start messaging"
 msgstr "Link this device to start messaging"
+
+#, elixir-format
+msgid "Check identity"
+msgstr "Check identity"
+
+#, elixir-format
+msgid "Compare with %{name}"
+msgstr "Compare with %{name}"
+
+#, elixir-format
+msgid "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+msgstr "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+
+#, elixir-format
+msgid "Checking the current devices…"
+msgstr "Checking the current devices…"
+
+#, elixir-format
+msgid "Not checked on this device"
+msgstr "Not checked on this device"
+
+#, elixir-format
+msgid "Checked on this device"
+msgstr "Checked on this device"
+
+#, elixir-format
+msgid "Sending paused. Check again before resuming queued messages."
+msgstr "Sending paused. Check again before resuming queued messages."
+
+#, elixir-format
+msgid "Your comparison code"
+msgstr "Your comparison code"
+
+#, elixir-format
+msgid "Scan their code"
+msgstr "Scan their code"
+
+#, elixir-format
+msgid "The codes match. Confirm to finish."
+msgstr "The codes match. Confirm to finish."
+
+#, elixir-format
+msgid "Couldn’t read that code. Try another photo."
+msgstr "Couldn’t read that code. Try another photo."
+
+#, elixir-format
+msgid "Every group matches"
+msgstr "Every group matches"
+
+#, elixir-format
+msgid "Confirm and resume sending"
+msgstr "Confirm and resume sending"
+
+#, elixir-format
+msgid "Codes differ — pause sending"
+msgstr "Codes differ — pause sending"
+
+#, elixir-format
+msgid "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+msgstr "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+
+#, elixir-format
+msgid "Couldn’t save the pause. Don’t send anything until you check again."
+msgstr "Couldn’t save the pause. Don’t send anything until you check again."
+
+#, elixir-format
+msgid "Identity check needed. Sending is paused on this device. Open chat details."
+msgstr "Identity check needed. Sending is paused on this device. Open chat details."
+
+#, elixir-format
+msgid "This checks both of your current device lists here. Other people in the chat are checked separately."
+msgstr "This checks both of your current device lists here. Other people in the chat are checked separately."
+
+#, elixir-format
+msgid "These codes differ. Sending is paused on this device."
+msgstr "These codes differ. Sending is paused on this device."
+
+#, elixir-format
+msgid "Compare on a call"
+msgstr "Compare on a call"
+
+#, elixir-format
+msgid "Your devices or theirs have changed. Compare again to resume sending."
+msgstr "Your devices or theirs have changed. Compare again to resume sending."

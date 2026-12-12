@@ -84,6 +84,22 @@ defmodule FamichatWeb.ChatComponents do
           <.typography tag="span" size="md" color="main">
             <bdi>{person.username || gettext("Member")}</bdi>
           </.typography>
+          <button
+            type="button"
+            data-check-person={person.id}
+            data-name={person.username || gettext("Member")}
+            aria-label={
+              gettext("Compare with %{name}",
+                name: person.username || gettext("Member")
+              )
+            }
+            aria-haspopup="dialog"
+            aria-controls="contact-check"
+          >
+            <.typography tag="span" size="1xs" color="main">
+              {gettext("Check identity")}
+            </.typography>
+          </button>
         </li>
         <li>
           <.monogram name={@me} />
@@ -114,6 +130,88 @@ defmodule FamichatWeb.ChatComponents do
           {gettext("Link another device")}
         </.typography>
       </button>
+    </dialog>
+    <dialog id="contact-check" phx-update="ignore" aria-labelledby="contact-title">
+      <div>
+        <div data-contact-heading>
+          <.typography tag="h2" id="contact-title" size="1xl" color="main">
+            {gettext("Check identity")} · <bdi data-person></bdi>
+          </.typography>
+          <button
+            type="button"
+            class="ac-icon-button"
+            aria-label={gettext("Close")}
+            data-dismiss
+          >
+            <Heroicons.x_mark class="ac-icon" />
+          </button>
+        </div>
+        <div role="status" aria-live="polite">
+          <div data-result="loading">
+            {gettext("Checking the current devices…")}
+          </div>
+          <div data-result="unchecked" hidden>
+            {gettext("Not checked on this device")}
+          </div>
+          <div data-result="checked" hidden>
+            {gettext("Checked on this device")}
+          </div>
+          <div data-result="changed" hidden>
+            {gettext(
+              "Your devices or theirs have changed. Compare again to resume sending."
+            )}
+          </div>
+          <div data-result="paused" hidden>
+            {gettext("Sending paused. Check again before resuming queued messages.")}
+          </div>
+          <div data-result="matched" hidden>
+            {gettext("The codes match. Confirm to finish.")}
+          </div>
+          <div data-result="different" hidden>
+            {gettext("These codes differ. Sending is paused on this device.")}
+          </div>
+          <div data-result="unreadable" hidden>
+            {gettext("Couldn’t read that code. Try another photo.")}
+          </div>
+          <div data-result="failed" hidden>
+            {gettext(
+              "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+            )}
+          </div>
+          <div data-result="unsaved" hidden>
+            {gettext(
+              "Couldn’t save the pause. Don’t send anything until you check again."
+            )}
+          </div>
+        </div>
+        <div data-compare hidden>
+          <.typography tag="p" size="1xs" color="main">
+            {gettext(
+              "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+            )}
+          </.typography>
+          <canvas role="img" aria-label={gettext("Your comparison code")}></canvas>
+          <label data-scan>{gettext("Scan their code")}<input
+            type="file"
+            accept="image/*"
+            capture="environment"
+          /></label>
+          <details data-call>
+            <summary>{gettext("Compare on a call")}</summary>
+            <bdi data-fingerprint dir="ltr"></bdi>
+          </details>
+          <button type="button" data-match hidden>
+            <span data-normal>{gettext("Every group matches")}</span>
+            <span data-resume hidden>{gettext("Confirm and resume sending")}</span>
+          </button>
+          <button type="button" data-differ>{gettext("Codes differ — pause sending")}</button>
+          <.typography tag="p" size="1xs" color="main">
+            {gettext(
+              "This checks both of your current device lists here. Other people in the chat are checked separately."
+            )}
+          </.typography>
+        </div>
+      </div>
     </dialog>
     <dialog id="device-link" phx-update="ignore" aria-labelledby="link-title">
       <div>

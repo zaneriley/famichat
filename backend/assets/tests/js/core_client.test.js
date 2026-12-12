@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { openDevice } from "../../js/core_client.js";
+import { contactCheck } from "../../js/device_trust.js";
 import * as core from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
 
@@ -105,6 +106,10 @@ function memoryStore() {
   const items = new Map();
   return {
     items,
+    replace: async (key, before, value) => {
+      if ((items.get(key) ?? null) !== before) throw new Error("stale");
+      items.set(key, value);
+    },
     get: async (key) => items.get(key) ?? null,
     put: async (key, value) => {
       items.set(key, value);
@@ -484,5 +489,91 @@ describe("independent device approval (DEV-07)", () => {
     await phone.idle();
     expect(warnings).toEqual([CONVERSATION]);
     expect(srv.log).toHaveLength(0);
+  });
+});
+
+// req: DEV-07
+describe("independent first contact", () => {
+  async function pair() {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const left = memoryStore(),
+      right = memoryStore();
+    const phone = await open(srv, left, recorder(), PHONE, ALICE);
+    const laptop = await open(srv, right, recorder(), LAPTOP, BOB);
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+    const compare = (store, device, user, peer) =>
+      contactCheck(
+        store,
+        {
+          device_id: device,
+          user_id: user,
+          signature_key: srv.keys[device].signature_key,
+        },
+        peer,
+        async () => srv.state(),
+      );
+    return {
+      srv,
+      left,
+      phone,
+      laptop,
+      a: () => compare(left, PHONE, ALICE, BOB),
+      b: () => compare(right, LAPTOP, BOB, ALICE),
+    };
+  }
+
+  it("binds the same device sets on both screens and refuses self-scans", async () => {
+    const { a, b } = await pair();
+    const one = await a(),
+      two = await b();
+    expect(one.code).toBe(two.code);
+    expect(one.matches(two.qr)).toBe(true);
+    expect(one.matches(one.qr)).toBe(false);
+    expect(one.matches(`${two.qr}0`)).toBe(false);
+    await one.confirm();
+    expect((await a()).status).toBe("checked");
+    expect((await b()).status).toBe("unchecked");
+  });
+
+  it("pauses across restarts, rejects stale confirmation and releases only after rechecking", async () => {
+    const { a, srv, left, phone, laptop } = await pair();
+    const initial = await a();
+    await (await a()).pause();
+    await expect(initial.confirm()).rejects.toThrow();
+    expect((await a()).status).toBe("paused");
+    const count = srv.log.length;
+    const id = "4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d";
+    await expect(phone.send(CONVERSATION, id, "held")).rejects.toThrow(
+      "paused",
+    );
+    const again = await open(srv, left, recorder(), PHONE, ALICE);
+    await expect(again.send(CONVERSATION, id, "held")).rejects.toThrow(
+      "paused",
+    );
+    expect(srv.log).toHaveLength(count);
+    await (await a()).confirm();
+    await again.send(CONVERSATION, id, "held");
+    await settle([again, laptop]);
+    expect(srv.log).toHaveLength(count + 1);
+  });
+
+  it("a changed identity cannot be accepted through an open dialog or replace a pin", async () => {
+    const { a, srv } = await pair();
+    const first = await a();
+    const saved = srv.keys[LAPTOP];
+    const replacement = new core.Core(LAPTOP, BOB);
+    srv.keys[LAPTOP] = {
+      signature_key: JSON.parse(replacement.identity()).signature_key,
+      approval: null,
+    };
+    replacement.free();
+    await expect(first.confirm()).rejects.toThrow();
+    await expect(a()).rejects.toThrow();
+    srv.keys[LAPTOP] = saved;
+    expect((await a()).status).toBe("unchecked");
   });
 });

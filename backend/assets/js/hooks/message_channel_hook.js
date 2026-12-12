@@ -7,6 +7,7 @@ import {
   renderMovie,
   renderWaiting,
 } from "../attachments";
+import { contactDialog } from "../contact_check";
 import { deviceLink } from "../device_link";
 import { startEncryptedChat } from "../encrypted_chat";
 import { MessageMotion } from "../message_motion";
@@ -78,6 +79,7 @@ const MessageChannelHook = {
     this.notificationPromptRequested = false;
     this.outbox = initialState();
     this.motion = new MessageMotion(this.el);
+    this.contacts = contactDialog(this.el, () => this.secure);
     this.linking = deviceLink(this.el, async (code) =>
       (await this.secure).approve(code),
     );
@@ -111,6 +113,7 @@ const MessageChannelHook = {
       event.preventDefault();
       event.stopPropagation();
 
+      if (this.contacts?.paused()) return;
       const input = event.target.querySelector("#message-input");
       if (!input) return;
       // Rule 1 of the outbox: read the text from the input itself, now.
@@ -202,6 +205,10 @@ const MessageChannelHook = {
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
+      contactState: (paused) => {
+        if (conversationId === this.conversationId)
+          this.contacts?.update(paused);
+      },
       admitted: () => this.linking?.admitted(),
       unverified: () => this.linking?.warn(),
       askToken: () =>
@@ -927,6 +934,7 @@ const MessageChannelHook = {
 
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
+      this.contacts?.reset();
       this.motion?.reset();
       this.outbox = initialState();
       this.storedKeys = new Set();
@@ -948,6 +956,7 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.contacts?.destroy();
     this.linking?.destroy();
     this.motion?.destroy();
     clearInterval(this.tickTimer);

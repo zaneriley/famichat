@@ -17,7 +17,7 @@ import {
   upload,
 } from "./attachments";
 import { openDevice } from "./core_client";
-import { approveRequest } from "./device_trust";
+import { approveRequest, contactCheck } from "./device_trust";
 import { pack, unpack, warm } from "./packing";
 import * as player from "./player";
 
@@ -61,6 +61,26 @@ export function openStore(indexedDB = globalThis.indexedDB) {
       resolve({
         get: (key) =>
           run(SAVES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
+        // One transaction per group, independent of how many people share it.
+        getMany: (keys) =>
+          run(SAVES, "readonly", (s) => {
+            const reads = keys.map((key) => s.get(key));
+            return {
+              get result() {
+                return reads.map((r) => r.result ?? null);
+              },
+            };
+          }),
+        // A stale confirmation must not overwrite another tab's pause.
+        replace: (key, previous, value) =>
+          run(SAVES, "readwrite", (s) => {
+            const read = s.get(key);
+            read.onsuccess = () => {
+              if ((read.result ?? null) !== previous) s.transaction.abort();
+              else s.put(value, key);
+            };
+            return read;
+          }),
         put: (key, value, writes) =>
           run(SAVES, "readwrite", (s) => s.put(value, key), writes),
         getText: (key) =>
@@ -259,6 +279,7 @@ export async function startEncryptedChat(page) {
     }
     if (message.conversationId !== id) return;
     const cid = message.clientMessageId;
+    if (message.type === "contact_state") page.contactState?.(message.paused);
     if (message.type === "admitted") page.admitted?.();
     if (message.type === "unverified") page.unverified?.();
     if (message.type === "fill") page.fill(message.seq, message.text);
@@ -290,6 +311,8 @@ export async function startEncryptedChat(page) {
       userId: page.userId,
       on: {
         pair: page.pair,
+        contactState: (conversationId, paused) =>
+          tell({ type: "contact_state", conversationId, paused }),
         admitted: (conversationId) =>
           tell({ type: "admitted", conversationId }),
         unverified: (conversationId) =>
@@ -452,6 +475,27 @@ export async function startEncryptedChat(page) {
   ask({ type: "tick" });
 
   return {
+    async compare(user) {
+      const core = await loadCore();
+      const device = core.Core.load(
+        await store.get(`famichat:core:${page.deviceId}`),
+      );
+      try {
+        const me = JSON.parse(device.identity());
+        if (me.device_id !== page.deviceId || me.user_id !== page.userId)
+          throw new Error("Device changed");
+        return await contactCheck(store, me, user, async () => {
+          const reply = await tabApi()(
+            "GET",
+            `/api/v1/conversations/${id}/roster`,
+          );
+          if (reply.status !== 200) throw new Error("Roster unavailable");
+          return reply.body.data;
+        });
+      } finally {
+        device.free();
+      }
+    },
     // Read a snapshot in this tab. No signing request travels over the bus.
     approve: async (code) => {
       const core = await loadCore();

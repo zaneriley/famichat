@@ -1,12 +1,3 @@
-import {
-  ALICE,
-  BOB,
-  PHONE,
-  LAPTOP,
-  CONVERSATION,
-  server,
-  host,
-} from "./fixture-core.mjs";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   Core,
@@ -17,6 +8,15 @@ import {
   sealFile,
 } from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
+import {
+  ALICE,
+  BOB,
+  CONVERSATION,
+  host,
+  LAPTOP,
+  PHONE,
+  server,
+} from "./fixture-core.mjs";
 
 /**
  * The client core as the browser runs it: the WebAssembly in `wasm/core/`
