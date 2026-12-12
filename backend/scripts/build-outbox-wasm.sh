@@ -5,9 +5,8 @@
 #   scripts/build-outbox-wasm.sh --check   build, then fail if the file in the repository differs
 #
 # The .wasm file is in the repository so that the asset build needs only
-# Node. CI runs --check, so the file always matches the Rust source. The
-# build is made the same on each machine: pinned toolchain, locked
-# dependencies, and no local paths in the output.
+# Node. CI compares every byte. Even with the same compiler version and
+# WebAssembly target, different Rust hosts can emit different code.
 set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,6 +14,11 @@ target_file="${backend_dir}/assets/wasm/famichat_outbox.wasm"
 cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
 
 cd "${backend_dir}/infra"
+
+host="$(rustc -vV | sed -n 's/^host: //p')"
+if [ "${host}" != "x86_64-unknown-linux-gnu" ]; then
+  echo "Local Rust host: ${host}. Use x86_64-unknown-linux-gnu for the committed outbox to match CI." >&2
+fi
 
 RUSTFLAGS="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${backend_dir}=/famichat" \
   cargo build --locked --release --target wasm32-unknown-unknown --package famichat_outbox

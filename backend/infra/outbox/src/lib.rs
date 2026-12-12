@@ -33,8 +33,16 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Payload {
-    Text { body: String },
-    File { file: FileRef },
+    /// A text message that the browser can save in local storage.
+    Text {
+        /// The exact text to send.
+        body: String,
+    },
+    /// An attachment stored separately with its caption.
+    File {
+        /// An empty marker. The entry ID identifies the stored file.
+        file: FileRef,
+    },
 }
 
 /// The entry ID is the reference. No filename or bytes cross this boundary.
@@ -45,20 +53,27 @@ pub struct FileRef {}
 /// One message that the server list does not show yet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Entry {
+    /// The stable client message ID.
     pub cid: String,
+    /// The original submission.
     #[serde(flatten)]
     pub payload: Payload,
     /// Time of submit in milliseconds. Used only to sort entries after a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<u64>,
+    /// The current delivery state.
     pub status: Status,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Failure code for the retry or removal prompt.
     pub reason: Option<String>,
 }
 
+/// The ordered queue and connection status for one conversation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct State {
+    /// Entries in submission order.
     pub entries: Vec<Entry>,
+    /// Whether to issue new delivery requests.
     pub online: bool,
 }
 
@@ -66,71 +81,94 @@ pub struct State {
 /// time, status and reason are read loosely.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct StoredEntry {
+    /// The stable client message ID.
     pub cid: String,
+    /// The original submission.
     #[serde(flatten)]
     pub payload: Payload,
+    /// Optional submission time in milliseconds.
     #[serde(default, deserialize_with = "loose_millis")]
     pub at: Option<u64>,
     #[serde(default, deserialize_with = "loose_text")]
+    /// Failed entries still require user action after a reload.
     pub status: Option<String>,
     #[serde(default, deserialize_with = "loose_text")]
+    /// Failure code for the retry or removal prompt.
     pub reason: Option<String>,
 }
 
+/// An input from the composer, storage, connection or delivery adapter.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
     /// The caller supplies the ID and the content at submit time.
     Submit {
+        /// The affected client message ID.
         cid: String,
         #[serde(flatten)]
+        /// Either the typed text or a reference to a stored file.
         payload: Payload,
         #[serde(default, deserialize_with = "loose_millis")]
+        /// Local submission time in milliseconds.
         at: Option<u64>,
     },
     /// Remove local work. This cannot recall a completed send.
     CancelFile {
+        /// The affected client message ID.
         cid: String,
     },
     /// All parts of this transfer are done.
     Uploaded {
+        /// The affected client message ID.
         cid: String,
     },
     /// The transfer stopped, possibly after a disconnect.
     FileFailed {
+        /// The affected client message ID.
         cid: String,
+        /// The failure code, if available.
         reason: Option<String>,
     },
     /// Entries loaded from storage after a reload. They keep their order.
     Restore {
+        /// Older submissions in their original order.
         entries: Vec<StoredEntry>,
     },
+    /// A connection is ready for delivery.
     Online,
+    /// The connection closed. Keep unfinished work for retry.
     Offline,
     /// The server stored the message.
     Ack {
+        /// The affected client message ID.
         cid: String,
     },
     /// The server refused the message.
     Reject {
+        /// The affected client message ID.
         cid: String,
         #[serde(default, deserialize_with = "loose_text")]
+        /// The failure code, if available.
         reason: Option<String>,
     },
     /// No reply in time. The same `cid` is sent again.
     Timeout {
+        /// The affected client message ID.
         cid: String,
     },
     /// The server list now shows this message.
     Shown {
+        /// The affected client message ID.
         cid: String,
     },
     /// The person asked to send a failed message again.
     Retry {
+        /// The affected client message ID.
         cid: String,
     },
     /// The person removed a failed message.
     Discard {
+        /// The affected client message ID.
         cid: String,
     },
     /// An event that this version does not know. It changes nothing.
@@ -138,13 +176,22 @@ pub enum Event {
     Unknown,
 }
 
+/// Work the browser must perform after applying a transition.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Effect {
     /// Look up the file by ID. Never send a text if it is missing.
-    Upload { cid: String },
+    Upload {
+        /// The transfer to start or resume.
+        cid: String,
+    },
     /// Push this message to the server.
-    Send { cid: String, body: String },
+    Send {
+        /// The original client message ID, also used on retries.
+        cid: String,
+        /// Text from the submission.
+        body: String,
+    },
 }
 
 fn loose_millis<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
