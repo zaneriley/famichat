@@ -1543,3 +1543,23 @@ msgstr "Compare on a call"
 #, elixir-format
 msgid "Your devices or theirs have changed. Compare again to resume sending."
 msgstr "Your devices or theirs have changed. Compare again to resume sending."
+
+#, elixir-format
+msgid "Open family chat"
+msgstr "Open family chat"
+
+#, elixir-format
+msgid "Open direct chat"
+msgstr "Open direct chat"
+
+#, elixir-format
+msgid "Waiting for another device"
+msgstr "Waiting for another device"
+
+#, elixir-format
+msgid "Messages will send when someone joins or you link another device."
+msgstr "Messages will send when someone joins or you link another device."
+
+#, elixir-format
+msgid "Select the invite link to copy it."
+msgstr "Select the invite link to copy it."

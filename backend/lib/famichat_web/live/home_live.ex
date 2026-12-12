@@ -29,7 +29,14 @@ defmodule FamichatWeb.HomeLive do
          {:ok, user} <- Identity.fetch_user(user_id) do
       case FamilyContext.resolve(user_id, candidate_family_id) do
         {:ok, family, source} ->
-          mount_with_family(socket, user, device_id, family, source)
+          mount_with_family(
+            socket,
+            user,
+            device_id,
+            family,
+            source,
+            params["chat"]
+          )
 
         {:error, :no_family} ->
           mount_without_family(socket, user, device_id)
@@ -39,7 +46,7 @@ defmodule FamichatWeb.HomeLive do
     end
   end
 
-  defp mount_with_family(socket, user, device_id, family, source) do
+  defp mount_with_family(socket, user, device_id, family, source, chat) do
     family_members = load_family_members(family.id, user.id)
     is_admin = load_is_admin(user.id, family.id)
     all_memberships = FamilyContext.all_memberships(user.id)
@@ -73,8 +80,14 @@ defmodule FamichatWeb.HomeLive do
         no_family: false
       )
 
-    case conversations do
-      [conversation | _] ->
+    # Invitations can create a newer direct chat. Keep the shared thread
+    # reachable, selecting only from this member's conversations.
+    requested =
+      if chat == "family",
+        do: Enum.find(conversations, &(&1.conversation_type == :family))
+
+    case requested || List.first(conversations) do
+      %{} = conversation ->
         result_socket =
           base_socket
           |> select_conversation(conversation)
@@ -86,7 +99,7 @@ defmodule FamichatWeb.HomeLive do
 
         {:ok, result_socket}
 
-      [] ->
+      nil ->
         {:ok,
          base_socket
          |> assign(
@@ -403,6 +416,14 @@ defmodule FamichatWeb.HomeLive do
   end
 
   @impl true
+  def handle_event("copy-failed", _params, socket) do
+    {:noreply,
+     assign(socket,
+       error_message: gettext("Select the invite link to copy it.")
+     )}
+  end
+
+  @impl true
   def handle_event("join_error", %{"reason" => reason}, socket) do
     Logger.error("Failed to join channel: #{inspect(reason)}")
 
@@ -525,7 +546,7 @@ defmodule FamichatWeb.HomeLive do
            }) do
         {:ok, %{invite: invite_token}} ->
           invite_url =
-            "#{FamichatWeb.Endpoint.url()}/#{socket.assigns[:user_locale] || "en"}/invites/#{invite_token}"
+            "#{FamichatWeb.Endpoint.url()}#{locale_path(socket, "/invites/#{invite_token}")}"
 
           {:noreply,
            socket
@@ -639,7 +660,18 @@ defmodule FamichatWeb.HomeLive do
             socket.assigns.user_id
           )
 
-        {:noreply, assign(socket, :chat_members, members)}
+        {:ok, conversations} =
+          get_user_conversations(
+            socket.assigns.user_id,
+            socket.assigns.active_family_id
+          )
+
+        {:noreply,
+         assign(socket,
+           chat_members: members,
+           conversations: conversations,
+           invite_url: nil
+         )}
 
       _ ->
         {:noreply, socket}

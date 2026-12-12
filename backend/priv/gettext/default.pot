@@ -1462,3 +1462,23 @@ msgstr ""
 #, elixir-format
 msgid "Your devices or theirs have changed. Compare again to resume sending."
 msgstr ""
+
+#, elixir-format
+msgid "Open family chat"
+msgstr ""
+
+#, elixir-format
+msgid "Open direct chat"
+msgstr ""
+
+#, elixir-format
+msgid "Waiting for another device"
+msgstr ""
+
+#, elixir-format
+msgid "Messages will send when someone joins or you link another device."
+msgstr ""
+
+#, elixir-format
+msgid "Select the invite link to copy it."
+msgstr ""

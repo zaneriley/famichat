@@ -196,14 +196,22 @@ const MessageChannelHook = {
   startEncryption() {
     if (!this.conversationId || !this.deviceId) return;
     const conversationId = this.conversationId;
+    this.onlyDevice = false;
     this.secure = startEncryptedChat({
       conversationId,
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
-      contactState: (paused) => {
-        if (conversationId === this.conversationId)
-          this.contacts?.update(paused);
+      contactState: (paused, onlyDevice) => {
+        if (conversationId !== this.conversationId) return;
+        this.contacts?.update(paused);
+        if (this.onlyDevice === onlyDevice) return;
+        this.onlyDevice = onlyDevice;
+        for (const node of this.el.querySelectorAll(
+          "#outbox [data-client-id]",
+        )) {
+          this.updateOutboxStatus(node);
+        }
       },
       admitted: () => this.linking?.admitted(),
       unverified: () => this.linking?.warn(),
@@ -645,6 +653,20 @@ const MessageChannelHook = {
       }
     }
     this.settleShown();
+
+    // Joining a family can create a newer direct chat. Keep a reload on
+    // the thread that owns this outbox, even after the first delivery.
+    if (
+      this.conversationType === "family" &&
+      (event.type === "submit" || event.type === "restore") &&
+      this.outbox.entries.length
+    ) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("chat") !== "family") {
+        url.searchParams.set("chat", "family");
+        window.history.replaceState(window.history.state, "", url);
+      }
+    }
   },
 
   // The core keeps the text until the log has it; a repeat is safe. No
@@ -676,6 +698,14 @@ const MessageChannelHook = {
     }
   },
 
+  updateOutboxStatus(node) {
+    const state = node.dataset.sendState;
+    const label = state === "pending" && this.onlyDevice ? "waiting" : state;
+    for (const part of node.querySelectorAll("[data-outbox-when]")) {
+      part.hidden = part.dataset.outboxWhen !== label;
+    }
+  },
+
   renderOutbox() {
     const container = this.el.querySelector("#outbox");
     const template = this.el.querySelector("#outbox-entry-template");
@@ -689,9 +719,7 @@ const MessageChannelHook = {
         node.dataset.clientId = entry.cid;
         node.dataset.sendState = failed ? "failed" : "pending";
         node.querySelector("[data-outbox-body]").textContent = entry.body;
-        for (const part of node.querySelectorAll("[data-outbox-when]")) {
-          part.hidden = (part.dataset.outboxWhen === "failed") !== failed;
-        }
+        this.updateOutboxStatus(node);
         return node;
       });
 

@@ -58,7 +58,7 @@ const NAMES = { A: "Mum", B: "Grandpa" };
 
 const app = {
   pages: {},
-  async open(ctx, user) {
+  async open(ctx, user, { invite = true } = {}) {
     const p = await ctx.newPage();
     const cdp = await ctx.newCDPSession(p);
     await cdp.send("WebAuthn.enable");
@@ -70,8 +70,10 @@ const app = {
       await p.locator("input[type=text]").nth(1).fill("The Rileys");
       await p.locator("form button").first().click(); await p.waitForTimeout(1500);
       await p.getByRole("button", { name: /passkey/i }).click(); await p.waitForTimeout(3000);
-      await p.getByRole("button", { name: /invite/i }).click(); await p.waitForTimeout(800);
-      this.invite = (await p.locator("input[type=text]").first().inputValue()).replace(/^https?:\/\/[^/]+/, base);
+      if (invite) {
+        await p.getByRole("button", { name: /invite/i }).click(); await p.waitForTimeout(800);
+        this.invite = (await p.locator("input[type=text]").first().inputValue()).replace(/^https?:\/\/[^/]+/, base);
+      }
     } else {
       await p.goto(this.invite, { waitUntil: "networkidle" });
       await p.locator("#username").fill(NAMES.B);
@@ -166,8 +168,70 @@ const app = {
   },
 };
 
+// MSG-01: the first send in a family can precede its first invitation.
+// Exercise the real outbox and MLS clients before the normal two-user setup.
+async function firstFamily(browser) {
+  const assert = require("node:assert/strict");
+  const context = () => browser.newContext({ viewport: { width: 320, height: 600 } });
+  const family = "[data-conversation-type=family][data-channel-state=joined]";
+  const a = await app.open(await context(), "A", { invite: false });
+  await a.waitForSelector(family);
+  const first = "First family message";
+  await a.fill(INPUT, first);
+  await a.click(BUTTON);
+  const waiting = a.locator("#outbox [data-outbox-when=waiting]");
+  const queued = a.locator("#outbox [data-client-id]");
+  await waiting.waitFor();
+  const cid = await queued.getAttribute("data-client-id");
+  assert.ok(cid);
+  await a.reload();
+  await a.waitForSelector(family);
+  await waiting.waitFor();
+  assert.equal(await queued.getAttribute("data-client-id"), cid);
+  assert.equal(await queued.locator("[data-outbox-body]").innerText(), first);
+  assert.equal(await queued.locator("[data-outbox-when=pending]").isVisible(), false);
+  assert.deepEqual(app.readLog(), []);
+
+  await a.getByRole("button", { name: "Invite a family member" }).click();
+  const link = await a.locator("#invite-url-display").inputValue();
+  const fits = await a.locator("#messages-scroll-container").evaluate(el => el.scrollWidth <= el.clientWidth);
+  assert.ok(fits, "the invite and queued text must fit a narrow chat");
+  app.invite = link.replace(/^https?:\/\/[^/]+/, base);
+  const b = await app.open(await context(), "B");
+  if (await b.locator("[data-conversation-type=direct]").count()) {
+    await b.click("[aria-controls=chat-details]");
+    await b.getByRole("link", { name: "Open family chat" }).click();
+  }
+  await b.waitForSelector(family);
+  const pages = [a, b];
+  const visible = (page, text) => page.locator("#messages-list [data-message-body]").getByText(text, { exact: true }).waitFor();
+  await Promise.all(pages.map((p) => visible(p, first)));
+  await queued.waitFor({ state: "detached" });
+  const reply = "I got it";
+  await b.fill(INPUT, reply);
+  await b.click(BUTTON);
+  for (const page of pages) {
+    await visible(page, reply);
+    await page.reload();
+    await page.waitForSelector(family);
+    await visible(page, first);
+    await visible(page, reply);
+    assert.equal(await page.locator("#outbox [data-client-id]").count(), 0);
+    assert.equal(await page.locator("#messages-list [data-message-body]").count(), 2);
+  }
+  const rows = app.readLog();
+  assert.deepEqual(rows.map((r) => r.sender), ["A", "B"]);
+  assert.equal(rows[0].client_id, cid);
+  assert.ok(rows.every((r) => r.text === null));
+  console.log("First family message survived reload, arrived once and received one encrypted reply.");
+}
+
 (async () => {
   const browser = await chromium.launch();
+  if (arg("first-family", false)) {
+    try { await firstFamily(browser); } finally { await browser.close(); }
+    return;
+  }
   const tabs = {}, ctxs = {}, st = {}, ops = [];
   const other = (u) => (u === "A" ? "B" : "A");
   for (const u of ["A", "B"]) { ctxs[u] = await browser.newContext({ viewport: { width: 420, height: 900 } }); st[u] = { dropOut: 0, dropReply: 0, dropUpdate: 0, offline: false, n: 0 }; }

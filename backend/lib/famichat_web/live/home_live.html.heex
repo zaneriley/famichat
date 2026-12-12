@@ -129,37 +129,7 @@
 
         <%!-- Admin: invite button and invite URL display --%>
         <%= if @is_admin do %>
-          <.pill_button phx-click="generate_invite">
-            {gettext("Invite a family member")}
-          </.pill_button>
-
-          <%= if @invite_url do %>
-            <div class="flex flex-col gap-1xs">
-              <.typography tag="p" size="1xs" color="deemphasized">
-                {gettext(
-                  "Send this link to the person you want to invite. It expires in 72 hours and can only be used once."
-                )}
-              </.typography>
-              <div class="flex gap-1xs items-center">
-                <input
-                  type="text"
-                  readonly
-                  class="ac-text-input grow font-mono"
-                  value={@invite_url}
-                  id="invite-url-display"
-                  aria-label={gettext("Invite link")}
-                />
-                <.pill_button
-                  phx-hook="CopyToClipboard"
-                  id="copy-invite-url"
-                  data-copy-value={@invite_url}
-                  class="shrink-0"
-                >
-                  {gettext("Copy")}
-                </.pill_button>
-              </div>
-            </div>
-          <% end %>
+          <.family_invite invite_url={@invite_url} />
 
           <%= if @show_welcome_prompt do %>
             <div
@@ -280,8 +250,26 @@
           }
           me={@current_user.username}
           others={@chat_members}
-        />
-        <%!-- TODO: At L2 (3+ members), restore family switcher and invite button to header --%>
+        >
+          <.pill_button
+            :if={
+              @conversation_type != "family" and
+                Enum.any?(@conversations, &(&1.conversation_type == :family))
+            }
+            href={locale_path(assigns, "/?chat=family")}
+          >
+            {gettext("Open family chat")}
+          </.pill_button>
+          <.pill_button
+            :if={
+              @conversation_type == "family" and
+                match?([%{conversation_type: :direct} | _], @conversations)
+            }
+            href={locale_path(assigns, "/")}
+          >
+            {gettext("Open direct chat")}
+          </.pill_button>
+        </.chat_details>
 
         <div class="ac-chat-notices">
           <div id="contact-warning" role="alert" phx-update="ignore" hidden>
@@ -384,11 +372,20 @@
                   gettext("Start the conversation.")
               end}
             </.typography>
-            <.typography tag="p" size="2xs" color="deemphasized">
-              {gettext(
-                "Messages here don't show when they've been read — just write naturally."
-              )}
-            </.typography>
+            <%= if @conversation_type == "family" and @chat_members == [] do %>
+              <.typography tag="p" size="2xs" color="deemphasized">
+                {gettext(
+                  "Messages will send when someone joins or you link another device."
+                )}
+              </.typography>
+              <.family_invite :if={@is_admin} invite_url={@invite_url} />
+            <% else %>
+              <.typography tag="p" size="2xs" color="deemphasized">
+                {gettext(
+                  "Messages here don't show when they've been read — just write naturally."
+                )}
+              </.typography>
+            <% end %>
           </div>
           <div id="messages-list" class="ac-chat-list" phx-update="stream">
             <div
@@ -472,6 +469,11 @@
                 <div data-outbox-when="pending">
                   <.typography tag="span" size="2xs" color="deemphasized">
                     {gettext("Sending…")}
+                  </.typography>
+                </div>
+                <div data-outbox-when="waiting" hidden>
+                  <.typography tag="span" size="2xs" color="deemphasized">
+                    {gettext("Waiting for another device")}
                   </.typography>
                 </div>
                 <div data-outbox-when="failed" hidden>

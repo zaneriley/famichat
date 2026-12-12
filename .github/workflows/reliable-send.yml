@@ -215,6 +215,11 @@ jobs:
           "$RESET"
           node verification/device-approval/browser/link.js http://localhost:8101
 
+      - name: Send before the first family invitation
+        run: |
+          "$RESET"
+          node verification/reliable-send/browser/driver.js --first-family --base http://localhost:8101
+
       - name: Run fixed scenarios
         run: |
           mkdir -p browser-history

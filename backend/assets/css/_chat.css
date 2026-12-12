@@ -184,6 +184,19 @@ body:has(.ac-chat) nav[role="banner"] {
   text-align: center;
 }
 
+.ac-family-invite,
+.ac-family-invite-controls {
+  display: grid;
+  inline-size: 100%;
+  min-inline-size: 0;
+  gap: var(--space-1xs);
+}
+
+.ac-family-invite-controls {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
 .ac-chat-list {
   display: flex;
   flex-direction: column;

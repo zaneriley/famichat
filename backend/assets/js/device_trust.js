@@ -289,6 +289,8 @@ export async function deviceTrust(store, me) {
       return recipients.some(([id]) => id === me.device_id);
     },
     block: (id) => active.delete(id),
+    // Every accepted roster includes this device.
+    onlyDevice: (id) => active.get(id)?.members.size === 1,
     ready: (conversationId) => active.has(conversationId),
   };
 }

@@ -151,7 +151,11 @@ export async function openDevice({
           sending || rosterHeld == null
             ? await trust.paused(conversationId)
             : rosterHeld;
-        on.contactState?.(conversationId, paused);
+        on.contactState?.(
+          conversationId,
+          paused,
+          trust.onlyDevice(conversationId),
+        );
         if (sending && paused) throw new Error("Contact comparison paused");
       }
       for (const output of outputs) {

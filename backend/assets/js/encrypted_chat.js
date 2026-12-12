@@ -299,7 +299,7 @@ export async function startEncryptedChat(page) {
     const cid = message.clientMessageId;
     if (message.type === "contact_state") {
       markReady();
-      page.contactState?.(message.paused);
+      page.contactState?.(message.paused, message.onlyDevice);
     }
     if (message.type === "admitted") page.admitted?.();
     if (message.type === "unverified") page.unverified?.();
@@ -332,8 +332,8 @@ export async function startEncryptedChat(page) {
       userId: page.userId,
       on: {
         pair: page.pair,
-        contactState: (conversationId, paused) =>
-          tell({ type: "contact_state", conversationId, paused }),
+        contactState: (conversationId, paused, onlyDevice) =>
+          tell({ type: "contact_state", conversationId, paused, onlyDevice }),
         admitted: (conversationId) =>
           tell({ type: "admitted", conversationId }),
         unverified: (conversationId) =>

@@ -62,6 +62,8 @@ defmodule FamichatWeb.ChatComponents do
   attr :me, :string, required: true
   attr :others, :list, required: true
 
+  slot :inner_block
+
   @spec chat_details(map()) :: Phoenix.LiveView.Rendered.t()
   def chat_details(assigns) do
     ~H"""
@@ -108,6 +110,7 @@ defmodule FamichatWeb.ChatComponents do
           </.typography>
         </li>
       </ul>
+      {render_slot(@inner_block)}
       <button
         id="chat-times"
         type="button"
@@ -517,6 +520,44 @@ defmodule FamichatWeb.ChatComponents do
     <div id={@id} role="alert" class={["ac-notice", "ac-notice-#{@kind}"]}>
       {render_slot(@inner_block)}
     </div>
+    """
+  end
+
+  attr :invite_url, :string, required: true
+
+  @spec family_invite(map()) :: Phoenix.LiveView.Rendered.t()
+  def family_invite(assigns) do
+    ~H"""
+    <.pill_button phx-click="generate_invite">
+      {gettext("Invite a family member")}
+    </.pill_button>
+
+    <%= if @invite_url do %>
+      <div class="ac-family-invite">
+        <.typography tag="p" size="1xs" color="deemphasized">
+          {gettext(
+            "Send this link to the person you want to invite. It expires in 72 hours and can only be used once."
+          )}
+        </.typography>
+        <div class="ac-family-invite-controls">
+          <input
+            type="text"
+            readonly
+            class="ac-text-input"
+            value={@invite_url}
+            id="invite-url-display"
+            aria-label={gettext("Invite link")}
+          />
+          <.pill_button
+            phx-hook="CopyToClipboard"
+            id="copy-invite-url"
+            data-copy-value={@invite_url}
+          >
+            {gettext("Copy")}
+          </.pill_button>
+        </div>
+      </div>
+    <% end %>
     """
   end
 

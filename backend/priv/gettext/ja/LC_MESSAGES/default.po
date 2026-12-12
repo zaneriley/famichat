@@ -1552,3 +1552,23 @@ msgstr "通話で照合する"
 #, elixir-format
 msgid "Your devices or theirs have changed. Compare again to resume sending."
 msgstr "あなたか相手の端末が変わりました。送信を再開するには、もう一度照合してください。"
+
+#, elixir-format
+msgid "Open family chat"
+msgstr "家族のチャットを開く"
+
+#, elixir-format
+msgid "Open direct chat"
+msgstr "個別チャットを開く"
+
+#, elixir-format
+msgid "Waiting for another device"
+msgstr "ほかの端末の参加を待っています"
+
+#, elixir-format
+msgid "Messages will send when someone joins or you link another device."
+msgstr "誰かが参加するか、別の端末を連携すると、メッセージが送信されます。"
+
+#, elixir-format
+msgid "Select the invite link to copy it."
+msgstr "招待リンクを選択してコピーしてください。"

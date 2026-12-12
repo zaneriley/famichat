@@ -179,6 +179,16 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
            )
 
     refute has_element?(direct, "#appearance-scope option[value=group]")
+    assert has_element?(direct, "#chat-details a[href='/en/?chat=family']")
+    {:ok, shared, _} = live(ctx.conn, "/en/?chat=family")
+
+    assert has_element?(
+             shared,
+             "[data-conversation-id='#{ctx.conversation.id}']"
+           )
+
+    assert has_element?(shared, "#chat-details a[href='/en/']")
+    refute has_element?(shared, "[phx-click=generate_invite]")
   end
 
   test "group admin can save a shared theme without a family role", ctx do
@@ -458,7 +468,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
       assert entry
              |> LazyHTML.query("[data-outbox-when]")
              |> Enum.map(&LazyHTML.attribute(&1, "data-outbox-when")) ==
-               [["pending"], ["failed"]]
+               [["pending"], ["waiting"], ["failed"]]
 
       assert entry
              |> LazyHTML.query("[data-outbox-when=failed] [data-outbox-action]")
