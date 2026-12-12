@@ -284,6 +284,21 @@
         <%!-- TODO: At L2 (3+ members), restore family switcher and invite button to header --%>
 
         <div class="ac-chat-notices">
+          <div id="device-warning" role="alert" phx-update="ignore" hidden>
+            {gettext(
+              "We couldn’t verify a device in this chat. Sending is paused."
+            )}
+          </div>
+          <div id="link-waiting" role="status" phx-update="ignore" hidden>
+            {gettext(
+              "Device approved. Keep your other device online until this chat is ready."
+            )}
+          </div>
+          <div id="link-needed" phx-update="ignore" hidden>
+            <button type="button">{gettext(
+              "Link this device to start messaging"
+            )}</button>
+          </div>
           <.notice :if={@security_reason not in [nil, ""]} kind="warning">
             <.typography tag="p" size="2xs" color="main">
               {security_reason_display(@security_reason)}

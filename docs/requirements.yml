@@ -665,12 +665,12 @@ requirements:
   - id: DEV-07
     area: "Devices"
     title: "A new device reads family messages only after my other device approves it"
-    status: missing
-    now: "Clients trust every device in the server roster, so a server operator can add a hidden device. Design model with planted bugs: verification/device-approval/tla/DeviceApproval.tla (Z chose approval on another device, 2026-12-05)"
+    status: partial
+    now: "The browser pins each contact on first use. Additional devices require a signed approval from a known device. The browser checks OpenMLS leaf keys before publishing. Phoenix verifies approval on enrollment while another device is active. Independent first contact, migration of old unsigned devices and recovery remain open."
     api: "The approving device scans a QR code on the new device and signs an approval of its key; clients check the approval against the devices they already trust"
     must_hold: "No client trusts a device that is not the person's own without a recovery notice it showed. The approver is checked against the client's own view, never only the server roster. A device of the person never takes a recovery of that person."
     who: client
-    proof: [tla, rust]
+    proof: [tla, rust, database, browser]
   - id: DEV-08
     area: "Devices"
     title: "Family admin helps a person who lost every device"

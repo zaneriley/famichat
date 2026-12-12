@@ -23,6 +23,8 @@
 
 use std::collections::BTreeMap;
 
+mod approval;
+
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};

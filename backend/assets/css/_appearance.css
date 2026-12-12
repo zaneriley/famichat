@@ -638,7 +638,8 @@
   }
 }
 
-#chat-details {
+#chat-details,
+#device-link {
   inset: 50% auto auto 50%;
   translate: -50% -50%;
   inline-size: min(24rem, 94vi);
@@ -652,7 +653,8 @@
   color: var(--text-base);
 }
 
-#chat-details::backdrop {
+#chat-details::backdrop,
+#device-link::backdrop {
   background: #09182888;
 }
 
@@ -739,4 +741,49 @@
       opacity: 0;
     }
   }
+}
+
+#device-link {
+  & > div,
+  & [data-link-input]:not([hidden]),
+  & label {
+    display: grid;
+    gap: var(--space-sm);
+    min-inline-size: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  & canvas {
+    inline-size: min(100%, 15rem);
+    display: block;
+    justify-self: center;
+    image-rendering: pixelated;
+  }
+
+  & textarea,
+  & input {
+    inline-size: 100%;
+    padding: var(--space-1xs);
+    border: thin solid currentcolor;
+    border-radius: var(--plate);
+  }
+
+  & button,
+  & summary {
+    min-block-size: 2.75rem;
+    cursor: pointer;
+  }
+
+  & [data-link-submit] {
+    background: var(--text-base);
+    color: var(--surface-primary);
+    border-radius: var(--plate);
+  }
+}
+
+#link-device,
+#link-needed button {
+  min-block-size: 2.75rem;
+  cursor: pointer;
+  text-decoration: underline;
 }

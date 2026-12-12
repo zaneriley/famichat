@@ -375,6 +375,37 @@ impl<P: OpenMlsProvider> Device<P> {
         self.signer.public()
     }
 
+    pub(crate) fn sign_approval(&self, statement: &[u8]) -> Option<Vec<u8>> {
+        use openmls_traits::signatures::Signer as _;
+        self.signer.sign(statement).ok()
+    }
+
+    /// The actual recipients, including the leaves a pending commit will
+    /// introduce. Never infer these keys from the server's claim response.
+    pub(crate) fn recipient_keys(
+        &self,
+        conversation: &Conversation,
+    ) -> Result<Vec<(DeviceId, Vec<u8>)>, Report> {
+        let Some(group) = self.load_group(conversation)? else {
+            return Ok(Vec::new());
+        };
+        let mut keys = Vec::new();
+        for member in group.members() {
+            let id = device_of(&member.credential).ok_or(Report::BadCommit)?;
+            keys.push((id, member.signature_key));
+        }
+        if let Some(commit) = group.pending_commit() {
+            for queued in commit.queued_proposals() {
+                if let Proposal::Add(add) = queued.proposal() {
+                    let leaf = add.key_package().leaf_node();
+                    let id = device_of(leaf.credential()).ok_or(Report::BadCommit)?;
+                    keys.push((id, leaf.signature_key().as_slice().to_vec()));
+                }
+            }
+        }
+        Ok(keys)
+    }
+
     /// Makes one KeyPackage and saves its private keys. The bytes are what
     /// the device uploads.
     pub fn key_package(&self, now: u64, last_resort: bool) -> Result<Vec<u8>, DeviceError> {

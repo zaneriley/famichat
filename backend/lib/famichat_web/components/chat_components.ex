@@ -104,6 +104,63 @@ defmodule FamichatWeb.ChatComponents do
         </.typography>
         <Heroicons.check class="ac-icon" />
       </button>
+      <button
+        id="link-device"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="device-link"
+      >
+        <.typography tag="span" size="1xs" color="main">
+          {gettext("Link another device")}
+        </.typography>
+      </button>
+    </dialog>
+    <dialog id="device-link" phx-update="ignore" aria-labelledby="link-title">
+      <div>
+        <.typography tag="h2" id="link-title" size="1xl" color="main">
+          {gettext("Link your devices")}
+        </.typography>
+        <div data-link-step="request" hidden>
+          {gettext(
+            "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
+          )}
+        </div>
+        <div data-link-step="approve" hidden>
+          {gettext(
+            "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
+          )}
+        </div>
+        <div data-link-step="response" hidden>
+          {gettext(
+            "Scan this approval code on your new device to finish linking. Keep this code private."
+          )}
+        </div>
+        <div data-link-output hidden>
+          <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
+          <details>
+            <summary>{gettext("Show text code")}</summary>
+            <textarea dir="ltr" aria-label={gettext("Your code")} readonly></textarea>
+          </details>
+        </div>
+        <div data-link-input>
+          <label>
+            {gettext("Scan a code from a photo")}
+            <input type="file" accept="image/*" capture="environment" />
+          </label>
+          <label>
+            {gettext("Or paste the code from your other device")}
+            <textarea dir="ltr" autocomplete="off" spellcheck="false" data-link-code></textarea>
+          </label>
+          <button type="button" data-link-submit>
+            <span data-link-step="approve" hidden>{gettext("Approve my device")}</span>
+            <span data-link-step="request" hidden>{gettext("Finish linking")}</span>
+          </button>
+        </div>
+        <div role="alert" hidden>
+          {gettext("These codes don’t match. Check both devices and try again.")}
+        </div>
+        <button type="button" data-link-close>{gettext("Close")}</button>
+      </div>
     </dialog>
     """
   end

@@ -1298,3 +1298,83 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Toggle message times"
 msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link another device"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link your devices"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan this approval code on your new device to finish linking. Keep this code private."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Device linking code"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show text code"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Your code"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan a code from a photo"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Or paste the code from your other device"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve my device"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Finish linking"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "These codes don’t match. Check both devices and try again."
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t verify a device in this chat. Sending is paused."
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Device approved. Keep your other device online until this chat is ready."
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Link this device to start messaging"
+msgstr ""

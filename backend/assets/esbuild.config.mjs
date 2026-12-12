@@ -54,6 +54,7 @@ const config = {
   // sends a movie loads it.
   entryPoints: {
     app: "./js/app.js",
+    qr_worker: "./js/qr_worker.js",
     movie_worker: "./js/movie_worker.js",
     seal_worker: "./js/seal_worker.js",
   },

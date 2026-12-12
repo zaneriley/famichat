@@ -7,6 +7,7 @@ import {
   renderMovie,
   renderWaiting,
 } from "../attachments";
+import { deviceLink } from "../device_link";
 import { startEncryptedChat } from "../encrypted_chat";
 import { MessageMotion } from "../message_motion";
 import { initialState, isReady, ready, step } from "../outbox";
@@ -77,6 +78,9 @@ const MessageChannelHook = {
     this.notificationPromptRequested = false;
     this.outbox = initialState();
     this.motion = new MessageMotion(this.el);
+    this.linking = deviceLink(this.el, async (code) =>
+      (await this.secure).approve(code),
+    );
     this.waiting = [];
     this.outboxFailed = false;
     ready.then(
@@ -197,6 +201,9 @@ const MessageChannelHook = {
       conversationId,
       deviceId: this.deviceId,
       userId: this.userId,
+      pair: this.linking?.pair,
+      admitted: () => this.linking?.admitted(),
+      unverified: () => this.linking?.warn(),
       askToken: () =>
         new Promise((resolve, reject) => {
           this.tell("api-token", {}, (reply) =>
@@ -941,6 +948,7 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.linking?.destroy();
     this.motion?.destroy();
     clearInterval(this.tickTimer);
     window.removeEventListener("beforeunload", this.onBeforeUnload);

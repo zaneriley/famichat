@@ -14,11 +14,12 @@ It currently handles real-time text messaging, passkey authentication, and invit
 
 This is early software, currently run by one developer to validate the core mechanics. 
 
-**Important note for operators:** Famichat is not yet end-to-end encrypted. Right now, the server can read every message. Whoever controls the server and the database can read the message content.
+**Keep this alpha within a trusted test group.** The current browser encrypts new chat messages and files on the device. Phoenix rejects new plaintext messages. Older database rows and backups can still contain readable messages. The server sees membership and delivery metadata.
 
-The current work fixes this. Famichat is moving to real end-to-end encryption with MLS (RFC 9420). All keys will live on each person's devices, inside one Rust library that runs in the browser as WebAssembly. A small message pane in the web interface will encrypt and decrypt messages on the device. The server will become a delivery service: it will store and order encrypted bytes, and it will never hold a private key or plain text. The rest of the web interface (sign-in, lists, settings, admin) stays as it is. The decision record is [ADR 013](docs/decisions/013-server-is-an-mls-delivery-service.md), and [docs/NOW.md](docs/NOW.md) tracks progress.
+An additional browser needs approval from an existing device while one is active. Open conversation details and choose **Link another device**. Exchange the two codes directly between your screens. Keep both devices online until the chat is ready. Linking provides access to future messages only.
 
-Until that milestone is finished, you should only invite people who explicitly trust you as the server operator.
+The browser trusts the first key it sees for another person. The operator still serves the browser code. Local keys, history and queued files have no application-level encryption at rest. See [current limits](docs/NOW.md#device-approval) and [ADR 013](docs/decisions/013-server-is-an-mls-delivery-service.md).
+
 
 
 

@@ -31,7 +31,22 @@ defmodule Famichat.Accounts do
   alias Famichat.Accounts.Community
   alias Famichat.Accounts.CommunityScope
   alias Famichat.Accounts.User
+  alias Famichat.Accounts.UserDevice
   alias Famichat.Repo
+
+  @doc """
+  Locks the account's active devices in stable order inside an enrollment
+  transaction. Concurrent first uploads must not both become the first key.
+  """
+  @spec lock_active_devices(Ecto.UUID.t()) :: [UserDevice.t()]
+  def lock_active_devices(user_id) do
+    Repo.all(
+      from d in UserDevice,
+        where: d.user_id == ^user_id and is_nil(d.revoked_at),
+        order_by: d.device_id,
+        lock: "FOR NO KEY UPDATE"
+    )
+  end
 
   # Community scope ------------------------------------------------------------
 

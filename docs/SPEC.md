@@ -319,11 +319,10 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 
 ### Current Architecture vs Security Goal
 
-**Current state (2026-11-29):**
-- Famichat is not end-to-end encrypted. The server can read every message
-- The old server-side MLS path (a Rust NIF that held the keys of both sender and receiver) was not end-to-end encryption. It is deleted
-- Plain text messaging is the only path. It is temporary and is deleted when phase 3 of ADR 013 ends
-- Acceptable only while the operator and the users trust each other fully. Not acceptable before other families trust the server with their private messages
+**Current state (2026-12-12)**
+
+- The Rust browser core encrypts new messages and seals attachments. Phoenix rejects new plaintext messages. Historic rows can remain readable.
+- Device approval and its remaining trust assumptions are described in [NOW.md](NOW.md#device-approval). Phase 3 remains open. Use only with people who trust the operator.
 
 **Target state (decided — [ADR 013](decisions/013-server-is-an-mls-delivery-service.md)):**
 - MLS (RFC 9420, OpenMLS), hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (decided 2026-12-03, replaces `0x0001`), one MLS member per device
@@ -610,7 +609,7 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 
 ## Conflicts & Tensions Captured
 
-- [RESOLVED] Server-side decryption vs security goal: the server can read messages today; the decided fix is ADR 013 (keys on devices, the server as an MLS delivery service); it must ship before any family other than your own trusts the server
+- [RESOLVED] ADR 013 puts MLS private keys on devices. See [the remaining phase 3 checks](NOW.md#device-approval) before inviting other families.
 - [RESOLVED] Data preservation vs data minimization: resolved by scoping — data minimization applies to the server (ciphertext only after ADR 013 ships); user devices hold decrypted messages as the canonical readable copy; MLS forward secrecy makes server ciphertext undecryptable after epoch rotation; persistent local storage IS the archive
 - [CONFLICT] `revoke_device` semantics: intent is that revocation removes device from MLS group; actual implementation revokes session only; `device_id`→MLS leaf mapping not yet built
 - [CONFLICT] ADR 008 defines conversation types as "dm" and "room"; ADR 001 uses "direct, self, group, family" — API spec and domain model use different taxonomies

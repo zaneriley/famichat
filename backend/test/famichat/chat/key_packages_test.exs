@@ -30,6 +30,61 @@ defmodule Famichat.Chat.KeyPackagesTest do
     }
   end
 
+  @tag req: "DEV-07"
+  test "another active device requires a proof for this exact key", %{
+    bob_user: user,
+    bob: phone,
+    conversation: conversation
+  } do
+    {public, private} = :crypto.generate_key(:eddsa, :ed25519)
+    signer = device_fixture(user)
+
+    Repo.get_by!(UserDevice, device_id: signer)
+    |> Ecto.Changeset.change(mls_signature_key: public)
+    |> Repo.update!()
+
+    package = key_package(phone.device_id)
+
+    {:ok, %{signature_key: key}} =
+      Famichat.Chat.MlsHeader.read_key_package(package)
+
+    request = fn target_key ->
+      bytes =
+        IO.iodata_to_binary([
+          "Famichat device approval v1",
+          0,
+          Ecto.UUID.dump!(user.id),
+          Ecto.UUID.dump!(signer),
+          public,
+          Ecto.UUID.dump!(phone.device_id),
+          target_key
+        ])
+
+      signature = :crypto.sign(:eddsa, :none, bytes, [private, :ed25519])
+      %{"by" => signer, "signature" => Base.encode64(signature)}
+    end
+
+    assert {:error, :approval_required} = KeyPackages.publish(phone, [package])
+
+    assert {:error, :invalid_approval} =
+             KeyPackages.publish(
+               phone,
+               [package],
+               nil,
+               request.(signature_key())
+             )
+
+    refute Map.has_key?(Roster.proofs(conversation), phone.device_id)
+    proof = request.(key)
+    assert {:ok, _} = KeyPackages.publish(phone, [package], nil, proof)
+
+    assert Roster.proofs(conversation)[phone.device_id] ==
+             %{signature_key: Base.encode64(key), approval: proof}
+
+    assert {:ok, _} = KeyPackages.publish(phone, [key_package(phone.device_id)])
+    assert Roster.proofs(conversation)[phone.device_id].approval == proof
+  end
+
   describe "a device uploads KeyPackages" do
     @tag req: "DEV-03"
     test "the first upload sets the credential and the signature key of the device",
@@ -309,7 +364,8 @@ defmodule Famichat.Chat.KeyPackagesTest do
            bob_user: bob_user
          } =
            context do
-      tablet = %{bob | device_id: device_fixture(bob_user, enrolled: false)}
+      # Exercise the claim path with two already enrolled devices.
+      tablet = %{bob | device_id: device_fixture(bob_user)}
       tablet_key_package = key_package(tablet.device_id)
       {:ok, _} = KeyPackages.publish(tablet, [tablet_key_package])
 

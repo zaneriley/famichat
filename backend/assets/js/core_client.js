@@ -2,7 +2,7 @@
  * The client core of this browser's device, and the work around it: the
  * page's side of the JSON interface of `famichat_mls_core::host`.
  *
- * The core decides; this module only carries out what it asks for, with the
+ * This host verifies device approval before publishing core outputs via the
  * same device API that a native device uses (and that
  * `Famichat.CoreHost` drives in ExUnit). It gives the core the time and
  * keeps the device's saved form: after each step the save is written before
@@ -19,6 +19,8 @@
  *   on       { show(conversationId, shown), sent(conversationId, sent),
  *              stopped(conversationId, report) }
  */
+
+import { deviceTrust, UnverifiedDevice } from "./device_trust";
 
 const KEY_PACKAGES = 5;
 const PAGE = 100;
@@ -55,6 +57,11 @@ export async function openDevice({
   let device = saved ? core.Core.load(saved) : new core.Core(deviceId, userId);
   if (!saved) await store.put(saveKey, device.save());
 
+  const me = JSON.parse(device.identity());
+  if (me.device_id !== deviceId || me.user_id !== userId)
+    throw new UnverifiedDevice();
+  const trust = await deviceTrust(store, me);
+
   const read = new Map(); // conversation id -> last seq given to the core
   const welcomesRead = new Map();
   const retryAfter = new Map();
@@ -72,7 +79,22 @@ export async function openDevice({
     if (lastResort)
       body.last_resort_key_package = device.keyPackage(time, true);
     await store.put(saveKey, device.save());
-    const reply = await api("POST", "/api/v1/me/key_packages", body);
+    let reply = await api("POST", "/api/v1/me/key_packages", body);
+    if (
+      reply.status === 409 &&
+      reply.body?.error?.code === "approval_required" &&
+      on.pair
+    ) {
+      await on.pair(device.identity(), async (response) => {
+        await trust.accept(device, response, async (approval) => {
+          reply = await api("POST", "/api/v1/me/key_packages", {
+            ...body,
+            approval,
+          });
+          if (reply.status !== 201) throw new UnverifiedDevice();
+        });
+      });
+    }
     if (reply.status !== 201) throw new Error(`key packages: ${reply.status}`);
   }
 
@@ -80,12 +102,44 @@ export async function openDevice({
   // in the same transaction as the cursor, before any observable effects.
   async function step(conversationId, event) {
     if (!device) device = core.Core.load(await store.get(saveKey));
-    const outputs = JSON.parse(
-      device.step(conversationId, now(), JSON.stringify(event)),
-    );
+    let outputs;
+    let admitted = false;
     const writes = new Map();
     const publish = [];
     try {
+      const verifyRoster = async () => {
+        const reply = await api("GET", `${base(conversationId)}/roster`);
+        if (reply.status !== 200) throw new UnverifiedDevice();
+        await trust.roster(device, conversationId, reply.body.data);
+      };
+      if (event.type === "roster" || event.type === "stale") {
+        await trust.roster(device, conversationId, event.state);
+      } else if (!trust.ready(conversationId)) {
+        await verifyRoster();
+      }
+      outputs = JSON.parse(
+        device.step(conversationId, now(), JSON.stringify(event)),
+      );
+      const sending = outputs.some(
+        (o) => o.type === "post" && o.body.kind === "application",
+      );
+      if (
+        outputs.some((o) => o.type === "post") ||
+        event.type === "welcome" ||
+        event.type === "key_packages" ||
+        // The server labels rows. Only the decrypted MLS content determines
+        // whether a row actually changed the tree.
+        event.type === "row"
+      ) {
+        try {
+          admitted = trust.check(device, conversationId, sending);
+        } catch (error) {
+          if (!(error instanceof UnverifiedDevice)) throw error;
+          // A commit can arrive before its roster update.
+          await verifyRoster();
+          admitted = trust.check(device, conversationId, sending);
+        }
+      }
       for (const output of outputs) {
         if (on.stage && (output.type === "show" || output.type === "sent"))
           publish.push(await on.stage(conversationId, output, writes));
@@ -94,11 +148,16 @@ export async function openDevice({
     } catch (error) {
       // An abort rolls back IndexedDB, but not the live WASM instance.
       // Never let a subsequent step checkpoint the advanced cursor.
+      if (error instanceof UnverifiedDevice) {
+        trust.block(conversationId);
+        on.unverified?.(conversationId);
+      }
       device.free();
       device = null;
       device = core.Core.load(await store.get(saveKey));
       throw error;
     }
+    if (admitted) on.admitted?.(conversationId);
     for (const notify of publish) notify();
     for (const output of outputs) await carryOut(conversationId, output);
   }

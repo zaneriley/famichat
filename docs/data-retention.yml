@@ -84,7 +84,7 @@ tables:
     class: system
     all: [version, inserted_at]
   user_devices:
-    all: [id, user_id, device_id, refresh_token_hash, previous_token_hash, user_agent, ip, trusted_until, last_active_at, revoked_at, inserted_at, updated_at, mls_credential, mls_signature_key]
+    all: [id, user_id, device_id, refresh_token_hash, previous_token_hash, user_agent, ip, trusted_until, last_active_at, revoked_at, inserted_at, updated_at, mls_credential, mls_signature_key, mls_approval]
     class: account
     columns:
       user_agent: security_7d

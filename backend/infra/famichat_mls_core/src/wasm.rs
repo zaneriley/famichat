@@ -59,6 +59,26 @@ impl Core {
         self.0.key_package(seconds(now), last_resort).map_err(js)
     }
 
+    /// The public identity displayed on this device.
+    pub fn identity(&self) -> String {
+        self.0.identity()
+    }
+
+    /// Approve a request read from another device.
+    pub fn approve(&self, request: &str) -> Result<String, JsError> {
+        self.0.approve(request).map_err(js)
+    }
+
+    /// Check a signature against a locally trusted identity.
+    pub fn verifies(&self, signer: &str, request: &str, proof: &str) -> bool {
+        self.0.verifies(signer, request, proof)
+    }
+
+    /// Actual group members and pending additions.
+    pub fn recipients(&self, conversation_id: &str) -> Result<String, JsError> {
+        self.0.recipients(conversation_id).map_err(js)
+    }
+
     /// One step: an event (JSON) in, the outputs (a JSON array) out.
     pub fn step(
         &mut self,

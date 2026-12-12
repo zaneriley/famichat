@@ -17,6 +17,7 @@ import {
   upload,
 } from "./attachments";
 import { openDevice } from "./core_client";
+import { approveRequest } from "./device_trust";
 import { pack, unpack, warm } from "./packing";
 import * as player from "./player";
 
@@ -258,6 +259,8 @@ export async function startEncryptedChat(page) {
     }
     if (message.conversationId !== id) return;
     const cid = message.clientMessageId;
+    if (message.type === "admitted") page.admitted?.();
+    if (message.type === "unverified") page.unverified?.();
     if (message.type === "fill") page.fill(message.seq, message.text);
     if (message.type === "sent") page.sent(cid);
     if (message.type === "sent" || message.type === "accepted")
@@ -286,6 +289,11 @@ export async function startEncryptedChat(page) {
       deviceId: page.deviceId,
       userId: page.userId,
       on: {
+        pair: page.pair,
+        admitted: (conversationId) =>
+          tell({ type: "admitted", conversationId }),
+        unverified: (conversationId) =>
+          tell({ type: "unverified", conversationId }),
         stage: async (conversationId, row, writes) => {
           const seq = row.message_seq;
           const cid = row.client_message_id;
@@ -424,7 +432,11 @@ export async function startEncryptedChat(page) {
       handle(event.data).catch((error) => console.error("[core]", error));
     });
     tell({ type: "leader_ready" });
-    await handle({ type: "tick", conversationId: id });
+    // A verification pause or a network error must not release the lock
+    // while this tab still handles requests from the other tabs.
+    await handle({ type: "tick", conversationId: id }).catch((error) =>
+      console.error("[core]", error),
+    );
     // Hold the lock while this page lives.
     return new Promise(() => {});
   };
@@ -440,6 +452,18 @@ export async function startEncryptedChat(page) {
   ask({ type: "tick" });
 
   return {
+    // Read a snapshot in this tab. No signing request travels over the bus.
+    approve: async (code) => {
+      const core = await loadCore();
+      const device = core.Core.load(
+        await store.get(`famichat:core:${page.deviceId}`),
+      );
+      try {
+        return approveRequest(device, code);
+      } finally {
+        device.free();
+      }
+    },
     pendingFiles: () => store.pending(pendingKey),
     pendingFile: (cid) => store.getFile(pendingKey + cid),
     savePending: async (entry) => {

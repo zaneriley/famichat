@@ -24,13 +24,17 @@ const now = () => Math.floor(Date.now() / 1000);
 function standInServer(devices) {
   const log = [];
   const keyPackages = {};
+  const keys = {};
   const lastResort = {};
   let epoch = null;
   const base = `/api/v1/conversations/${CONVERSATION}`;
   const state = () => ({
     security_epoch: epoch,
     roster_version: 1,
-    roster: devices.map(([device_id, user_id]) => ({ device_id, user_id })),
+    device_keys: keys,
+    roster: devices
+      .filter(([id]) => keys[id])
+      .map(([device_id, user_id]) => ({ device_id, user_id })),
     group_orphaned: false,
     latest_message_seq: log.length,
   });
@@ -94,7 +98,7 @@ function standInServer(devices) {
     }
     throw new Error(`stand-in server: no route ${method} ${path}`);
   };
-  return { api, log };
+  return { api, log, keys, keyPackages, state };
 }
 
 function memoryStore() {
@@ -125,6 +129,18 @@ function recorder() {
 }
 
 async function open(srv, store, rec, deviceId, userId) {
+  if (!srv.keys[deviceId]) {
+    const key = `famichat:core:${deviceId}`;
+    if (!store.items.has(key)) {
+      const seed = new core.Core(deviceId, userId);
+      await store.put(key, seed.save());
+      seed.free();
+    }
+    srv.keys[deviceId] = {
+      signature_key: JSON.parse(store.items.get(key)).signature_key,
+      approval: null,
+    };
+  }
   return openDevice({
     core,
     api: srv.api(deviceId),
@@ -370,18 +386,9 @@ describe("the page's host when the network fails", () => {
       };
     };
     const [phoneRec, laptopRec] = [recorder(), recorder()];
-    const options = (deviceId, userId, rec) => ({
-      core,
-      api: flaky(deviceId),
-      store: memoryStore(),
-      now,
-      on: rec.on,
-      deviceId,
-      userId,
-      wait: (fn) => fn(),
-    });
-    const phone = await openDevice(options(PHONE, ALICE, phoneRec));
-    const laptop = await openDevice(options(LAPTOP, BOB, laptopRec));
+    const server = { ...srv, api: flaky };
+    const phone = await open(server, memoryStore(), phoneRec, PHONE, ALICE);
+    const laptop = await open(server, memoryStore(), laptopRec, LAPTOP, BOB);
     await phone.start(CONVERSATION);
     await settle([phone, laptop]);
 
@@ -396,5 +403,86 @@ describe("the page's host when the network fails", () => {
     await settle([phone, laptop]);
 
     expect(laptopRec.shown).toEqual(["after the outage"]);
+  });
+});
+
+describe("independent device approval (DEV-07)", () => {
+  it("refuses a new unsigned device or a replaced key even after a restart", async () => {
+    const devices = [
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ];
+    const srv = standInServer(devices);
+    const first = memoryStore();
+    const phone = await open(srv, first, recorder(), PHONE, ALICE);
+    const laptop = await open(srv, memoryStore(), recorder(), LAPTOP, BOB);
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+    const count = srv.log.length;
+    const extra = "4d3e4f50-6172-4839-a4b5-c6d7e8f9a0b1";
+    devices.push([extra, BOB]);
+    await open(srv, memoryStore(), recorder(), extra, BOB);
+    const resumed = await open(srv, first, recorder(), PHONE, ALICE);
+    await expect(resumed.tick(CONVERSATION)).rejects.toThrow(
+      "Device approval required",
+    );
+    devices.pop();
+    srv.keys[LAPTOP] = srv.keys[extra];
+    await expect(resumed.send(CONVERSATION, extra, "private")).rejects.toThrow(
+      "Device approval required",
+    );
+    expect(srv.log).toHaveLength(count);
+  });
+
+  it("rolls back a Welcome whose actual signer differs from the contact pin", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const phone = await open(srv, memoryStore(), recorder(), PHONE, ALICE);
+    const store = memoryStore();
+    const laptop = await open(srv, store, recorder(), LAPTOP, BOB);
+    await phone.start(CONVERSATION);
+    await phone.tick(CONVERSATION);
+    await phone.idle();
+    expect(srv.log.some((row) => row.welcome)).toBe(true);
+    const replacement = new core.Core(PHONE, ALICE);
+    srv.keys[PHONE].signature_key = JSON.parse(
+      replacement.identity(),
+    ).signature_key;
+    replacement.free();
+    await expect(laptop.tick(CONVERSATION)).rejects.toThrow(
+      "Device approval required",
+    );
+    const rolledBack = core.Core.load(
+      store.items.get(`famichat:core:${LAPTOP}`),
+    );
+    expect(JSON.parse(rolledBack.recipients(CONVERSATION))).toEqual([]);
+    rolledBack.free();
+  });
+
+  it("rejects a valid replacement KeyPackage for the same id before posting a Welcome", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const warnings = [];
+    const phone = await open(
+      srv,
+      memoryStore(),
+      { on: { unverified: (c) => warnings.push(c) } },
+      PHONE,
+      ALICE,
+    );
+    await open(srv, memoryStore(), recorder(), LAPTOP, BOB);
+    const other = new core.Core(LAPTOP, BOB);
+    srv.keyPackages[LAPTOP] = [other.keyPackage(now(), false)];
+    other.free();
+    await phone.start(CONVERSATION);
+    // The claim is made by the independent wait_elapsed turn.
+    await phone.tick(CONVERSATION);
+    await phone.idle();
+    expect(warnings).toEqual([CONVERSATION]);
+    expect(srv.log).toHaveLength(0);
   });
 });
