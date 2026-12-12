@@ -113,7 +113,9 @@ defmodule FamichatWeb.ChatComponents do
         type="button"
         aria-pressed="false"
         aria-controls="messages-list"
-        phx-click={toggle_times()}
+        phx-click={
+          JS.toggle_attribute({"aria-pressed", "true", "false"}, to: "#chat-times")
+        }
       >
         <.typography tag="span" size="1xs" color="main">
           {gettext("Show all message times")}
@@ -261,11 +263,6 @@ defmodule FamichatWeb.ChatComponents do
       </div>
     </dialog>
     """
-  end
-
-  @spec toggle_times() :: JS.t()
-  def toggle_times do
-    JS.toggle_attribute({"aria-pressed", "true", "false"}, to: "#chat-times")
   end
 
   attr :name, :string, required: true

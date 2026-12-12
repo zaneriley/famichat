@@ -103,6 +103,15 @@ async function check(browser) {
   await comparePair(first,peer);
   await send(first, "Before linking");
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
+  await peer.reload({waitUntil:"networkidle"});
+  await peer.locator("#messages-list").getByText("Before linking").waitFor();
+  await peer.click(".ac-chat-time:visible");
+  await peer.waitForSelector('#chat-times[aria-pressed=true]', {state:"attached",timeout:5000});
+  await peer.click(".ac-chat-details-trigger");
+  await peer.click("#chat-times");
+  await peer.waitForSelector('#chat-times[aria-pressed=false]', {state:"attached",timeout:5000});
+  await peer.keyboard.press("Escape");
+  console.log("ok   message time and chat details toggle the same setting");
   const { page: next } = await open(browser, (await credentials()).credentials[0]);
   await next.goto(base + "/en/login", { waitUntil: "networkidle" });
   const refusal = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);

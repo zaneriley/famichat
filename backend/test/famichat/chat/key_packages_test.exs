@@ -4,7 +4,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
   import Famichat.MlsFixtures
 
   alias Famichat.Accounts.UserDevice
-  alias Famichat.Chat.{KeyPackage, KeyPackages, Roster}
+  alias Famichat.Chat.{KeyPackage, KeyPackages, MlsHeader, Roster}
   alias Famichat.ChatFixtures
   alias Famichat.MlsTestClient
 
@@ -46,7 +46,7 @@ defmodule Famichat.Chat.KeyPackagesTest do
     package = key_package(phone.device_id)
 
     {:ok, %{signature_key: key}} =
-      Famichat.Chat.MlsHeader.read_key_package(package)
+      MlsHeader.read_key_package(package)
 
     request = fn target_key ->
       bytes =

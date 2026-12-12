@@ -437,7 +437,7 @@
                     class="ac-chat-time"
                     aria-controls="messages-list"
                     aria-label={gettext("Toggle message times")}
-                    phx-click={toggle_times()}
+                    phx-click={JS.exec("phx-click", to: "#chat-times")}
                   />
                 </:meta>
               </.message>
