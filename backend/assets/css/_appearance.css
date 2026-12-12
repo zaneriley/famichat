@@ -21,6 +21,7 @@
 
 .ac-chat[data-appearance="meadow"] {
   --scene: url("/images/meadow.svg");
+  --banner: linear-gradient(#94dedb, #e4f4cc 75%, #9ac967 75%, #60ac5f);
   --canvas-base: #f8f2dc;
   --surface-primary: #fffcf0;
   --text-base: #382e20;
@@ -32,6 +33,8 @@
 
 .ac-chat[data-appearance="cutout"] {
   --scene: url("/images/cutout.svg");
+  --banner: #ed1831;
+  --badge-shadow: 0.24rem 0.18rem #fffaf0, 0.4rem 0.32rem #100f12;
   --canvas-base: #1b1a1f;
   --surface-primary: #100f12;
   --text-base: #fffdf4;
@@ -45,6 +48,8 @@
 
 .ac-chat[data-appearance="homelab"] {
   --scene: url("/images/homelab.svg");
+  --banner: linear-gradient(#04124b, #005cba 54%, #00caee);
+  --badge-shadow: 0 0 0 0.08rem #c7faff, inset 0 0.12rem 0.25rem #55cdff55;
   --canvas-base: #edf4fa;
   --surface-primary: white;
   --text-base: #132846;
@@ -80,23 +85,11 @@
 
 .ac-chat-header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   position: relative;
   isolation: isolate;
   overflow: clip;
-}
-
-.ac-chat-header::before {
-  content: "";
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  pointer-events: none;
-  background: var(--scene) center / contain no-repeat;
-}
-
-.ac-chat[data-appearance="plain"] .ac-chat-header::before {
-  inline-size: 0;
 }
 
 .ac-chat-identity {
@@ -220,14 +213,6 @@
     min-inline-size: var(--ac-control-size);
   }
 
-  .ac-chat-header::before {
-    display: none;
-  }
-
-  .ac-chat-header {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .ac-chat-title {
     padding-inline: var(--space-2xs);
   }
@@ -239,6 +224,73 @@
   .ac-chat-header,
   .ac-input-area {
     padding-inline: var(--space-2xs);
+  }
+}
+
+/* Keep the illustration at its natural aspect ratio. The title and actions
+   share one plate, leaving the end of the strip clear for the focal point. */
+@media (forced-colors: none) {
+  @container chat (inline-size >= 19rem) and (block-size >= 30rem) {
+    .ac-chat:not([data-appearance="plain"]) {
+      & .ac-chat-header {
+        min-block-size: 4.875rem;
+        padding-block: var(--space-3xs);
+        background: var(--banner);
+      }
+
+      & .ac-chat-header::before {
+        content: "";
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-end: 0;
+        block-size: 100%;
+        aspect-ratio: 720 / 152;
+        max-inline-size: 100%;
+        background: var(--scene) 100% 50% / auto 100% no-repeat;
+        mask-image: linear-gradient(90deg, transparent, black 12%);
+        z-index: -1;
+        pointer-events: none;
+      }
+
+      &:dir(rtl) .ac-chat-header::before {
+        scale: -1 1;
+      }
+
+      & .ac-chat-identity {
+        inline-size: fit-content;
+        max-inline-size: max(12rem, 62%);
+        background: var(--surface-primary);
+        border-radius: var(--plate);
+        box-shadow: var(--badge-shadow, var(--relief));
+        padding-inline: var(--space-2xs);
+      }
+
+      & .ac-chat-title {
+        flex: 1 1 7rem;
+        padding-block: var(--space-3xs);
+      }
+
+      & .ac-chat-actions {
+        padding-inline: 0;
+      }
+    }
+  }
+
+  /* Stack the language and account controls only when the pane needs it. */
+  @container chat (19rem <= inline-size < 39rem) and (block-size >= 30rem) {
+    .ac-chat:not([data-appearance="plain"]) .ac-chat-identity:has(ul) {
+      max-inline-size: clamp(12rem, 56%, 14rem);
+    }
+
+    .ac-chat:not([data-appearance="plain"])
+      .ac-chat-title:has(+ .ac-chat-actions ul) {
+      flex-basis: 100%;
+      padding-block-end: 0;
+    }
+
+    .ac-chat:not([data-appearance="plain"]) .ac-chat-actions:has(ul) {
+      flex: 1 0 auto;
+    }
   }
 }
 
@@ -303,10 +355,6 @@
 }
 
 @media (forced-colors: active) {
-  .ac-chat-header::before {
-    inline-size: 0;
-  }
-
   .ac-chat .ac-chat-bubble,
   .ac-chat .ac-send-button {
     border: 1px solid ButtonText;
@@ -438,8 +486,7 @@
   block-size: 3rem;
   border-radius: 0.5rem;
   background:
-    var(--preview-base, #e6eaef) var(--preview, none) center /
-    var(--preview-size, 2.4rem) no-repeat;
+    var(--preview-base, #e6eaef) var(--preview, none) 100% 50% / cover;
 }
 
 .appearance-options [data-style="meadow"] {
@@ -449,7 +496,7 @@
 
 .appearance-options [data-style="cutout"] {
   --preview: url("/images/cutout.svg");
-  --preview-base: #1b1a1f;
+  --preview-base: #ed1831;
 }
 
 .appearance-options [data-style="homelab"] {
@@ -459,7 +506,6 @@
 .appearance-options [data-style="plain"] {
   --preview: linear-gradient(120deg, #eee 50%, #26394b 50%);
   --preview-base: #f2f5f8;
-  --preview-size: cover;
 }
 
 .appearance-options [data-style=""] {

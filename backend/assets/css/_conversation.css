@@ -32,7 +32,7 @@
     --label: #f8da8a;
 
     & .ac-chat-scroll {
-      background: url("/images/grass.svg") 50% 0 / 7rem 6rem;
+      background: url("/images/grass.svg") 50% 0 / 8rem 7.5rem;
     }
 
     & :is(.ac-chat-title, .ac-chat-bubble) .font-gt-flexa,
@@ -127,13 +127,7 @@
     --seam: #474348;
 
     & .ac-chat-scroll {
-      background-image:
-        repeating-linear-gradient(
-          105deg,
-          #ffffff07 0 0.06rem,
-          transparent 0.06rem 3rem
-        ),
-        repeating-linear-gradient(#ffffff07 0 0.06rem, transparent 0.06rem 3rem);
+      background: url("/images/ink.svg") 0 0 / min(100%, 32rem) auto no-repeat;
     }
 
     & :is(.ac-chat-name, .ac-chat-day) {

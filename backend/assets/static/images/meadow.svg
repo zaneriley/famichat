@@ -1,7 +1,25 @@
-<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <path fill="#e7b353" d="M41 11c6 9 4 24-5 30-10 7-28 5-33-8S6 6 19 4c10-2 18 0 22 7Z"/>
-  <path fill="#ffdf88" d="M41 10c6 9 4 22-5 28-10 7-28 5-33-8S6 4 19 2c10-2 18 0 22 8Z"/>
-  <path fill="#367f5c" d="M13 29c-3-11 8-15 21-17 2 15-5 25-16 20Z"/>
-  <path fill="#65aa69" d="M13 29c-3-11 8-15 21-17Q19 23 13 29Z"/>
-  <path d="M10 34q6-9 15-14" stroke="#fff3bf" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 152" preserveAspectRatio="xMaxYMax slice">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#94dedb"/><stop offset="1" stop-color="#e4f4cc"/></linearGradient>
+<g id="tree"><path stroke="#79553d" stroke-linecap="round" stroke-width="6" d="M0 0V-27"/><path fill="#2f8659" d="M0-66C-10-66-15-48-19-39Q-35-9 0-11Q35-9 19-39C16-47 9-66 0-66"/><path fill="#67b871" d="M0-66C-10-66-16-47-19-39Q-21-31-11-34C2-37 14-46 8-59Q4-66 0-66"/><path stroke="#c5db77" fill="none" stroke-width="3" stroke-linecap="round" d="m-9-45 3-7"/></g>
+<g id="flowers"><g fill="#fff8e5"><circle cx="-4" r="3.5"/><circle cy="-4" r="3.5"/><circle cx="4" r="3.5"/><circle cy="4" r="3.5"/></g><circle r="3" fill="#f9ba44"/></g>
+</defs>
+<rect width="720" height="152" fill="url(#sky)"/>
+<circle cx="595" cy="50" r="38" fill="#fff3a6"/><circle cx="595" cy="50" r="31" fill="#ffda71"/>
+<path fill="#fffcdf" d="M315 54q-6-18 23-16 16-45 49-8 22-4 23 12 23-2 20 12Zm276 17q-1-13 20-11 17-35 43-9 26-5 24 9 21-1 20 11Z"/>
+<path fill="#73bc8e" d="M0 130Q96 57 228 110T456 88Q543 30 658 101L720 69V152H0"/>
+<path fill="#9ac967" d="M0 96Q172 121 275 102T466 112Q561 134 720 72V152H0"/>
+<use href="#tree" transform="translate(416 123) scale(.83)"/><use href="#tree" x="451" y="120"/>
+<use href="#tree" transform="translate(650 110) scale(.8)"/><use href="#tree" transform="translate(686 116) scale(1.26)"/>
+<path fill="#c16d42" d="M555 59V34h14v33"/><path fill="#fff7ce" d="M526 63h60l32 25v33h-92Z"/><path fill="#f4d695" d="M526 75h48v43h-48z"/>
+<path fill="#b7472c" d="M516 84l24-40h53l35 42h-13l-23-27-22 27Z"/><path fill="#eb7246" d="M515 80l25-39h54l-25 39Z"/>
+<path stroke="#bc502f" stroke-width="2" fill="none" d="m532 78 19-32m-3 32 19-32m-3 32 19-32"/>
+<path fill="#815336" d="M584 119V99a9 9 0 0 1 18 0v20"/><circle cx="597" cy="105" r="2" fill="#ffed9a"/>
+<rect x="538" y="91" width="19" height="16" rx="2" fill="#4c9783" stroke="#fff7cd" stroke-width="3"/><path stroke="#fff6cc" stroke-width="2" d="M547 91v16m-10-8h20"/>
+<circle fill="#7c5c36" cx="593" cy="77" r="5"/>
+<path fill="#60ac5f" d="M0 117Q112 81 313 129Q441 91 562 115T720 102V152H0"/>
+<path fill="#f9dd92" d="M586 117q24 16-93 35h81q60-22 26-35Z"/>
+<use href="#tree" transform="translate(493 141) scale(1.4)"/>
+<g fill="none" stroke="#30664f" stroke-width="3" stroke-linecap="round"><path d="M447 29q8-3 13 6 3-9 11-9m14-9q4-1 8 5 4-8 9-7"/></g>
+<use href="#flowers" x="383" y="138"/><use href="#flowers" x="523" y="130"/><use href="#flowers" x="635" y="141"/><use href="#flowers" x="661" y="132"/><use href="#flowers" x="703" y="138"/><use href="#flowers" x="22" y="125"/>
 </svg>

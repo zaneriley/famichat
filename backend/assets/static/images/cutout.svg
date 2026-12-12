@@ -1,5 +1,13 @@
-<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <path fill="#ee1839" d="M1 34 18 6l30-5-19 39-29 7 7-12Z"/>
-  <path fill="#fffaf1" d="m26 2 3 14 16-6-12 13 12 6-17 1-9 16-1-15-17 7 13-15-9-5 14-1Z"/>
-  <path fill="#111015" d="m26 11-1 10 10-4-7 7 7 3-10 1-4 8-1-9-10 5 8-9-6-3 9 1Z"/>
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 152" preserveAspectRatio="xMaxYMid slice">
+<defs><pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.45" fill="#140f13"/></pattern><pattern id="windows" width="15" height="13" patternUnits="userSpaceOnUse"><path fill="#e51b2f" d="M0 0h7v3H0Z"/></pattern></defs>
+<path fill="url(#dots)" d="M0 0H390L0 141M720 0H490l230 136"/>
+<path fill="#121116" d="M0 93 335 0h98L0 133M370 152l208-152h26L481 152M682 152 720 70v82"/>
+<path fill="#fff" d="M0 132 443 4 163 109 547 0H585L0 152M371 152 617 79l-155 73"/>
+<g transform="rotate(-11 599 96)" fill="#100f13">
+<path d="M488 168V92h38V50h35v60h20V68h38V16h43v81h16V56h26v124Z"/>
+<path fill="url(#windows)" d="M535 56h18v64h-18zm90-32h30v87h-30zm-39 49h24v36h-24z"/>
+</g>
+<path fill="#fff" d="m550-8-73 69 45-10-100 113 147-131-50 10 81-51Z"/>
+<path fill="#fff" stroke="#111" stroke-width="4" d="m642 54 2 27 32-10-26 21 12 28-26-15-30 21 15-31-26-13 32 1Z"/>
+<path fill="#f21a34" d="m638 76 1 13 13-6-11 10 5 11-10-6-13 9 7-14-11-5 14 1Z"/>
 </svg>
