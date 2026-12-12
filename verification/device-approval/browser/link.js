@@ -39,7 +39,8 @@ async function send(page, text) {
 async function compare(page) {
   await page.click(".ac-chat-details-trigger");
   await page.locator("[data-check-person]").first().click();
-  await page.waitForSelector("#contact-check [data-compare]:visible", { timeout: 10000 });
+  await page.waitForSelector("#contact-check [data-compare]:visible, #contact-check [data-result=failed]:visible");
+  assert.equal(await page.locator("#contact-check [data-result=failed]").isVisible(), false, "device comparison failed");
   await page.click("[data-call] summary");
   const code = await page.locator("[data-fingerprint]").innerText();
   assert.match(code, /^(?:[0-9A-F]{4}\s){15}[0-9A-F]{4}$/);
@@ -54,7 +55,7 @@ async function finish(page) {
 
 async function comparePair(first, peer) {
   const codes = await Promise.all([compare(first), compare(peer)]);
-  assert.equal(codes[0], codes[1]);
+  assert.ok(codes[0] === codes[1], "comparison codes differ");
   for (const page of [first, peer]) await page.click("[data-call] summary");
   const png = await peer.locator("#contact-check canvas").evaluate(async canvas =>
     Array.from(new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve))).arrayBuffer())));
@@ -73,7 +74,7 @@ async function comparePair(first, peer) {
   await peer.fill("#message-input", "Hold this draft");
   await peer.click("#send-message-button");
   assert.equal(await peer.inputValue("#message-input"), "Hold this draft");
-  assert.equal(await compare(peer),codes[0]);
+  assert.ok(await compare(peer) === codes[0], "code changed after reload");
   await peer.waitForSelector('[data-result="paused"]:visible');
   await peer.click("[data-match]");
   await peer.waitForSelector('[data-result="checked"]:visible');
@@ -84,6 +85,9 @@ async function comparePair(first, peer) {
 
 async function check(browser) {
   const { page: first, credentials } = await open(browser);
+  const enrolled = page => page.waitForResponse(r =>
+    r.url().endsWith("/me/key_packages") && r.request().method() === "POST" && r.status() === 201);
+  const firstReady = enrolled(first);
   await first.goto(base, { waitUntil: "networkidle" });
   await first.locator("input[type=text]").nth(0).fill("Mum");
   await first.locator("input[type=text]").nth(1).fill("The Rileys");
@@ -96,8 +100,14 @@ async function check(browser) {
   await peer.goto(invite, { waitUntil: "networkidle" });
   await peer.locator("#username").fill("Grandpa");
   await peer.locator("form button").first().click();
-  await peer.getByRole("button", { name: /passkey/i }).click();
-  await peer.waitForSelector("#message-input");
+  // The composer renders before key enrollment finishes. Navigating away
+  // then can cancel it. Confirm both real uploads before comparing identities.
+  await Promise.all([
+    firstReady,
+    enrolled(peer),
+    peer.getByRole("button", { name: /passkey/i }).click(),
+  ]);
+  console.log("ok   both initial devices enrolled");
   await peer.goto(base + "/en", { waitUntil: "networkidle" });
   // Open the comparison while the initial roster is still in flight.
   let release;
@@ -147,7 +157,7 @@ async function check(browser) {
   // A linked device changes the verified set. A fresh comparison is needed.
   await peer.waitForSelector("#contact-warning:visible");
   await first.waitForSelector("#contact-warning:visible");
-  assert.equal(await compare(first),await compare(peer));
+  assert.ok(await compare(first) === await compare(peer), "codes differ after linking");
   for (const page of [first,peer]) {
     await page.waitForSelector('[data-result="changed"]:visible');
     await page.click("[data-match]");
