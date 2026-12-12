@@ -58,12 +58,12 @@ export class AttachmentQueue {
     };
     this.items.add(item);
     this.list.append(node);
-    this.thumbnail(item).catch(() => {});
+    this.makePreview(item).catch(() => {});
   }
 
   serial = 0;
 
-  async thumbnail(item) {
+  async makePreview(item) {
     const { file, node } = item;
     if (
       !file.type.startsWith("image/") ||

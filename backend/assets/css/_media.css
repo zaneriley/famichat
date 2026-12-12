@@ -1,6 +1,7 @@
 /* Photos have their own silhouette. The message body remains an entrance
    animation target, and only the caption uses the sender's bubble. */
-.ac-chat[data-appearance] [data-message-body].ac-chat-bubble:has(.ac-photo-trigger) {
+.ac-chat[data-appearance]
+  [data-message-body].ac-chat-bubble:has(.ac-photo-trigger) {
   padding: 0;
   border: 0;
   background: none;
@@ -8,7 +9,8 @@
   border-radius: 0;
 }
 
-.ac-chat[data-appearance] [data-message-body].ac-chat-bubble:has(.ac-photo-trigger)::before {
+.ac-chat[data-appearance]
+  [data-message-body].ac-chat-bubble:has(.ac-photo-trigger)::before {
   content: none;
 }
 
@@ -53,7 +55,9 @@
 .ac-photo-trigger,
 .ac-slide {
   border-radius: 1.05rem;
-  box-shadow: 0 0.12rem 0.4rem #0a101732, 0 0 0 0.06rem #0a101715;
+  box-shadow:
+    0 0.12rem 0.4rem #0a101732,
+    0 0 0 0.06rem #0a101715;
 }
 
 .ac-photo-trigger .ac-attachment-picture {
@@ -71,8 +75,10 @@
 
 .ac-stack {
   --fan: 1;
-  --peek-one: translate(calc(var(--fan) * 10%), -5%) rotate(calc(var(--fan) * 5deg));
-  --peek-two: translate(calc(var(--fan) * 19%), -9%) rotate(calc(var(--fan) * 10deg));
+  --peek-one: translate(calc(var(--fan) * 10%), -5%)
+    rotate(calc(var(--fan) * 5deg));
+  --peek-two: translate(calc(var(--fan) * 19%), -9%)
+    rotate(calc(var(--fan) * 10deg));
 
   display: flex;
   min-inline-size: 0;
@@ -157,7 +163,6 @@
   padding: var(--space-3xs);
 }
 
-
 .ac-transfer:has(.ac-review) {
   display: grid;
   padding: 0;
@@ -204,7 +209,12 @@
   padding: var(--space-2xs) var(--space-1xs);
 }
 
-.ac-transfer:is([data-state="staged"],[data-state="queued"],[data-state="sending"]):has(.ac-review) .ac-file-info {
+.ac-transfer:is(
+    [data-state="staged"],
+    [data-state="queued"],
+    [data-state="sending"]
+  ):has(.ac-review)
+  .ac-file-info {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
@@ -212,7 +222,13 @@
   pointer-events: none;
 }
 
-.ac-transfer:has(.ac-review):is([data-state="staged"],[data-state="queued"],[data-state="sending"]) .ac-file-info :is(.text-main,.text-deemphasized) {
+.ac-transfer:has(.ac-review):is(
+    [data-state="staged"],
+    [data-state="queued"],
+    [data-state="sending"]
+  )
+  .ac-file-info
+  :is(.text-main, .text-deemphasized) {
   color: white;
 }
 
@@ -230,7 +246,12 @@
 }
 
 @container chat (block-size < 26rem) {
-  .ac-transfer:has(.ac-review):is([data-state="staged"],[data-state="queued"],[data-state="sending"]) .ac-file-info {
+  .ac-transfer:has(.ac-review):is(
+      [data-state="staged"],
+      [data-state="queued"],
+      [data-state="sending"]
+    )
+    .ac-file-info {
     position: static;
     background: #101619;
   }
@@ -238,18 +259,22 @@
 
 /* Photos occupy the same space in every appearance. */
 /* stylelint-disable selector-class-pattern -- PhotoSwipe names its own controls */
-.pswp { --pswp-bg: #0e1115; }
+.pswp {
+  --pswp-bg: #0e1115;
+}
 
-.pswp .pswp__button--close { order: 5; }
+.pswp .pswp__button--close {
+  order: 5;
+}
 
 .pswp .pswp__top-bar {
   padding-block-start: env(safe-area-inset-top);
-  padding-inline: max(0.6rem, env(safe-area-inset-left)) max(0.6rem, env(safe-area-inset-right));
+  padding-inline: max(0.6rem, env(safe-area-inset-left))
+    max(0.6rem, env(safe-area-inset-right));
   align-items: center;
   flex-wrap: wrap;
-  background: linear-gradient(#000b,transparent);
+  background: linear-gradient(#000b, transparent);
 }
-
 
 .pswp .pswp__button--arrow {
   background: #0005;
@@ -278,7 +303,6 @@
   inline-size: 100%;
   scale: 0.7;
 }
-
 
 .ac-view-count,
 .ac-view-save,
@@ -380,24 +404,36 @@
     animation: file-in var(--picker-time) var(--enter);
   }
 
-  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew] .ac-slide:is([data-depth="1"],[data-depth="2"]) {
+  .ac-chat:not([data-appearance="plain"])
+    .ac-stack[data-grew]
+    .ac-slide:is([data-depth="1"], [data-depth="2"]) {
     animation: stack-in 250ms var(--settle);
   }
 
-  .ac-chat:not([data-appearance="plain"]) .ac-transfer[data-state="sending"] .ac-review {
+  .ac-chat:not([data-appearance="plain"])
+    .ac-transfer[data-state="sending"]
+    .ac-review {
     animation: lifting 185ms var(--settle) both;
   }
 
   .pswp[data-motion] .ac-film-frame img {
-    transition: opacity 160ms ease-out, transform 160ms ease-out;
+    transition:
+      opacity 160ms ease-out,
+      transform 160ms ease-out;
   }
 
   @keyframes lifting {
-    to { transform: scale(0.96); opacity: 0.76; }
+    to {
+      transform: scale(0.96);
+      opacity: 0.76;
+    }
   }
 
   @keyframes stack-in {
-    from { transform: translateY(0.5rem) scale(0.94); opacity: 0; }
+    from {
+      transform: translateY(0.5rem) scale(0.94);
+      opacity: 0;
+    }
   }
 
   @keyframes file-in {

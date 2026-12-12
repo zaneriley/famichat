@@ -282,7 +282,7 @@ export class PhotoGallery {
       returnFocus: false,
     });
     this.viewer = viewer;
-    // A higher resolution copy may have replaced the thumbnail while
+    // A higher resolution copy may have replaced the preview while
     // the viewer was open. Close onto the corresponding live element.
     const activeThumb = (item) => {
       if (item.thumb.isConnected) return item.thumb;

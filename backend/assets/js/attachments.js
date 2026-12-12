@@ -1219,7 +1219,7 @@ function fileLink(doc, attachment, bytes, url, inside) {
   return link;
 }
 
-// Keep the slot stable as a thumbnail, display copy and movie arrive.
+// Keep the slot stable as a preview, display copy and movie arrive.
 // A sender can choose the image dimensions, but never an arbitrary CSS size.
 function frameShape(slot, attachment) {
   const { width, height } = attachment;
