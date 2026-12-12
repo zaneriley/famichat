@@ -43,6 +43,14 @@ export class AttachmentQueue {
       button.setAttribute("aria-describedby", name.id);
     remove.onclick = async () => {
       if (item.state === "sending" || remove.disabled) return;
+      // Return the caption within the gesture. A slow storage operation
+      // must never move focus or change a draft after the person types.
+      if (item.caption && item.state !== "partial" && !this.input.value) {
+        this.input.value = item.caption;
+        item.caption = "";
+        node.querySelector("[data-file-caption]").textContent = "";
+      }
+      this.input.focus({ preventScroll: true });
       if (item.cid) {
         remove.disabled = true;
         retry.disabled = true;
@@ -53,12 +61,8 @@ export class AttachmentQueue {
           return;
         }
       }
-      // Preserve an unsent caption without overwriting a newer draft.
-      if (item.caption && item.state !== "partial" && !this.input.value)
-        this.input.value = item.caption;
       this.drop(item);
       this.update();
-      this.input.focus({ preventScroll: true });
     };
     retry.onclick = () => {
       item.state = "queued";

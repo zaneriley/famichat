@@ -140,8 +140,8 @@ describe("attachment composer", () => {
       queue.input.value = draft;
       await vi.waitFor(() => expect(first().dataset.state).toBe("too_large"));
       first().querySelector("[data-file-remove]").click();
-      await vi.waitFor(() => expect(first()).toBeNull());
       expect(queue.input.value).toBe(draft || "caption");
+      await vi.waitFor(() => expect(first()).toBeNull());
     },
   );
 
@@ -267,6 +267,8 @@ it("keeps the card until deletion commits and lets the person retry a failed rem
     .fn(chat.removePending)
     .mockImplementationOnce(() => deletion.promise);
   remove.click();
+  expect(queue.input.value).toBe("caption");
+  queue.input.value = "keep typing";
   await vi.waitFor(() => expect(chat.removePending).toHaveBeenCalledOnce());
   expect(remove.disabled).toBe(true);
   expect(first()).not.toBeNull();
@@ -275,7 +277,7 @@ it("keeps the card until deletion commits and lets the person retry a failed rem
   await vi.waitFor(() => expect(remove.disabled).toBe(false));
   expect(hook.storageOff).toBe(true);
   expect(pending.size).toBe(1);
-  queue.input.value = "keep typing";
+  expect(queue.input.value).toBe("keep typing");
   remove.click();
   await vi.waitFor(() => expect(first()).toBeNull());
   expect(queue.input.value).toBe("keep typing");
