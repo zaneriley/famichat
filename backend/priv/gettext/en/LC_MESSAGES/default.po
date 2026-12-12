@@ -1261,3 +1261,11 @@ msgstr "Notes to myself"
 #, elixir-autogen, elixir-format
 msgid "Start the conversation."
 msgstr "Start the conversation."
+
+#. Keep the name in its own language in the language picker.
+msgid "English"
+msgstr "English"
+
+#. Keep the name in its own language in the language picker.
+msgid "日本語"
+msgstr "日本語"

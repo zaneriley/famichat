@@ -19,9 +19,16 @@
   container: chat / size;
 }
 
+/* Meadow uses the same woven check in the menu and its swatch. */
+.ac-chat[data-appearance="meadow"],
+.appearance-options [data-style="meadow"] {
+  --cloth: #72cbb4;
+  --weave:
+    linear-gradient(90deg, #fff2 50%, transparent 50%),
+    linear-gradient(#fff2 50%, transparent 50%);
+}
+
 .ac-chat[data-appearance="meadow"] {
-  --scene: url("/images/meadow.svg");
-  --banner: linear-gradient(#94dedb, #e4f4cc 75%, #9ac967 75%, #60ac5f);
   --canvas-base: #f8f2dc;
   --surface-primary: #fffcf0;
   --text-base: #382e20;
@@ -104,27 +111,11 @@
   padding-inline: var(--space-1xs);
 }
 
-.ac-chat-actions,
-.ac-chat-actions ul {
+.ac-chat-actions {
   flex-wrap: wrap;
   gap: var(--space-1xs);
-}
-
-.ac-chat-actions {
   padding-inline: var(--space-2xs);
   justify-content: space-between;
-}
-
-.ac-chat-actions a {
-  display: grid;
-  min-inline-size: 2.25rem;
-  min-block-size: var(--ac-control-size);
-  place-items: center;
-}
-
-.ac-chat-actions [aria-current="page"] {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
 }
 
 .ac-chat-meta,
@@ -180,8 +171,7 @@
     padding-inline: var(--space-1xs);
   }
 
-  .ac-chat-actions,
-  .ac-chat-actions ul {
+  .ac-chat-actions {
     gap: 0;
     padding-inline: 0;
   }
@@ -202,15 +192,11 @@
   }
 }
 
-/* Keep all four actions on one line when text is enlarged. */
+/* Keep the controls usable when text is enlarged. */
 @container chat (inline-size < 22rem) {
   .ac-chat-identity,
   .ac-input-area {
     --ac-control-size: min(2.75rem, 17cqi);
-  }
-
-  .ac-chat-actions a {
-    min-inline-size: var(--ac-control-size);
   }
 
   .ac-chat-title {
@@ -231,7 +217,7 @@
    share one plate, leaving the end of the strip clear for the focal point. */
 @media (forced-colors: none) {
   @container chat (inline-size >= 19rem) and (block-size >= 30rem) {
-    .ac-chat:not([data-appearance="plain"]) {
+    .ac-chat:is([data-appearance="cutout"], [data-appearance="homelab"]) {
       & .ac-chat-header {
         min-block-size: 4.875rem;
         padding-block: var(--space-3xs);
@@ -258,7 +244,7 @@
 
       & .ac-chat-identity {
         inline-size: fit-content;
-        max-inline-size: max(12rem, 62%);
+        max-inline-size: max(13.25rem, 62%);
         background: var(--surface-primary);
         border-radius: var(--plate);
         box-shadow: var(--badge-shadow, var(--relief));
@@ -266,30 +252,13 @@
       }
 
       & .ac-chat-title {
-        flex: 1 1 7rem;
+        flex: 1 1 0;
         padding-block: var(--space-3xs);
       }
 
       & .ac-chat-actions {
         padding-inline: 0;
       }
-    }
-  }
-
-  /* Stack the language and account controls only when the pane needs it. */
-  @container chat (19rem <= inline-size < 39rem) and (block-size >= 30rem) {
-    .ac-chat:not([data-appearance="plain"]) .ac-chat-identity:has(ul) {
-      max-inline-size: clamp(12rem, 56%, 14rem);
-    }
-
-    .ac-chat:not([data-appearance="plain"])
-      .ac-chat-title:has(+ .ac-chat-actions ul) {
-      flex-basis: 100%;
-      padding-block-end: 0;
-    }
-
-    .ac-chat:not([data-appearance="plain"]) .ac-chat-actions:has(ul) {
-      flex: 1 0 auto;
     }
   }
 }
@@ -310,8 +279,7 @@
 }
 
 @container chat (block-size < 24rem) {
-  .ac-chat-actions,
-  .ac-chat-actions ul {
+  .ac-chat-actions {
     gap: 0;
   }
 
@@ -334,7 +302,7 @@
 }
 
 @container chat (inline-size < 16rem) {
-  .ac-chat-title:has(+ .ac-chat-actions ul) {
+  .ac-chat-title {
     flex-basis: 100%;
   }
 
@@ -347,10 +315,6 @@
   .ac-chat-identity,
   .ac-input-area {
     --ac-control-size: min(2.75rem, 12cqi);
-  }
-
-  .ac-chat-actions a {
-    min-inline-size: var(--ac-control-size);
   }
 }
 
@@ -426,6 +390,23 @@
   overflow-wrap: anywhere;
 }
 
+#appearance-picker nav ul {
+  flex-wrap: wrap;
+  gap: var(--space-1xs);
+}
+
+#appearance-picker nav a {
+  display: grid;
+  place-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-1xs);
+}
+
+#appearance-picker nav [aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
 .appearance-target-label > :last-child {
   flex: none;
 }
@@ -489,9 +470,10 @@
     var(--preview-base, #e6eaef) var(--preview, none) 100% 50% / cover;
 }
 
-.appearance-options [data-style="meadow"] {
-  --preview: url("/images/meadow.svg");
-  --preview-base: #f8f2dc;
+.appearance-options label[data-style="meadow"]::before {
+  background-color: var(--cloth);
+  background-image: var(--weave);
+  background-size: 1.2rem 1.2rem;
 }
 
 .appearance-options [data-style="cutout"] {

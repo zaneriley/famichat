@@ -133,6 +133,25 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     end)
   end
 
+  test "language links use native names inside Appearance only", ctx do
+    view = open_chat(ctx.conn, nil)
+    assert texts(doc(view), ".ac-chat-actions a") == ["English", "日本語"]
+
+    assert has_element?(
+             view,
+             "#appearance-picker a[lang=en][aria-current=page]",
+             "English"
+           )
+
+    assert has_element?(
+             view,
+             "#appearance-picker a[lang=ja][hreflang=ja]",
+             "日本語"
+           )
+
+    refute has_element?(view, ".ac-chat-actions > nav")
+  end
+
   test "the chat title and theme editor follow the selected audience", ctx do
     family = open_chat(ctx.conn, nil)
     assert has_element?(family, ".ac-chat-name", ctx.family.name)

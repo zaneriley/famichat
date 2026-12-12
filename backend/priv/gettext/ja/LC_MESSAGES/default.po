@@ -1270,3 +1270,11 @@ msgstr "自分用メモ"
 #, elixir-autogen, elixir-format
 msgid "Start the conversation."
 msgstr "メッセージを送ってみましょう。"
+
+#. Keep the name in its own language in the language picker.
+msgid "English"
+msgstr "English"
+
+#. Keep the name in its own language in the language picker.
+msgid "日本語"
+msgstr "日本語"

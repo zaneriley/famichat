@@ -1180,3 +1180,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
 msgstr ""
+
+#. Keep the name in its own language in the language picker.
+msgid "English"
+msgstr ""
+
+#. Keep the name in its own language in the language picker.
+msgid "日本語"
+msgstr ""

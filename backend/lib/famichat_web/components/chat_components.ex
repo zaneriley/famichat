@@ -13,6 +13,9 @@ defmodule FamichatWeb.ChatComponents do
   attr :group_admin, :boolean, required: true
   attr :conversation_id, :string, required: true
 
+  attr :current_path, :string, required: true
+  attr :user_locale, :string, required: true
+
   def appearance_picker(assigns) do
     assigns =
       assign(assigns, :styles, [
@@ -91,6 +94,11 @@ defmodule FamichatWeb.ChatComponents do
                 {gettext("Always use Plain on this device")}
               </.typography>
             </label>
+            <FamichatWeb.Navigation.language_switcher
+              current_path={@current_path}
+              user_locale={@user_locale}
+              native_names
+            />
           </div>
           <div role="alert" hidden>
             <.typography tag="p" size="1xs" color="main">
