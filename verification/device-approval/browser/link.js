@@ -99,8 +99,18 @@ async function check(browser) {
   await peer.getByRole("button", { name: /passkey/i }).click();
   await peer.waitForSelector("#message-input");
   await peer.goto(base + "/en", { waitUntil: "networkidle" });
-  await first.reload({ waitUntil: "networkidle" });
-  await comparePair(first,peer);
+  // Open the comparison while the initial roster is still in flight.
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  const holdRoster = async route => { await ready; await route.continue(); };
+  await first.route("**/roster", holdRoster);
+  await first.reload({ waitUntil: "domcontentloaded" });
+  await Promise.all([
+    comparePair(first, peer),
+    first.waitForSelector("#contact-check[open]").then(() => release()),
+  ]);
+  console.log("ok   identity check opened before the roster arrived");
+  await first.unroute("**/roster", holdRoster);
   await send(first, "Before linking");
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
   await peer.reload({waitUntil:"networkidle"});

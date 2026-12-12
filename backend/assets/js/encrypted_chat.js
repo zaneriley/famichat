@@ -272,6 +272,13 @@ export async function startEncryptedChat(page) {
       transfers.delete(cid);
     }
   };
+  // A chat can render before the leader has persisted its first roster.
+  // This signal only gates timing. The comparing tab still reads local pins
+  // and checks a fresh roster itself, including on confirmation.
+  let markReady;
+  const firstRoster = new Promise((resolve) => {
+    markReady = resolve;
+  });
   const hear = (message) => {
     if (message.type === "leader_ready") {
       for (const pending of transfers.values()) pending.post();
@@ -279,7 +286,10 @@ export async function startEncryptedChat(page) {
     }
     if (message.conversationId !== id) return;
     const cid = message.clientMessageId;
-    if (message.type === "contact_state") page.contactState?.(message.paused);
+    if (message.type === "contact_state") {
+      markReady();
+      page.contactState?.(message.paused);
+    }
     if (message.type === "admitted") page.admitted?.();
     if (message.type === "unverified") page.unverified?.();
     if (message.type === "fill") page.fill(message.seq, message.text);
@@ -476,6 +486,20 @@ export async function startEncryptedChat(page) {
 
   return {
     async compare(user) {
+      let timer;
+      try {
+        await Promise.race([
+          firstRoster,
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Roster unavailable")),
+              8000,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
       const core = await loadCore();
       const device = core.Core.load(
         await store.get(`famichat:core:${page.deviceId}`),
