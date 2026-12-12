@@ -1,89 +1,60 @@
-/* Artwork stays on the scrollport. Text always sits on a solid surface,
-   including send states, names, and the empty conversation. */
+/* Keep the conversation legible on a bare canvas. The print is optional. */
 @media (forced-colors: none) {
   .ac-chat:not([data-appearance="plain"]) {
-    &
-      :is(
-        .ac-chat-meta,
-        .ac-chat-sender,
-        .ac-chat-day,
-        .ac-chat-bubble-system,
-        .ac-chat-empty > *
-      ) {
-      max-inline-size: 100%;
-      overflow-wrap: anywhere;
-      background: var(--surface-primary);
-      border-radius: var(--plate);
-    }
-
-    & :is(.ac-chat-day, .ac-chat-empty > *) {
-      padding: var(--space-3xs) var(--space-md);
-    }
-
     & .ac-chat-header {
-      border-block-end: none;
-    }
-  }
-
-  /* Meadow — fabric labels, soft speech balloons and a wooden writing tray. */
-  .ac-chat[data-appearance="meadow"] {
-    --paper: #fff8da;
-    --ink: #51371f;
-
-    & .ac-chat-scroll {
-      background:
-        url("/images/orchard.svg") 50% 100% / 100% auto no-repeat,
-        url("/images/grass.svg") 50% 0 / 14rem auto,
-        linear-gradient(#99cd80, #c0dc78);
-    }
-
-    & :is(.ac-chat-identity, .ac-composer, .ac-chat-bubble-incoming) {
-      --text-base: var(--ink);
-      --text-muted: #6a502c;
-      --surface-primary: var(--paper);
-
-      color: var(--ink);
-    }
-
-    & :is(.ac-chat-title, .ac-chat-bubble, .ac-chat-day) .font-gt-flexa,
-    & .ac-composer-input {
-      font-family:
-        ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold",
-        system-ui, sans-serif;
-      font-weight: 600;
-    }
-
-    & .ac-chat-identity {
-      outline: 0.1rem dashed #d9ac64;
-      outline-offset: -0.32rem;
-      box-shadow: 0 0.25rem #89512e55;
-    }
-
-    & .ac-chat-actions {
-      padding-inline: var(--space-1xs);
-    }
-
-    & .ac-icon-button:hover {
-      background: #ffdf96;
-    }
-
-    & :is(.ac-chat-meta, .ac-chat-sender) {
-      --text-muted: #fffce2;
-      --text-base: #fffce2;
-
-      background: #365838;
-      color: var(--text-base);
+      border-block-end: 1px solid var(--seam);
     }
 
     & .ac-chat-day {
-      --text-muted: var(--ink);
-
+      padding: var(--space-3xs) var(--space-md);
       font-weight: 700;
-      background: #ffdc71;
-      border: 2px dashed #bf7b2b;
-      box-shadow:
-        0 0 0 0.15rem #ffdc71,
-        0 0.25rem #88562766;
+    }
+
+    & :is(.ac-chat-meta, .ac-chat-sender, .ac-chat-day) {
+      max-inline-size: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    & .ac-icon-button:hover {
+      background-color: var(--canvas-base);
+    }
+
+    & .ac-composer {
+      border-color: var(--seam);
+    }
+  }
+
+  /* Meadow: a soft cotton print, rounded type and a pressed seam. */
+  .ac-chat[data-appearance="meadow"] {
+    --seam: #96724942;
+    --mint: #afe8ce;
+    --mint-ink: #174838;
+    --label: #f8da8a;
+
+    & .ac-chat-scroll {
+      background: url("/images/grass.svg") 50% 0 / 7rem 6rem;
+    }
+
+    & :is(.ac-chat-title, .ac-chat-bubble) .font-gt-flexa,
+    & .ac-composer-input,
+    & .ac-chat-day {
+      font-family:
+        ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold",
+        system-ui, sans-serif;
+      font-weight: 550;
+    }
+
+    & .ac-chat-title .ac-chat-name {
+      font-weight: 800;
+    }
+
+    & .ac-chat-day {
+      --text-muted: #664319;
+
+      background: var(--label);
+      border-radius: var(--plate);
+      outline: 0.08rem dashed #9e6a3166;
+      outline-offset: -0.2rem;
     }
 
     & .ac-chat-bubble:not(.ac-chat-bubble-system) {
@@ -92,19 +63,23 @@
         1.65rem 1.3rem 1.8rem 1.35rem / 1.5rem 1.8rem 1.35rem 1.6rem;
       padding-inline: var(--space-md);
       box-shadow:
-        inset 0 -0.19rem #6a4a1e20,
-        0 0.16rem #4c512737;
+        inset 0 -0.14rem #764b1e0b,
+        0 0.14rem #764b1e14;
     }
 
     & .ac-chat-bubble-outgoing {
-      background: #085e54;
+      background: var(--mint);
+      color: var(--mint-ink);
     }
 
-    & .ac-chat-bubble-incoming::before,
-    & .ac-chat-bubble-outgoing::before {
+    & .ac-chat-bubble-outgoing .text-callout {
+      color: inherit;
+    }
+
+    & .ac-chat-bubble:not(.ac-chat-bubble-system)::before {
       content: "";
       position: absolute;
-      inset-block-end: 0.38rem;
+      inset-block-end: 0.32rem;
       inline-size: 0.85rem;
       block-size: 0.95rem;
       background: inherit;
@@ -124,79 +99,59 @@
     }
 
     & .ac-input-area {
-      background: repeating-linear-gradient(
-        0deg,
-        #da9852 0 0.14rem,
-        #ecad60 0.14rem 0.27rem,
-        #f9c77c 0.27rem 1.35rem
-      );
-      box-shadow: 0 -0.15rem #ac703f;
+      border-block-start: 2px dashed var(--seam);
     }
 
     & .ac-composer {
-      border: 2px solid #905429;
-      border-radius: 1.25rem 1.8rem 1.5rem 1.9rem;
-      box-shadow: 0 0.2rem #915432;
+      border-radius: 1.45rem 1.85rem 1.65rem 1.9rem;
+      box-shadow: var(--relief);
     }
 
     & .ac-send-button {
-      background: #a93b1d;
+      background: #167568;
       box-shadow:
-        inset 0 -0.2rem #792f18,
-        inset 0 0.16rem #ff905a;
+        inset 0 -0.22rem #105748,
+        inset 0 0.12rem #63baa1;
     }
   }
 
-  :where([data-theme="dark"])
-    .ac-chat[data-appearance="meadow"]
-    .ac-chat-scroll {
-    background-image:
-      linear-gradient(#143e4121, #13444d5e), url("/images/orchard.svg"),
-      url("/images/grass.svg"), linear-gradient(#306d57, #759855);
-    background-size:
-      auto,
-      100% auto,
-      14rem auto,
-      auto;
-    background-repeat: no-repeat, no-repeat, repeat, no-repeat;
-    background-position:
-      50% 0,
-      50% 100%,
-      50% 0,
-      50% 0;
+  :where([data-theme="dark"]) .ac-chat[data-appearance="meadow"] {
+    --mint: #1b6959;
+    --mint-ink: #f4fff5;
+    --seam: #e9d19349;
+    --label: #e6bf72;
   }
 
-  /* Cutout — the paper edge can skew without clipping type or links. */
+  /* Cutout: keep the edge behind the type so long messages stay upright. */
   .ac-chat[data-appearance="cutout"] {
-    --plate: 0;
-    --surface-primary: #100e12;
+    --seam: #474348;
 
     & .ac-chat-scroll {
-      background:
-        #19181c url("/images/poster.svg") 50% 50% / 100% 100% no-repeat;
+      background-image:
+        repeating-linear-gradient(
+          105deg,
+          #ffffff07 0 0.06rem,
+          transparent 0.06rem 3rem
+        ),
+        repeating-linear-gradient(#ffffff07 0 0.06rem, transparent 0.06rem 3rem);
     }
 
-    & .ac-chat-identity {
-      box-shadow:
-        0.3rem 0.25rem #fff9e7,
-        0.55rem 0.4rem #0d0b0f;
-    }
-
-    & :is(.ac-chat-meta, .ac-chat-sender) {
-      font-weight: 700;
+    & :is(.ac-chat-name, .ac-chat-day) {
       font-style: italic;
-      background: #08080b;
-      border-inline-start: 0.3rem solid #ed1831;
+      font-weight: 900;
+    }
+
+    & .ac-chat-name:lang(en) {
+      text-transform: uppercase;
+      letter-spacing: -0.035em;
     }
 
     & .ac-chat-day {
-      --text-muted: #0c0a0d;
+      --text-muted: #100e11;
 
-      font-weight: 900;
-      font-style: italic;
-      background: #fff9e7;
-      box-shadow: 0.27rem 0.22rem #ed1831;
-      rotate: -4deg;
+      background: #fffaf0;
+      box-shadow: 0.2rem 0.16rem #ed1831;
+      rotate: -3deg;
     }
 
     & .ac-chat-bubble:not(.ac-chat-bubble-system) {
@@ -204,117 +159,93 @@
       isolation: isolate;
       background: transparent;
       box-shadow: none;
+      padding-inline: var(--space-md);
       border-radius: 0;
     }
 
     & .ac-chat-bubble-incoming {
-      --paper: #fffdf4;
-      --edge: #070608;
-      --shape: polygon(0.38rem 0, 100% 0, calc(100% - 0.38rem) 100%, 0 100%);
+      --paper: #fffaf0;
+      --text-base: #151419;
+      --shape: polygon(
+        0.48rem 0,
+        100% 0.1rem,
+        calc(100% - 0.3rem) 100%,
+        0 100%
+      );
     }
 
     & .ac-chat-bubble-outgoing {
-      --paper: #b50023;
-      --edge: #fff9e7;
-      --shape: polygon(0 0, calc(100% - 0.38rem) 0, 100% 100%, 0.38rem 100%);
+      --paper: #c60930;
+      --shape: polygon(
+        0 0.12rem,
+        calc(100% - 0.48rem) 0,
+        100% 100%,
+        0.3rem 100%
+      );
     }
 
     & .ac-chat-bubble:not(.ac-chat-bubble-system)::before {
       content: "";
       position: absolute;
       z-index: -1;
-      inset: -0.1rem 0;
-      clip-path: var(--shape);
-      background: var(--edge);
-    }
-
-    & .ac-chat-bubble:not(.ac-chat-bubble-system)::after {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: 0 0.15rem;
+      inset: 0;
       clip-path: var(--shape);
       background: var(--paper);
     }
 
     & .ac-input-area {
-      background: linear-gradient(
-        165deg,
-        #ed1831 23%,
-        #08080b 23% 77%,
-        #ed1831 77%
-      );
+      background: var(--surface-primary);
     }
 
     & .ac-composer {
+      border: none;
+      border-block-end: 2px solid #fffaf0;
       border-radius: 0;
-      border: 2px solid #fff9e7;
-      box-shadow: 0.25rem 0.22rem #000;
     }
 
-    & .ac-send-button {
+    & .ac-send-button:where(:not(:focus-visible)) {
       border-radius: 0;
-      clip-path: polygon(10% 5%, 100% 0, 86% 100%, 0 86%);
+      clip-path: polygon(12% 5%, 100% 0, 86% 100%, 0 88%);
     }
   }
 
-  /* Homelab — a chrome rim and a reflected highlight over the blue glass. */
+  /* Homelab: confine the glass highlight to the controls and sent text. */
   .ac-chat[data-appearance="homelab"] {
-    --chrome: linear-gradient(
-      #fff,
-      #87dbff 42%,
-      #5967c5 52%,
-      #8ae5ff 89%,
-      #fff
-    );
-    --plate: 1.6rem;
+    --seam: #648ebc55;
+    --ac-bubble-radius: 1.1rem;
+    --ac-bubble-tail-radius: 0.65rem;
+    --glass: linear-gradient(#1765ce, #064dab);
 
-    & .ac-chat-scroll {
-      background:
-        url("/images/orbit.svg") 50% 100% / cover no-repeat,
-        radial-gradient(ellipse at 66% 104%, #4271e9, transparent 60%),
-        linear-gradient(155deg, #06112e, #112b6d 62%, #14618b);
-    }
-
-    &
-      :is(
-        .ac-chat-identity,
-        .ac-composer,
-        .ac-chat-bubble-incoming,
-        .ac-chat-bubble-outgoing
-      ) {
-      --tint: var(--surface-primary);
-
-      background:
-        linear-gradient(#ffffff24, transparent 50%) padding-box,
-        linear-gradient(var(--tint), var(--tint)) padding-box,
-        var(--chrome) border-box;
-      border: 2px solid transparent;
-      box-shadow:
-        inset 0 0.13rem 0.28rem #74e1ff66,
-        0 0.2rem 0.4rem #020f4233;
-    }
-
-    & .ac-chat-bubble-outgoing {
-      --tint: #003caa;
+    & .ac-chat-title .ac-chat-name {
+      font-weight: 750;
+      letter-spacing: -0.025em;
     }
 
     & .ac-chat-day {
-      --text-muted: #102764;
-
-      background: var(--chrome);
-      box-shadow: inset 0 0 0 1rem #c0faff99;
-      font-style: italic;
-      font-weight: 800;
+      border-radius: 0.6rem;
+      background: var(--surface-primary);
+      font-variant-numeric: tabular-nums;
     }
 
-    & .ac-input-area {
-      background: linear-gradient(
-        #bafaff,
-        #358ad3 6%,
-        #1155b3 11%,
-        #06193a 75%
-      );
+    & .ac-chat-bubble-outgoing {
+      box-shadow:
+        inset 0 0.08rem #ffffff50,
+        0 0.12rem 0.28rem #23467714;
+    }
+
+    & .ac-composer {
+      border-radius: 1.15rem;
+      box-shadow:
+        inset 0 0.1rem 0.25rem #00489213,
+        0 0.14rem 0.4rem #0048920a;
+    }
+
+    & .ac-send-button {
+      border-radius: 0.9rem;
+      background: linear-gradient(#2f91d7, #0452b4 52%, #0646aa 55%, #0073c5);
+      box-shadow:
+        inset 0 0.12rem 0.18rem #b0ffff99,
+        0 0.12rem 0.22rem #07386b30;
     }
   }
 }
