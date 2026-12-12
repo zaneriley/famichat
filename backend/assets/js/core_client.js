@@ -23,6 +23,19 @@
 const KEY_PACKAGES = 5;
 const PAGE = 100;
 
+// Only a definitive refusal ends an application send. Never infer failure
+// from a dropped reply, a rate limit, or a stale roster.
+function refused(status, code) {
+  return (
+    (status === 413 && code === "message_too_large") ||
+    (status === 422 && code === "invalid_request") ||
+    (status === 409 && code === "conversation_closed") ||
+    (status === 404 && code === "not_found") ||
+    (status === 403 &&
+      ["device_not_active", "device_not_enrolled"].includes(code))
+  );
+}
+
 /**
  * Opens the device: loads its save, or makes a new core and uploads its
  * KeyPackages. Tops up KeyPackages when few are left.
@@ -44,6 +57,7 @@ export async function openDevice({
 
   const read = new Map(); // conversation id -> last seq given to the core
   const welcomesRead = new Map();
+  const retryAfter = new Map();
   let queue = Promise.resolve();
 
   const base = (id) => `/api/v1/conversations/${id}`;
@@ -114,6 +128,8 @@ export async function openDevice({
   async function carryOut(conversationId, output) {
     switch (output.type) {
       case "post": {
+        const { kind, client_message_id: cid } = output.body;
+        if ((retryAfter.get(conversationId) ?? 0) > now()) return;
         const reply = await api(
           "POST",
           `${base(conversationId)}/messages`,
@@ -125,9 +141,22 @@ export async function openDevice({
             type: "stale",
             state: reply.body.error.details,
           });
+        } else if (reply.status === 429) {
+          const wait = reply.body?.error?.details?.retry_in;
+          if (Number.isSafeInteger(wait) && wait > 0)
+            retryAfter.set(conversationId, now() + wait);
+        } else if (kind === "application" && refused(reply.status, code)) {
+          await step(conversationId, {
+            type: "rejected",
+            client_message_id: cid,
+          });
+          on.rejected?.(conversationId, cid, code);
+        } else if (
+          kind === "application" &&
+          (reply.status === 200 || reply.status === 201)
+        ) {
+          on.accepted?.(conversationId, cid);
         }
-        // The core reads the close row in the log and stops there. Any
-        // other refusal: the core tries again on its own timer.
         return;
       }
       case "claim_key_packages": {

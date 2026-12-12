@@ -273,6 +273,54 @@ describe("the page's host when the network fails", () => {
     expect(rec.shown).toEqual(published);
   });
 
+  it.each([
+    [413, "message_too_large", true],
+    [422, "invalid_request", true],
+    [429, "rate_limited", false],
+    [503, "unavailable", false],
+  ])(
+    "handles HTTP %i across a device restart",
+    async (status, code, permanent) => {
+      const srv = standInServer([
+        [PHONE, ALICE],
+        [LAPTOP, BOB],
+      ]);
+      const store = memoryStore();
+      const rec = recorder();
+      const rejected = [];
+      rec.on.rejected = (conversation, cid, reason) =>
+        rejected.push([conversation, cid, reason]);
+      const cid = "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+      const invoke = srv.api(PHONE);
+      const api = async (method, path, body) =>
+        body?.client_message_id === cid
+          ? { status, body: { error: { code } } }
+          : invoke(method, path, body);
+      const phone = await open(
+        { ...srv, api: () => api },
+        store,
+        rec,
+        PHONE,
+        ALICE,
+      );
+      const reader = recorder();
+      const laptop = await open(srv, memoryStore(), reader, LAPTOP, BOB);
+      await phone.start(CONVERSATION);
+      await settle([phone, laptop]);
+      await phone.send(CONVERSATION, cid, "first");
+      expect(rejected).toEqual(permanent ? [[CONVERSATION, cid, code]] : []);
+      const reopened = await open(srv, store, rec, PHONE, ALICE);
+      await settle([reopened, laptop]);
+      await reopened.send(
+        CONVERSATION,
+        "8d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a",
+        "next",
+      );
+      await settle([reopened, laptop]);
+      expect(reader.shown).toEqual(permanent ? ["next"] : ["first", "next"]);
+    },
+  );
+
   it("takes more work after a request fails", async () => {
     const srv = standInServer([
       [PHONE, ALICE],

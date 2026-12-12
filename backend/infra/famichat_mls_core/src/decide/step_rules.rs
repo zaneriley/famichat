@@ -98,6 +98,17 @@ pub(super) fn check_step(old: &State, input: &Input, rules: Rules) {
     };
     let restarts = restart_from.is_some();
 
+    if let Input::Rejected(id) = input {
+        if !stopped {
+            let mut expected = o.clone();
+            expected.unsent.retain(|message| message.id != *id);
+            assert!(
+                n == &expected && effects.is_empty(),
+                "only the refused id leaves"
+            );
+        }
+    }
+
     if rules.has(Rule::Shape) {
         assert!(n.well_formed(), "the new state is well formed");
         assert!(n.me == o.me, "the device id never changes");
@@ -649,6 +660,7 @@ mod proofs {
         c1_stale: C1, 1, any_stale();
         c1_roster: C1, 1, Input::Roster(any_roster());
         c1_send: C1, 0, Input::Send(any_message_id());
+        c1_rejected: C1, 2, Input::Rejected(any_message_id());
         c1_wait_elapsed: C1, 1, Input::WaitElapsed;
         c1_key_packages: C1, 1, Input::KeyPackages(any_set());
         c1_welcome: C1, 1, any_welcome();
@@ -811,6 +823,8 @@ mod tests {
             Input::Retry,
             Input::Send(ClientMessageId(1)),
             Input::Send(ClientMessageId(9)),
+            Input::Rejected(ClientMessageId(1)),
+            Input::Rejected(ClientMessageId(9)),
             Input::Refused(Report::BadCommit),
             Input::Refused(Report::LocalError),
         ];

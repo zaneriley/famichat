@@ -204,6 +204,7 @@ const MessageChannelHook = {
         }),
       fill: (seq, text) => this.fillText(seq, text),
       sent: (cid) => this.dispatch({ type: "ack", cid }),
+      rejected: (cid, reason) => this.dispatch({ type: "reject", cid, reason }),
       stopped: (report) =>
         this.tell("socket_error", { reason: `core_${report}` }),
     });

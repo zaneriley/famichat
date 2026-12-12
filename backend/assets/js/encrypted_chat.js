@@ -230,6 +230,8 @@ export async function startEncryptedChat(page) {
       page.sent(message.clientMessageId);
       sentWaiters.get(message.clientMessageId)?.();
     }
+    if (message.type === "rejected")
+      page.rejected(message.clientMessageId, message.reason);
     if (message.type === "stopped") page.stopped(message.report);
   };
   bus.addEventListener("message", (event) => hear(event.data));
@@ -289,6 +291,8 @@ export async function startEncryptedChat(page) {
               tell({ type: "sent", conversationId, clientMessageId: cid });
           };
         },
+        rejected: (conversationId, clientMessageId, reason) =>
+          tell({ type: "rejected", conversationId, clientMessageId, reason }),
         stopped: (conversationId, report) =>
           tell({ type: "stopped", conversationId, report }),
       },

@@ -143,6 +143,9 @@ impl<P: OpenMlsProvider> Client<P> {
                     version,
                 }
             }
+            "rejected" => {
+                Event::Rejected(ClientMessageId(uuid(text(event, "client_message_id")?)?))
+            }
             "send" => {
                 let message = match (
                     event.get("text"),

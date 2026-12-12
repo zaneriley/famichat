@@ -117,6 +117,8 @@ pub enum Event {
     },
     /// The person sends a message. A retry by the host uses the same id.
     Send { id: ClientMessageId, text: Vec<u8> },
+    /// A definitive refusal of one application message, never a timeout.
+    Rejected(ClientMessageId),
     /// The random wait before closing a gap is over.
     WaitElapsed,
     /// The KeyPackages that the server gave, with the device that each is for.
@@ -527,6 +529,7 @@ impl<P: OpenMlsProvider> Device<P> {
                     None => return Ok(None),
                 }
             }
+            Event::Rejected(id) => Input::Rejected(id),
             Event::Send { id, text } => {
                 conversation.texts.entry(id).or_insert(text);
                 Input::Send(id)
