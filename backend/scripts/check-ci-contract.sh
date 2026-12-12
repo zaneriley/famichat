@@ -157,6 +157,8 @@ require_match "${messaging_workflow}" 'run: ./run qa:messaging:deep' 'messaging 
 # qa_timing_test.sh exercises PASS, WARN and rejected reports through the
 # same verifier. Require both jobs to supply their mode and build identity.
 for mode in fast deep; do
+  # Match literal workflow variables, which expand only on the runner.
+  # shellcheck disable=SC2016
   require_match "${messaging_workflow}" \
     './run ci:check-messaging-report "../.tmp/_qa_messaging/${QA_RUN_ID}" '"$mode"' "$QA_RUN_ID" "$GITHUB_SHA"' \
     "messaging QA workflow does not verify the $mode report for this build"

@@ -26,7 +26,8 @@
 //   - the SVG is drawn as a picture;
 //   - the server holds the caption, the file name or the photo bytes in
 //     the clear, or a blob that no message names.
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
+const delivery = require("../../reliable-send/browser/delivery");
 const { execSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -45,6 +46,7 @@ const arg = (name, dflt) => {
   return i < 0 ? dflt : process.argv[i + 1];
 };
 const base = arg("base", "http://localhost:8101");
+const engine = arg("delivery", null);
 const PSQL = process.env.PSQL || "docker exec pg psql -U famichat -d browser_test";
 const sql = (q) => execSync(`${PSQL} -At -c "${q}"`, { encoding: "utf8" }).trim();
 
@@ -75,7 +77,8 @@ const check = (ok, what) => {
 };
 
 async function signIn(browser, who, invite) {
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext(engine
+    ? { ignoreHTTPSErrors: true, serviceWorkers: "block" } : {});
   // --trace FILE: each socket frame and fetch of both people, in ms after
   // the pick (the photo loop's timeline).
   if (arg("trace", null)) await ctx.addInitScript(() => {
@@ -95,7 +98,7 @@ async function signIn(browser, who, invite) {
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  p.on("console", (m) => { if (m.type() === "error") console.log(`  [${who} console] ${m.text()}`); });
+  if (!engine) p.on("console", (m) => { if (m.type() === "error") console.log(`  [${who} console] ${m.text()}`); });
   if (!invite) {
     await p.goto(`${base}/`, { waitUntil: "networkidle" });
     await p.locator("input[type=text]").nth(0).fill("Ann");
@@ -179,28 +182,24 @@ async function checkDelivery(a, b) {
   };
   const count = () => Number(sql("select count(*) from messages where kind = 'application'"));
   const before = count();
-  const reserve = /\/api\/v1\/conversations\/[^/]+\/blobs$/;
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await a.route(reserve, async (route) => {
-    await held;
-    await route.continue().catch(() => {}); // cancelled by the reload
-  }, { times: 1 });
-  const uploading = a.waitForRequest(reserve);
-  const caption = "the file first", next = "then this text";
-  try {
-    await a.locator("#attach-input").setInputFiles({
-      name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("the plan"),
-    });
-    await send(caption);
-    await uploading;
-    await send(next);
-    await a.locator('#outbox [data-send-state="pending"]').filter({ hasText: next }).waitFor();
-    check(count() === before, "a later text waits for the earlier file");
-    await a.reload({ waitUntil: "domcontentloaded" });
-  } finally {
-    release();
+  if (!engine) {
+    await a.addInitScript(delivery.faults);
+    await a.reload({ waitUntil: "networkidle" });
   }
+  await a.evaluate(() => { window.holdFiles = true; });
+  const caption = "the file first", next = "then this text";
+  await a.locator("#attach-input").setInputFiles({
+    name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("the plan"),
+  });
+  await send(caption);
+  await a.waitForFunction(() => window.reservationPaused === true);
+  if (await a.locator("#outbox-storage-off").isVisible()) {
+    throw new Error("Persistent file storage unavailable before reload");
+  }
+  await send(next);
+  await a.locator('#outbox [data-send-state="pending"]').filter({ hasText: next }).waitFor();
+  check(count() === before, "a later text waits for the earlier file");
+  await a.reload({ waitUntil: "domcontentloaded" });
   for (const [label, page] of [["A", a], ["B", b]]) {
     await page.waitForFunction(([first, last]) => {
       const text = document.querySelector("#messages-list")?.innerText ?? "";
@@ -228,11 +227,38 @@ async function checkDelivery(a, b) {
 }
 
 (async () => {
+  if (engine !== null && (!["chromium", "webkit"].includes(engine) || !/^https:\/\/localhost:\d+$/.test(base))) {
+    throw new Error("Delivery requires chromium or webkit and a local HTTPS test server");
+  }
   const browser = await chromium.launch();
-  const a = await signIn(browser, "A");
-  const b = await signIn(browser, "B", a.invite);
-  // A opened its page before B joined: open it again, so that both show
-  // the same first conversation.
+  let a = await signIn(browser, "A");
+  let b = await signIn(browser, "B", a.invite);
+  if (engine) {
+    const profiles = [];
+    try {
+      if (engine === "webkit") {
+        // WebKit's ephemeral contexts cannot persist File objects in IndexedDB.
+        // Use two auto-removed profiles. Only passkey setup needs Chromium.
+        const states = await Promise.all([a, b].map(p => p.context().storageState({ indexedDB: true })));
+        await browser.close();
+        for (const state of states) {
+          const ctx = await webkit.launchPersistentContext("", { ignoreHTTPSErrors: true, serviceWorkers: "block" });
+          profiles.push(ctx);
+          await ctx.setStorageState(state);
+        }
+        [a, b] = await Promise.all(profiles.map(ctx => ctx.newPage()));
+      }
+      await Promise.all([a, b].map(p => p.goto(`${base}/en`, { waitUntil: "networkidle" })));
+      await delivery.run(a, b, sql, checkDelivery);
+      if (failures.length) throw new Error("Delivery checks failed");
+      console.log(engine + " delivery passed");
+    } finally {
+      await Promise.all(profiles.map(ctx => ctx.close()));
+      await browser.close();
+    }
+    return;
+  }
+  // A opened the page before B joined. Open the same conversation as B.
   await a.goto(`${base}/en`, { waitUntil: "networkidle" });
   // Both open the family conversation; the first texts make the group.
   for (const [p, t] of [[a, "hi from ann"], [b, "hi from ben"]]) {

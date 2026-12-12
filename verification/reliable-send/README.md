@@ -92,6 +92,37 @@ survives but the text does not. CI runs it alongside the other fixed scenarios.
 `browser/restart-app.sh` is the `RESET` command that CI uses (needs `mix`,
 `psql`, and the app environment variables).
 
+### Chromium and WebKit delivery
+
+The **Check encrypted delivery in Chromium and WebKit** step in
+`.github/workflows/reliable-send.yml` runs on a fresh, isolated test database
+per engine. Use the same environment and reset command as the history driver.
+Set `BROWSER_TLS_DIR` to a temporary directory containing `local.key` and
+`local.crt` for localhost as shown in that step. The reset command deletes
+the dedicated test database and starts a test-only HTTPS endpoint.
+
+```sh
+node browser/delivery.js
+for engine in chromium webkit; do
+  "$RESET"
+  node ../blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
+done
+```
+
+Both engines send through the real app. The fixture withholds a 201 and repeats
+the POST, checks the 200 identifies the same message, interrupts a receiver
+write, pauses a file ahead of a text, and checks recovery after a 413. After
+reload, each client must show the seven expected texts or captions with the
+same ordered IDs and sequences as PostgreSQL. The checker rejects missing,
+duplicate and reordered fixtures.
+
+Chromium handles synthetic passkey enrollment for both runs. The WebKit run
+starts from those test sessions in two temporary persistent profiles. Private
+WebKit contexts rejected File writes to IndexedDB in local testing (FAM-125).
+This test covers durable storage, with service workers blocked and a local
+test certificate. It does not exercise WebKit passkeys, media streaming,
+physical devices or independent identity verification.
+
 ## Limits
 
 - The models are bounded (a small number of messages and faults).
@@ -101,7 +132,7 @@ survives but the text does not. CI runs it alongside the other fixed scenarios.
 - `ReceiveSave.tla` compares a reference atomic save with separate writes.
   CI expects the separate writes to violate `NoSkippedText`. A green model
   run does not mean that the browser recovers from an interrupted write.
-- The browser check runs Chromium only.
+- Random walks and the original multi-tab history driver run in Chromium only.
 - The browser must allow WebAssembly. The security policy has `'wasm-unsafe-eval'` for this (it does not allow `eval()` of JavaScript). If the outbox cannot load, the text stays in the box and the page shows an error.
 - After a change to `backend/infra/outbox`, run `backend/scripts/build-outbox-wasm.sh` and commit the new `.wasm` file. CI fails if you do not.
 - Unsent text is kept in `localStorage` in plain text until the server shows it.

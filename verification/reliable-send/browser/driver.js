@@ -276,18 +276,7 @@ const app = {
       const { page } = tabs[who];
       // Abort one real IndexedDB transaction. If the cursor shares that
       // transaction, the next load can read the same row again.
-      await page.evaluate(() => {
-        const put = IDBObjectStore.prototype.put;
-        IDBObjectStore.prototype.put = function (value, key) {
-          const request = put.apply(this, arguments);
-          if (this.name === "texts" && typeof value === "string" && String(key).includes(":seq:")) {
-            IDBObjectStore.prototype.put = put;
-            this.transaction.addEventListener("abort", () => { window.receiveAborted = true; });
-            this.transaction.abort();
-          }
-          return request;
-        };
-      });
+      await page.evaluate(require("./interrupt"));
       await send("A1");
       // Fail the run if the fault never fired, even if the views agree.
       await page.waitForFunction(() => window.receiveAborted === true, null, { timeout: 15000 });

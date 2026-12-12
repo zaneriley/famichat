@@ -193,7 +193,7 @@ jobs:
       - name: Install dependencies
         run: |
           (cd backend && mix deps.get && mix compile)
-          (cd backend/assets && npm ci && npx playwright install --with-deps chromium)
+          (cd backend/assets && npm ci && npx playwright install --with-deps chromium webkit)
 
       - name: Build assets
         working-directory: backend/assets
@@ -234,6 +234,19 @@ jobs:
           $RESET
           node verification/blobs/browser/photo.js --base http://localhost:8101 \
             --shot browser-history/photo.png --times browser-history/photo-times.json
+
+      - name: Check encrypted delivery in Chromium and WebKit
+        run: |
+          node verification/reliable-send/browser/delivery.js
+          export BROWSER_TLS_DIR
+          BROWSER_TLS_DIR="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost' -keyout "$BROWSER_TLS_DIR/local.key" \
+            -out "$BROWSER_TLS_DIR/local.crt"
+          for engine in chromium webkit; do
+            "$RESET"
+            node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
+          done
 
       - name: Upload histories
         if: always()
