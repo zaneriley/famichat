@@ -688,6 +688,57 @@ changes than in round 5 because code was removed.
 `mutants.json` now says 0 for each file: a new change that no test sees
 fails the CI job.
 
+Round 8 (2026-12-12), the zeros in a cleaned HEIC. Until now `heif`
+filled the data of each metadata item with zeros, in place. The file kept
+its length, so the number of zeros told how long the EXIF and XMP were
+(with a place or without one), and the entries of the removed items
+stayed in the lists. The probe before the change, on the corpus HEIC with
+text planted in three more places:
+
+| planted text | cleaner before | cleaner now |
+|---|---|---|
+| in a `free` box after `mdat` | stays in the sent file | the box is dropped; the file is the same bytes as the clean corpus file |
+| in a `uuid` box at the top | stays in the sent file | file refused |
+| in a box of `meta` that the cleaner does not know (`udta`) | stays in the sent file | file refused |
+| a moving AVIF (it has a movie track, `moov`, that the cleaner never read) | sent with the track as it is | file refused |
+
+`heif` (now in `metadata/heif.rs`) makes a new file: `ftyp`, `meta` and
+the data of the items that are not metadata. It drops each metadata item
+with its entry, its place, its references and its data, every byte of
+`mdat` and `idat` that no kept item has, and `free` boxes; it writes the
+places of the kept items again. It refuses a top box that is not `ftyp`,
+`meta`, `mdat` or `free`, a box of `meta` it does not know, and a file in
+which something kept names a metadata item. `heif_clean` is the check on
+its output, written apart (it found two faults of the first version of the
+new cleaner: a kept reference from an item that is not in the list, and
+bits of the method field that are not used).
+
+| claim | check | control | result |
+|---|---|---|---|
+| the result does not depend on the metadata | `blind.py`: exiftool writes other metadata, both files are cleaned, same bytes (the HEIC exception is removed from the script) | ledger `metadata-blind`: XMP type taken off the list of metadata types; the bytes after the picture not dropped: both seen | corpus HEIC 36,846 to 33,214 bytes, same with other metadata; real HEIC 1 to 3: 2,994,255, 2,539,880 and 1,148,651 bytes, same with other metadata |
+| a photo with its phone EXIF only, and the same photo with a Nikon's EXIF and XMP added, give the same file | `cmp` of the two cleaned files (real photo 1) | none in CI (the source photo is not in the real set as a case): measured by hand | same 2,994,255 bytes |
+| the picture is the same | `check.py` R3: Pillow decodes both, pixels equal | a lossy copy is refused | pass for the corpus HEIC and 3 real HEIC (12, 7.4 and 12 megapixels, 36 to 55 picture items each) |
+| the result is the file that never had the metadata | unit test: 144 forms of the index (as round 7, and `mdat` before or after `meta`), each built two times by the test, with and without metadata, references and `free` boxes; `heif(with)` must be `without`, byte for byte | mutation run | 144 of 144 |
+| each refusal | unit tests: 5 groups (boxes, places, names of a metadata item, box sizes, every cut and one-byte change) | mutation run: 156 changes to `heif.rs`, first run 6 missed, now 0 | 498 changes in all cleaners: 489 caught, 4 never end, 5 do not build, 0 missed |
+
+What this changes for a person: a HEIC or AVIF with a box the cleaner does
+not know is refused (before: sent with that box). A moving AVIF or a HEIC
+picture sequence is refused, because its movie track was never cleaned; to
+send them, the track must go through the movie cleaner (not done).
+
+Open after round 8:
+
+- The time grows with the square of the number of items. Measured (debug
+  build): 2,000 items 0.1 s, 8,000 items 1.6 s, 32,000 items (1.4 MB)
+  26 s. Real photos have 38 to 57 items. The old cleaner had loops of the
+  same kind. A file made to be slow can hold the sender's own tab.
+- Text that stays in a kept part: the name of an item (`infe`), the name
+  of the handler (`hdlr`), and properties (`iprp`, for example a `udes`
+  description) are copied as they are. The blind check does not see them:
+  exiftool does not write them.
+- The fuzz target now needs `heif_clean` of each result; it ran in CI
+  only, not here (no nightly toolchain in this container).
+
 Not known: whether a graphics card gives the same bytes as the software
 path (to run on the Mac and a phone). A noise PNG inside an ICO came out
 18 bytes larger than the ICO (14,684 against 14,666): the writer has no

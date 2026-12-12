@@ -467,14 +467,11 @@ pub fn movie_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::movie::movie(file).map_err(|_| JsError::new("metadata"))
 }
 
-/// A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the
-/// same length. Throws `metadata` when the file is refused.
+/// A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`).
+/// Throws `metadata` when the file is refused.
 #[wasm_bindgen(js_name = heifWithoutMetadata)]
 pub fn heif_without_metadata(file: &[u8]) -> Result<Vec<u8>, JsError> {
-    let mut bytes = file.to_vec();
-    crate::metadata::heif(&mut bytes)
-        .map(|_| bytes)
-        .map_err(|_| JsError::new("metadata"))
+    crate::metadata::heif(file).map_err(|_| JsError::new("metadata"))
 }
 
 /// The preview (ThumbHash) of a picture of at most 100 x 100 RGBA pixels.

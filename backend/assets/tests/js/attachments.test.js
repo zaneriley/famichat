@@ -389,13 +389,15 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   });
 
   // req: ATT-07
-  it("a HEIC keeps its length and picture and loses its EXIF and XMP", async () => {
+  it("a HEIC keeps its picture and loses its EXIF and XMP, and their length", async () => {
     const original = corpus("photo-phone.heic");
     expect(planted(original)).not.toEqual([]);
     // Chrome gives no type for HEIC: the first bytes decide.
     const ready = await prepare(file("", "IMG_1.HEIC", original), core, draw);
     expect(ready.mime).toBe("image/heic");
-    expect(ready.bytes.length).toBe(original.length);
+    // The picture's data is 32,257 bytes; the EXIF and XMP data were
+    // 3,493. No zeros stay in their place.
+    expect(ready.bytes.length).toBe(33214);
     expect(planted(ready.bytes)).toEqual([]);
     // The receiver's browser may not draw HEIC: it always gets a display copy.
     expect(ready.display).toMatchObject({

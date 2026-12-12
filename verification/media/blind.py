@@ -21,22 +21,11 @@ compares the two results byte for byte:
     "Xing"), and all bytes after it must be the same (exception 2: that
     one frame, and nothing more).
 
-Open, and measured here: a HEIC is cleaned by zeros in the place of its
-metadata, so the number of zeros tells how long the metadata was. Such a
-file is "open", not "pass": with the runs of zeros taken out, the two
-results must have the same length and differ only before the picture
-data (the table of the places of the parts), with none of the other
-words in them, and the numbers are printed. When the cleaner
-no longer leaves the zeros, this script fails until the kind of file is
-taken off the OPEN list.
-
 A file that exiftool cannot write (a WebP with bytes after its end, a
 movie in pieces) is "skip", with the reason.
 
 Usage: blind.py <corpus dir> <remove_metadata binary>   (exit 1 on FAIL)
 """
-import re
-import struct
 import subprocess
 import sys
 import tempfile
@@ -50,11 +39,6 @@ OTHER = [
     "-XMP-dc:Creator=ZZTOP", "-XMP-dc:Description=OTHERWORDS",
 ]
 WRITTEN_BY_EXIFTOOL = ("*.jpg", "*.png", "*.webp", "*.gif", "*.heic", "*.mp4", "*.mov")
-# The kinds of file whose cleaned form still has zeros in the place of the
-# metadata (every HEIF file: the corpus one and the real phone photos).
-OPEN = {".heic", ".heif", ".avif"}
-ZEROS = re.compile(rb"\x00{64,}")
-OTHER_WORDS = (b"ZZTOP", b"OTHERWORDS", b"Othermake", b"Other9", b"Othersoft")
 ENCODER_FRAME = (b"Info", b"Xing")
 
 
@@ -67,22 +51,6 @@ def clean(binary, out, files):
     out.mkdir()
     run(str(binary), str(out), *map(str, files))
     return {p.name: p.read_bytes() for p in out.iterdir()}
-
-
-def data_start(heif):
-    """Where the data of the first `mdat` box starts (the file's length if none)."""
-    at = 0
-    while at + 8 <= len(heif):
-        size, kind = struct.unpack(">I4s", heif[at:at + 8])
-        head = 8
-        if size == 1 and at + 16 <= len(heif):
-            size, head = struct.unpack(">Q", heif[at + 8:at + 16])[0], 16
-        if kind == b"mdat":
-            return at + head
-        if size < head:
-            break
-        at += size
-    return len(heif)
 
 
 def profile(path):
@@ -120,21 +88,6 @@ def main():
         a, b = first.get(name), second.get(name)
         if a is None or b is None:
             say("FAIL", name, "the cleaner refused " + ("the picked file" if a is None else "the file with other metadata"))
-        elif other.suffix.lower() in OPEN:
-            if a == b:
-                say("FAIL", name, "now the same bytes: take its kind off the OPEN list in blind.py")
-            else:
-                # Without the zeros: the same length, and the only bytes
-                # that differ are before the picture data (the table of
-                # where each part is, and the size of the data box).
-                x, y = ZEROS.sub(b"", a), ZEROS.sub(b"", b)
-                moved = [i for i, (j, k) in enumerate(zip(x, y)) if j != k] if len(x) == len(y) else None
-                holes = sum(m.end() - m.start() for m in ZEROS.finditer(a))
-                words = [w for w in OTHER_WORDS if w in b]
-                if moved is None or moved[-1:] >= [data_start(a)] or words:
-                    say("FAIL", name, f"the cleaned files differ in more than their zeros and the places of their parts{' (words: ' + str(words) + ')' if words else ''}")
-                else:
-                    say("open", name, f"zeros stay in the place of the metadata: {holes} of {len(a)} bytes; with the other metadata the file is {len(b) - len(a):+d} bytes and {len(moved)} bytes of the table of places differ, nothing more")
         elif a != b:
             say("FAIL", name, f"the cleaned files differ ({len(a)} and {len(b)} bytes): metadata came through")
         else:

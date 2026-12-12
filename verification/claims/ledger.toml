@@ -154,7 +154,7 @@ expect = "a picture with see-through pixels is a PNG of its pixels"
 [[claim]]
 id = "metadata-blind"
 says = "What the cleaner writes does not depend on the metadata of the picked file, but for the colour profile and the MP3 encoder frame (Z's two exceptions of 2026-12-11)."
-why = "Peer review 2026-12-11: a colour profile and an MP3 encoder frame went through and no rule named them. check.py reads fields that exiftool knows; this check compares bytes, so it also sees what a reader does not name. It found the zeros that stay in a HEIC (open, printed by the check)."
+why = "Peer review 2026-12-11: a colour profile and an MP3 encoder frame went through and no rule named them. check.py reads fields that exiftool knows; this check compares bytes, so it also sees what a reader does not name. It found the zeros that stayed in a HEIC in the place of the metadata; since loop round 8 a HEIC is made again without them, and the check needs the same bytes."
 needs = "media"
 timeout = 1200
 check = "cd backend/infra && cargo build -q -p famichat_mls_core --example remove_metadata && python3 ../../verification/media/blind.py ../../verification/media/corpus \"${CARGO_TARGET_DIR:-target}/debug/examples/remove_metadata\""
@@ -186,6 +186,20 @@ file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
 find = "        starts_with(128, b\"TAG\"),\n"
 replace = "        None,\n"
 expect = "FAIL blind mp3-voice.mp3"
+
+[[claim.control]]
+name = "a HEIC keeps its XMP item"
+file = "backend/infra/famichat_mls_core/src/metadata/heif.rs"
+find = "const METADATA_ITEMS: [&[u8; 4]; 3] = [b\"Exif\", b\"mime\", b\"uri \"];"
+replace = "const METADATA_ITEMS: [&[u8; 4]; 3] = [b\"Exif\", b\"mimx\", b\"uri \"];"
+expect = "FAIL blind photo-phone.heic"
+
+[[claim.control]]
+name = "a HEIC keeps the bytes that no item has, after the picture"
+file = "backend/infra/famichat_mls_core/src/metadata/heif.rs"
+find = "        gone.push((at, holder.end));\n"
+replace = ""
+expect = "FAIL blind photo-phone.heic"
 
 [[claim]]
 id = "page-seal-memory"
