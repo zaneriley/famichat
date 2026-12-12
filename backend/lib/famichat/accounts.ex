@@ -28,7 +28,9 @@ defmodule Famichat.Accounts do
 
   import Ecto.Query, warn: false
 
-  alias Famichat.Accounts.{Community, CommunityScope}
+  alias Famichat.Accounts.Community
+  alias Famichat.Accounts.CommunityScope
+  alias Famichat.Accounts.User
   alias Famichat.Repo
 
   # Community scope ------------------------------------------------------------
@@ -62,4 +64,37 @@ defmodule Famichat.Accounts do
         |> Repo.insert!()
     end
   end
+
+  @doc "Holds the actor's status and community role through the caller's transaction."
+  @spec lock_active_user(Ecto.UUID.t(), Ecto.UUID.t()) :: User.t() | nil
+  def lock_active_user(actor, community_id) do
+    Repo.one(
+      from u in User,
+        where:
+          u.id == ^actor and u.community_id == ^community_id and
+            u.status == :active,
+        lock: "FOR SHARE"
+    )
+  end
+
+  @spec community_settings!(Ecto.UUID.t()) :: map()
+  def community_settings!(id), do: Repo.get!(Community, id).settings
+
+  @doc "Updates the settings of a community admin's own community under the actor lock."
+  @spec update_community_settings(User.t(), (map() -> map())) ::
+          :ok | {:error, :forbidden}
+  def update_community_settings(
+        %User{status: :active, community_admin: true, community_id: id},
+        change
+      ) do
+    row = Repo.one!(from c in Community, where: c.id == ^id, lock: "FOR UPDATE")
+
+    row
+    |> Ecto.Changeset.change(settings: change.(row.settings || %{}))
+    |> Repo.update!()
+
+    :ok
+  end
+
+  def update_community_settings(_, _), do: {:error, :forbidden}
 end

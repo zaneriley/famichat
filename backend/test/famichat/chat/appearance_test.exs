@@ -1,7 +1,9 @@
 defmodule Famichat.Chat.AppearanceTest do
   use Famichat.DataCase, async: true
 
-  alias Famichat.Chat.{Appearance, ConversationService}
+  alias Famichat.Auth.FamilyMembers
+  alias Famichat.Chat.Appearance
+  alias Famichat.Chat.ConversationService
   alias Famichat.ChatFixtures
   alias Famichat.Repo
 
@@ -95,13 +97,13 @@ defmodule Famichat.Chat.AppearanceTest do
 
     assert {:ok, _} = Appearance.save(id, ctx.chat.id, "family", "cutout")
 
-    Famichat.Auth.FamilyMembers.upsert_membership(
+    FamilyMembers.upsert_membership(
       ctx.member.id,
       ctx.family.id,
       :admin
     )
 
-    Famichat.Auth.FamilyMembers.upsert_membership(id, ctx.family.id, :member)
+    FamilyMembers.upsert_membership(id, ctx.family.id, :member)
     assert {:error, _} = Appearance.save(id, ctx.chat.id, "family", "")
     assert Repo.reload!(ctx.family).settings["appearance"] == "cutout"
   end
