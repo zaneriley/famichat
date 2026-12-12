@@ -526,11 +526,8 @@ const MessageChannelHook = {
       return node;
     });
 
+    // ChatScroll owns the viewport, including when a queued send resumes.
     container.replaceChildren(...nodes);
-
-    const scroller = document.getElementById("messages-scroll-container");
-    if (scroller && nodes.length > 0)
-      scroller.scrollTop = scroller.scrollHeight;
   },
 
   // Each entry has its own storage key, so two tabs of one person cannot
