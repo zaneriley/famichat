@@ -22,6 +22,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 */
 import PhotoSwipe from "photoswipe";
+import { bindStack } from "./photo_stack";
 
 const picture = "img.ac-attachment-picture:not([data-movie])";
 const rowSelector = ".ac-chat-item";
@@ -141,6 +142,11 @@ export class PhotoGallery {
     for (const images of runs) {
       for (const img of images) {
         if (img.parentElement.matches(".ac-photo-trigger")) continue;
+        const slot = img.closest("[data-filled]");
+        const side = slot.closest("[data-side]")?.dataset.side;
+        const caption = slot.querySelector(".ac-attachment-caption");
+        if (caption && side)
+          caption.classList.add("ac-chat-bubble", `ac-chat-bubble-${side}`);
         let trigger = img.closest("a");
         if (!trigger) {
           trigger = create("button", "ac-photo-trigger");
@@ -183,6 +189,7 @@ export class PhotoGallery {
     const stack = this.stacks.get(first);
     if (!stack) return;
     for (const row of stack.rows) row.removeAttribute("data-buried");
+    stack.cancel();
     stack.el.remove();
     this.stacks.delete(first);
   }
@@ -196,6 +203,10 @@ export class PhotoGallery {
     const track = create("span", "ac-slides");
     const count = create("span", "ac-photo-count");
     count.dir = "ltr";
+    count.classList.add("sr-only");
+    count.setAttribute("aria-live", "polite");
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", this.labels.photos ?? "");
     const stack = { el, images, rows, index };
     this.stacks.set(first, stack);
     for (const img of images) {
@@ -208,40 +219,9 @@ export class PhotoGallery {
       slide.append(copy);
       track.append(slide);
     }
-    const step = (delta, label) => {
-      const button = create("button", delta === 1 ? "ac-next" : "ac-prev");
-      button.setAttribute("aria-label", label);
-      button.onclick = () => go(stack.index + delta, canMove(this.root));
-      return button;
-    };
-    const prev = step(-1, this.labels.prev);
-    const next = step(1, this.labels.next);
-    const select = (i) => {
-      stack.index = i;
-      count.textContent = `${i + 1} / ${images.length}`;
-      prev.disabled = i === 0;
-      next.disabled = i === images.length - 1;
-      for (const [n, slide] of Array.from(track.children).entries())
-        slide.tabIndex = n === i ? 0 : -1;
-    };
-    const go = (i, animate = false) => {
-      const left = track.clientWidth * i * (el.dir === "rtl" ? -1 : 1);
-      track.scrollTo({ left, behavior: animate ? "smooth" : "instant" });
-      if (!animate) select(i);
-    };
-    track.onscroll = () => {
-      if (!track.clientWidth) return;
-      const i = Math.min(
-        images.length - 1,
-        Math.round(Math.abs(track.scrollLeft) / track.clientWidth),
-      );
-      if (stack.index !== i) select(i);
-    };
-    el.append(track, count, prev, next);
+    el.append(track, count);
     first.prepend(el);
-    select(index);
-    if (index) go(index);
-    stack.go = go;
+    bindStack(stack, track, count, () => canMove(this.root));
   }
 
   open(thumbs, selected) {

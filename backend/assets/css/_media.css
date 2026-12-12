@@ -1,4 +1,16 @@
-/* Attachments live inside the same bubble as their caption. */
+/* Photos have their own silhouette. The message body remains an entrance
+   animation target, and only the caption uses the sender's bubble. */
+.ac-chat[data-appearance] [data-message-body].ac-chat-bubble:has(.ac-photo-trigger) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.ac-chat[data-appearance] [data-message-body].ac-chat-bubble:has(.ac-photo-trigger)::before {
+  content: none;
+}
 
 .ac-photo-trigger,
 .ac-slide,
@@ -10,119 +22,124 @@
   overflow: clip;
 }
 
+.ac-chat .ac-chat-bubble:has(video) {
+  padding: var(--space-2xs);
+}
+
+.ac-chat-bubble:has(video) .ac-attachment-caption {
+  padding-inline: var(--space-2xs);
+  padding-block-end: var(--space-3xs);
+}
+
+.ac-chat:dir(rtl) [data-filled]:has(.ac-photo-trigger) {
+  direction: rtl;
+}
+
+.ac-chat:dir(ltr) [data-filled]:has(.ac-photo-trigger) {
+  direction: ltr;
+}
+
+.ac-chat .ac-attachment-caption.ac-chat-bubble {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  justify-self: start;
+}
+
+.ac-chat [data-side="outgoing"] .ac-attachment-caption.ac-chat-bubble {
+  justify-self: end;
+}
+
+.ac-photo-trigger,
+.ac-slide {
+  border-radius: 1.05rem;
+  box-shadow: 0 0.12rem 0.4rem #0a101732, 0 0 0 0.06rem #0a101715;
+}
+
+.ac-photo-trigger .ac-attachment-picture {
+  border-radius: inherit;
+}
+
 .ac-chat-item[data-buried],
 [data-filled]:has(> .ac-stack) > .ac-photo-trigger {
   display: none;
 }
 
-.ac-chat .ac-chat-bubble:has(.ac-photo-trigger, video) {
-  padding: var(--space-2xs);
-}
-
-.ac-chat-bubble:has(.ac-photo-trigger, video) .ac-attachment-caption {
-  padding-inline: var(--space-2xs);
-  padding-block-end: var(--space-3xs);
+.ac-chat-scroll:has(.ac-stack) {
+  overflow-x: hidden;
 }
 
 .ac-stack {
+  --fan: 1;
+  --peek-one: translate(calc(var(--fan) * 10%), -5%) rotate(calc(var(--fan) * 5deg));
+  --peek-two: translate(calc(var(--fan) * 19%), -9%) rotate(calc(var(--fan) * 10deg));
+
+  display: flex;
   min-inline-size: 0;
-  display: grid;
+  padding-block: min(13%, 9cqb) var(--space-3xs);
   isolation: isolate;
-  position: relative;
-  padding-block-start: var(--space-1xs);
+  user-select: none;
+  touch-action: pan-y pinch-zoom;
 }
 
-.ac-stack::before,
-.ac-stack::after {
-  content: "";
-  position: absolute;
-  inset: 0 4% 10%;
-  border-radius: var(--ac-bubble-radius);
-  background: color-mix(in srgb, currentcolor 27%, var(--surface-primary));
-  transform: rotate(-2deg);
-  z-index: -1;
+[data-side="outgoing"] .ac-stack {
+  justify-content: end;
 }
 
-.ac-stack::after {
-  inset: 2% 2% 8%;
-  background: color-mix(in srgb, currentcolor 14%, var(--surface-primary));
-  transform: rotate(2deg);
+[data-side="outgoing"] .ac-stack:dir(ltr),
+[data-side="incoming"] .ac-stack:dir(rtl) {
+  --fan: -1;
 }
 
 .ac-slides {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 100%;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  inline-size: 80%;
+  aspect-ratio: var(--media-ratio, 4 / 3);
+  max-block-size: 48cqb;
   min-inline-size: 0;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scroll-snap-type: inline mandatory;
-  scrollbar-width: none;
-  border-radius: var(--ac-bubble-tail-radius);
+  position: relative;
 }
 
 .ac-slide {
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
+  grid-area: 1 / 1;
+  block-size: 100%;
+  min-block-size: 0;
+  position: relative;
+  background: var(--surface-primary);
+  visibility: hidden;
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+}
+
+.ac-slide[data-depth] {
+  visibility: visible;
+}
+
+.ac-slide[data-depth="0"] {
+  z-index: 4;
+  cursor: zoom-in;
+}
+
+.ac-slide[data-depth="1"] {
+  z-index: 2;
+  transform: var(--peek-one);
+}
+
+.ac-slide[data-depth="2"] {
+  z-index: 1;
+  transform: var(--peek-two);
 }
 
 .ac-snapshot {
   display: block;
-  inline-size: 100%;
-  aspect-ratio: var(--media-ratio, 4 / 3);
-  max-block-size: 52cqb;
-  object-fit: cover;
-}
-
-.ac-photo-count,
-.ac-prev,
-.ac-next {
   position: absolute;
-  display: grid;
-  place-items: center;
-  border-radius: 5rem;
-  color: white;
-  background: #101619c9;
-}
-
-.ac-photo-count {
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
   pointer-events: none;
-  inset-block-start: var(--space-md);
-  inset-inline-end: var(--space-2xs);
-  padding: var(--space-3xs) var(--space-1xs);
-  font-size: var(--fs-1xs);
-  font-variant-numeric: tabular-nums;
 }
-
-.ac-prev,
-.ac-next {
-  inset-block-end: var(--space-2xs);
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  cursor: pointer;
-}
-
-.ac-next { inset-inline-end: var(--space-2xs); }
-.ac-prev { inset-inline-start: var(--space-2xs); }
-
-.ac-prev:disabled,
-.ac-next:disabled {
-  visibility: hidden;
-}
-
-.ac-prev::before,
-.ac-next::before {
-  content: "";
-  inline-size: 0.6rem;
-  block-size: 0.6rem;
-  border-block-start: solid 0.13rem;
-  border-inline-end: solid 0.13rem;
-  rotate: 45deg;
-}
-
-.ac-prev::before { rotate: -135deg; }
-.ac-next:dir(rtl)::before { rotate: -45deg; }
-.ac-prev:dir(rtl)::before { rotate: 135deg; }
 
 .ac-chat .ac-slide:focus-visible,
 .ac-chat .ac-photo-trigger:focus-visible {
@@ -363,13 +380,8 @@
     animation: file-in var(--picker-time) var(--enter);
   }
 
-  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew] .ac-photo-count {
-    animation: count-in var(--picker-time) var(--enter);
-  }
-
-  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew]::before,
-  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew]::after {
-    animation: stack-in 210ms var(--settle);
+  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew] .ac-slide:is([data-depth="1"],[data-depth="2"]) {
+    animation: stack-in 250ms var(--settle);
   }
 
   .ac-chat:not([data-appearance="plain"]) .ac-transfer[data-state="sending"] .ac-review {
@@ -386,11 +398,6 @@
 
   @keyframes stack-in {
     from { transform: translateY(0.5rem) scale(0.94); opacity: 0; }
-  }
-
-  @keyframes count-in {
-    0% { transform: scale(0.83); }
-    55% { transform: scale(1.08); }
   }
 
   @keyframes file-in {
