@@ -15,7 +15,7 @@ defmodule FamichatWeb.Navigation do
 
   All user-visible labels use `gettext/1` for i18n support.
 
-  `language_switcher/1` is a function component with the EN/JA links alone.
+  Chat uses the same language links in the appearance picker.
   """
   use FamichatWeb, :live_component
   alias FamichatWeb.Router.Helpers, as: Routes
@@ -55,10 +55,12 @@ defmodule FamichatWeb.Navigation do
   end
 
   @doc """
-  The links that change the language. The chat header shows them too.
+  Change the language while keeping the current path.
   """
   attr :current_path, :string, required: true
   attr :user_locale, :string, required: true
+
+  attr :native_names, :boolean, default: false
 
   def language_switcher(assigns) do
     assigns = assign(assigns, :locales, @supported_locales)
@@ -69,6 +71,8 @@ defmodule FamichatWeb.Navigation do
         <li :for={locale <- @locales}>
           <.link
             href={build_localized_path(@current_path, locale)}
+            hreflang={locale}
+            lang={if @native_names, do: locale}
             aria-current={if @user_locale == locale, do: "page", else: "false"}
           >
             <.typography
@@ -76,7 +80,9 @@ defmodule FamichatWeb.Navigation do
               size="1xs"
               color={if @user_locale == locale, do: "main", else: "deemphasized"}
             >
-              {String.upcase(locale)}
+              {if @native_names,
+                do: native_name(locale),
+                else: String.upcase(locale)}
             </.typography>
           </.link>
         </li>
@@ -84,6 +90,10 @@ defmodule FamichatWeb.Navigation do
     </nav>
     """
   end
+
+  defp native_name("en"), do: gettext("English")
+  defp native_name("ja"), do: gettext("日本語")
+  defp native_name(locale), do: locale
 
   defp build_localized_path(current_path, locale) do
     base_path = FamichatWeb.Layouts.remove_locale_from_path(current_path)

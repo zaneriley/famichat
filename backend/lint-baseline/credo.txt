@@ -80,7 +80,6 @@ lib/famichat/chat/conversation_service.ex|Readability.AliasOrder|Famichat.Chat.C
 lib/famichat/chat/conversation_service.ex|Readability.StrictModuleLayout|Famichat.Chat.ConversationService|Famichat.Chat.ConversationService|1
 lib/famichat/chat/conversation_service.ex|Refactor.ABCSize|Famichat.Chat.ConversationService.do_create_direct_conversation|do_create_direct_conversation|1
 lib/famichat/chat/family.ex|Readability.Specs|Famichat.Chat.Family.changeset|changeset|1
-lib/famichat/chat/key_packages.ex|Custom.NoCrossContextRepo|Famichat.Chat.KeyPackages.enrol|Famichat.Accounts.UserDevice|1
 lib/famichat/chat/membership.ex|Custom.NoCrossContextRepo|Famichat.Chat.Membership.members|Famichat.Accounts.User|1
 lib/famichat/chat/message_service.ex|Refactor.NegatedIsNil|Famichat.Chat.MessageService.assign_next_cursor|not|1
 lib/famichat/chat/mls_header.ex|Refactor.ABCSize|Famichat.Chat.MlsHeader.read_key_package_body|read_key_package_body|1
@@ -134,7 +133,6 @@ lib/famichat_web/live/home_live.ex|Design.AliasUsage|FamichatWeb.HomeLive.sync_i
 lib/famichat_web/live/home_live.ex|Readability.AliasOrder|FamichatWeb.HomeLive|Famichat.Auth.Onboarding|1
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|1
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|2
-lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount_with_family|mount_with_family|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount|mount|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.sync_incremental_messages|sync_incremental_messages|1
 lib/famichat_web/live/live_helpers.ex|Design.AliasUsage|FamichatWeb.LiveHelpers.on_mount|Famichat.Auth.Sessions|1

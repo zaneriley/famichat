@@ -232,6 +232,8 @@
         id="kitchen-table-chat"
         class="ac-canvas ac-chat"
         phx-hook="MessageChannel"
+        data-appearance={Appearance.resolve(@appearance)}
+        phx-mounted={JS.ignore_attributes("data-appearance")}
         data-conversation-type={@conversation_type}
         data-conversation-id={@conversation_id}
         data-user-id={@user_id}
@@ -241,43 +243,67 @@
         }
       >
         <header class="ac-chat-header">
-          <div class="ac-avatar" aria-hidden="true">
-            <.typography tag="span" size="md" color="callout">
-              {String.first(conversation_title(@family_members, @family))}
-            </.typography>
-          </div>
-          <div class="ac-chat-title">
-            <.typography tag="h1" size="md" color="main" class="ac-chat-name">
-              {conversation_title(@family_members, @family)}
-            </.typography>
-            <.typography
-              :if={conversation_subtitle(@family_members, @family)}
-              tag="p"
-              size="2xs"
-              color="deemphasized"
-            >
-              {conversation_subtitle(@family_members, @family)}
-            </.typography>
-          </div>
-          <div class="ac-chat-actions">
-            <FamichatWeb.Navigation.language_switcher
-              current_path={@current_path}
-              user_locale={@user_locale}
+          <div class="ac-chat-identity">
+            <.chat_heading
+              title={@chat_title}
+              type={@conversation_type}
+              family={@family.name}
+              others={@chat_members}
             />
-            <button
-              type="button"
-              phx-click="sign-out"
-              class="ac-icon-button"
-              aria-label={gettext("Sign out")}
-              title={gettext("Sign out")}
-            >
-              <Heroicons.arrow_right_start_on_rectangle class="ac-icon" />
-            </button>
+            <div class="ac-chat-actions">
+              <.appearance_picker
+                choices={@appearance}
+                family_admin={@is_admin}
+                community_admin={@current_user.community_admin}
+                group_admin={@group_admin}
+                conversation_id={@conversation_id}
+                current_path={@current_path}
+                user_locale={@user_locale}
+              />
+              <button
+                type="button"
+                phx-click="sign-out"
+                class="ac-icon-button"
+                aria-label={gettext("Sign out")}
+                title={gettext("Sign out")}
+              >
+                <Heroicons.arrow_right_start_on_rectangle class="ac-icon" />
+              </button>
+            </div>
           </div>
         </header>
+        <.chat_details
+          title={
+            if @conversation_type == "direct",
+              do: gettext("Direct chat"),
+              else: @chat_title
+          }
+          me={@current_user.username}
+          others={@chat_members}
+        />
         <%!-- TODO: At L2 (3+ members), restore family switcher and invite button to header --%>
 
         <div class="ac-chat-notices">
+          <div id="contact-warning" role="alert" phx-update="ignore" hidden>
+            <button type="button">{gettext(
+              "Identity check needed. Sending is paused on this device. Open chat details."
+            )}</button>
+          </div>
+          <div id="device-warning" role="alert" phx-update="ignore" hidden>
+            {gettext(
+              "We couldn’t verify a device in this chat. Sending is paused."
+            )}
+          </div>
+          <div id="link-waiting" role="status" phx-update="ignore" hidden>
+            {gettext(
+              "Device approved. Keep your other device online until this chat is ready."
+            )}
+          </div>
+          <div id="link-needed" phx-update="ignore" hidden>
+            <button type="button">{gettext(
+              "Link this device to start messaging"
+            )}</button>
+          </div>
           <.notice :if={@security_reason not in [nil, ""]} kind="warning">
             <.typography tag="p" size="2xs" color="main">
               {security_reason_display(@security_reason)}
@@ -331,6 +357,9 @@
         <div
           id="messages-scroll-container"
           class="ac-chat-scroll"
+          role="region"
+          aria-labelledby="chat-title"
+          tabindex="0"
           phx-hook="ChatScroll"
         >
           <div
@@ -339,35 +368,21 @@
             class="ac-chat-empty"
           >
             <.typography tag="p" size="md" color="main">
-              {case @family_members do
-                [other] ->
+              {case {@conversation_type, @chat_members} do
+                {"direct", [other]} ->
                   gettext("Your private space with %{name}.",
                     name: other.username
                   )
 
-                _ ->
+                {"family", _} ->
                   gettext("Your private family space.")
-              end}
-            </.typography>
-            <.typography tag="p" size="1xs" color="deemphasized">
-              <%= if @is_admin do %>
-                {gettext(
-                  "You'll be the first to see each other's messages here."
-                )}
-              <% else %>
-                {case @family_members do
-                  [other] ->
-                    gettext(
-                      "%{name} set this up for you. Say something — they're waiting.",
-                      name: other.username
-                    )
 
-                  _ ->
-                    gettext(
-                      "This space was set up for you. Say something — they're waiting."
-                    )
-                end}
-              <% end %>
+                {"self", _} ->
+                  gettext("Notes to myself")
+
+                _ ->
+                  gettext("Start the conversation.")
+              end}
             </.typography>
             <.typography tag="p" size="2xs" color="deemphasized">
               {gettext(
@@ -383,27 +398,47 @@
               data-group-start={message.group_start}
             >
               <.day_line :if={message.new_day} time={message.local_time} />
+              <.typography
+                :if={message.after_pause && message.local_time}
+                tag="span"
+                size="2xs"
+                color="deemphasized"
+                class="ac-chat-day ac-chat-pause"
+              >
+                <bdi>{Calendar.strftime(message.local_time, "%H:%M")}</bdi>
+              </.typography>
               <.message
                 side={message_side(message)}
                 client_id={message.client_message_id}
-                sender={sender_label(message, @family_members)}
+                sender={sender_label(message, @chat_members)}
               >
                 <%= if is_nil(message.body) do %>
                   <%!-- Encrypted: the hook fills the text this device opened. --%>
                   <span
                     id={"text-#{message.id}"}
                     phx-update="ignore"
+                    dir="auto"
                     data-encrypted-seq={message.seq}
                   ></span>
                 <% else %>
-                  {message.body}
+                  <bdi>{message.body}</bdi>
                 <% end %>
                 <:meta :if={message.local_time && !message.system_message}>
                   <.typography tag="span" size="2xs" color="deemphasized">
-                    <time datetime={DateTime.to_iso8601(message.timestamp)}>
+                    <time
+                      dir="ltr"
+                      datetime={DateTime.to_iso8601(message.timestamp)}
+                    >
                       {Calendar.strftime(message.local_time, "%H:%M")}
                     </time>
                   </.typography>
+                  <button
+                    type="button"
+                    class="ac-chat-time"
+                    aria-controls="messages-list"
+                    aria-label={gettext("Toggle message times")}
+                    phx-click={JS.exec("phx-click", to: "#chat-times")}
+                  />
                 </:meta>
               </.message>
             </div>
@@ -432,7 +467,7 @@
           </div>
           <template id="outbox-entry-template">
             <.message side="outgoing" state="pending">
-              <span data-outbox-body></span>
+              <span data-outbox-body dir="auto"></span>
               <:meta>
                 <div data-outbox-when="pending">
                   <.typography tag="span" size="2xs" color="deemphasized">
@@ -460,12 +495,81 @@
         </div>
 
         <div class="ac-input-area">
-          <%!-- The MessageChannel hook handles this form: it reads the text
-          from the input at submit. Do not add phx-submit or phx-change, and
-          do not disable the button from a server copy of the text. --%>
+          <%!-- Keep local drafts and File objects out of LiveView patches. --%>
+          <div
+            id="attach-status"
+            data-fallback={gettext("File")}
+            data-photos={gettext("Photos")}
+            data-zoom={gettext("Zoom")}
+            data-next={gettext("Next photo")}
+            data-prev={gettext("Previous photo")}
+            data-close={gettext("Close")}
+            data-save={gettext("Save original")}
+            data-error={gettext("This photo couldn’t be opened.")}
+            class="ac-attach-status"
+            phx-update="ignore"
+          >
+            <div role="status" aria-live="polite" aria-relevant="additions text">
+              <div data-file-list></div>
+              <.typography
+                tag="p"
+                size="2xs"
+                color="deemphasized"
+                class="ac-caption-hint"
+              >
+                {gettext("Your message goes with the first file.")}
+              </.typography>
+            </div>
+            <template>
+              <div class="ac-transfer">
+                <div class="ac-file-info">
+                  <.typography tag="span" size="1xs" color="main">
+                    <bdi data-file-name></bdi>
+                  </.typography>
+                  <.typography tag="span" size="2xs" color="deemphasized">
+                    <bdi data-file-size></bdi>
+                    <span data-when="queued">{gettext("Waiting to send")}</span>
+                    <span data-when="sending">{gettext("Sending the file…")}</span>
+                    <span data-when="failed">{gettext(
+                      "Couldn’t send this file."
+                    )}</span>
+                    <span data-when="partial">{gettext(
+                      "The upload stopped. Check the chat before sending again."
+                    )}</span>
+                    <span data-when="family_limit">{gettext(
+                      "Your family’s storage is full."
+                    )}</span>
+                    <span data-when="too_large">{gettext(
+                      "Choose a file of 100 MB or less."
+                    )}</span>
+                    <span data-when="cannot_prepare">{gettext(
+                      "We couldn’t remove the location from this file."
+                    )}</span>
+                    <span data-when="unusual_movie">{gettext(
+                      "Choose an MP4 or MOV video."
+                    )}</span>
+                  </.typography>
+                  <.typography tag="span" size="1xs" color="main">
+                    <bdi data-file-caption></bdi>
+                  </.typography>
+                </div>
+                <button type="button" data-file-retry>
+                  <.typography tag="span" size="1xs" color="main">
+                    {gettext("Try again")}
+                  </.typography>
+                </button>
+                <button
+                  type="button"
+                  data-file-remove
+                  aria-label={gettext("Remove")}
+                >
+                  <Heroicons.x_mark class="ac-icon" />
+                </button>
+              </div>
+            </template>
+          </div>
           <form id="message-form" class="ac-composer">
-            <%!-- A file goes in a message of its own; the words in the box
-            are its caption. The hook seals and sends it. --%>
+            <%!-- Each file becomes one message when the person presses Send. --%>
             <label
               class="ac-attach-button"
               phx-update="ignore"
@@ -475,13 +579,15 @@
               <input
                 type="file"
                 id="attach-input"
+                multiple
                 class="ac-attach-input"
-                aria-label={gettext("Send a photo or file")}
+                aria-label={gettext("Attach photos or files")}
               />
             </label>
-            <input
-              type="text"
+            <textarea
+              rows="1"
               id="message-input"
+              dir="auto"
               class="ac-composer-input"
               placeholder={
                 if is_nil(@last_seen_message_id),
@@ -493,7 +599,7 @@
               autocomplete="off"
               enterkeyhint="send"
               phx-update="ignore"
-            />
+            ></textarea>
             <button
               id="send-message-button"
               type="submit"
@@ -503,27 +609,6 @@
               <Heroicons.paper_airplane solid class="ac-icon" />
             </button>
           </form>
-          <div id="attach-status" class="ac-attach-status" phx-update="ignore">
-            <.typography tag="span" size="2xs" color="deemphasized">
-              <span data-when="sending">{gettext("Sending the file…")}</span>
-              <span data-when="failed">
-                {gettext("The file did not send. Try again.")}
-              </span>
-              <span data-when="too_large">
-                {gettext("That file is too big to send. The limit is 100 MB.")}
-              </span>
-              <span data-when="cannot_prepare">
-                {gettext(
-                  "This photo or video can't be sent yet: its location could not be removed."
-                )}
-              </span>
-              <span data-when="unusual_movie">
-                {gettext(
-                  "This kind of video can't be sent. Send an MP4 or MOV video."
-                )}
-              </span>
-            </.typography>
-          </div>
         </div>
       </div>
     <% end %>

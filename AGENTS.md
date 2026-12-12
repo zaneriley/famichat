@@ -1,8 +1,24 @@
 # Famichat — Agent Rules
 
-Rules every agent must follow when writing or modifying frontend code.
+The tracking and verification rules apply across the repo. Follow the design system when changing the frontend.
+
+## Track work in Linear
+
+Use [FamiChat messaging](https://linear.app/famichat/project/famichat-messaging-6af8e1915eb3) in the [FAM team](https://linear.app/famichat/team/FAM/overview) for priorities, owners, blockers and progress. Keep product decisions, acceptance criteria and test evidence in the repo.
+
+1. Read `docs/NOW.md` and check Linear before starting. Search by the permanent ID in `docs/requirements.yml` (for example, `DEV-07`) or by feature and milestone. Include completed and archived issues. Reuse the matching issue and keep its ID in the title. Check `docs/BACKLOG.md` and `docs/BACKLOG-ARCHIVE.md` for context. The old Svelte plan is superseded by ADR 013.
+2. For new work, give the issue an observable outcome, an acceptance check and the relevant milestone. Link dependencies. Separate prototype work from app integration and label the study `Prototype`. A finished demo closes only the study.
+3. Use Backlog for unselected work, Todo for selected next steps and In Progress while actively working. The register describes implementation coverage. Mirror `partial`, `missing` and `later` with the Partial, Missing and Deferred labels. Keep deferred work in Backlog. Remove obsolete coverage labels when the register changes.
+4. Reference the FAM issue in the commit or PR. Before closing a requirement, update the register and tagged tests, run `cd backend && ./run mix famichat.requirements`, and verify the actual behavior. The register check establishes test coverage links only. Record the commit, observed result, verification limits and any remaining gap on the issue. Mark Done only when its acceptance checks pass. Implementation work also requires hosted CI as described below.
+5. Verify the saved Linear issue and link it in the handoff. If access fails, report the pending update and its issue ID. Check for an existing write before retrying. Keep private preview addresses, credentials, device codes and real family data out of Linear and committed files.
 
 ---
+
+## Continuous verification
+
+- Keep a draft PR open against `main` for the active branch. Run focused checks as you edit. After each independently verified commit, push that commit to the PR branch and confirm that GitHub started checks for it. Keep unrelated work moving while CI runs.
+- A failure blocks dependent issues. Investigate the failing job, reproduce it locally where possible, then push the verified fix. Keep affected implementation issues In Progress until CI passes.
+- Before marking implementation work Done, run `node verification/ci/status.mjs` from the repo root with GitHub CLI signed in. Require exit zero. Record the exact passing PR head and checks link in Linear alongside the local acceptance evidence. A newer passing head can cover earlier commits it contains. The nightly deep QA job is intentionally skipped on PRs.
 
 ## Design System
 
@@ -60,7 +76,7 @@ These rules exist because agents repeatedly committed broken code that was never
 - Read `docs/NOW.md` before starting any task — it states the current direction, the four phases, and the known gaps
 - Read `docs/decisions/013-server-is-an-mls-delivery-service.md` (ADR 013) before any encryption work. The server is an MLS delivery service and all keys live on devices. There is no Svelte client and no server-side MLS NIF; ADR 011 and ADR 012 are superseded
 - Read `docs/SPEC.md` for product intent — don't build features marked as deferred or L3+
-- Read `docs/BACKLOG.md` for tracked issues — check if your work is already tracked before starting
+- Follow [Track work in Linear](#track-work-in-linear) for current issues and check the repo for existing work before starting.
 - Throwaway LiveViews (auth, onboarding) must stay tightly coupled — no abstractions, no shared components beyond what already exists
 
 ### Bounded Context Discipline
@@ -102,7 +118,8 @@ These docs form the project's constraint system. Agents must read them before ma
 |-----|----------------|-----------------|
 | `docs/SPEC.md` | Product intent, scope, layers, entry points | Before building any feature |
 | `docs/NOW.md` | Current state, active bugs, what's shipped | Before starting any task |
-| `docs/BACKLOG.md` | Tracked issues, priorities, what's deferred/cut | Before flagging new issues |
+| `docs/requirements.yml` | Permanent messaging IDs, coverage and expected checks | Before changing a messaging requirement |
+| `docs/BACKLOG.md` and `docs/BACKLOG-ARCHIVE.md` | Historical context and completed work | Before opening new issues |
 | `docs/ia-lexicon.md` | Canonical naming | Before naming anything |
 | `docs/ia-boundary-guardrails.md` | Module ownership, context boundaries | Before writing cross-module code |
 | `docs/decisions/013-server-is-an-mls-delivery-service.md` | Encryption architecture, trust model, the four phases | Before touching crypto, MLS, or security |

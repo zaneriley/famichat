@@ -1,4 +1,5 @@
 import { Socket } from "phoenix";
+import { AttachmentQueue } from "../attachment_queue";
 import {
   appendSaveLink,
   isMovie,
@@ -6,8 +7,12 @@ import {
   renderMovie,
   renderWaiting,
 } from "../attachments";
+import { contactDialog } from "../contact_check";
+import { deviceLink } from "../device_link";
 import { startEncryptedChat } from "../encrypted_chat";
+import { MessageMotion } from "../message_motion";
 import { initialState, isReady, ready, step } from "../outbox";
+import { PhotoGallery } from "../photo_gallery";
 
 /**
  * MessageChannelHook - connects the chat page to the Phoenix MessageChannel.
@@ -73,14 +78,15 @@ const MessageChannelHook = {
     this.seenMessageIds = new Set();
     this.notificationPromptRequested = false;
     this.outbox = initialState();
+    this.motion = new MessageMotion(this.el);
+    this.contacts = contactDialog(this.el, () => this.secure);
+    this.linking = deviceLink(this.el, async (code) =>
+      (await this.secure).approve(code),
+    );
     this.waiting = [];
     this.outboxFailed = false;
     ready.then(
-      () => {
-        const waiting = this.waiting;
-        this.waiting = [];
-        for (const event of waiting) this.dispatch(event);
-      },
+      () => this.flushWaiting(),
       () => this.outboxDidNotLoad(),
     );
 
@@ -96,34 +102,45 @@ const MessageChannelHook = {
     // Other pages (the developer test page) ask the hook to send a text.
     this.handleEvent("send_message", ({ body }) => this.submitText(body));
 
+    this.mountFiles();
     this.onSubmit = (event) => {
       if (event.target.id !== "message-form") return;
       // The hook owns this form. The LiveView must not also handle it.
       event.preventDefault();
       event.stopPropagation();
 
+      if (this.contacts?.paused()) return;
       const input = event.target.querySelector("#message-input");
       if (!input) return;
       // Rule 1 of the outbox: read the text from the input itself, now.
       const text = input.value;
-      if (text.trim() === "") return;
       if (this.outboxFailed) {
-        // Nothing can send. The text stays in the box, and the page says so.
         this.tell("socket_error", { reason: "outbox_unavailable" });
         return;
       }
+      if (this.files?.submit(text.trim())) {
+        input.value = "";
+        return;
+      }
+      if (text.trim() === "") return;
       input.value = "";
       this.submitText(text);
     };
     this.el.addEventListener("submit", this.onSubmit, true);
 
-    this.onFile = (event) => {
-      if (event.target.id !== "attach-input") return;
-      const [file] = event.target.files ?? [];
-      event.target.value = "";
-      this.sendFile(file);
+    this.onEnter = (event) => {
+      if (
+        event.target.id !== "message-input" ||
+        event.key !== "Enter" ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.keyCode === 229
+      )
+        return;
+      event.preventDefault();
+      event.target.form.requestSubmit();
     };
-    this.el.addEventListener("change", this.onFile);
+    this.el.addEventListener("keydown", this.onEnter);
 
     this.onClick = (event) => {
       const button = event.target.closest("[data-outbox-action]");
@@ -152,7 +169,11 @@ const MessageChannelHook = {
     this.storageOff = !storageWorks(() => window.localStorage);
     this.showStorageNotice();
     this.onBeforeUnload = (event) => {
-      if (!mustWarnBeforeLeaving(this.outbox, this.storageOff)) return;
+      if (
+        !this.fileWrites &&
+        !mustWarnBeforeLeaving(this.outbox, this.storageOff)
+      )
+        return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -164,8 +185,8 @@ const MessageChannelHook = {
     };
     document.addEventListener("visibilitychange", this.onVisible);
 
-    this.dispatch({ type: "restore", entries: this.loadStoredEntries() });
     this.startEncryption();
+    this.restoreOutbox();
   },
 
   // -- Encryption -------------------------------------------------------------
@@ -179,6 +200,13 @@ const MessageChannelHook = {
       conversationId,
       deviceId: this.deviceId,
       userId: this.userId,
+      pair: this.linking?.pair,
+      contactState: (paused) => {
+        if (conversationId === this.conversationId)
+          this.contacts?.update(paused);
+      },
+      admitted: () => this.linking?.admitted(),
+      unverified: () => this.linking?.warn(),
       askToken: () =>
         new Promise((resolve, reject) => {
           this.tell("api-token", {}, (reply) =>
@@ -187,8 +215,17 @@ const MessageChannelHook = {
               : reject(new Error("no access token")),
           );
         }),
-      fill: (seq, text) => this.fillText(seq, text),
-      sent: (cid) => this.dispatch({ type: "ack", cid }),
+      fill: (seq, text) => {
+        if (conversationId === this.conversationId) this.fillText(seq, text);
+      },
+      sent: (cid) => {
+        if (conversationId === this.conversationId)
+          this.dispatch({ type: "ack", cid });
+      },
+      rejected: (cid, reason) => {
+        if (conversationId === this.conversationId)
+          this.dispatch({ type: "reject", cid, reason });
+      },
       stopped: (report) =>
         this.tell("socket_error", { reason: `core_${report}` }),
     });
@@ -221,6 +258,7 @@ const MessageChannelHook = {
     slot.dataset.filled = "1";
     if (typeof value === "string") {
       slot.textContent = value;
+      this.motion?.filled(slot);
       return;
     }
     // A `follow` event: what it brought went on its message.
@@ -230,6 +268,7 @@ const MessageChannelHook = {
       return;
     }
     this.showAttachment(slot, value.attachment, true);
+    this.motion?.filled(slot);
   },
 
   // The blur at once, then the inline copy, then the display copy (or the
@@ -406,29 +445,142 @@ const MessageChannelHook = {
       .catch(() => {});
   },
 
-  // The person picked a file. The words in the box go with it as its
-  // caption. The status line says while it is on its way, or if it failed.
-  sendFile(file) {
-    if (!file || !this.secure) return;
-    const input = this.el.querySelector("#message-input");
-    const caption = input ? input.value.trim() : "";
-    if (input) input.value = "";
-    const status = this.el.querySelector("#attach-status");
-    if (status) status.dataset.state = "sending";
-    this.secure
-      .then((chat) => chat.sendFile(newClientMessageId(), file, caption))
-      .then(() => {
-        if (status) status.dataset.state = "";
-      })
-      .catch((error) => {
-        console.error("[MessageChannel] File not sent:", error);
-        // These refusals have their own words on the page.
-        const known = ["too_large", "cannot_prepare", "unusual_movie"].includes(
-          error?.code,
+  mountFiles() {
+    this.gallery?.destroy();
+    this.files?.destroy();
+    if (!this.el?.querySelector("#attach-status")) return;
+    const dispatch = (event) => {
+      if (this.files === files && !files.closed) this.dispatch(event);
+    };
+    // Serialize changes to the same transfer across tabs when possible.
+    const locked = (cid, work) =>
+      navigator.locks
+        ? navigator.locks.request(`famichat-upload:${cid}`, work)
+        : work();
+    const persist = (item, work) => {
+      const secure = this.secure;
+      this.fileWrites = (this.fileWrites ?? 0) + 1;
+      item.saved = Promise.resolve(item.saved)
+        .then(async () => {
+          const chat = await secure;
+          return locked(item.cid, () => work(chat));
+        })
+        .then(() => true)
+        .catch(() => {
+          this.storageUnavailable();
+          return false;
+        })
+        .finally(() => {
+          this.fileWrites--;
+        });
+      return item.saved;
+    };
+    const save = (item, initial = false) => {
+      const { cid, at, file, caption, state } = item;
+      persist(item, async (chat) => {
+        await chat.savePending(
+          { cid, at, file, caption, state },
+          !initial && !item.volatile,
         );
-        if (status) status.dataset.state = known ? error.code : "failed";
-        if (input && caption && input.value === "") input.value = caption;
+        item.volatile = false;
+      }).then((saved) => {
+        if (initial && !saved) item.volatile = true;
       });
+    };
+    const files = new AttachmentQueue(this.el, {
+      newId: newClientMessageId,
+      enqueue: (item, retry) => {
+        if (!retry) item.at = this.submitTime();
+        save(item, !retry);
+        dispatch(
+          retry
+            ? { type: "retry", cid: item.cid }
+            : {
+                type: "submit",
+                file: {},
+                cid: item.cid,
+                at: item.at,
+              },
+        );
+      },
+      send: async (item, announced) => {
+        const chat = await this.secure;
+        await item.saved;
+        // A reopened tab may see a transfer already in progress in another
+        // tab. Only one may seal it or create the follow-up ids.
+        const transfer = async () => {
+          if (files.closed) return;
+          if (!item.volatile) {
+            const saved = await chat.pendingFile(item.cid);
+            if (!saved) return;
+            if (saved.state !== "queued") throw new Error("Transfer failed");
+          }
+          await chat.sendFile(item.cid, item.file, item.caption, () => {
+            announced();
+            if (this.files === files) this.motion?.submitting(item.cid);
+          });
+          await chat
+            .removePending(item.cid)
+            .catch(() => this.storageUnavailable());
+        };
+        await locked(item.cid, transfer);
+      },
+      done: (item) => {
+        dispatch({ type: "uploaded", cid: item.cid });
+      },
+      failed: (item) => {
+        save(item);
+        dispatch({ type: "filefailed", cid: item.cid, reason: item.state });
+      },
+      remove: (item) => {
+        // Stop local delivery immediately, including submissions waiting for
+        // startup. Only dismiss the card once the durable record is gone.
+        this.waiting = this.waiting.filter((event) => event.cid !== item.cid);
+        dispatch({ type: "cancelfile", cid: item.cid });
+        return persist(item, (chat) => chat.removePending(item.cid));
+      },
+    });
+    this.files = files;
+    this.gallery = new PhotoGallery(this.el);
+  },
+
+  storageUnavailable() {
+    this.storageOff = true;
+    this.showStorageNotice();
+  },
+
+  submitTime() {
+    this.lastSubmit = Math.max(Date.now(), (this.lastSubmit ?? 0) + 1);
+    return this.lastSubmit;
+  },
+
+  async restoreOutbox() {
+    const files = this.files;
+    const entries = this.loadStoredEntries();
+    this.restoring = true;
+    if (files && this.secure) {
+      try {
+        const records = await (await this.secure).pendingFiles();
+        if (files.closed) return;
+        entries.push(...files.restore(records));
+      } catch {
+        this.storageUnavailable();
+      }
+    }
+    if (files?.closed) return;
+    this.restoring = false;
+    entries.sort((a, b) => (a.at || 0) - (b.at || 0));
+    this.lastSubmit = Math.max(this.lastSubmit ?? 0, entries.at(-1)?.at ?? 0);
+    if (this.outboxFailed) return;
+    this.waiting.unshift({ type: "restore", entries });
+    this.flushWaiting();
+  },
+
+  flushWaiting() {
+    if (this.restoring || !isReady() || this.outboxFailed) return;
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const event of waiting) this.dispatch(event);
   },
 
   showStorageNotice() {
@@ -444,7 +596,7 @@ const MessageChannelHook = {
       type: "submit",
       cid: newClientMessageId(),
       body: text.trim(),
-      at: Date.now(),
+      at: this.submitTime(),
     });
   },
 
@@ -453,7 +605,7 @@ const MessageChannelHook = {
   outboxDidNotLoad() {
     this.outboxFailed = true;
     const texts = this.waiting
-      .filter((event) => event.type === "submit")
+      .filter((event) => event.type === "submit" && "body" in event)
       .map((event) => event.body);
     this.waiting = [];
     const input = this.el.querySelector("#message-input");
@@ -467,16 +619,30 @@ const MessageChannelHook = {
   // comes before that waits here, in order. No event is lost.
   dispatch(event) {
     if (this.outboxFailed) return;
-    if (!isReady()) {
+    if (this.restoring || !isReady()) {
       this.waiting.push(event);
       return;
     }
     const { state, effects, stored } = step(this.outbox, event);
     this.outbox = state;
+    // File objects, captions and their queue positions live together in
+    // IndexedDB. Never restore a filename as a text-only submission.
     this.saveStoredEntries(stored);
+    if (event.type === "submit" && "body" in event)
+      this.motion?.submitting(event.cid);
     this.renderOutbox();
     for (const effect of effects) {
       if (effect.type === "send") this.sendEntry(effect);
+      if (effect.type === "upload") {
+        const file = this.files?.byId.get(effect.cid);
+        if (file) this.files.transfer(file);
+        else
+          this.dispatch({
+            type: "filefailed",
+            cid: effect.cid,
+            reason: "missing",
+          });
+      }
     }
     this.settleShown();
   },
@@ -502,6 +668,7 @@ const MessageChannelHook = {
     if (!list) return;
 
     for (const entry of this.outbox.entries) {
+      if (!("body" in entry)) continue;
       if (list.querySelector(`[data-client-id="${CSS.escape(entry.cid)}"]`)) {
         this.dispatch({ type: "shown", cid: entry.cid });
         return;
@@ -514,23 +681,23 @@ const MessageChannelHook = {
     const template = this.el.querySelector("#outbox-entry-template");
     if (!container || !template) return;
 
-    const nodes = this.outbox.entries.map((entry) => {
-      const node = template.content.firstElementChild.cloneNode(true);
-      const failed = entry.status === "failed";
-      node.dataset.clientId = entry.cid;
-      node.dataset.sendState = failed ? "failed" : "pending";
-      node.querySelector("[data-outbox-body]").textContent = entry.body;
-      for (const part of node.querySelectorAll("[data-outbox-when]")) {
-        part.hidden = (part.dataset.outboxWhen === "failed") !== failed;
-      }
-      return node;
-    });
+    const nodes = this.outbox.entries
+      .filter((entry) => "body" in entry)
+      .map((entry) => {
+        const node = template.content.firstElementChild.cloneNode(true);
+        const failed = entry.status === "failed";
+        node.dataset.clientId = entry.cid;
+        node.dataset.sendState = failed ? "failed" : "pending";
+        node.querySelector("[data-outbox-body]").textContent = entry.body;
+        for (const part of node.querySelectorAll("[data-outbox-when]")) {
+          part.hidden = (part.dataset.outboxWhen === "failed") !== failed;
+        }
+        return node;
+      });
 
+    // ChatScroll owns the viewport, including when a queued send resumes.
     container.replaceChildren(...nodes);
-
-    const scroller = document.getElementById("messages-scroll-container");
-    if (scroller && nodes.length > 0)
-      scroller.scrollTop = scroller.scrollHeight;
+    for (const node of nodes) this.motion?.pending(node);
   },
 
   // Each entry has its own storage key, so two tabs of one person cannot
@@ -548,7 +715,14 @@ const MessageChannelHook = {
         if (!key?.startsWith(prefix)) continue;
         const entry = JSON.parse(window.localStorage.getItem(key));
         if (entry && typeof entry.body === "string") {
-          entries.push({ ...entry, cid: key.slice(prefix.length) });
+          const { body, at, status, reason } = entry;
+          entries.push({
+            body,
+            at,
+            status,
+            reason,
+            cid: key.slice(prefix.length),
+          });
         }
       }
       return entries.sort((a, b) => (a.at || 0) - (b.at || 0));
@@ -659,6 +833,7 @@ const MessageChannelHook = {
   // The connection dropped. Phoenix reconnects by itself. Queue what was in
   // flight and get a fresh token for the reconnect.
   connectionLost() {
+    this.motion?.reset();
     if (this.connected) {
       this.connected = false;
       this.dispatch({ type: "offline" });
@@ -691,6 +866,8 @@ const MessageChannelHook = {
 
     if (this.seenMessageIds.has(messageId)) return;
     this.seenMessageIds.add(messageId);
+    if (payload.kind === "application" && Number.isInteger(payload.message_seq))
+      this.motion?.receiving(payload.message_seq);
 
     // Every row is encrypted or a change to the group. The push holds the
     // row, so the core opens it at once (a row it misses, it reads from the
@@ -764,9 +941,17 @@ const MessageChannelHook = {
 
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
+      this.contacts?.reset();
+      this.motion?.reset();
+      this.outbox = initialState();
+      this.storedKeys = new Set();
+      this.waiting = [];
+      this.restoring = false;
+      this.mountFiles?.();
       clearInterval(this.tickTimer);
       this.secure = null;
       this.startEncryption();
+      this.restoreOutbox?.();
     }
 
     // The conversation changed: leave, and ask the LiveView for a new token.
@@ -778,11 +963,16 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.contacts?.destroy();
+    this.linking?.destroy();
+    this.motion?.destroy();
     clearInterval(this.tickTimer);
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.el.removeEventListener("submit", this.onSubmit, true);
-    this.el.removeEventListener("change", this.onFile);
+    this.gallery?.destroy();
+    this.files?.destroy();
+    this.el.removeEventListener("keydown", this.onEnter);
     this.el.removeEventListener("click", this.onClick);
     if (this.listObserver) this.listObserver.disconnect();
     this.teardown();

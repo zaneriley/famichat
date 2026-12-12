@@ -6,9 +6,9 @@
 #   scripts/build-core-wasm.sh --check   build, then fail if assets/wasm/core/ differs
 #
 # The files are in the repository so that the asset build needs only Node.
-# CI runs --check, so they always match the Rust source. The build is the
-# same on each machine: pinned toolchain, locked dependencies, the
-# wasm-bindgen CLI of the version in Cargo.lock, and no local paths.
+# CI runs --check. Use the same Rust host as CI for checked-in files.
+# With the pinned toolchain, ARM and x86 Linux can emit different code
+# for the same wasm32 target, even after remapping local paths.
 set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,6 +16,11 @@ target_dir="${backend_dir}/assets/wasm/core"
 cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
 
 cd "${backend_dir}/infra"
+
+host="$(rustc -vV | awk '/^host:/ { print $2 }')"
+if [ "${host}" != x86_64-unknown-linux-gnu ]; then
+  echo "Rust host: ${host}. Use x86_64-unknown-linux-gnu for byte-identical builds with CI." >&2
+fi
 
 want="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)"
 have="$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2 || true)"
@@ -75,7 +80,16 @@ if [ "${1:-}" = "--check" ]; then
   if ! diff -r "${out}" "${target_dir}" >/dev/null 2>&1; then
     echo "assets/wasm/core/ does not match infra/famichat_mls_core." >&2
     diff -rq "${out}" "${target_dir}" >&2 || true
-    echo "Run scripts/build-core-wasm.sh and commit the files." >&2
+    python3 -I - "${out}" "${target_dir}" <<'PY' >&2
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+for label, directory in zip(("built", "repository"), sys.argv[1:]):
+    path = Path(directory) / "famichat_mls_core_bg.wasm"
+    print(label, sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing")
+PY
+    echo "Rebuild with scripts/build-core-wasm.sh on x86_64-unknown-linux-gnu and commit the files." >&2
     exit 1
   fi
   echo "assets/wasm/core/ matches the source ($(wc -c <"${out}/famichat_mls_core_bg.wasm" | tr -d ' ') bytes of wasm)"

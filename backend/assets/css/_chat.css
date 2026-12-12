@@ -36,18 +36,6 @@ body:has(.ac-chat) nav[role="banner"] {
   border-bottom: 1px solid var(--ac-hairline);
 }
 
-.ac-avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--ac-control-size);
-  height: var(--ac-control-size);
-  border-radius: 50%;
-  background-color: var(--ac-accent);
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
 .ac-chat-title {
   display: flex;
   flex: 1;
@@ -245,9 +233,50 @@ body:has(.ac-chat) nav[role="banner"] {
   cursor: pointer;
 }
 
-/* Only the last message of a group shows its time. */
-.ac-chat-item:has(+ .ac-chat-item:not([data-group-start])) .ac-chat-meta {
+/* Only the last visible message gets a time button, even when every
+   clock is visible. Skip hidden photos in a stack and unopened rows.
+   The outbox keeps its own retry and pending controls. */
+#messages-list .ac-chat-meta,
+.ac-chat-time,
+.ac-chat:has(#chat-times[aria-pressed="true"]) .ac-chat-pause {
   display: none;
+}
+
+#messages-list
+  .ac-chat-item:nth-last-child(
+    1 of :not(
+      [data-buried],
+      [hidden],
+      :has([data-encrypted-seq]:not([data-filled])),
+      :has([data-side="system"])
+    )
+  ) {
+  & .ac-chat-pause {
+    display: none;
+  }
+
+  & .ac-chat-meta:has(time) {
+    display: flex;
+    align-items: center;
+    position: relative;
+    min-block-size: 2rem;
+  }
+
+  & .ac-chat-time {
+    display: block;
+    position: absolute;
+    inset: 0;
+  }
+
+  & .ac-chat-meta:has(.ac-chat-time:is(:hover, :focus-visible)) {
+    text-decoration: underline;
+  }
+}
+
+.ac-chat:has(#chat-times[aria-pressed="true"])
+  #messages-list
+  .ac-chat-meta:has(time) {
+  display: flex;
 }
 
 .ac-chat-bubble {
@@ -316,6 +345,11 @@ body:has(.ac-chat) nav[role="banner"] {
 
 .ac-composer-input {
   flex: 1;
+  field-sizing: content;
+  min-block-size: 1lh;
+  max-block-size: max(2lh, min(6lh, 22cqb));
+  resize: none;
+  overflow-wrap: anywhere;
   min-width: 0;
   padding: var(--space-2xs) var(--space-1xs);
   border: none;
@@ -372,29 +406,153 @@ body:has(.ac-chat) nav[role="banner"] {
   outline-offset: 0.125rem;
 }
 
-/* "Sending" or "failed": the hook sets data-state. */
-.ac-attach-status [data-when] {
+/* The file tray has its own scroll area. Even a long list of files
+   leaves room for the message and the send control. */
+.ac-attach-status {
+  max-block-size: 30cqb;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.ac-caption-hint {
+  grid-row: 1;
+}
+
+.ac-attach-status:not(:has(.ac-transfer)),
+.ac-attach-status:not([data-batch]) .ac-caption-hint,
+.ac-transfer [hidden],
+.ac-file-info > :has([data-file-caption]:empty) {
   display: none;
 }
 
-.ac-attach-status[data-state="sending"] [data-when="sending"],
-.ac-attach-status[data-state="failed"] [data-when="failed"],
-.ac-attach-status[data-state="too_large"] [data-when="too_large"],
-.ac-attach-status[data-state="cannot_prepare"] [data-when="cannot_prepare"],
-.ac-attach-status[data-state="unusual_movie"] [data-when="unusual_movie"] {
-  display: inline;
+.ac-transfer {
+  display: flex;
+  gap: var(--space-2xs);
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--space-2xs) var(--space-1xs);
+  background-color: var(--surface-primary);
+  border-radius: var(--ac-bubble-radius);
 }
 
-/* A received picture fits the bubble; it keeps its shape. The preview
-   (a blur of about 32 x 32 pixels) has the same width, so nothing moves
-   when the picture comes. */
+.ac-transfer img {
+  inline-size: min(3rem, 14cqi);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--ac-bubble-tail-radius);
+}
+
+.ac-file-info {
+  display: grid;
+  flex: 1 1 6rem;
+  min-inline-size: 0;
+}
+
+.ac-transfer button {
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-2xs);
+  text-decoration: underline;
+}
+
+.ac-attach-status > [role="status"],
+.ac-attach-status [data-file-list] {
+  display: grid;
+  gap: var(--space-3xs);
+  min-inline-size: 0;
+}
+
+.ac-attach-status > [role="status"] {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-3xs);
+}
+
+@container chat (block-size < 24rem) {
+  .ac-attach-status {
+    max-block-size: 26cqb;
+  }
+
+  .ac-input-area:has(.ac-transfer) .ac-composer-input {
+    max-block-size: 1lh;
+  }
+}
+
+/* A caption gets its own line and direction, even with a long file name.
+   Use the intrinsic size for short text, and one bounded media frame
+   through the blur, thumbnail, player and final download. */
+.ac-chat
+  .ac-chat-bubble
+  [data-filled]:has(
+    .ac-attachment-file,
+    .ac-attachment-caption,
+    .ac-attachment-waiting,
+    .ac-attachment-picture,
+    .ac-attachment-movie,
+    .ac-attachment-preview
+  ) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2xs);
+}
+
+.ac-chat-bubble:has([data-filled]) {
+  max-inline-size: 100%;
+}
+
+.ac-attachment-file {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  overflow-wrap: anywhere;
+}
+
+.ac-chat-message:has(
+  [data-frame],
+  .ac-attachment-picture,
+  .ac-attachment-movie
+) {
+  inline-size: min(85%, 22rem);
+}
+
+.ac-chat-bubble:has(
+  [data-frame],
+  .ac-attachment-picture,
+  .ac-attachment-movie
+) {
+  inline-size: 100%;
+}
+
+[data-frame="portrait"] {
+  --media-ratio: 3 / 4;
+}
+
+[data-frame="square"] {
+  --media-ratio: 1;
+}
+
+[data-frame="standard"] {
+  --media-ratio: 4 / 3;
+}
+
 .ac-attachment-picture,
 .ac-attachment-preview,
-.ac-attachment-movie {
+.ac-attachment-movie,
+[data-frame] .ac-attachment-waiting {
   display: block;
-  width: min(100%, 20rem);
-  height: auto;
-  border-radius: 0.75rem;
+  inline-size: 100%;
+  aspect-ratio: var(--media-ratio, 16 / 9);
+  block-size: auto;
+  max-block-size: 52cqb;
+  object-fit: contain;
+  background-color: color-mix(in srgb, currentcolor 6%, transparent);
+  border-radius: var(--ac-bubble-tail-radius);
+}
+
+[data-frame] .ac-attachment-waiting {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  text-align: center;
 }
 
 .ac-send-button:hover {

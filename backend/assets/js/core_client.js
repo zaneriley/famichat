@@ -2,7 +2,7 @@
  * The client core of this browser's device, and the work around it: the
  * page's side of the JSON interface of `famichat_mls_core::host`.
  *
- * The core decides; this module only carries out what it asks for, with the
+ * This host verifies device approval before publishing core outputs via the
  * same device API that a native device uses (and that
  * `Famichat.CoreHost` drives in ExUnit). It gives the core the time and
  * keeps the device's saved form: after each step the save is written before
@@ -20,8 +20,23 @@
  *              stopped(conversationId, report) }
  */
 
+import { deviceTrust, UnverifiedDevice } from "./device_trust";
+
 const KEY_PACKAGES = 5;
 const PAGE = 100;
+
+// Only a definitive refusal ends an application send. Never infer failure
+// from a dropped reply, a rate limit, or a stale roster.
+function refused(status, code) {
+  return (
+    (status === 413 && code === "message_too_large") ||
+    (status === 422 && code === "invalid_request") ||
+    (status === 409 && code === "conversation_closed") ||
+    (status === 404 && code === "not_found") ||
+    (status === 403 &&
+      ["device_not_active", "device_not_enrolled"].includes(code))
+  );
+}
 
 /**
  * Opens the device: loads its save, or makes a new core and uploads its
@@ -39,13 +54,17 @@ export async function openDevice({
 }) {
   const saveKey = `famichat:core:${deviceId}`;
   const saved = await store.get(saveKey);
-  const device = saved
-    ? core.Core.load(saved)
-    : new core.Core(deviceId, userId);
+  let device = saved ? core.Core.load(saved) : new core.Core(deviceId, userId);
   if (!saved) await store.put(saveKey, device.save());
+
+  const me = JSON.parse(device.identity());
+  if (me.device_id !== deviceId || me.user_id !== userId)
+    throw new UnverifiedDevice();
+  const trust = await deviceTrust(store, me);
 
   const read = new Map(); // conversation id -> last seq given to the core
   const welcomesRead = new Map();
+  const retryAfter = new Map();
   let queue = Promise.resolve();
 
   const base = (id) => `/api/v1/conversations/${id}`;
@@ -60,16 +79,100 @@ export async function openDevice({
     if (lastResort)
       body.last_resort_key_package = device.keyPackage(time, true);
     await store.put(saveKey, device.save());
-    const reply = await api("POST", "/api/v1/me/key_packages", body);
+    let reply = await api("POST", "/api/v1/me/key_packages", body);
+    if (
+      reply.status === 409 &&
+      reply.body?.error?.code === "approval_required" &&
+      on.pair
+    ) {
+      await on.pair(device.identity(), async (response) => {
+        await trust.accept(device, response, async (approval) => {
+          reply = await api("POST", "/api/v1/me/key_packages", {
+            ...body,
+            approval,
+          });
+          if (reply.status !== 201) throw new UnverifiedDevice();
+        });
+      });
+    }
     if (reply.status !== 201) throw new Error(`key packages: ${reply.status}`);
   }
 
-  // One step of the core. The save comes first, then the outputs.
+  // MLS can open a row only once. Persist everything needed to display it
+  // in the same transaction as the cursor, before any observable effects.
   async function step(conversationId, event) {
-    const outputs = JSON.parse(
-      device.step(conversationId, now(), JSON.stringify(event)),
-    );
-    await store.put(saveKey, device.save());
+    if (!device) device = core.Core.load(await store.get(saveKey));
+    let outputs;
+    let admitted = false;
+    const writes = new Map();
+    const publish = [];
+    try {
+      let rosterHeld;
+      const verifyRoster = async () => {
+        const reply = await api("GET", `${base(conversationId)}/roster`);
+        if (reply.status !== 200) throw new UnverifiedDevice();
+        rosterHeld = await trust.roster(
+          device,
+          conversationId,
+          reply.body.data,
+        );
+      };
+      if (event.type === "roster" || event.type === "stale") {
+        rosterHeld = await trust.roster(device, conversationId, event.state);
+      } else if (!trust.ready(conversationId)) {
+        await verifyRoster();
+      }
+      outputs = JSON.parse(
+        device.step(conversationId, now(), JSON.stringify(event)),
+      );
+      const sending = outputs.some(
+        (o) => o.type === "post" && o.body.kind === "application",
+      );
+      if (
+        outputs.some((o) => o.type === "post") ||
+        event.type === "welcome" ||
+        event.type === "key_packages" ||
+        // The server labels rows. Only the decrypted MLS content determines
+        // whether a row actually changed the tree.
+        event.type === "row"
+      ) {
+        try {
+          admitted = trust.check(device, conversationId, sending);
+        } catch (error) {
+          if (!(error instanceof UnverifiedDevice)) throw error;
+          // A commit can arrive before its roster update.
+          await verifyRoster();
+          admitted = trust.check(device, conversationId, sending);
+        }
+      }
+      if (sending || event.type === "roster" || event.type === "stale") {
+        // Always re-read before sending, including retries from another tab.
+        const paused =
+          sending || rosterHeld == null
+            ? await trust.paused(conversationId)
+            : rosterHeld;
+        on.contactState?.(conversationId, paused);
+        if (sending && paused) throw new Error("Contact comparison paused");
+      }
+      for (const output of outputs) {
+        if (on.stage && (output.type === "show" || output.type === "sent"))
+          publish.push(await on.stage(conversationId, output, writes));
+      }
+      await store.put(saveKey, device.save(), writes);
+    } catch (error) {
+      // An abort rolls back IndexedDB, but not the live WASM instance.
+      // Never let a subsequent step checkpoint the advanced cursor.
+      if (error instanceof UnverifiedDevice) {
+        trust.block(conversationId);
+        on.unverified?.(conversationId);
+      }
+      device.free();
+      device = null;
+      device = core.Core.load(await store.get(saveKey));
+      throw error;
+    }
+    if (admitted) on.admitted?.(conversationId);
+    for (const notify of publish) notify();
     for (const output of outputs) await carryOut(conversationId, output);
   }
 
@@ -90,14 +193,16 @@ export async function openDevice({
   }
 
   async function giveRow(conversationId, row) {
+    await step(conversationId, { type: "row", row });
     const last = read.get(conversationId) ?? 0;
     if (row.message_seq > last) read.set(conversationId, row.message_seq);
-    await step(conversationId, { type: "row", row });
   }
 
   async function carryOut(conversationId, output) {
     switch (output.type) {
       case "post": {
+        const { kind, client_message_id: cid } = output.body;
+        if ((retryAfter.get(conversationId) ?? 0) > now()) return;
         const reply = await api(
           "POST",
           `${base(conversationId)}/messages`,
@@ -109,9 +214,27 @@ export async function openDevice({
             type: "stale",
             state: reply.body.error.details,
           });
+        } else if (reply.status === 429) {
+          const wait = reply.body?.error?.details?.retry_in;
+          if (Number.isSafeInteger(wait) && wait > 0)
+            retryAfter.set(conversationId, now() + wait);
+        } else if (kind === "application" && refused(reply.status, code)) {
+          await step(conversationId, {
+            type: "rejected",
+            client_message_id: cid,
+          });
+          on.rejected?.(conversationId, cid, code);
+        } else if (
+          kind === "application" &&
+          (reply.status === 200 || reply.status === 201)
+        ) {
+          // A deduplicated post gets its old row back, without a second
+          // broadcast. The device can already be past this position.
+          const row = reply.body?.data?.payload;
+          if (reply.status === 200 && row?.client_message_id === cid)
+            await giveRow(conversationId, row);
+          on.accepted?.(conversationId, cid);
         }
-        // The core reads the close row in the log and stops there. Any
-        // other refusal: the core tries again on its own timer.
         return;
       }
       case "claim_key_packages": {
@@ -145,15 +268,15 @@ export async function openDevice({
         );
         if (reply.status !== 200) return;
         for (const welcome of reply.body.data) {
-          welcomesRead.set(conversationId, welcome.message_seq);
           await step(conversationId, { type: "welcome", welcome });
+          welcomesRead.set(conversationId, welcome.message_seq);
         }
         return;
       }
       case "show":
-        return on.show(conversationId, output);
+        return on.show?.(conversationId, output);
       case "sent":
-        return on.sent(conversationId, output);
+        return on.sent?.(conversationId, output);
       case "stopped":
         return on.stopped(conversationId, output.report);
       case "welcome_refused":

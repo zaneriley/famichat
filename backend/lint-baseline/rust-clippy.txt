@@ -50,8 +50,3 @@ infra/famichat_mls_core/src/execute.rs|missing_docs|DeviceError|x3
 infra/famichat_mls_core/src/execute.rs|missing_docs|Event|x9
 infra/famichat_mls_core/src/execute.rs|missing_docs|Output|x17
 infra/famichat_mls_core/src/execute.rs|missing_docs|ServerRow|x5
-infra/outbox/src/lib.rs|missing_docs|Effect|x3
-infra/outbox/src/lib.rs|missing_docs|Entry|x4
-infra/outbox/src/lib.rs|missing_docs|Event|x14
-infra/outbox/src/lib.rs|missing_docs|State|x3
-infra/outbox/src/lib.rs|missing_docs|StoredEntry|x5

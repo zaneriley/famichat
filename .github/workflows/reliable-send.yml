@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  model-checks:
-    name: Design model and outbox model check
+  delivery-models:
+    name: Delivery, membership and media checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -56,10 +56,6 @@ jobs:
       - name: Device approval design model (TLA+)
         run: verification/device-approval/tla/check.sh
 
-      # ATT-01, ATT-02, ATT-04, RET-03: blobs live and die with their entry.
-      - name: Blobs design model (TLA+)
-        run: verification/blobs/tla/check.sh
-
       # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
       # metadata and keeps its pixels and samples; exiftool, Pillow and
       # ffmpeg judge it; size ratchet.
@@ -78,6 +74,36 @@ jobs:
         run: |
           verification/media/real/fetch.sh "${RUNNER_TEMP}/real"
           verification/media/check.sh --set "${RUNNER_TEMP}/real" --limits verification/media/real/sizes.json
+
+  blob-model:
+    name: Attachment lifetime model
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # ATT-01, ATT-02, ATT-04, RET-03: blobs live and die with their entry.
+      - name: Blobs design model (TLA+)
+        run: verification/blobs/tla/check.sh
+
+  # Keep the existing required check. Skips and cancellations cannot pass it.
+  model-checks:
+    name: Design model and outbox model check
+    needs: [delivery-models, blob-model]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both model jobs
+        env:
+          DELIVERY: ${{ needs.delivery-models.result }}
+          BLOBS: ${{ needs.blob-model.result }}
+        run: |
+          test "$DELIVERY" = success
+          test "$BLOBS" = success
 
   browser-history:
     name: Browser history check (real app, faults)
@@ -164,10 +190,18 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-rust-
 
-      - name: Install dependencies
+      - name: Rebuild the app and load the MLS validator
+        working-directory: backend
+        # The Mix cache can restore the BEAM without priv/native. Recompile
+        # the app so Rustler installs the current library. Keep cached deps.
         run: |
-          (cd backend && mix deps.get && mix compile)
-          (cd backend/assets && npm ci && npx playwright install --with-deps chromium)
+          mix deps.get
+          mix clean
+          mix run --no-start -e 'Code.ensure_loaded!(Famichat.Chat.MlsValidator)'
+
+      - name: Install browser dependencies
+        working-directory: backend/assets
+        run: npm ci && npx playwright install --with-deps chromium webkit
 
       - name: Build assets
         working-directory: backend/assets
@@ -175,11 +209,17 @@ jobs:
           NODE_ENV=production node esbuild.config.mjs
           npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
 
+      - name: Link a second browser with approval from the first
+        run: |
+          mkdir -p browser-history
+          "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101
+
       - name: Run fixed scenarios
         run: |
           mkdir -p browser-history
           bad=0
-          for scenario in lost-last-update lost-reply storage-off; do
+          for scenario in lost-last-update lost-reply storage-off receive-abort; do
             echo "== scenario $scenario =="
             SCENARIO="$scenario" verification/reliable-send/browser/run-seeds.sh \
               http://localhost:8101 "browser-history/$scenario" 1 || bad=1
@@ -202,6 +242,19 @@ jobs:
           $RESET
           node verification/blobs/browser/photo.js --base http://localhost:8101 \
             --shot browser-history/photo.png --times browser-history/photo-times.json
+
+      - name: Check encrypted delivery in Chromium and WebKit
+        run: |
+          node verification/reliable-send/browser/delivery.js
+          export BROWSER_TLS_DIR
+          BROWSER_TLS_DIR="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost' -keyout "$BROWSER_TLS_DIR/local.key" \
+            -out "$BROWSER_TLS_DIR/local.crt"
+          for engine in chromium webkit; do
+            "$RESET"
+            node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
+          done
 
       - name: Upload histories
         if: always()

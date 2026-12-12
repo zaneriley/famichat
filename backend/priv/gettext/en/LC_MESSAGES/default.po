@@ -1167,3 +1167,379 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
 msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex:19
+#, elixir-autogen, elixir-format
+msgid "Meadow"
+msgstr "Meadow"
+
+#: lib/famichat_web/components/chat_components.ex:20
+#, elixir-autogen, elixir-format
+msgid "Cutout"
+msgstr "Cutout"
+
+#: lib/famichat_web/components/chat_components.ex:21
+#, elixir-autogen, elixir-format
+msgid "Homelab"
+msgstr "Homelab"
+
+#: lib/famichat_web/components/chat_components.ex:22
+#, elixir-autogen, elixir-format
+msgid "Plain"
+msgstr "Plain"
+
+#: lib/famichat_web/components/chat_components.ex:23
+#, elixir-autogen, elixir-format
+msgid "Inherit"
+msgstr "Inherit"
+
+#: lib/famichat_web/components/chat_components.ex:29
+#: lib/famichat_web/components/chat_components.ex:38
+#: lib/famichat_web/components/chat_components.ex:39
+#: lib/famichat_web/components/chat_components.ex:46
+#, elixir-autogen, elixir-format
+msgid "Appearance"
+msgstr "Appearance"
+
+#: lib/famichat_web/components/chat_components.ex:50
+#, elixir-autogen, elixir-format
+msgid "Change the theme for"
+msgstr "Change the theme for"
+
+#: lib/famichat_web/components/chat_components.ex:54
+#, elixir-autogen, elixir-format
+msgid "This chat on this device"
+msgstr "This chat on this device"
+
+#: lib/famichat_web/components/chat_components.ex:56
+#, elixir-autogen, elixir-format
+msgid "Everyone in this group"
+msgstr "Everyone in this group"
+
+#: lib/famichat_web/components/chat_components.ex:59
+#, elixir-autogen, elixir-format
+msgid "Everyone in this family"
+msgstr "Everyone in this family"
+
+#: lib/famichat_web/components/chat_components.ex:62
+#, elixir-autogen, elixir-format
+msgid "Everyone in this community"
+msgstr "Everyone in this community"
+
+#: lib/famichat_web/components/chat_components.ex:74
+#, elixir-autogen, elixir-format
+msgid "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+msgstr "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+
+#: lib/famichat_web/components/chat_components.ex:80
+#, elixir-autogen, elixir-format
+msgid "Always use Plain on this device"
+msgstr "Always use Plain on this device"
+
+#: lib/famichat_web/components/chat_components.ex:85
+#, elixir-autogen, elixir-format
+msgid "Couldn’t save this theme. Try again."
+msgstr "Couldn’t save this theme. Try again."
+
+#: lib/famichat_web/components/chat_components.ex:96
+#, elixir-autogen, elixir-format
+msgid "Apply"
+msgstr "Apply"
+
+#: lib/famichat_web/live/home_live.ex:960
+#, elixir-autogen, elixir-format
+msgid "Direct chat"
+msgstr "Direct chat"
+
+#: lib/famichat_web/live/home_live.ex:961
+#: lib/famichat_web/live/home_live.html.heex:361
+#, elixir-autogen, elixir-format
+msgid "Notes to myself"
+msgstr "Notes to myself"
+
+#: lib/famichat_web/live/home_live.html.heex:364
+#, elixir-autogen, elixir-format
+msgid "Start the conversation."
+msgstr "Start the conversation."
+
+#. Keep the name in its own language in the language picker.
+msgid "English"
+msgstr "English"
+
+#. Keep the name in its own language in the language picker.
+msgid "日本語"
+msgstr "日本語"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "File"
+msgstr "File"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Your message goes with the first file."
+msgstr "Your message goes with the first file."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Waiting to send"
+msgstr "Waiting to send"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Sending the file…"
+msgstr "Sending the file…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t send this file."
+msgstr "Couldn’t send this file."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "The upload stopped. Check the chat before sending again."
+msgstr "The upload stopped. Check the chat before sending again."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Your family’s storage is full."
+msgstr "Your family’s storage is full."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Choose a file of 100 MB or less."
+msgstr "Choose a file of 100 MB or less."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t remove the location from this file."
+msgstr "We couldn’t remove the location from this file."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Choose an MP4 or MOV video."
+msgstr "Choose an MP4 or MOV video."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Attach photos or files"
+msgstr "Attach photos or files"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Photos"
+msgstr "Photos"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Zoom"
+msgstr "Zoom"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Next photo"
+msgstr "Next photo"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Previous photo"
+msgstr "Previous photo"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Close"
+msgstr "Close"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Save original"
+msgstr "Save original"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "This photo couldn’t be opened."
+msgstr "This photo couldn’t be opened."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Member"
+msgstr "Member"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Conversation details for %{name}"
+msgstr "Conversation details for %{name}"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show all message times"
+msgstr "Show all message times"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Toggle message times"
+msgstr "Toggle message times"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link another device"
+msgstr "Link another device"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link your devices"
+msgstr "Link your devices"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
+msgstr "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
+msgstr "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan this approval code on your new device to finish linking. Keep this code private."
+msgstr "Scan this approval code on your new device to finish linking. Keep this code private."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Device linking code"
+msgstr "Device linking code"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show text code"
+msgstr "Show text code"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Your code"
+msgstr "Your code"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan a code from a photo"
+msgstr "Scan a code from a photo"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Or paste the code from your other device"
+msgstr "Or paste the code from your other device"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve my device"
+msgstr "Approve my device"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Finish linking"
+msgstr "Finish linking"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "These codes don’t match. Check both devices and try again."
+msgstr "These codes don’t match. Check both devices and try again."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t verify a device in this chat. Sending is paused."
+msgstr "We couldn’t verify a device in this chat. Sending is paused."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Device approved. Keep your other device online until this chat is ready."
+msgstr "Device approved. Keep your other device online until this chat is ready."
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Link this device to start messaging"
+msgstr "Link this device to start messaging"
+
+#, elixir-format
+msgid "Check identity"
+msgstr "Check identity"
+
+#, elixir-format
+msgid "Compare with %{name}"
+msgstr "Compare with %{name}"
+
+#, elixir-format
+msgid "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+msgstr "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+
+#, elixir-format
+msgid "Checking the current devices…"
+msgstr "Checking the current devices…"
+
+#, elixir-format
+msgid "Not checked on this device"
+msgstr "Not checked on this device"
+
+#, elixir-format
+msgid "Checked on this device"
+msgstr "Checked on this device"
+
+#, elixir-format
+msgid "Sending paused. Check again before resuming queued messages."
+msgstr "Sending paused. Check again before resuming queued messages."
+
+#, elixir-format
+msgid "Your comparison code"
+msgstr "Your comparison code"
+
+#, elixir-format
+msgid "Scan their code"
+msgstr "Scan their code"
+
+#, elixir-format
+msgid "The codes match. Confirm to finish."
+msgstr "The codes match. Confirm to finish."
+
+#, elixir-format
+msgid "Couldn’t read that code. Try another photo."
+msgstr "Couldn’t read that code. Try another photo."
+
+#, elixir-format
+msgid "Every group matches"
+msgstr "Every group matches"
+
+#, elixir-format
+msgid "Confirm and resume sending"
+msgstr "Confirm and resume sending"
+
+#, elixir-format
+msgid "Codes differ — pause sending"
+msgstr "Codes differ — pause sending"
+
+#, elixir-format
+msgid "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+msgstr "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+
+#, elixir-format
+msgid "Couldn’t save the pause. Don’t send anything until you check again."
+msgstr "Couldn’t save the pause. Don’t send anything until you check again."
+
+#, elixir-format
+msgid "Identity check needed. Sending is paused on this device. Open chat details."
+msgstr "Identity check needed. Sending is paused on this device. Open chat details."
+
+#, elixir-format
+msgid "This checks both of your current device lists here. Other people in the chat are checked separately."
+msgstr "This checks both of your current device lists here. Other people in the chat are checked separately."
+
+#, elixir-format
+msgid "These codes differ. Sending is paused on this device."
+msgstr "These codes differ. Sending is paused on this device."
+
+#, elixir-format
+msgid "Compare on a call"
+msgstr "Compare on a call"
+
+#, elixir-format
+msgid "Your devices or theirs have changed. Compare again to resume sending."
+msgstr "Your devices or theirs have changed. Compare again to resume sending."

@@ -7,6 +7,7 @@ publish = false
 description = "Famichat client core: the MLS member on one device (ADR 013)"
 
 [dependencies]
+openmls_traits = "=0.7.0-rc.1"
 # The hybrid post-quantum suite (ADR 013 note, 2026-12-03) is behind the
 # draft feature in each OpenMLS crate.
 openmls = { version = "=0.10.0-rc.1", features = ["js", "draft-ietf-mls-pq-ciphersuites"] }
@@ -51,7 +52,6 @@ large-proofs = []
 # Test-only crates for the simulator in tests/support/sim and the golden
 # message example. They are not part of a production or wasm build. Each version is the one already in Cargo.lock.
 [dev-dependencies]
-openmls_traits = "=0.7.0-rc.1"
 hpke-rs = { version = "0.8.1", default-features = false, features = ["hazmat"] }
 hpke-rs-crypto = "0.8.0"
 hpke-rs-rust-crypto = "0.8.0"

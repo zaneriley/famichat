@@ -25,6 +25,8 @@ ReliableSend|bug_arrival_view|Invariant ViewPrefix is violated|
 ReliableSend|bug_no_retry|Temporal properties EventuallyLogged and OutboxDrains were violated|-deadlock
 TodaySubmit|submit_fixed|PASS|
 TodaySubmit|submit_today|Invariant SentWhatWasMeant is violated|
+ReceiveSave|receive_atomic|PASS|
+ReceiveSave|bug_split_receive|Invariant NoSkippedText is violated|
 '
 [ "${1:-}" = "--big" ] && table="$table
 ReliableSend|fixed_safety_big|PASS|

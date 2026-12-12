@@ -7,6 +7,393 @@ defmodule FamichatWeb.ChatComponents do
   """
   use FamichatWeb, :html
 
+  attr :title, :string, required: true
+  attr :type, :string, required: true
+  attr :family, :string, required: true
+  attr :others, :list, required: true
+
+  @spec chat_heading(map()) :: Phoenix.LiveView.Rendered.t()
+  def chat_heading(assigns) do
+    assigns =
+      assigns
+      |> assign(:faces, Enum.take(assigns.others, 2))
+      |> assign(:count, length(assigns.others) + 1)
+
+    ~H"""
+    <div class="ac-chat-title">
+      <div :if={@faces != []} class="ac-chat-faces" aria-hidden="true">
+        <.monogram :for={person <- @faces} name={person.username} />
+      </div>
+      <div class="ac-chat-heading">
+        <.typography
+          id="chat-title"
+          tag="h1"
+          size="md"
+          color="main"
+          class="ac-chat-name"
+        >
+          <bdi>{@title}</bdi>
+        </.typography>
+        <.typography tag="p" size="2xs" color="deemphasized">
+          <bdi :if={@type != "family"}>{@family}</bdi>
+          <%= if @type == "group" do %>
+            ·
+          <% end %>
+          <%= if @type in ["family", "group"] do %>
+            {ngettext("%{count} member", "%{count} members", @count)}
+          <% end %>
+        </.typography>
+      </div>
+      <button
+        type="button"
+        class="ac-chat-details-trigger"
+        aria-haspopup="dialog"
+        aria-controls="chat-details"
+        aria-label={gettext("Conversation details for %{name}", name: @title)}
+        phx-click="chat-details"
+      >
+        <Heroicons.chevron_right class="ac-icon" />
+      </button>
+    </div>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :me, :string, required: true
+  attr :others, :list, required: true
+
+  @spec chat_details(map()) :: Phoenix.LiveView.Rendered.t()
+  def chat_details(assigns) do
+    ~H"""
+    <dialog
+      id="chat-details"
+      aria-labelledby="chat-details-title"
+      phx-mounted={JS.ignore_attributes("open")}
+    >
+      <form method="dialog">
+        <.typography tag="h2" id="chat-details-title" size="1xl" color="main">
+          <bdi>{@title}</bdi>
+        </.typography>
+        <button type="submit" class="ac-icon-button" aria-label={gettext("Close")}>
+          <Heroicons.x_mark class="ac-icon" />
+        </button>
+      </form>
+      <ul aria-label={gettext("Members")}>
+        <li :for={person <- @others} :key={person.id}>
+          <.monogram name={person.username} />
+          <.typography tag="span" size="md" color="main">
+            <bdi>{person.username || gettext("Member")}</bdi>
+          </.typography>
+          <button
+            type="button"
+            data-check-person={person.id}
+            data-name={person.username || gettext("Member")}
+            aria-label={
+              gettext("Compare with %{name}",
+                name: person.username || gettext("Member")
+              )
+            }
+            aria-haspopup="dialog"
+            aria-controls="contact-check"
+          >
+            <.typography tag="span" size="1xs" color="main">
+              {gettext("Check identity")}
+            </.typography>
+          </button>
+        </li>
+        <li>
+          <.monogram name={@me} />
+          <.typography tag="span" size="md" color="main">
+            <bdi>{gettext("%{name} (you)", name: @me)}</bdi>
+          </.typography>
+        </li>
+      </ul>
+      <button
+        id="chat-times"
+        type="button"
+        aria-pressed="false"
+        aria-controls="messages-list"
+        phx-click={
+          JS.toggle_attribute({"aria-pressed", "true", "false"}, to: "#chat-times")
+        }
+      >
+        <.typography tag="span" size="1xs" color="main">
+          {gettext("Show all message times")}
+        </.typography>
+        <Heroicons.check class="ac-icon" />
+      </button>
+      <button
+        id="link-device"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="device-link"
+      >
+        <.typography tag="span" size="1xs" color="main">
+          {gettext("Link another device")}
+        </.typography>
+      </button>
+    </dialog>
+    <dialog id="contact-check" phx-update="ignore" aria-labelledby="contact-title">
+      <div>
+        <div data-contact-heading>
+          <.typography tag="h2" id="contact-title" size="1xl" color="main">
+            {gettext("Check identity")} · <bdi data-person></bdi>
+          </.typography>
+          <button
+            type="button"
+            class="ac-icon-button"
+            aria-label={gettext("Close")}
+            data-dismiss
+          >
+            <Heroicons.x_mark class="ac-icon" />
+          </button>
+        </div>
+        <div role="status" aria-live="polite">
+          <div data-result="loading">
+            {gettext("Checking the current devices…")}
+          </div>
+          <div data-result="unchecked" hidden>
+            {gettext("Not checked on this device")}
+          </div>
+          <div data-result="checked" hidden>
+            {gettext("Checked on this device")}
+          </div>
+          <div data-result="changed" hidden>
+            {gettext(
+              "Your devices or theirs have changed. Compare again to resume sending."
+            )}
+          </div>
+          <div data-result="paused" hidden>
+            {gettext("Sending paused. Check again before resuming queued messages.")}
+          </div>
+          <div data-result="matched" hidden>
+            {gettext("The codes match. Confirm to finish.")}
+          </div>
+          <div data-result="different" hidden>
+            {gettext("These codes differ. Sending is paused on this device.")}
+          </div>
+          <div data-result="unreadable" hidden>
+            {gettext("Couldn’t read that code. Try another photo.")}
+          </div>
+          <div data-result="failed" hidden>
+            {gettext(
+              "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+            )}
+          </div>
+          <div data-result="unsaved" hidden>
+            {gettext(
+              "Couldn’t save the pause. Don’t send anything until you check again."
+            )}
+          </div>
+        </div>
+        <div data-compare hidden>
+          <.typography tag="p" size="1xs" color="main">
+            {gettext(
+              "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+            )}
+          </.typography>
+          <canvas role="img" aria-label={gettext("Your comparison code")}></canvas>
+          <label data-scan>{gettext("Scan their code")}<input
+            type="file"
+            accept="image/*"
+            capture="environment"
+          /></label>
+          <details data-call>
+            <summary>{gettext("Compare on a call")}</summary>
+            <bdi data-fingerprint dir="ltr"></bdi>
+          </details>
+          <button type="button" data-match hidden>
+            <span data-normal>{gettext("Every group matches")}</span>
+            <span data-resume hidden>{gettext("Confirm and resume sending")}</span>
+          </button>
+          <button type="button" data-differ>{gettext("Codes differ — pause sending")}</button>
+          <.typography tag="p" size="1xs" color="main">
+            {gettext(
+              "This checks both of your current device lists here. Other people in the chat are checked separately."
+            )}
+          </.typography>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="device-link" phx-update="ignore" aria-labelledby="link-title">
+      <div>
+        <.typography tag="h2" id="link-title" size="1xl" color="main">
+          {gettext("Link your devices")}
+        </.typography>
+        <div data-link-step="request" hidden>
+          {gettext(
+            "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
+          )}
+        </div>
+        <div data-link-step="approve" hidden>
+          {gettext(
+            "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
+          )}
+        </div>
+        <div data-link-step="response" hidden>
+          {gettext(
+            "Scan this approval code on your new device to finish linking. Keep this code private."
+          )}
+        </div>
+        <div data-link-output hidden>
+          <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
+          <details>
+            <summary>{gettext("Show text code")}</summary>
+            <textarea dir="ltr" aria-label={gettext("Your code")} readonly></textarea>
+          </details>
+        </div>
+        <div data-link-input>
+          <label>
+            {gettext("Scan a code from a photo")}
+            <input type="file" accept="image/*" capture="environment" />
+          </label>
+          <label>
+            {gettext("Or paste the code from your other device")}
+            <textarea dir="ltr" autocomplete="off" spellcheck="false" data-link-code></textarea>
+          </label>
+          <button type="button" data-link-submit>
+            <span data-link-step="approve" hidden>{gettext("Approve my device")}</span>
+            <span data-link-step="request" hidden>{gettext("Finish linking")}</span>
+          </button>
+        </div>
+        <div role="alert" hidden>
+          {gettext("These codes don’t match. Check both devices and try again.")}
+        </div>
+        <button type="button" data-link-close>{gettext("Close")}</button>
+      </div>
+    </dialog>
+    """
+  end
+
+  attr :name, :string, required: true
+
+  defp monogram(assigns) do
+    name = String.trim(assigns.name || "")
+    assigns = assign(assigns, :initial, String.first(name) || "?")
+
+    ~H"""
+    <span class="ac-monogram" aria-hidden="true">
+      <.typography tag="span" size="1xs"><bdi>{@initial}</bdi></.typography>
+    </span>
+    """
+  end
+
+  attr :choices, :map, required: true
+  attr :family_admin, :boolean, required: true
+  attr :community_admin, :boolean, required: true
+  attr :group_admin, :boolean, required: true
+  attr :conversation_id, :string, required: true
+
+  attr :current_path, :string, required: true
+  attr :user_locale, :string, required: true
+
+  def appearance_picker(assigns) do
+    assigns =
+      assign(assigns, :styles, [
+        {"meadow", gettext("Meadow")},
+        {"cutout", gettext("Cutout")},
+        {"homelab", gettext("Homelab")},
+        {"plain", gettext("Plain")},
+        {"", gettext("Inherit")}
+      ])
+
+    ~H"""
+    <div
+      id={"appearance-#{@conversation_id}"}
+      phx-hook="Appearance"
+      phx-update="ignore"
+      data-choices={Jason.encode!(@choices)}
+    >
+      <button
+        type="button"
+        class="ac-icon-button"
+        aria-haspopup="dialog"
+        aria-controls="appearance-picker"
+        aria-label={gettext("Appearance")}
+        title={gettext("Appearance")}
+      >
+        <Heroicons.swatch class="ac-icon" />
+      </button>
+      <dialog id="appearance-picker" aria-labelledby="appearance-title">
+        <form class="appearance-form">
+          <div class="appearance-body">
+            <.typography tag="h2" id="appearance-title" size="1xl" color="main">
+              {gettext("Appearance")}
+            </.typography>
+            <label for="appearance-scope">
+              <.typography tag="span" size="1xs" color="main">
+                {gettext("Change the theme for")}
+              </.typography>
+            </label>
+            <div class="appearance-target">
+              <div class="appearance-target-label" aria-hidden="true">
+                <.typography tag="span" size="1xs" color="main">
+                  <bdi data-scope-name></bdi>
+                </.typography>
+                <Heroicons.chevron_down class="ac-icon" />
+              </div>
+              <select id="appearance-scope" name="scope">
+                <option value="local">{gettext("This chat on this device")}</option>
+                <option :if={@group_admin} value="group">
+                  {gettext("Everyone in this group")}
+                </option>
+                <option :if={@family_admin} value="family">
+                  {gettext("Everyone in this family")}
+                </option>
+                <option :if={@community_admin} value="community">
+                  {gettext("Everyone in this community")}
+                </option>
+              </select>
+            </div>
+            <fieldset class="appearance-options">
+              <legend class="sr-only">{gettext("Theme")}</legend>
+              <label :for={{id, name} <- @styles} data-style={id}>
+                <input type="radio" name="style" value={id} required />
+                <.typography tag="span" size="1xs" color="main">
+                  {name}<bdi :if={id == ""} data-inherited></bdi>
+                </.typography>
+              </label>
+            </fieldset>
+            <.typography tag="p" size="2xs" color="deemphasized">
+              {gettext(
+                "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+              )}
+            </.typography>
+            <label class="appearance-reader">
+              <input name="plain" type="checkbox" />
+              <.typography tag="span" size="1xs" color="main">
+                {gettext("Always use Plain on this device")}
+              </.typography>
+            </label>
+            <FamichatWeb.Navigation.language_switcher
+              current_path={@current_path}
+              user_locale={@user_locale}
+              native_names
+            />
+          </div>
+          <div role="alert" hidden>
+            <.typography tag="p" size="1xs" color="main">
+              {gettext("Couldn’t save this theme. Try again.")}
+            </.typography>
+          </div>
+          <div class="appearance-actions">
+            <button type="button" data-cancel>
+              <.typography tag="span" size="1xs" color="main">
+                {gettext("Cancel")}
+              </.typography>
+            </button>
+            <button type="submit">
+              <.typography tag="span" size="1xs" color="callout">
+                {gettext("Apply")}
+              </.typography>
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    """
+  end
+
   @doc """
   One message: the sender's name (optional), the bubble, and a status line.
 
@@ -16,9 +403,8 @@ defmodule FamichatWeb.ChatComponents do
   Other code reads this markup, so keep these parts:
 
     * `[data-role=message]` with `data-send-state` and `data-client-id`
-    * the class `self-end` on a message this person sent, and `self-center`
-      on a notice
-    * `.ac-chat-bubble`, whose text is the message text and nothing else
+    * `data-side` names incoming, outgoing and system rows
+    * `[data-message-body]` holds the message text and nothing else
     * the message text is the only `<p>`
 
   The readers are the outbox hook (`message_channel_hook.js`), the browser
@@ -36,20 +422,26 @@ defmodule FamichatWeb.ChatComponents do
     ~H"""
     <div
       data-role="message"
+      data-side={@side}
       data-send-state={@state}
       data-client-id={@client_id}
       class={["ac-chat-message", row_class(@side)]}
     >
-      <.typography
-        :if={@sender}
-        tag="span"
-        size="2xs"
-        color="deemphasized"
-        class="ac-chat-sender"
+      <div :if={@sender} class="ac-speaker">
+        <.monogram name={@sender} />
+        <.typography
+          tag="span"
+          size="2xs"
+          color="deemphasized"
+          class="ac-chat-sender"
+        >
+          <bdi>{@sender}</bdi>
+        </.typography>
+      </div>
+      <div
+        data-message-body
+        class={["ac-chat-bubble", "ac-chat-bubble-#{@side}"]}
       >
-        {@sender}
-      </.typography>
-      <div class={["ac-chat-bubble", "ac-chat-bubble-#{@side}"]}>
         <.typography
           tag="p"
           size={if @side == "system", do: "2xs", else: "md"}

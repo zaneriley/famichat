@@ -26,7 +26,8 @@
 //   - the SVG is drawn as a picture;
 //   - the server holds the caption, the file name or the photo bytes in
 //     the clear, or a blob that no message names.
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
+const delivery = require("../../reliable-send/browser/delivery");
 const { execSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -45,6 +46,7 @@ const arg = (name, dflt) => {
   return i < 0 ? dflt : process.argv[i + 1];
 };
 const base = arg("base", "http://localhost:8101");
+const engine = arg("delivery", null);
 const PSQL = process.env.PSQL || "docker exec pg psql -U famichat -d browser_test";
 const sql = (q) => execSync(`${PSQL} -At -c "${q}"`, { encoding: "utf8" }).trim();
 
@@ -75,7 +77,8 @@ const check = (ok, what) => {
 };
 
 async function signIn(browser, who, invite) {
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext(engine
+    ? { ignoreHTTPSErrors: true, serviceWorkers: "block" } : {});
   // --trace FILE: each socket frame and fetch of both people, in ms after
   // the pick (the photo loop's timeline).
   if (arg("trace", null)) await ctx.addInitScript(() => {
@@ -95,7 +98,7 @@ async function signIn(browser, who, invite) {
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  p.on("console", (m) => { if (m.type() === "error") console.log(`  [${who} console] ${m.text()}`); });
+  if (!engine) p.on("console", (m) => { if (m.type() === "error") console.log(`  [${who} console] ${m.text()}`); });
   if (!invite) {
     await p.goto(`${base}/`, { waitUntil: "networkidle" });
     await p.locator("input[type=text]").nth(0).fill("Ann");
@@ -170,12 +173,92 @@ function r2(bytes, name) {
   try { return JSON.parse(run.stdout); } catch { return [`check.py: ${run.stdout}${run.stderr}`]; }
 }
 
+// Keep the sender on a slow upload while they submit a second message.
+// Reload at the point where only the local outbox can recover both.
+async function checkDelivery(a, b) {
+  const send = async (text) => {
+    await a.fill("#message-input", text);
+    await a.click("#send-message-button");
+  };
+  const count = () => Number(sql("select count(*) from messages where kind = 'application'"));
+  const before = count();
+  if (!engine) {
+    await a.addInitScript(delivery.faults);
+    await a.reload({ waitUntil: "networkidle" });
+  }
+  await a.evaluate(() => { window.holdFiles = true; });
+  const caption = "the file first", next = "then this text";
+  await a.locator("#attach-input").setInputFiles({
+    name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("the plan"),
+  });
+  await send(caption);
+  await a.waitForFunction(() => window.reservationPaused === true);
+  if (await a.locator("#outbox-storage-off").isVisible()) {
+    throw new Error("Persistent file storage unavailable before reload");
+  }
+  await send(next);
+  await a.locator('#outbox [data-send-state="pending"]').filter({ hasText: next }).waitFor();
+  check(count() === before, "a later text waits for the earlier file");
+  await a.reload({ waitUntil: "domcontentloaded" });
+  for (const [label, page] of [["A", a], ["B", b]]) {
+    await page.waitForFunction(([first, last]) => {
+      const text = document.querySelector("#messages-list")?.innerText ?? "";
+      return text.includes(first) && text.includes(last);
+    }, [caption, next]);
+    const text = await page.locator("#messages-list").innerText();
+    check(text.indexOf(caption) < text.indexOf(next), label + " sees the caption before the next text after recovery");
+  }
+  await a.waitForSelector('.ac-transfer[data-state="sending"]', { state: "detached" });
+  check(count() === before + 2, "one file and one text were stored");
+
+  const refused = a.waitForResponse((r) => r.status() === 413 && r.url().endsWith("/messages"));
+  await send("界".repeat(22000));
+  check((await (await refused).json()).error.code === "message_too_large", "Phoenix refuses the oversized encrypted text");
+  await a.waitForSelector('#outbox [data-send-state="failed"]');
+  await a.reload({ waitUntil: "networkidle" });
+  const failed = a.locator('#outbox [data-send-state="failed"]');
+  await failed.waitFor();
+  check(await failed.locator('[data-outbox-action="retry"]').isVisible(), "the refusal survives a restart with retry available");
+  await send("small text after refusal");
+  await b.locator("#messages-list").getByText("small text after refusal", { exact: true }).waitFor();
+  check(count() === before + 3, "a permanent refusal does not block the next message");
+  await failed.locator('[data-outbox-action="discard"]').click();
+  await failed.waitFor({ state: "detached" });
+}
+
 (async () => {
+  if (engine !== null && (!["chromium", "webkit"].includes(engine) || !/^https:\/\/localhost:\d+$/.test(base))) {
+    throw new Error("Delivery requires chromium or webkit and a local HTTPS test server");
+  }
   const browser = await chromium.launch();
-  const a = await signIn(browser, "A");
-  const b = await signIn(browser, "B", a.invite);
-  // A opened its page before B joined: open it again, so that both show
-  // the same first conversation.
+  let a = await signIn(browser, "A");
+  let b = await signIn(browser, "B", a.invite);
+  if (engine) {
+    const profiles = [];
+    try {
+      if (engine === "webkit") {
+        // WebKit's ephemeral contexts cannot persist File objects in IndexedDB.
+        // Use two auto-removed profiles. Only passkey setup needs Chromium.
+        const states = await Promise.all([a, b].map(p => p.context().storageState({ indexedDB: true })));
+        await browser.close();
+        for (const state of states) {
+          const ctx = await webkit.launchPersistentContext("", { ignoreHTTPSErrors: true, serviceWorkers: "block" });
+          profiles.push(ctx);
+          await ctx.setStorageState(state);
+        }
+        [a, b] = await Promise.all(profiles.map(ctx => ctx.newPage()));
+      }
+      await Promise.all([a, b].map(p => p.goto(`${base}/en`, { waitUntil: "networkidle" })));
+      await delivery.run(a, b, sql, checkDelivery);
+      if (failures.length) throw new Error("Delivery checks failed");
+      console.log(engine + " delivery passed");
+    } finally {
+      await Promise.all(profiles.map(ctx => ctx.close()));
+      await browser.close();
+    }
+    return;
+  }
+  // A opened the page before B joined. Open the same conversation as B.
   await a.goto(`${base}/en`, { waitUntil: "networkidle" });
   // Both open the family conversation; the first texts make the group.
   for (const [p, t] of [[a, "hi from ann"], [b, "hi from ben"]]) {
@@ -216,6 +299,7 @@ function r2(bytes, name) {
   }
   const picked = await a.evaluate(() => performance.timeOrigin + performance.now());
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: photo });
+  await a.locator("#send-message-button").click();
   await b.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 60000 }).catch(() => {});
 
   const seen = await b.evaluate(async () => {
@@ -304,17 +388,19 @@ function r2(bytes, name) {
 
   // An SVG that says it is a picture: B gets a download, not a picture.
   await a.locator("#attach-input").setInputFiles({ name: "cute.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') });
-  const link = await b.waitForSelector("a.ac-attachment-file", { timeout: 60000 }).then(() => true, () => false);
+  await a.locator("#send-message-button").click();
+  const link = await b.waitForSelector('a.ac-attachment-file[download="cute.svg"]', { timeout: 60000 }).then(() => true, () => false);
   check(link, "B gets the SVG as a download link");
   const svgImgs = await b.evaluate(() => [...document.querySelectorAll("img")].filter((i) => i.src.startsWith("blob:") && !i.classList.contains("ac-attachment-picture") && !i.classList.contains("ac-attachment-preview")).length);
   check(svgImgs === 0, "no other picture is drawn from a file");
-  const href = await b.evaluate(() => document.querySelector("a.ac-attachment-file")?.href);
+  const href = await b.evaluate(() => document.querySelector('a.ac-attachment-file[download="cute.svg"]')?.href);
   check(href?.startsWith("blob:"), "the download is a local blob: link (attachments.js gives it the type application/octet-stream)");
 
   // An iPhone HEIC photo (corpus): Chromium cannot draw it, but the core
   // takes its metadata out without drawing it. B gets it as a download.
   const heic = fs.readFileSync(path.join(CORPUS, "photo-phone.heic"));
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2042.HEIC", mimeType: "image/heic", buffer: heic });
+  await a.locator("#send-message-button").click();
   await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 3, null, { timeout: 60000 }).catch(() => {});
   const heics = (await deviceFiles(b)).filter((f) => f.subarray(4, 12).toString("latin1") === "ftypheic");
   check(heics.length === 1, "B gets the HEIC photo");
@@ -333,9 +419,10 @@ function r2(bytes, name) {
     ["clip.webm", "video/webm", Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])],
   ]) {
     await a.locator("#attach-input").setInputFiles({ name, mimeType, buffer });
+    await a.locator("#send-message-button").click();
     const state = await a.waitForFunction(() => {
-      const s = document.querySelector("#attach-status")?.dataset.state;
-      return s && s !== "sending" ? s : null;
+      const s = document.querySelector(".ac-transfer:last-child")?.dataset.state;
+      return s && !["staged", "queued", "sending"].includes(s) ? s : null;
     }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => "none");
     check(state === "unusual_movie", `A is told that ${name} cannot be sent (${state})`);
   }
@@ -366,6 +453,7 @@ function r2(bytes, name) {
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await a.locator("#attach-input").setInputFiles({ name: "VID_0007.mp4", mimeType: "video/mp4", buffer: realMovie });
+  await a.locator("#send-message-button").click();
   await b.waitForFunction(() => window.__movie.link && window.__movie.frame, null, { timeout: 60000 }).catch(() => {});
   const moviePath = await b.evaluate(() => window.__movie);
   check(moviePath.still > 0, "B sees the movie's first frame from the message");
@@ -418,6 +506,7 @@ function r2(bytes, name) {
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await a.locator("#attach-input").setInputFiles({ name: "VID_0008.mp4", mimeType: "video/mp4", buffer: vp9 });
+  await a.locator("#send-message-button").click();
   await b.waitForFunction(() => window.__copy.link && window.__copy.frame, null, { timeout: 90000 }).catch(() => {});
   const copyPath = await b.evaluate(() => window.__copy);
   check(copyPath.frame > 0, `the VP9 movie plays on B (${copyPath.size ?? "no frame"})`);
@@ -480,6 +569,7 @@ function r2(bytes, name) {
 
   const shot = arg("shot", null);
   if (shot) await b.screenshot({ path: shot });
+  await checkDelivery(a,b);
   await browser.close();
   if (failures.length) { console.log(`${failures.length} failed`); process.exit(1); }
   console.log("all passed");

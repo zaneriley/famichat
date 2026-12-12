@@ -102,7 +102,9 @@ fn dispatch(mut world: World, event: Event, options: &Options) -> World {
     let (state, effects) = (options.step)(&world.outbox, event);
     world.outbox = state;
     for effect in effects {
-        let Effect::Send { cid, .. } = effect;
+        let Effect::Send { cid, .. } = effect else {
+            panic!("upload in text model")
+        };
         world.inflight.push(Request { cid });
     }
     world
@@ -128,7 +130,9 @@ fn next_steps(world: &World, options: &Options) -> Vec<Next> {
         typed.submitted += 1;
         let event = Event::Submit {
             cid: cid.clone(),
-            body: format!("text {cid}"),
+            payload: famichat_outbox::Payload::Text {
+                body: format!("text {cid}"),
+            },
             at: None,
         };
         add(
@@ -534,7 +538,9 @@ fn planted_a_retry_uses_a_new_client_message_id() {
             .iter_mut()
             .for_each(|entry| rename(&mut entry.cid));
         for effect in &mut effects {
-            let Effect::Send { cid, .. } = effect;
+            let Effect::Send { cid, .. } = effect else {
+                panic!("upload in text model")
+            };
             rename(cid);
         }
         (next, effects)
@@ -563,7 +569,10 @@ fn planted_more_than_one_message_is_in_flight() {
                 entry.status = Status::Sending;
                 effects.push(Effect::Send {
                     cid: entry.cid.clone(),
-                    body: entry.body.clone(),
+                    body: match &entry.payload {
+                        famichat_outbox::Payload::Text { body } => body.clone(),
+                        _ => panic!("file in text model"),
+                    },
                 });
             }
         }

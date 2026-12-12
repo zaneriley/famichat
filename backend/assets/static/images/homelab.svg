@@ -1,0 +1,36 @@
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 152" preserveAspectRatio="xMaxYMid slice">
+<defs>
+  <linearGradient id="sea" x2="0.26" y2="1">
+    <stop stop-color="#04124b"/><stop offset=".54" stop-color="#005cba"/><stop offset="1" stop-color="#00caee"/>
+  </linearGradient>
+  <linearGradient id="liquid" x1="0.66" y1="0.21" x2="0.33" y2="0.92">
+    <stop stop-color="#02dcff"/><stop offset=".28" stop-color="#001542"/><stop offset=".48" stop-color="#003497"/><stop offset=".8" stop-color="#02c4ff"/><stop offset="1" stop-color="#d3fcff"/>
+  </linearGradient>
+  <radialGradient id="gel" cx=".38" cy=".31" r=".72">
+    <stop stop-color="#efffff"/><stop offset=".28" stop-color="#26ddff"/><stop offset=".77" stop-color="#003ea5"/><stop offset="1" stop-color="#54edff"/>
+  </radialGradient>
+  <pattern id="mesh" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="skewX(-26)">
+    <path d="M0 22V0H22" fill="none" stroke="#c0ffff" stroke-opacity=".22"/>
+  </pattern>
+  <path id="glint" d="M0-17Q1-1 13 0 1 1 0 17-1 1-13 0-1-1 0-17" fill="white"/>
+</defs>
+<rect width="720" height="152" fill="url(#sea)"/>
+<rect width="720" height="152" fill="url(#mesh)"/>
+<path d="M0 16Q220 181 470 63T790 70V0H0" fill="#1bdfff" fill-opacity=".14"/>
+<g stroke="#a9fcff" fill="none">
+  <path d="M0 59Q245 180 468 83T738 50M0 52Q243 171 467 81T738 47" opacity=".55"/>
+  <ellipse cx="585" cy="80" rx="154" ry="40" transform="rotate(-17 585 80)"/>
+  <ellipse cx="585" cy="80" rx="181" ry="53" transform="rotate(-17 585 80)" opacity=".58"/>
+</g>
+<g fill="url(#gel)"><circle cx="439" cy="113" r="9"/><circle cx="692" cy="74" r="14"/><circle cx="673" cy="94" r="5"/><circle cx="522" cy="24" r="6"/></g>
+<g transform="translate(481 -33) scale(.37)">
+<path d="M187.073 387.553C153.948 354.428 153.91 300.759 186.989 267.681C220.068 234.602 273.736 234.64 306.861 267.765C339.986 300.89 340.024 354.558 306.945 387.637C273.867 420.716 220.198 420.678 187.073 387.553Z" fill="white"/>
+<path d="M328.584 170.307C328.18 174.066 329.706 177.724 332.4 180.316L340.787 188.297C343.836 191.143 343.89 195.969 340.946 198.913L311.609 228.759C309.934 230.434 307.496 231.245 305.159 230.735L246.587 219.469C234.851 216.057 221.596 218.943 212.46 228.181L167.59 273.559C139.47 301.984 140.315 347.8 169.287 375.35L213.455 417.286C242.02 444.328 287.734 443.649 315.295 415.782L361.18 369.288C364.987 365.481 367.625 361.013 369.145 356.239C370.919 350.907 371.321 344.812 369.844 338.361L355.732 277.957C355.171 275.57 355.881 273.031 357.606 271.305L386.741 241.764C389.584 238.921 394.206 238.772 397.154 241.618L405.235 249.294C408.031 251.988 411.943 253.362 415.701 252.857C434.544 250.178 438.645 231.133 428.276 221.272L360.371 156.819C349.951 146.907 330.653 151.566 328.584 170.307Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+<path d="M312.791 249.432C324.069 251.574 332.964 260.062 335.562 271.086L350.081 333.115C350.438 334.792 350.744 336.417 350.847 338.043C352.224 346.628 349.64 355.718 343.042 362.418L284.011 422.16C272.793 433.48 254.406 433.771 242.818 422.792L162.409 346.444C150.872 335.515 150.554 317.433 161.772 306.114L220.802 246.371C222.731 244.442 224.863 242.819 227.097 241.499C233.037 237.491 240.554 235.566 249.088 237.197L312.791 249.432Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+<path fill="url(#liquid)" d="M276.343 309.08C253.077 307.442 224.151 292.843 225.39 266.821C222.275 263.706 225.587 259.745 224.458 257.195C224.868 256.974 225.231 256.705 225.641 256.484C228.489 254.674 232.146 253.753 236.155 253.894C258.119 256.835 280.045 270.946 292.683 292.741C295.226 297.178 297.218 301.696 298.824 306.222C295.541 305.071 279.762 309.341 276.343 309.08Z" fill-rule="evenodd" clip-rule="evenodd"/>
+<path fill="url(#liquid)" d="M232.045 262.523C245.194 288.829 272.097 303.109 300.174 301.878C317.449 301.076 333.062 310.377 340.199 325.002C342.975 330.666 344.218 337.151 342.444 343.399C341.247 347.443 339.063 351.356 335.8 354.619L300.651 390.174C279.734 411.295 245.866 412.725 225.296 393.331L193.476 363.223C172.553 343.37 172.784 309.479 194.183 287.877L228.316 253.338C229.384 256.439 230.506 259.486 232.045 262.523Z" fill-rule="evenodd" clip-rule="evenodd"/>
+</g>
+<path d="M441 127Q510 154 676 75" stroke="white" stroke-width="2" fill="none"/>
+<use href="#glint" x="495" y="44"/><use href="#glint" x="636" y="115"/>
+<use href="#glint" transform="translate(659 24) scale(.66)"/><use href="#glint" transform="translate(383 119) scale(.53)"/>
+</svg>

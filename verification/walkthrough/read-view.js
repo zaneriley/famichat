@@ -6,10 +6,10 @@
 // Same selectors as verification/reliable-send/browser/driver.js.
 async (page) => {
   return await page.evaluate(() => {
-    const text = (el) => (el.querySelector(".ac-chat-bubble")?.innerText || "").trim();
+    const text = (el) => (el.querySelector("[data-message-body]")?.innerText || "").trim();
     const rows = [...document.querySelectorAll("#messages-list [data-role=message]")]
-      .filter((el) => !el.classList.contains("self-center"));
-    const sent = rows.map((el) => ({ mine: el.classList.contains("self-end"), text: text(el), state: "sent",
+      .filter((el) => el.dataset.side !== "system");
+    const sent = rows.map((el) => ({ mine: el.dataset.side === "outgoing", text: text(el), state: "sent",
       ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
     const outbox = [...document.querySelectorAll("#outbox [data-client-id]")]
       .map((el) => ({ mine: true, text: text(el), state: el.dataset.sendState, client_id: el.dataset.clientId }));

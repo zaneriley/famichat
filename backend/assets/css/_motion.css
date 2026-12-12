@@ -1,0 +1,154 @@
+/* Theme changes animate the illustrated layer.
+   Live message entrances are handled by message_motion.js. */
+.ac-chat {
+  --press-time: 90ms;
+  --picker-time: 155ms;
+  --settle: cubic-bezier(0.2, 0, 0, 1);
+  --enter: cubic-bezier(0, 0, 0, 1);
+}
+
+/* A closing top layer must never intercept the next tap. */
+#appearance-picker:not([open]),
+#appearance-picker:not([open])::backdrop {
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ac-chat:not([data-appearance="plain"]) {
+    /* Keep the hit area still and independent of the mirrored send icon. */
+    & :is(.ac-icon-button, .ac-attach-button, .ac-send-button) .ac-icon {
+      transition: scale var(--press-time) var(--settle);
+    }
+
+    &
+      :is(.ac-icon-button, .ac-attach-button, .ac-send-button):active:not(
+        :focus-visible
+      )
+      .ac-icon {
+      scale: 0.88;
+    }
+
+    /* Fading the native top layer avoids repeated dialog layout on scale. */
+    & #appearance-picker[data-pointer],
+    & #appearance-picker[data-pointer]::backdrop {
+      transition:
+        opacity var(--picker-time) var(--enter),
+        display var(--picker-time) allow-discrete,
+        overlay var(--picker-time) allow-discrete;
+    }
+
+    @starting-style {
+      & #appearance-picker[data-pointer][open],
+      & #appearance-picker[data-pointer][open]::backdrop {
+        opacity: 0;
+      }
+    }
+
+    /* Preview the same gesture at reduced amplitude inside the swatch. */
+    & [data-reveal="meadow"] {
+      --scene-name: scene-meadow;
+      --scene-time: 265ms;
+      --scene-curve: cubic-bezier(0.2, 0.75, 0.24, 1.12);
+    }
+
+    & [data-reveal="cutout"] {
+      --scene-name: scene-cutout;
+      --scene-time: 155ms;
+      --scene-curve: cubic-bezier(0.12, 0.8, 0.22, 1);
+    }
+
+    & [data-reveal="homelab"] {
+      --scene-name: scene-homelab;
+      --scene-time: 240ms;
+      --scene-curve: var(--settle);
+    }
+
+    & [data-reveal]::before {
+      animation: var(--scene-name) var(--scene-time) var(--scene-curve);
+    }
+
+    & .appearance-options [data-reveal]::before {
+      animation-duration: var(--picker-time);
+    }
+
+    & .ac-chat-header[data-reveal="homelab"]::after {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(
+        115deg,
+        transparent 36%,
+        #dcffff63 48%,
+        transparent 55%
+      );
+      content: "";
+      pointer-events: none;
+      animation: glint var(--scene-time) var(--scene-curve);
+      opacity: 0;
+    }
+  }
+}
+
+@keyframes scene-meadow {
+  from {
+    transform: translateY(7%) scale(1.15);
+    opacity: 0.55;
+  }
+}
+
+@keyframes scene-cutout {
+  from {
+    transform: translateX(8%) skewX(-6deg) scale(1.2);
+    opacity: 0.68;
+  }
+}
+
+@keyframes scene-homelab {
+  from {
+    transform: scale(1.12);
+    opacity: 0.6;
+  }
+}
+
+@keyframes glint {
+  0% {
+    transform: translateX(-54%);
+    opacity: 0;
+  }
+
+  35% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateX(65%);
+    opacity: 0;
+  }
+}
+
+/* An already-running transition can outlive its media query when the
+   target opacity stays the same. Cancel it if the OS preference changes. */
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  #appearance-picker,
+  #appearance-picker::backdrop,
+  .ac-chat .ac-icon {
+    transition-property: none;
+  }
+}
+
+/* A diagonal entrance can extend past the edge of a narrow conversation. */
+.ac-chat-scroll {
+  overflow-x: hidden;
+}
+
+/* Keep the bubble's tail anchored to the sender's side, even in mixed text. */
+[data-side="outgoing"] [data-message-body],
+[data-side="incoming"]:dir(rtl) [data-message-body] {
+  transform-origin: 100% 100%;
+}
+
+[data-side="incoming"]:dir(ltr) [data-message-body],
+[data-side="outgoing"]:dir(rtl) [data-message-body] {
+  transform-origin: 0 100%;
+}

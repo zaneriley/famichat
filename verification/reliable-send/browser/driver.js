@@ -7,7 +7,7 @@
 // open; see README.md):
 //   node driver.js --base http://localhost:8101 --seed 7 --steps 25 \
 //        --faults all|none|<list> [--two-tabs] --out h.jsonl
-//   or:  --scenario lost-last-update|lost-reply|storage-off  (fixed steps; see SCENARIOS)
+//   or:  --scenario lost-last-update|lost-reply|storage-off|receive-abort
 //   node checker.js h.jsonl
 //
 // PSQL must hold a command that runs psql against the app's database, for
@@ -32,10 +32,13 @@ const scenario = arg("scenario", null);
 //   lost-reply        the server stores a message, the sender gets no reply.
 //   storage-off       person A's browser blocks site data. The page must say
 //                     so, and must ask before it closes with unsent text.
+//   receive-abort     interrupt B's second text write and reload. The final
+//                     history must include all three texts on both devices.
 const SCENARIOS = {
   "lost-last-update": [["send", "A1"], ["settle"], ["lose-update", "B"], ["send", "A1"]],
   "lost-reply": [["lose-reply", "A"], ["send", "A1"], ["settle"], ["send", "A1"]],
   "storage-off": [["offline", "A"], ["send", "A1"], ["check-storage-off", "A1"]],
+  "receive-abort": [["send", "A1"], ["settle"], ["interrupt-receive", "B1"], ["send", "A1"]],
 };
 if (scenario && !SCENARIOS[scenario]) { console.error(`unknown scenario ${scenario}`); process.exit(2); }
 // The product promise the checker holds the app to: when the network is good
@@ -82,16 +85,18 @@ const app = {
   // Runs in the page. The server list holds sent messages; the outbox holds
   // the sender's own messages that are pending or failed.
   extract: ([me, other]) => {
-    const text = (el) => (el.querySelector(".ac-chat-bubble")?.innerText || "").trim();
+    const text = (el) => (el.querySelector("[data-message-body], .ac-chat-bubble")?.innerText || "").trim();
     // The second selector reads the page as it was before the fix, so that
     // the check can run on the old code as a control.
     // The old page has no #messages-list. An empty new list has no rows.
     const rows = document.querySelector("#messages-list")
       ? document.querySelectorAll("#messages-list [data-role=message]")
       : document.querySelectorAll('#messages-scroll-container > div[id^="messages-"]');
+    // Older control builds only expose visual classes.
+    const side = (el) => el.dataset.side ?? (el.classList.contains("self-center") ? "system" : el.classList.contains("self-end") ? "outgoing" : "incoming");
     const sent = [...rows]
-      .filter((el) => !el.classList.contains("self-center"))
-      .map((el) => ({ sender: el.classList.contains("self-end") ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
+      .filter((el) => side(el) !== "system")
+      .map((el) => ({ sender: side(el) === "outgoing" ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
     const outbox = [...document.querySelectorAll("#outbox [data-client-id]")]
       .map((el) => ({ sender: me, text: text(el), state: el.dataset.sendState, client_id: el.dataset.clientId }));
     const state = document.querySelector("[data-channel-state]")?.dataset.channelState;
@@ -267,6 +272,18 @@ const app = {
     else if (kind === "offline") { st[who].offline = true; await ctxs[who].setOffline(true); emit({ type: "info", f: "offline", user: who }); await sleep(500); }
     else if (kind === "lose-reply") { st[who].dropReply += 1; emit({ type: "info", f: "lose-reply", user: who }); }
     else if (kind === "lose-update") { st[who].dropUpdate += 1; emit({ type: "info", f: "lose-update", user: who }); }
+    else if (kind === "interrupt-receive") {
+      const { page } = tabs[who];
+      // Abort one real IndexedDB transaction. If the cursor shares that
+      // transaction, the next load can read the same row again.
+      await page.evaluate(require("./interrupt"));
+      await send("A1");
+      // Fail the run if the fault never fired, even if the views agree.
+      await page.waitForFunction(() => window.receiveAborted === true, null, { timeout: 15000 });
+      emit({ type: "info", f: "receive-abort", view: who });
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator(INPUT).waitFor({ timeout: 15000 });
+    }
     else if (kind === "check-storage-off") {
       const { page } = tabs[who];
       await sleep(500);

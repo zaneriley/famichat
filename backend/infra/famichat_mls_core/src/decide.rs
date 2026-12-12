@@ -222,6 +222,9 @@ pub enum Input {
     Roster(Roster),
     /// The person asks to send a message.
     Send(ClientMessageId),
+    /// The delivery service permanently refused this application post.
+    /// The host keeps the failed submission for explicit retry or removal.
+    Rejected(ClientMessageId),
     /// The random wait before closing a gap is over.
     WaitElapsed,
     /// The server gave KeyPackages for these devices.
@@ -575,6 +578,10 @@ fn step(view: &mut View, effects: &mut Effects, input: Input) -> Result<(), Repo
             }
         }
         Input::Roster(roster) => take_roster(view, effects, roster),
+        Input::Rejected(id) => {
+            view.unsent.retain(|message| message.id != id);
+            return Ok(());
+        }
         Input::Send(id) => {
             if !view.unsent.iter().any(|u| u.id == id) {
                 view.unsent.push(Unsent {
