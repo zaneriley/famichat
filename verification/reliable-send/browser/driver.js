@@ -7,7 +7,7 @@
 // open; see README.md):
 //   node driver.js --base http://localhost:8101 --seed 7 --steps 25 \
 //        --faults all|none|<list> [--two-tabs] --out h.jsonl
-//   or:  --scenario lost-last-update|lost-reply|storage-off  (fixed steps; see SCENARIOS)
+//   or:  --scenario lost-last-update|lost-reply|storage-off|receive-abort
 //   node checker.js h.jsonl
 //
 // PSQL must hold a command that runs psql against the app's database, for
@@ -32,10 +32,13 @@ const scenario = arg("scenario", null);
 //   lost-reply        the server stores a message, the sender gets no reply.
 //   storage-off       person A's browser blocks site data. The page must say
 //                     so, and must ask before it closes with unsent text.
+//   receive-abort     interrupt B's second text write and reload. The final
+//                     history must include all three texts on both devices.
 const SCENARIOS = {
   "lost-last-update": [["send", "A1"], ["settle"], ["lose-update", "B"], ["send", "A1"]],
   "lost-reply": [["lose-reply", "A"], ["send", "A1"], ["settle"], ["send", "A1"]],
   "storage-off": [["offline", "A"], ["send", "A1"], ["check-storage-off", "A1"]],
+  "receive-abort": [["send", "A1"], ["settle"], ["interrupt-receive", "B1"], ["send", "A1"]],
 };
 if (scenario && !SCENARIOS[scenario]) { console.error(`unknown scenario ${scenario}`); process.exit(2); }
 // The product promise the checker holds the app to: when the network is good
@@ -269,6 +272,29 @@ const app = {
     else if (kind === "offline") { st[who].offline = true; await ctxs[who].setOffline(true); emit({ type: "info", f: "offline", user: who }); await sleep(500); }
     else if (kind === "lose-reply") { st[who].dropReply += 1; emit({ type: "info", f: "lose-reply", user: who }); }
     else if (kind === "lose-update") { st[who].dropUpdate += 1; emit({ type: "info", f: "lose-update", user: who }); }
+    else if (kind === "interrupt-receive") {
+      const { page } = tabs[who];
+      // Abort one real IndexedDB transaction. If the cursor shares that
+      // transaction, the next load can read the same row again.
+      await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (value, key) {
+          const request = put.apply(this, arguments);
+          if (this.name === "texts" && typeof value === "string" && String(key).includes(":seq:")) {
+            IDBObjectStore.prototype.put = put;
+            this.transaction.addEventListener("abort", () => { window.receiveAborted = true; });
+            this.transaction.abort();
+          }
+          return request;
+        };
+      });
+      await send("A1");
+      // Fail the run if the fault never fired, even if the views agree.
+      await page.waitForFunction(() => window.receiveAborted === true, null, { timeout: 15000 });
+      emit({ type: "info", f: "receive-abort", view: who });
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator(INPUT).waitFor({ timeout: 15000 });
+    }
     else if (kind === "check-storage-off") {
       const { page } = tabs[who];
       await sleep(500);

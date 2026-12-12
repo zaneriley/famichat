@@ -21,10 +21,11 @@ These sentences are the specification. Each check below tests them.
 
 - The browser gives each message a client message id. A retry uses the same id.
   The server stores one message for each id (`messages.client_message_id`,
-  unique for each conversation and sender).
-- The server replies to `new_msg` only after the message is stored.
+  unique per conversation).
+- Phoenix stores an encrypted `POST /messages` before broadcasting `new_msg`.
+  The outbox gets an acknowledgement when the core reads the sender’s row.
 - The outbox is Rust code (`backend/infra/outbox`), a pure function that holds
-  the unsent messages. Only one message is in flight. The browser runs it as
+  unsent text. It requests one send at a time. The browser runs it as
   WebAssembly (`backend/assets/wasm/famichat_outbox.wasm`). The JavaScript
   (`assets/js/outbox.js`) only carries JSON across the boundary. The LiveView
   is not in the send path.
@@ -43,7 +44,7 @@ These sentences are the specification. Each check below tests them.
 
 | Layer | What it checks | Where | In CI |
 |-------|----------------|-------|-------|
-| Design model | S1, S2, S3, S5, S7 for the protocol, with lost, repeated and late requests and reconnects. Five configs each turn one rule off and must fail. A second model shows the old submit bug (S4). | `tla/` | yes |
+| Design model | S1, S2, S3, S5, S7 for the protocol, with lost, repeated and late requests and reconnects. Five configs each turn one rule off and must fail. The submit model checks S4. The receive model checks S5 across restarts. | `tla/` | yes |
 | Outbox model check (Rust) | The real outbox against a model server and a bad network, for every order of events in a bound. Seven planted bugs must be found. | `backend/infra/outbox/tests/model.rs` | yes |
 | WebAssembly file | The file in the repository is the same, byte for byte, as a new build of the Rust source. | `backend/scripts/build-outbox-wasm.sh --check` | yes (also a lint gate) |
 | Outbox model check (WebAssembly) | The same model, run on the WebAssembly file through the browser's JavaScript. It must give the same number of states as the Rust model. | `backend/assets/tests/js/outbox_model.test.js` | yes |
@@ -81,13 +82,24 @@ instead of a random walk:
 | `lost-reply` | The server stores the message, and the reply to the sender is lost. The retry must not make a copy. | passes |
 | `storage-off` | The browser refuses `localStorage`. The page must work, show a notice, and ask before it closes with unsent text. | fails (page breaks, S1) |
 
+The opt-in `receive-abort` scenario sends three texts. It aborts the recipient's
+IndexedDB write for the middle text and reloads the page. Run the driver and
+checker together. The checker reports `view-log-divergence` if the cursor
+survives but the text does not. This scenario currently reproduces S5 failure.
+It is outside the default CI scenarios.
+
 `browser/restart-app.sh` is the `RESET` command that CI uses (needs `mix`,
 `psql`, and the app environment variables).
 
 ## Limits
 
 - The models are bounded (a small number of messages and faults).
-- The outbox model has one sender. The design model has two.
+- The outbox model covers one sender's text queue. Files take a separate
+  path. The model assumes permanent refusals reach the outbox as `reject`.
+  It cannot check the HTTP adapter or mixed file and text order.
+- `ReceiveSave.tla` compares a reference atomic save with separate writes.
+  CI expects the separate writes to violate `NoSkippedText`. A green model
+  run does not mean that the browser recovers from an interrupted write.
 - The browser check runs Chromium only.
 - The browser must allow WebAssembly. The security policy has `'wasm-unsafe-eval'` for this (it does not allow `eval()` of JavaScript). If the outbox cannot load, the text stays in the box and the page shows an error.
 - After a change to `backend/infra/outbox`, run `backend/scripts/build-outbox-wasm.sh` and commit the new `.wasm` file. CI fails if you do not.
