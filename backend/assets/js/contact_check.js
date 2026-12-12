@@ -59,7 +59,8 @@ export function contactDialog(root, chat) {
         .match(/.{16}/g)
         .map((line) => line.match(/.{4}/g).join(" "))
         .join("\n");
-      const resume = ["paused", "changed"].includes(s.check.status);
+      const resume = s.check.held;
+      if (resume) notice.hidden = false;
       find("[data-resume]").hidden = !resume;
       find("[data-normal]").hidden = resume;
       result(s.check.status);
@@ -94,6 +95,8 @@ export function contactDialog(root, chat) {
     const photo = file.files[0];
     if (!photo || !current(s)) return;
     file.value = "";
+    s.matched = false;
+    match.hidden = !call.open;
     busy(true);
     const failed = () => {
       if (!current(s)) return;
@@ -109,9 +112,9 @@ export function contactDialog(root, chat) {
       worker.onmessage = ({ data }) => {
         if (!current(s)) return;
         worker.terminate();
-        if (!data?.startsWith("famichat-contact-v1:") || data === s.check.qr)
-          return failed();
-        if (!s.check.matches(data)) return decide(s, false);
+        const verdict = s.check.scan(data);
+        if (verdict === "different") return decide(s, false);
+        if (verdict !== "matched") return failed();
         s.matched = true;
         match.hidden = false;
         result("matched");

@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { contactDialog } from "../../js/contact_check.js";
 import { openDevice } from "../../js/core_client.js";
-import { contactCheck } from "../../js/device_trust.js";
+import { contactCheck, deviceTrust } from "../../js/device_trust.js";
 import * as core from "../../wasm/core/famichat_mls_core.js";
 import wasmBytes from "../../wasm/core/famichat_mls_core_bg.wasm";
 
@@ -531,12 +532,174 @@ describe("independent first contact", () => {
     const one = await a(),
       two = await b();
     expect(one.code).toBe(two.code);
-    expect(one.matches(two.qr)).toBe(true);
-    expect(one.matches(one.qr)).toBe(false);
-    expect(one.matches(`${two.qr}0`)).toBe(false);
+    expect(one.scan(two.qr)).toBe("matched");
+    for (const value of [
+      one.qr,
+      `${two.qr}0`,
+      two.qr.replace(BOB, crypto.randomUUID()),
+      `${two.qr.slice(0, -1)}?`,
+      "famichat-contact-v1:?",
+      null,
+      {},
+    ])
+      expect(one.scan(value)).toBe("unreadable");
+    const different = two.qr.slice(0, -1) + (two.qr.endsWith("0") ? "1" : "0");
+    expect(one.scan(different)).toBe("different");
     await one.confirm();
     expect((await a()).status).toBe("checked");
     expect((await b()).status).toBe("unchecked");
+  });
+
+  it("does not pause the selected contact on an unreadable or unrelated scan", async () => {
+    const { a, b } = await pair();
+    const { qr } = await b();
+    const root = document.createElement("div");
+    root.innerHTML = `<dialog id="chat-details"><button data-check-person="${BOB}"></button></dialog>
+      <div id="contact-warning" hidden><button></button></div>
+      <dialog id="contact-check"><input type="file"><canvas></canvas>
+        <details data-call></details><button data-match></button><button data-differ></button>
+        <span data-compare></span><span data-person></span><span data-fingerprint></span>
+        <span data-resume></span><span data-normal></span><button data-dismiss></button>
+        <span data-result="matched"></span><span data-result="unreadable"></span>
+        <span data-result="different"></span>
+      </dialog>`;
+    const find = (selector) => root.querySelector(selector);
+    find("canvas").getContext = () => ({ fillRect() {} });
+    find("#chat-details").close = () => {};
+    find("#contact-check").showModal = () => {
+      find("#contact-check").open = true;
+    };
+    const input = find("input");
+    Object.defineProperty(input, "files", {
+      value: [new File(["mock"], "code.png")],
+    });
+    let decoded;
+    vi.stubGlobal("createImageBitmap", async () => ({}));
+    vi.stubGlobal(
+      "Worker",
+      class {
+        terminate() {}
+        postMessage() {
+          this.onmessage({ data: decoded });
+        }
+      },
+    );
+    try {
+      const tick = vi.fn();
+      const dialog = contactDialog(root, () => ({ compare: a, tick }));
+      find("[data-check-person]").click();
+      await vi.waitFor(() =>
+        expect(find("[data-fingerprint]").textContent).not.toBe(""),
+      );
+      const scan = async (value) => {
+        decoded = value;
+        await input.onchange();
+      };
+      await scan(qr);
+      expect(find("[data-match]").hidden).toBe(false);
+      for (const invalid of [
+        qr.replace(BOB, crypto.randomUUID()),
+        "famichat-contact-v1:?",
+      ]) {
+        await scan(invalid);
+        expect(find("[data-match]").hidden).toBe(true);
+        expect(find('[data-result="unreadable"]').hidden).toBe(false);
+        expect((await a()).status).toBe("unchecked");
+        expect(dialog.paused()).toBe(false);
+      }
+      expect(tick).not.toHaveBeenCalled();
+      await scan(qr.slice(0, -1) + (qr.endsWith("0") ? "1" : "0"));
+      await vi.waitFor(() => expect(dialog.paused()).toBe(true));
+      expect((await a()).status).toBe("paused");
+      expect(tick).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("requires a new comparison when a signed device joins and leaves before restart", async () => {
+    const store = memoryStore();
+    const phone = new core.Core(PHONE, ALICE);
+    const laptop = new core.Core(LAPTOP, BOB);
+    const tablet = new core.Core(crypto.randomUUID(), BOB);
+    try {
+      const [me, peer, extra] = [phone, laptop, tablet].map((device) =>
+        JSON.parse(device.identity()),
+      );
+      const approval = {
+        by: peer.device_id,
+        signature: laptop.approve(tablet.identity()),
+      };
+      let trust = await deviceTrust(store, me);
+      let state;
+      const load = async (roster, version) => {
+        state = {
+          roster,
+          roster_version: version,
+          device_keys: Object.fromEntries(
+            roster.map((device) => [
+              device.device_id,
+              {
+                signature_key: device.signature_key,
+                approval: device === extra ? approval : null,
+              },
+            ]),
+          ),
+        };
+        await trust.roster(phone, CONVERSATION, state);
+      };
+      const check = () => contactCheck(store, me, BOB, async () => state);
+      await load([me, peer], 1);
+      await (await check()).confirm();
+      const stale = await check();
+      expect(await trust.paused(CONVERSATION)).toBe(false);
+      await load([me, peer, extra], 2);
+      // No screen or send needs to observe the change before the next roster.
+      await load([me, peer], 3);
+      expect(await trust.paused(CONVERSATION)).toBe(true);
+      trust = await deviceTrust(store, me);
+      await load([me, peer], 3);
+      expect((await check()).status).toBe("changed");
+      await expect(stale.confirm()).rejects.toThrow("stale");
+      expect(await trust.paused(CONVERSATION)).toBe(true);
+      await (await check()).confirm();
+      expect(await trust.paused(CONVERSATION)).toBe(false);
+
+      // A comparison can fetch a known device before the core sees the update.
+      const original = state;
+      state = {
+        ...state,
+        roster: [me, peer, extra],
+        device_keys: {
+          ...state.device_keys,
+          [extra.device_id]: { signature_key: extra.signature_key, approval },
+        },
+      };
+      expect((await check()).status).toBe("changed");
+      state = original;
+      expect(await trust.paused(CONVERSATION)).toBe(true);
+      await (await check()).confirm();
+
+      // Never keep sending from a cached roster when recording the hold fails.
+      const replace = store.replace;
+      store.replace = async () => {
+        throw new Error("storage unavailable");
+      };
+      await expect(load([me, peer, extra], 4)).rejects.toThrow(
+        "storage unavailable",
+      );
+      expect(trust.ready(CONVERSATION)).toBe(false);
+      store.replace = replace;
+      await load([me, peer, extra], 4);
+      expect(await trust.paused(CONVERSATION)).toBe(true);
+      await (await check()).pause();
+      await load([me, peer], 5);
+      expect((await check()).status).toBe("paused");
+    } finally {
+      phone.free();
+      laptop.free();
+      tablet.free();
+    }
   });
 
   it("pauses across restarts, rejects stale confirmation and releases only after rechecking", async () => {

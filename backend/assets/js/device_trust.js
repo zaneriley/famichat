@@ -61,6 +61,7 @@ export function approveRequest(device, request) {
 // Contact decisions are local to this browser and apply across chats.
 // Include both people's full active device sets, independent of roster order.
 // A name, account session or approval alone never marks anyone as checked.
+const contactVersion = "famichat-contact-v1";
 function binding(me, user, members) {
   const entries = [...members.values()].filter(
     (p) => p.user_id === me.user_id || p.user_id === user,
@@ -68,13 +69,34 @@ function binding(me, user, members) {
   requireTrust(user !== me.user_id && entries.some((p) => p.user_id === user));
   entries.sort((a, b) => (a.device_id < b.device_id ? -1 : 1));
   return JSON.stringify([
-    "famichat-contact-v1",
+    contactVersion,
     entries.map((p) => [p.user_id, p.device_id, p.signature_key]),
   ]);
 }
 
 const recordKey = (me, user) =>
   `famichat:contact:${me.user_id}:${me.device_id}:${user}`;
+
+// Only fresh confirmation can replace a hold. Never infer confirmation
+// from a previous device set appearing again.
+function contactDecision(saved, snapshot) {
+  if (saved == null) return { status: "unchecked", held: false };
+  if (saved === snapshot) return { status: "checked", held: false };
+  if (saved.startsWith("paused:")) return { status: "paused", held: true };
+  return {
+    status: "changed",
+    held: true,
+    needsHold: !saved.startsWith("changed:"),
+  };
+}
+
+// Invalidate the exact comparison we read, never a concurrent decision.
+// A new token also invalidates dialogs opened before this change.
+async function recordChange(store, key, saved) {
+  const hold = `changed:${crypto.randomUUID()}`;
+  await store.replace(key, saved, hold);
+  return hold;
+}
 
 // Called only by a local gesture. Recheck the exact displayed identities on
 // confirmation. A mismatch must still be recordable when the network is down.
@@ -115,23 +137,28 @@ export async function contactCheck(store, me, user, readRoster) {
   )
     .join("")
     .toUpperCase();
-  const qr = (sender) => `famichat-contact-v1:${sender}:${code}`;
+  const prefix = (sender) => `${contactVersion}:${sender}:`;
+  const { status, held, needsHold } = contactDecision(before, snapshot);
+  // A local comparison can observe a pinned device change before the next tick.
+  const expected = needsHold ? await recordChange(store, key, before) : before;
   return {
     code,
-    qr: qr(me.user_id),
-    matches: (value) => value === qr(user),
-    status:
-      before == null
-        ? "unchecked"
-        : before === snapshot
-          ? "checked"
-          : before.startsWith("paused:")
-            ? "paused"
-            : "changed",
+    qr: prefix(me.user_id) + code,
+    scan(value) {
+      // A different person's code says nothing about the selected contact.
+      if (typeof value !== "string" || !value.startsWith(prefix(user)))
+        return "unreadable";
+      const hash = value.slice(prefix(user).length);
+      if (hash.length !== code.length || !/^[A-F0-9]+$/.test(hash))
+        return "unreadable";
+      return hash === code ? "matched" : "different";
+    },
+    status,
+    held,
     pause: () => store.put(key, `paused:${crypto.randomUUID()}`),
     async confirm() {
       requireTrust((await readBinding()) === snapshot);
-      await store.replace(key, before, snapshot);
+      await store.replace(key, expected, snapshot);
     },
   };
 }
@@ -143,6 +170,28 @@ export async function deviceTrust(store, me) {
   );
   pin(pins, identity(me));
   const active = new Map();
+
+  // Read decisions on every send. A stale tab must not write a new hold
+  // from its cached device list.
+  async function contactsHeld(members, recordChanges) {
+    const users = new Set([...members.values()].map((p) => p.user_id));
+    users.delete(me.user_id);
+    const peers = [...users];
+    const keys = peers.map((user) => recordKey(me, user));
+    const records = store.getMany
+      ? await store.getMany(keys)
+      : await Promise.all(keys.map((key) => store.get(key)));
+    let held = false;
+    for (const [i, saved] of records.entries()) {
+      if (saved == null) continue;
+      const decision = contactDecision(saved, binding(me, peers[i], members));
+      if (recordChanges && decision.needsHold) {
+        await recordChange(store, keys[i], saved);
+      }
+      held ||= decision.held;
+    }
+    return held;
+  }
 
   async function persist(next) {
     if (next.size === pins.size) return;
@@ -209,7 +258,11 @@ export async function deviceTrust(store, me) {
         requireTrust(pending.size < before);
       }
       await persist(next);
+      // If storage fails, the next send must fetch and verify the roster again.
+      active.delete(conversationId);
+      const held = await contactsHeld(members, true);
       active.set(conversationId, { members, version: state.roster_version });
+      return held;
     },
 
     // Read through to storage so a pause in a different tab also stops
@@ -217,16 +270,7 @@ export async function deviceTrust(store, me) {
     async paused(conversationId) {
       const members = active.get(conversationId)?.members;
       requireTrust(members);
-      const users = new Set([...members.values()].map((p) => p.user_id));
-      users.delete(me.user_id);
-      const peers = [...users];
-      const keys = peers.map((user) => recordKey(me, user));
-      const records = store.getMany
-        ? await store.getMany(keys)
-        : await Promise.all(keys.map((key) => store.get(key)));
-      return records.some(
-        (saved, i) => saved != null && saved !== binding(me, peers[i], members),
-      );
+      return contactsHeld(members, false);
     },
 
     // A forged claim response can have a perfectly valid KeyPackage with

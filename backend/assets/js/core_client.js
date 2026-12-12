@@ -107,13 +107,18 @@ export async function openDevice({
     const writes = new Map();
     const publish = [];
     try {
+      let rosterHeld;
       const verifyRoster = async () => {
         const reply = await api("GET", `${base(conversationId)}/roster`);
         if (reply.status !== 200) throw new UnverifiedDevice();
-        await trust.roster(device, conversationId, reply.body.data);
+        rosterHeld = await trust.roster(
+          device,
+          conversationId,
+          reply.body.data,
+        );
       };
       if (event.type === "roster" || event.type === "stale") {
-        await trust.roster(device, conversationId, event.state);
+        rosterHeld = await trust.roster(device, conversationId, event.state);
       } else if (!trust.ready(conversationId)) {
         await verifyRoster();
       }
@@ -141,7 +146,11 @@ export async function openDevice({
         }
       }
       if (sending || event.type === "roster" || event.type === "stale") {
-        const paused = await trust.paused(conversationId);
+        // Always re-read before sending, including retries from another tab.
+        const paused =
+          sending || rosterHeld == null
+            ? await trust.paused(conversationId)
+            : rosterHeld;
         on.contactState?.(conversationId, paused);
         if (sending && paused) throw new Error("Contact comparison paused");
       }
