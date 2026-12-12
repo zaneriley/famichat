@@ -11,8 +11,9 @@ const refusals = new Set([
 // its caption. Keep one transfer in flight so large files don't all get read
 // into memory at once. An unrelated success cannot dismiss a failure.
 export class AttachmentQueue {
-  constructor(root, send) {
-    this.send = send;
+  constructor(root, delivery) {
+    this.delivery = delivery;
+    this.byId = new Map();
     this.panel = root.querySelector("#attach-status");
     this.list = this.panel.querySelector("[data-file-list]");
     this.input = root.querySelector("#message-input");
@@ -26,11 +27,12 @@ export class AttachmentQueue {
     this.picker.addEventListener("change", this.onPick);
   }
 
-  add(file) {
+  add(file, record) {
     const node = this.panel
       .querySelector("template")
       .content.firstElementChild.cloneNode(true);
-    const item = { node, file, caption: "", state: "staged" };
+    const item = { node, file, caption: "", state: "staged", ...record };
+    if (record) this.byId.set(item.cid, item);
     const name = node.querySelector("[data-file-name]");
     name.textContent = safeName(file.name) || this.panel.dataset.fallback;
     node.querySelector("[data-file-size]").textContent = sizeText(file.size);
@@ -43,18 +45,16 @@ export class AttachmentQueue {
       // Preserve an unsent caption without overwriting a newer draft.
       if (item.caption && item.state !== "partial" && !this.input.value)
         this.input.value = item.caption;
+      if (item.cid) this.delivery.remove(item);
       this.drop(item);
       this.update();
       this.input.focus({ preventScroll: true });
     };
     retry.onclick = () => {
-      // Retry behind any transfer already in flight.
-      this.items.delete(item);
-      this.items.add(item);
       item.state = "queued";
       this.input.focus({ preventScroll: true });
       this.update();
-      this.drain();
+      this.delivery.enqueue(item, true);
     };
     this.items.add(item);
     this.list.append(node);
@@ -97,38 +97,63 @@ export class AttachmentQueue {
     const batch = Array.from(this.items).filter((i) => i.state === "staged");
     if (!batch.length) return false;
     batch[0].caption = caption;
-    for (const item of batch) item.state = "queued";
+    for (const item of batch) {
+      item.state = "queued";
+      item.cid = this.delivery.newId();
+      this.byId.set(item.cid, item);
+      this.delivery.enqueue(item, false);
+    }
     this.update();
-    this.drain();
     return true;
   }
 
-  async drain() {
-    if (this.busy) return;
-    this.busy = true;
-    for (const item of this.items) {
-      if (item.state !== "queued") continue;
-      item.state = "sending";
-      this.update();
-      let announced = false;
-      try {
-        await this.send(item.file, item.caption, () => {
-          announced = true;
-        });
-        this.drop(item);
-      } catch (error) {
-        // A preview may already be on the recipient's device. Retrying
-        // the whole send in that case could create a second message.
-        item.state = announced
-          ? "partial"
-          : refusals.has(error?.code)
-            ? error.code
-            : "failed";
-      }
-      if (this.closed) return;
-      this.update();
+  restore(records) {
+    const entries = [];
+    for (const record of records) {
+      if (this.byId.has(record.cid)) continue;
+      this.add(record.file, record);
+      entries.push({
+        cid: record.cid,
+        at: record.at,
+        body: record.file.name || this.panel.dataset.fallback,
+        status: record.state === "queued" ? "queued" : "failed",
+        reason: record.state,
+      });
     }
-    this.busy = false;
+    this.update();
+    return entries;
+  }
+
+  // Only the Rust outbox grants a turn. A reconnect can grant the same
+  // turn again while the original transfer is still running.
+  async transfer(item) {
+    if (item.state === "sending" || this.closed) return;
+    if (item.state !== "queued") {
+      this.delivery.failed(item);
+      return;
+    }
+    item.state = "sending";
+    this.update();
+    let announced = false;
+    try {
+      await this.delivery.send(item, () => {
+        announced = true;
+      });
+    } catch (error) {
+      if (this.closed) return;
+      item.state = announced
+        ? "partial"
+        : refusals.has(error?.code)
+          ? error.code
+          : "failed";
+      this.update();
+      this.delivery.failed(item);
+      return;
+    }
+    if (this.closed) return;
+    this.delivery.done(item);
+    this.drop(item);
+    this.update();
   }
 
   update() {
@@ -157,6 +182,7 @@ export class AttachmentQueue {
 
   drop(item) {
     if (!this.items.delete(item)) return;
+    this.byId.delete(item.cid);
     if (item.url) URL.revokeObjectURL(item.url);
     item.node.remove();
   }

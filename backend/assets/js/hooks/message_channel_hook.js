@@ -111,16 +111,15 @@ const MessageChannelHook = {
       if (!input) return;
       // Rule 1 of the outbox: read the text from the input itself, now.
       const text = input.value;
+      if (this.outboxFailed) {
+        this.tell("socket_error", { reason: "outbox_unavailable" });
+        return;
+      }
       if (this.files?.submit(text.trim())) {
         input.value = "";
         return;
       }
       if (text.trim() === "") return;
-      if (this.outboxFailed) {
-        // Nothing can send. The text stays in the box, and the page says so.
-        this.tell("socket_error", { reason: "outbox_unavailable" });
-        return;
-      }
       input.value = "";
       this.submitText(text);
     };
@@ -167,7 +166,11 @@ const MessageChannelHook = {
     this.storageOff = !storageWorks(() => window.localStorage);
     this.showStorageNotice();
     this.onBeforeUnload = (event) => {
-      if (!mustWarnBeforeLeaving(this.outbox, this.storageOff)) return;
+      if (
+        !this.fileWrites &&
+        !mustWarnBeforeLeaving(this.outbox, this.storageOff)
+      )
+        return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -179,8 +182,8 @@ const MessageChannelHook = {
     };
     document.addEventListener("visibilitychange", this.onVisible);
 
-    this.dispatch({ type: "restore", entries: this.loadStoredEntries() });
     this.startEncryption();
+    this.restoreOutbox();
   },
 
   // -- Encryption -------------------------------------------------------------
@@ -202,9 +205,23 @@ const MessageChannelHook = {
               : reject(new Error("no access token")),
           );
         }),
-      fill: (seq, text) => this.fillText(seq, text),
-      sent: (cid) => this.dispatch({ type: "ack", cid }),
-      rejected: (cid, reason) => this.dispatch({ type: "reject", cid, reason }),
+      fill: (seq, text) => {
+        if (conversationId === this.conversationId) this.fillText(seq, text);
+      },
+      sent: (cid) => {
+        if (
+          conversationId === this.conversationId &&
+          !this.files?.byId.has(cid)
+        )
+          this.dispatch({ type: "ack", cid });
+      },
+      rejected: (cid, reason) => {
+        if (
+          conversationId === this.conversationId &&
+          !this.files?.byId.has(cid)
+        )
+          this.dispatch({ type: "reject", cid, reason });
+      },
       stopped: (report) =>
         this.tell("socket_error", { reason: `core_${report}` }),
     });
@@ -428,19 +445,126 @@ const MessageChannelHook = {
     this.gallery?.destroy();
     this.files?.destroy();
     if (!this.el?.querySelector("#attach-status")) return;
-    const files = new AttachmentQueue(
-      this.el,
-      async (file, caption, announced) => {
+    const dispatch = (event) => {
+      if (this.files === files && !files.closed) this.dispatch(event);
+    };
+    const forget = (item) => {
+      const secure = this.secure;
+      Promise.resolve(item.saved)
+        .then(async () => (await secure).removePending(item.cid))
+        .catch(() => this.storageUnavailable());
+    };
+    const save = (item) => {
+      const { cid, at, file, caption, state } = item;
+      const secure = this.secure;
+      this.fileWrites = (this.fileWrites ?? 0) + 1;
+      item.saved = Promise.resolve(item.saved)
+        .then(async () =>
+          (await secure).savePending({ cid, at, file, caption, state }),
+        )
+        .then(() => {
+          item.volatile = false;
+        })
+        .catch(() => {
+          item.volatile = true;
+          this.storageUnavailable();
+        })
+        .finally(() => {
+          this.fileWrites--;
+        });
+    };
+    const files = new AttachmentQueue(this.el, {
+      newId: newClientMessageId,
+      enqueue: (item, retry) => {
+        if (!retry) item.at = this.submitTime();
+        save(item);
+        dispatch(
+          retry
+            ? { type: "retry", cid: item.cid }
+            : {
+                type: "submit",
+                cid: item.cid,
+                body: item.file.name.trim() || files.panel.dataset.fallback,
+                at: item.at,
+              },
+        );
+      },
+      send: async (item, announced) => {
         const chat = await this.secure;
-        const cid = newClientMessageId();
-        await chat.sendFile(cid, file, caption, () => {
-          announced();
-          if (this.files === files) this.motion?.submitting(cid);
+        await item.saved;
+        // A reopened tab may see a transfer already in progress in another
+        // tab. Only one may seal it or create the follow-up ids.
+        const transfer = async () => {
+          if (files.closed) return;
+          if (!item.volatile) {
+            const saved = await chat.pendingFile(item.cid);
+            if (!saved) return;
+            if (saved.state !== "queued") throw new Error("Transfer failed");
+          }
+          await chat.sendFile(item.cid, item.file, item.caption, () => {
+            announced();
+            if (this.files === files) this.motion?.submitting(item.cid);
+          });
+          await chat
+            .removePending(item.cid)
+            .catch(() => this.storageUnavailable());
+        };
+        if (navigator.locks)
+          await navigator.locks.request(
+            `famichat-upload:${item.cid}`,
+            transfer,
+          );
+        else await transfer();
+      },
+      done: (item) => {
+        dispatch({ type: "shown", cid: item.cid });
+      },
+      failed: (item) => {
+        save(item);
+        dispatch({ type: "reject", cid: item.cid, reason: item.state });
+      },
+      remove: (item) => {
+        forget(item);
+        dispatch({
+          type: item.state === "queued" ? "shown" : "discard",
+          cid: item.cid,
         });
       },
-    );
+    });
     this.files = files;
     this.gallery = new PhotoGallery(this.el);
+  },
+
+  storageUnavailable() {
+    this.storageOff = true;
+    this.showStorageNotice();
+  },
+
+  submitTime() {
+    this.lastSubmit = Math.max(Date.now(), (this.lastSubmit ?? 0) + 1);
+    return this.lastSubmit;
+  },
+
+  async restoreOutbox() {
+    const files = this.files;
+    const entries = this.loadStoredEntries();
+    this.restoring = [];
+    if (files && this.secure) {
+      try {
+        const records = await (await this.secure).pendingFiles();
+        if (files.closed) return;
+        entries.push(...files.restore(records));
+      } catch {
+        this.storageUnavailable();
+      }
+    }
+    if (files?.closed) return;
+    const deferred = this.restoring;
+    this.restoring = null;
+    entries.sort((a, b) => (a.at || 0) - (b.at || 0));
+    this.lastSubmit = Math.max(this.lastSubmit ?? 0, entries.at(-1)?.at ?? 0);
+    this.dispatch({ type: "restore", entries });
+    for (const event of deferred) this.dispatch(event);
   },
 
   showStorageNotice() {
@@ -456,7 +580,7 @@ const MessageChannelHook = {
       type: "submit",
       cid: newClientMessageId(),
       body: text.trim(),
-      at: Date.now(),
+      at: this.submitTime(),
     });
   },
 
@@ -465,7 +589,9 @@ const MessageChannelHook = {
   outboxDidNotLoad() {
     this.outboxFailed = true;
     const texts = this.waiting
-      .filter((event) => event.type === "submit")
+      .filter(
+        (event) => event.type === "submit" && !this.files?.byId.has(event.cid),
+      )
       .map((event) => event.body);
     this.waiting = [];
     const input = this.el.querySelector("#message-input");
@@ -479,13 +605,21 @@ const MessageChannelHook = {
   // comes before that waits here, in order. No event is lost.
   dispatch(event) {
     if (this.outboxFailed) return;
+    if (this.restoring) {
+      this.restoring.push(event);
+      return;
+    }
     if (!isReady()) {
       this.waiting.push(event);
       return;
     }
     const { state, effects, stored } = step(this.outbox, event);
     this.outbox = state;
-    this.saveStoredEntries(stored);
+    // File objects, captions and their queue positions live together in
+    // IndexedDB. Never restore a filename as a text-only submission.
+    this.saveStoredEntries(
+      stored.filter((entry) => !this.files?.byId.has(entry.cid)),
+    );
     if (event.type === "submit") this.motion?.submitting(event.cid);
     this.renderOutbox();
     for (const effect of effects) {
@@ -498,6 +632,11 @@ const MessageChannelHook = {
   // "sent" in time: the outbox asks again. Without a core nothing is sent:
   // there is no plain path, so the text waits in the outbox.
   sendEntry({ cid, body }) {
+    const file = this.files?.byId.get(cid);
+    if (file) {
+      this.files.transfer(file);
+      return;
+    }
     const secure = this.secure;
     if (!secure) {
       this.dispatch({ type: "offline" });
@@ -515,6 +654,7 @@ const MessageChannelHook = {
     if (!list) return;
 
     for (const entry of this.outbox.entries) {
+      if (this.files?.byId.has(entry.cid)) continue;
       if (list.querySelector(`[data-client-id="${CSS.escape(entry.cid)}"]`)) {
         this.dispatch({ type: "shown", cid: entry.cid });
         return;
@@ -527,17 +667,19 @@ const MessageChannelHook = {
     const template = this.el.querySelector("#outbox-entry-template");
     if (!container || !template) return;
 
-    const nodes = this.outbox.entries.map((entry) => {
-      const node = template.content.firstElementChild.cloneNode(true);
-      const failed = entry.status === "failed";
-      node.dataset.clientId = entry.cid;
-      node.dataset.sendState = failed ? "failed" : "pending";
-      node.querySelector("[data-outbox-body]").textContent = entry.body;
-      for (const part of node.querySelectorAll("[data-outbox-when]")) {
-        part.hidden = (part.dataset.outboxWhen === "failed") !== failed;
-      }
-      return node;
-    });
+    const nodes = this.outbox.entries
+      .filter((entry) => !this.files?.byId.has(entry.cid))
+      .map((entry) => {
+        const node = template.content.firstElementChild.cloneNode(true);
+        const failed = entry.status === "failed";
+        node.dataset.clientId = entry.cid;
+        node.dataset.sendState = failed ? "failed" : "pending";
+        node.querySelector("[data-outbox-body]").textContent = entry.body;
+        for (const part of node.querySelectorAll("[data-outbox-when]")) {
+          part.hidden = (part.dataset.outboxWhen === "failed") !== failed;
+        }
+        return node;
+      });
 
     // ChatScroll owns the viewport, including when a queued send resumes.
     container.replaceChildren(...nodes);
@@ -779,10 +921,15 @@ const MessageChannelHook = {
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
       this.motion?.reset();
+      this.outbox = initialState();
+      this.storedKeys = new Set();
+      this.waiting = [];
+      this.restoring = null;
       this.mountFiles?.();
       clearInterval(this.tickTimer);
       this.secure = null;
       this.startEncryption();
+      this.restoreOutbox?.();
     }
 
     // The conversation changed: leave, and ask the LiveView for a new token.

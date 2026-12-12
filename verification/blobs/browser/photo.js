@@ -170,6 +170,63 @@ function r2(bytes, name) {
   try { return JSON.parse(run.stdout); } catch { return [`check.py: ${run.stdout}${run.stderr}`]; }
 }
 
+// Keep the sender on a slow upload while they submit a second message.
+// Reload at the point where only the local outbox can recover both.
+async function checkDelivery(a, b) {
+  const send = async (text) => {
+    await a.fill("#message-input", text);
+    await a.click("#send-message-button");
+  };
+  const count = () => Number(sql("select count(*) from messages where kind = 'application'"));
+  const before = count();
+  const reserve = /\/api\/v1\/conversations\/[^/]+\/blobs$/;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await a.route(reserve, async (route) => {
+    await held;
+    await route.continue().catch(() => {}); // cancelled by the reload
+  }, { times: 1 });
+  const uploading = a.waitForRequest(reserve);
+  const caption = "the file first", next = "then this text";
+  try {
+    await a.locator("#attach-input").setInputFiles({
+      name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("the plan"),
+    });
+    await send(caption);
+    await uploading;
+    await send(next);
+    await a.locator('#outbox [data-send-state="pending"]').filter({ hasText: next }).waitFor();
+    check(count() === before, "a later text waits for the earlier file");
+    await a.reload({ waitUntil: "domcontentloaded" });
+  } finally {
+    release();
+  }
+  for (const [label, page] of [["A", a], ["B", b]]) {
+    await page.waitForFunction(([first, last]) => {
+      const text = document.querySelector("#messages-list")?.innerText ?? "";
+      return text.includes(first) && text.includes(last);
+    }, [caption, next]);
+    const text = await page.locator("#messages-list").innerText();
+    check(text.indexOf(caption) < text.indexOf(next), label + " sees the caption before the next text after recovery");
+  }
+  await a.waitForSelector('.ac-transfer[data-state="sending"]', { state: "detached" });
+  check(count() === before + 2, "one file and one text were stored");
+
+  const refused = a.waitForResponse((r) => r.status() === 413 && r.url().endsWith("/messages"));
+  await send("界".repeat(22000));
+  check((await (await refused).json()).error.code === "message_too_large", "Phoenix refuses the oversized encrypted text");
+  await a.waitForSelector('#outbox [data-send-state="failed"]');
+  await a.reload({ waitUntil: "networkidle" });
+  const failed = a.locator('#outbox [data-send-state="failed"]');
+  await failed.waitFor();
+  check(await failed.locator('[data-outbox-action="retry"]').isVisible(), "the refusal survives a restart with retry available");
+  await send("small text after refusal");
+  await b.locator("#messages-list").getByText("small text after refusal", { exact: true }).waitFor();
+  check(count() === before + 3, "a permanent refusal does not block the next message");
+  await failed.locator('[data-outbox-action="discard"]').click();
+  await failed.waitFor({ state: "detached" });
+}
+
 (async () => {
   const browser = await chromium.launch();
   const a = await signIn(browser, "A");
@@ -486,6 +543,7 @@ function r2(bytes, name) {
 
   const shot = arg("shot", null);
   if (shot) await b.screenshot({ path: shot });
+  await checkDelivery(a,b);
   await browser.close();
   if (failures.length) { console.log(`${failures.length} failed`); process.exit(1); }
   console.log("all passed");

@@ -25,7 +25,9 @@ These sentences are the specification. Each check below tests them.
 - Phoenix stores an encrypted `POST /messages` before broadcasting `new_msg`.
   The outbox gets an acknowledgement when the core reads the sender’s row.
 - The outbox is Rust code (`backend/infra/outbox`), a pure function that holds
-  unsent text. It requests one send at a time. The browser runs it as
+  submission order for text and files. It requests one send at a time.
+  File data, captions and queue positions live in IndexedDB and the browser
+  merges them with text on reload. The browser runs the outbox as
   WebAssembly (`backend/assets/wasm/famichat_outbox.wasm`). The JavaScript
   (`assets/js/outbox.js`) only carries JSON across the boundary. The LiveView
   is not in the send path.
@@ -49,7 +51,7 @@ These sentences are the specification. Each check below tests them.
 | WebAssembly file | The file in the repository is the same, byte for byte, as a new build of the Rust source. | `backend/scripts/build-outbox-wasm.sh --check` | yes (also a lint gate) |
 | Outbox model check (WebAssembly) | The same model, run on the WebAssembly file through the browser's JavaScript. It must give the same number of states as the Rust model. | `backend/assets/tests/js/outbox_model.test.js` | yes |
 | Server tests | The reply comes after the store; a retry stores one message and is not broadcast again; the form has no server copy. | `backend/test/famichat_web/channels/message_channel_test.exs`, `backend/test/famichat_web/live/home_live_send_test.exs` | yes (ExUnit job) |
-| Browser history check | A real browser with real key events, two users, three tabs, and faults (offline, reload, lost request, lost reply, lost live update, closed socket). A checker compares what was typed, what each person saw, and the server log. Three fixed scenarios also run (see below). | `browser/` | yes (`browser-history` job: 3 scenarios and 8 random seeds) |
+| Browser history check | A real browser with real key events, two users, three tabs, and faults (offline, reload, lost request, lost reply, lost live update, closed socket). A checker compares what was typed, what each person saw, and the server log. Four fixed scenarios also run (see below). | `browser/` | yes (`browser-history` job: 4 scenarios and 8 random seeds) |
 
 Only the browser history check can find a bug of the type that started this
 work, because the bug needed real key timing and a real browser.
@@ -93,9 +95,9 @@ survives but the text does not. CI runs it alongside the other fixed scenarios.
 ## Limits
 
 - The models are bounded (a small number of messages and faults).
-- The outbox model covers one sender's text queue. Files take a separate
-  path. The model assumes permanent refusals reach the outbox as `reject`.
-  It cannot check the HTTP adapter or mixed file and text order.
+- The outbox model covers one sender's queue and assumes permanent refusals
+  reach it as `reject`. The media browser check exercises the HTTP adapter,
+  file persistence and mixed submission order across a reload.
 - `ReceiveSave.tla` compares a reference atomic save with separate writes.
   CI expects the separate writes to violate `NoSkippedText`. A green model
   run does not mean that the browser recovers from an interrupted write.
@@ -104,5 +106,10 @@ survives but the text does not. CI runs it alongside the other fixed scenarios.
 - After a change to `backend/infra/outbox`, run `backend/scripts/build-outbox-wasm.sh` and commit the new `.wasm` file. CI fails if you do not.
 - Unsent text is kept in `localStorage` in plain text until the server shows it.
   Without storage it is kept only in memory: a closed tab loses it, after a warning.
+- The browser saves the original file and caption in IndexedDB before upload,
+  without application-level encryption. It removes that queue record after
+  acceptance or manual removal. A reload may restart the upload. Later sends
+  in the queue wait for the transfer to finish or fail. If storage is
+  unavailable, a reload can lose the file.
 - A device that is revoked during a send gets an error reply, also when the
   message was stored. This is on purpose: the device has no access any more.

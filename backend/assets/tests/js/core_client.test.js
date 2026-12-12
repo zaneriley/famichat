@@ -321,6 +321,41 @@ describe("the page's host when the network fails", () => {
     },
   );
 
+  it("retires a repeated post even when its original row is behind the cursor", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const cid = "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+    const invoke = srv.api(PHONE);
+    let posts = 0;
+    const api = async (method, path, body) => {
+      if (body?.client_message_id === cid) {
+        posts++;
+        const payload = srv.log.find((row) => row.client_message_id === cid);
+        if (payload) return { status: 200, body: { data: { payload } } };
+      }
+      return invoke(method, path, body);
+    };
+    const phone = await open(
+      { ...srv, api: () => api },
+      memoryStore(),
+      recorder(),
+      PHONE,
+      ALICE,
+    );
+    const reader = recorder();
+    const laptop = await open(srv, memoryStore(), reader, LAPTOP, BOB);
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+    for (let i = 0; i < 2; i++) {
+      await phone.send(CONVERSATION, cid, "retry");
+      await settle([phone, laptop]);
+    }
+    expect(posts).toBe(2);
+    expect(reader.shown).toEqual(["retry"]);
+  });
+
   it("takes more work after a request fails", async () => {
     const srv = standInServer([
       [PHONE, ALICE],

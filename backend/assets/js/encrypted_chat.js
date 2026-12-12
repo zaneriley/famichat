@@ -66,6 +66,11 @@ export function openStore(indexedDB = globalThis.indexedDB) {
           run(TEXTS, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         putText: (key, value) =>
           run(TEXTS, "readwrite", (s) => s.put(value, key)),
+        pending: (prefix) =>
+          run(FILES, "readonly", (s) =>
+            s.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)),
+          ),
+        removeFile: (key) => run(FILES, "readwrite", (s) => s.delete(key)),
         getFile: (key) =>
           run(FILES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         putFile: (key, value) =>
@@ -192,6 +197,9 @@ export function memoryStore() {
     },
     getText: async (key) => texts.get(key) ?? null,
     putText: async (key, value) => void texts.set(key, value),
+    volatile: true,
+    pending: async () => [],
+    removeFile: async (key) => void files.delete(key),
     getFile: async (key) => files.get(key) ?? null,
     putFile: async (key, value) => void files.set(key, value),
   };
@@ -216,22 +224,48 @@ export async function startEncryptedChat(page) {
       conversationId: request.conversationId ?? id,
     });
 
-  // Waiters for a message of this page to be in the log (`sentOf`).
-  const sentWaiters = new Map();
-  const sentOf = (cid, wait) =>
-    new Promise((done) => {
-      sentWaiters.set(cid, done);
-      setTimeout(done, wait);
-    }).finally(() => sentWaiters.delete(cid));
-  const hear = (message) => {
-    if (message.conversationId !== id) return;
-    if (message.type === "fill") page.fill(message.seq, message.text);
-    if (message.type === "sent") {
-      page.sent(message.clientMessageId);
-      sentWaiters.get(message.clientMessageId)?.();
+  const pendingKey = `outbox:${page.userId}:${page.deviceId}:${id}:`;
+  const transfers = new Map();
+  // A BroadcastChannel send is neither durable nor an acknowledgement.
+  // Re-ask the current leader with the same id until Phoenix accepts it.
+  const postMedia = async (cid, value) => {
+    const key = ownKey(id, cid);
+    const existing = await store.getText(key);
+    if (!existing) await store.putText(key, value);
+    const saved = existing ?? value;
+    const type = saved.follow
+      ? "send_follow"
+      : saved.piece
+        ? "send_piece"
+        : "send_file";
+    const post = () => ask({ ...saved, type, clientMessageId: cid });
+    let timer;
+    try {
+      await new Promise((resolve, reject) => {
+        transfers.set(cid, { resolve, reject, post });
+        post();
+        timer = setInterval(post, 10000);
+      });
+    } finally {
+      clearInterval(timer);
+      transfers.delete(cid);
     }
-    if (message.type === "rejected")
-      page.rejected(message.clientMessageId, message.reason);
+  };
+  const hear = (message) => {
+    if (message.type === "leader_ready") {
+      for (const pending of transfers.values()) pending.post();
+      return;
+    }
+    if (message.conversationId !== id) return;
+    const cid = message.clientMessageId;
+    if (message.type === "fill") page.fill(message.seq, message.text);
+    if (message.type === "sent") page.sent(cid);
+    if (message.type === "sent" || message.type === "accepted")
+      transfers.get(cid)?.resolve();
+    if (message.type === "rejected") {
+      transfers.get(cid)?.reject(new Error(message.reason));
+      page.rejected(cid, message.reason);
+    }
     if (message.type === "stopped") page.stopped(message.report);
   };
   bus.addEventListener("message", (event) => hear(event.data));
@@ -291,6 +325,8 @@ export async function startEncryptedChat(page) {
               tell({ type: "sent", conversationId, clientMessageId: cid });
           };
         },
+        accepted: (conversationId, clientMessageId) =>
+          tell({ type: "accepted", conversationId, clientMessageId }),
         rejected: (conversationId, clientMessageId, reason) =>
           tell({ type: "rejected", conversationId, clientMessageId, reason }),
         stopped: (conversationId, report) =>
@@ -387,6 +423,7 @@ export async function startEncryptedChat(page) {
     self.addEventListener("message", (event) => {
       handle(event.data).catch((error) => console.error("[core]", error));
     });
+    tell({ type: "leader_ready" });
     await handle({ type: "tick", conversationId: id });
     // Hold the lock while this page lives.
     return new Promise(() => {});
@@ -403,6 +440,13 @@ export async function startEncryptedChat(page) {
   ask({ type: "tick" });
 
   return {
+    pendingFiles: () => store.pending(pendingKey),
+    pendingFile: (cid) => store.getFile(pendingKey + cid),
+    savePending: async (entry) => {
+      if (store.volatile) throw new Error("No durable storage");
+      await store.putFile(pendingKey + entry.cid, entry);
+    },
+    removePending: (cid) => store.removeFile(pendingKey + cid),
     /** Sends a text. A sender cannot open its own message, so it keeps it. */
     send: async (clientMessageId, text) => {
       await store.putText(ownKey(id, clientMessageId), text);
@@ -421,6 +465,25 @@ export async function startEncryptedChat(page) {
       caption = "",
       announced = () => {},
     ) => {
+      // If a tab closed between upload and acceptance, reuse the exact
+      // envelope. Re-sealing and overwriting the sender's copy would make
+      // it point to a different blob from the one in the log.
+      const prior = await store.getText(ownKey(id, clientMessageId));
+      if (prior?.attachment?.blob) {
+        await postMedia(clientMessageId, prior);
+        announced();
+        return;
+      }
+      // Follow and piece ids survive recovery just like their parent.
+      const sendPart = async (part, value) => {
+        const key = `${id}:part:${clientMessageId}:${part}`;
+        let partId = await store.getText(key);
+        if (!partId) {
+          partId = crypto.randomUUID();
+          await store.putText(key, partId);
+        }
+        await postMedia(partId, value);
+      };
       // Marks for the photo loop's timing (photo.js reads them).
       performance.mark("famichat:file:start");
       const core = await loadCore();
@@ -438,31 +501,24 @@ export async function startEncryptedChat(page) {
       const inline = (ready.inline?.length ?? 0) > 0;
       if (!inline && !ready.display) {
         const packed = await ready.packed;
-        // The message goes as soon as the blob exists: the receiver
-        // downloads each segment while the rest uploads (video loop V3).
-        await sealAndUpload(
+        // A file with no preview must be readable even if the tab closes
+        // immediately after the server accepts the message.
+        const { ref } = await sealAndUpload(
           core,
           tabApi(),
           id,
           packed ?? ready.bytes,
-          async (ref) => {
-            const attachment = {
-              ...ref,
-              ...fields,
-              display: null,
-              packing: packed ? "lepton" : null,
-            };
-            // The sender cannot open its own message: it keeps the file now.
-            await store.putFile(ref.blob, ready.bytes);
-            await store.putText(ownKey(id, clientMessageId), {
-              text: caption,
-              attachment,
-            });
-            ask({ type: "send_file", clientMessageId, attachment });
-            announced();
-            performance.mark("famichat:file:sent");
-          },
         );
+        const attachment = {
+          ...ref,
+          ...fields,
+          display: null,
+          packing: packed ? "lepton" : null,
+        };
+        await store.putFile(ref.blob, ready.bytes);
+        await postMedia(clientMessageId, { text: caption, attachment });
+        announced();
+        performance.mark("famichat:file:sent");
         performance.mark("famichat:file:uploaded");
         return;
       }
@@ -472,15 +528,13 @@ export async function startEncryptedChat(page) {
       // Without an inline copy, the message waits for the display copy
       // (round 6).
       const followUp = async (part) => {
-        const followId = crypto.randomUUID();
         const follow = {
           target: clientMessageId,
           display: null,
           file: null,
           ...part,
         };
-        await store.putText(ownKey(id, followId), { follow });
-        ask({ type: "send_follow", clientMessageId: followId, follow });
+        await sendPart(part.display ? "display" : "original", { follow });
       };
       const sendMessage = async (display) => {
         const attachment = {
@@ -489,11 +543,7 @@ export async function startEncryptedChat(page) {
           inline: inline ? base64.encode(ready.inline) : "",
           display,
         };
-        await store.putText(ownKey(id, clientMessageId), {
-          text: caption,
-          attachment,
-        });
-        ask({ type: "send_file", clientMessageId, attachment });
+        await postMedia(clientMessageId, { text: caption, attachment });
         announced();
         performance.mark("famichat:file:sent");
       };
@@ -568,31 +618,32 @@ export async function startEncryptedChat(page) {
           const bytes = joined(parts);
           performance.mark(`famichat:file:made${index}`);
           pieceGoes(true);
-          await sealAndUpload(core, tabApi(), id, bytes, async (ref) => {
-            await store.putFile(ref.blob, bytes);
-            if (index === 0) {
-              const display = {
-                ...ref,
-                mime: "video/mp4",
-                ...moviePicture(bytes),
-                packing: null,
+          try {
+            await sealAndUpload(core, tabApi(), id, bytes, async (ref) => {
+              await store.putFile(ref.blob, bytes);
+              if (index === 0) {
+                const display = {
+                  ...ref,
+                  mime: "video/mp4",
+                  ...moviePicture(bytes),
+                  packing: null,
+                };
+                await followUp({ display });
+                performance.mark("famichat:file:copy");
+                return;
+              }
+              const piece = {
+                target: clientMessageId,
+                index,
+                last,
+                file: { ...ref, packing: null },
               };
-              await followUp({ display });
-              performance.mark("famichat:file:copy");
-              return;
-            }
-            const pieceId = crypto.randomUUID();
-            const piece = {
-              target: clientMessageId,
-              index,
-              last,
-              file: { ...ref, packing: null },
-            };
-            await store.putText(ownKey(id, pieceId), { piece });
-            ask({ type: "send_piece", clientMessageId: pieceId, piece });
-          });
-          performance.mark(`famichat:file:piece${index}`);
-          pieceGoes(false);
+              await sendPart(`piece:${index}`, { piece });
+            });
+            performance.mark(`famichat:file:piece${index}`);
+          } finally {
+            pieceGoes(false);
+          }
           // One segment of the original (1 MiB) holds the uplink for about
           // 0.8 s on a phone: it starts only when the receiver has the
           // first 2 s of the copy (pieces 0 to 2), so the next piece never
@@ -608,8 +659,15 @@ export async function startEncryptedChat(page) {
       // copy (`ORIGINAL_AFTER`), and then gives way to each next piece
       // (`afterPiece`): the receiver's playback does not wait for the
       // original (video loops V7, V8, V11).
+      let copyError;
       const copying =
-        inline && ready.copy ? sendCopy().finally(copyAhead) : null;
+        inline && ready.copy
+          ? sendCopy()
+              .catch((error) => {
+                copyError = error;
+              })
+              .finally(copyAhead)
+          : null;
       if (copying) await copyIsAhead;
       // The original of a movie is read, cleaned and sealed apart from the
       // page (the seal worker, video loop V8). It starts only now: while
@@ -628,33 +686,14 @@ export async function startEncryptedChat(page) {
           height: copy.height,
           packing: null,
         });
-        // With an inline copy, the display copy's follow goes as soon as its
-        // blob exists: the receiver plays a movie's copy while it uploads
-        // (video loop V5).
-        const uploaded = await sealAndUpload(
-          core,
-          tabApi(),
-          id,
-          copy.bytes,
-          inline
-            ? async (ref) => {
-                await store.putFile(ref.blob, copy.bytes);
-                await followUp({ display: displayOf(ref) });
-              }
-            : undefined,
-        );
-        if (!inline) {
-          await store.putFile(uploaded.ref.blob, copy.bytes);
-          await sendMessage(displayOf(uploaded.ref));
-        }
+        const { ref } = await sealAndUpload(core, tabApi(), id, copy.bytes);
+        await store.putFile(ref.blob, copy.bytes);
+        if (inline) await followUp({ display: displayOf(ref) });
+        else await sendMessage(displayOf(ref));
         performance.mark("famichat:file:uploaded");
       }
 
       const packed = await ready.packed;
-      // Sealing a large file holds this thread, and the core posts from it:
-      // let the message reach the log first (video loop V1: sealing 46 MB
-      // delayed the receiver's first frame by 1.1 s). At most 2 s.
-      if (inline) await sentOf(clientMessageId, 2000);
       const prepared = await apart;
       if (prepared) {
         const fileOf = (blob) => ({
@@ -664,38 +703,32 @@ export async function startEncryptedChat(page) {
           size: prepared.size,
           packing: null,
         });
-        await upload(
+        const blob = await upload(
           tabApi(),
           id,
           prepared.blob,
-          async (blob) => {
-            await store.putFile(blob, prepared.bytes);
-            await followUp({ file: fileOf(blob) });
-            performance.mark("famichat:file:followed");
-          },
+          undefined,
           afterPiece,
         );
+        await store.putFile(blob, prepared.bytes);
+        await followUp({ file: fileOf(blob) });
+        performance.mark("famichat:file:followed");
       } else {
         // A movie with a first frame is read and cleaned only now.
         const bytes = ready.bytes ?? (await ready.later());
-        // The follow goes as soon as the blob exists: the receiver
-        // downloads each segment while the rest uploads (video loop V3).
-        await sealAndUpload(
+        const { ref } = await sealAndUpload(
           core,
           tabApi(),
           id,
           packed ?? bytes,
-          async (ref) => {
-            await store.putFile(ref.blob, bytes);
-            await followUp({
-              file: { ...ref, packing: packed ? "lepton" : null },
-            });
-            performance.mark("famichat:file:followed");
-          },
         );
+        await store.putFile(ref.blob, bytes);
+        await followUp({ file: { ...ref, packing: packed ? "lepton" : null } });
+        performance.mark("famichat:file:followed");
       }
       performance.mark("famichat:file:original");
       await copying;
+      if (copyError) throw copyError;
     },
     /** A log row that the channel pushed. */
     row: (row) => ask({ type: "row", row }),
@@ -757,24 +790,18 @@ export async function startEncryptedChat(page) {
 }
 
 // Seals bytes with a new key and uploads them: the reference that goes in
-// the message ({ blob, key, sha256, size }). `made(ref)` runs once the blob
-// exists, before its segments go up (see `upload`).
+// the message. Publish each part only after its last segment is stored.
 async function sealAndUpload(core, api, conversationId, bytes, made) {
   const sealed = core.sealFile(bytes);
   try {
-    const ref = (blob) => ({
-      blob,
+    const ref = {
+      blob: await upload(api, conversationId, sealed.blob),
       key: base64.encode(sealed.key),
       sha256: base64.encode(sealed.sha256),
       size: sealed.size,
-    });
-    const blob = await upload(
-      api,
-      conversationId,
-      sealed.blob,
-      made && ((id) => made(ref(id))),
-    );
-    return { ref: ref(blob) };
+    };
+    if (made) await made(ref);
+    return { ref };
   } finally {
     sealed.free?.();
   }

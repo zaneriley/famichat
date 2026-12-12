@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
-import { AttachmentQueue } from "../../js/attachment_queue";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { PrepareError } from "../../js/attachments";
+import MessageChannelHook from "../../js/hooks/message_channel_hook";
+import { initialState, ready } from "../../js/outbox";
 
-function build(send) {
+beforeAll(() => ready);
+
+function build(send, pending = new Map()) {
   const root = document.createElement("div");
-  root.innerHTML = `<textarea id="message-input"></textarea>
+  root.innerHTML = `<div id="messages-list"></div><textarea id="message-input"></textarea>
     <input type="file" multiple id="attach-input">
     <div id="attach-status" data-fallback="File">
       <div data-file-list></div>
@@ -12,7 +15,27 @@ function build(send) {
       <span data-when="sending">Sending</span><bdi data-file-caption></bdi>
       <button data-file-retry></button><button data-file-remove></button></div></template>
     </div>`;
-  const queue = new AttachmentQueue(root, send);
+  const chat = {
+    pendingFiles: async () => Array.from(pending.values()),
+    pendingFile: async (cid) => pending.get(cid),
+    savePending: async (record) => pending.set(record.cid, record),
+    removePending: async (cid) => pending.delete(cid),
+    sendFile: (cid, file, caption, announce) =>
+      send(file, caption, announce, cid),
+    send: vi.fn(),
+  };
+  const hook = {
+    ...MessageChannelHook,
+    el: root,
+    secure: Promise.resolve(chat),
+    outbox: initialState(),
+    saveStoredEntries: vi.fn(),
+    loadStoredEntries: () => [],
+    waiting: [],
+  };
+  hook.mountFiles();
+  hook.dispatch({ type: "online" });
+  const queue = hook.files;
   const pick = (...names) => {
     Object.defineProperty(queue.picker, "files", {
       configurable: true,
@@ -20,7 +43,14 @@ function build(send) {
     });
     queue.picker.dispatchEvent(new Event("change"));
   };
-  return { queue, pick, first: () => queue.list.firstElementChild };
+  return {
+    queue,
+    hook,
+    chat,
+    pending,
+    pick,
+    first: () => queue.list.firstElementChild,
+  };
 }
 
 describe("attachment composer", () => {
@@ -55,7 +85,7 @@ describe("attachment composer", () => {
     pick("b");
     queue.submit("second");
     queue.input.value = "third";
-    expect(send).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     fail(new Error());
     await vi.waitFor(() => expect(queue.list.childElementCount).toBe(1));
     expect(first().dataset.state).toBe("failed");
@@ -111,6 +141,45 @@ describe("attachment composer", () => {
     },
   );
 
+  it("reserves the batch before later text, without serializing filenames as text", async () => {
+    let finish;
+    const send = vi.fn().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { hook, queue, pick, chat, pending } = build(send);
+    pick("a", "b");
+    queue.submit("caption");
+    hook.submitText("after");
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(pending.size).toBe(2);
+    expect(hook.saveStoredEntries.mock.lastCall[0].map((e) => e.body)).toEqual([
+      "after",
+    ]);
+    expect(chat.send).not.toHaveBeenCalled();
+    finish();
+    await vi.waitFor(() => expect(chat.send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls.map(([file]) => file.name)).toEqual(["a", "b"]);
+    expect(pending.size).toBe(0);
+  });
+
+  it("recovers an interrupted file, reuses its id, and clears the saved file on success", async () => {
+    const initial = build(() => new Promise(() => {}));
+    initial.pick("report.pdf");
+    initial.queue.submit("caption");
+    await vi.waitFor(() => expect(initial.pending.size).toBe(1));
+    const [cid] = initial.pending.keys();
+    initial.queue.destroy();
+    const send = vi.fn();
+    const resumed = build(send, initial.pending);
+    await resumed.hook.restoreOutbox();
+    await vi.waitFor(() => expect(resumed.pending.size).toBe(0));
+    expect(send.mock.calls[0][1]).toBe("caption");
+    expect(send.mock.calls[0][3]).toBe(cid);
+  });
+
   it("drops remaining files when leaving a conversation", async () => {
     let finish;
     const send = vi.fn(
@@ -122,6 +191,7 @@ describe("attachment composer", () => {
     const { queue, pick, first } = build(send);
     pick("a", "b");
     queue.submit("hello");
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     queue.destroy();
     finish();
     await Promise.resolve();

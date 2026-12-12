@@ -155,6 +155,11 @@ export async function openDevice({
           kind === "application" &&
           (reply.status === 200 || reply.status === 201)
         ) {
+          // A deduplicated post gets its old row back, without a second
+          // broadcast. The device can already be past this position.
+          const row = reply.body?.data?.payload;
+          if (reply.status === 200 && row?.client_message_id === cid)
+            await giveRow(conversationId, row);
           on.accepted?.(conversationId, cid);
         }
         return;
