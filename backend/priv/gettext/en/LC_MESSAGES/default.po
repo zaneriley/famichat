@@ -1167,3 +1167,97 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
 msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex:19
+#, elixir-autogen, elixir-format
+msgid "Meadow"
+msgstr "Meadow"
+
+#: lib/famichat_web/components/chat_components.ex:20
+#, elixir-autogen, elixir-format
+msgid "Cutout"
+msgstr "Cutout"
+
+#: lib/famichat_web/components/chat_components.ex:21
+#, elixir-autogen, elixir-format
+msgid "Homelab"
+msgstr "Homelab"
+
+#: lib/famichat_web/components/chat_components.ex:22
+#, elixir-autogen, elixir-format
+msgid "Plain"
+msgstr "Plain"
+
+#: lib/famichat_web/components/chat_components.ex:23
+#, elixir-autogen, elixir-format
+msgid "Inherit"
+msgstr "Inherit"
+
+#: lib/famichat_web/components/chat_components.ex:29
+#: lib/famichat_web/components/chat_components.ex:38
+#: lib/famichat_web/components/chat_components.ex:39
+#: lib/famichat_web/components/chat_components.ex:46
+#, elixir-autogen, elixir-format
+msgid "Appearance"
+msgstr "Appearance"
+
+#: lib/famichat_web/components/chat_components.ex:50
+#, elixir-autogen, elixir-format
+msgid "Change the theme for"
+msgstr "Change the theme for"
+
+#: lib/famichat_web/components/chat_components.ex:54
+#, elixir-autogen, elixir-format
+msgid "This chat on this device"
+msgstr "This chat on this device"
+
+#: lib/famichat_web/components/chat_components.ex:56
+#, elixir-autogen, elixir-format
+msgid "Everyone in this group"
+msgstr "Everyone in this group"
+
+#: lib/famichat_web/components/chat_components.ex:59
+#, elixir-autogen, elixir-format
+msgid "Everyone in this family"
+msgstr "Everyone in this family"
+
+#: lib/famichat_web/components/chat_components.ex:62
+#, elixir-autogen, elixir-format
+msgid "Everyone in this community"
+msgstr "Everyone in this community"
+
+#: lib/famichat_web/components/chat_components.ex:74
+#, elixir-autogen, elixir-format
+msgid "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+msgstr "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+
+#: lib/famichat_web/components/chat_components.ex:80
+#, elixir-autogen, elixir-format
+msgid "Always use Plain on this device"
+msgstr "Always use Plain on this device"
+
+#: lib/famichat_web/components/chat_components.ex:85
+#, elixir-autogen, elixir-format
+msgid "Couldn’t save this theme. Try again."
+msgstr "Couldn’t save this theme. Try again."
+
+#: lib/famichat_web/components/chat_components.ex:96
+#, elixir-autogen, elixir-format
+msgid "Apply"
+msgstr "Apply"
+
+#: lib/famichat_web/live/home_live.ex:960
+#, elixir-autogen, elixir-format
+msgid "Direct chat"
+msgstr "Direct chat"
+
+#: lib/famichat_web/live/home_live.ex:961
+#: lib/famichat_web/live/home_live.html.heex:361
+#, elixir-autogen, elixir-format
+msgid "Notes to myself"
+msgstr "Notes to myself"
+
+#: lib/famichat_web/live/home_live.html.heex:364
+#, elixir-autogen, elixir-format
+msgid "Start the conversation."
+msgstr "Start the conversation."

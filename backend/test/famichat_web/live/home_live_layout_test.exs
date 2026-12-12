@@ -105,7 +105,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
 
   # What each bubble shows: the label of an encrypted message (its slot is
   # empty, so the label comes from its seq), or the text of a notice.
-  defp bubbles(doc, selector \\ "#messages-list .ac-chat-bubble") do
+  defp bubbles(doc, selector \\ "#messages-list [data-message-body]") do
     doc |> LazyHTML.query(selector) |> Enum.map(&bubble/1)
   end
 
@@ -128,9 +128,57 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     doc
     |> LazyHTML.query("#messages-list .ac-chat-item")
     |> Enum.map(fn item ->
-      [body] = bubbles(item, ".ac-chat-bubble")
+      [body] = bubbles(item, "[data-message-body]")
       {body, LazyHTML.attribute(item, "data-group-start") != []}
     end)
+  end
+
+  test "the chat title and theme editor follow the selected audience", ctx do
+    family = open_chat(ctx.conn, nil)
+    assert has_element?(family, ".ac-chat-name", ctx.family.name)
+    refute has_element?(family, "#appearance-scope option[value=family]")
+    assert has_element?(family, "#appearance-scope option[value=local]")
+    assert has_element?(family, "#message-input[dir=auto]")
+    assert has_element?(family, "[data-appearance=meadow]")
+
+    ChatFixtures.user_fixture(%{family_id: ctx.family.id})
+
+    chat =
+      ChatFixtures.conversation_fixture(%{
+        family: ctx.family,
+        user1: ctx.user,
+        user2: ctx.other,
+        conversation_type: :direct
+      })
+
+    direct = open_chat(ctx.conn, nil)
+
+    assert has_element?(
+             direct,
+             "[data-conversation-id='#{chat.id}'] .ac-chat-name",
+             ctx.other.username
+           )
+
+    refute has_element?(direct, "#appearance-scope option[value=group]")
+  end
+
+  test "group admin can save a shared theme without a family role", ctx do
+    chat =
+      ChatFixtures.conversation_fixture(%{
+        family: ctx.family,
+        user1: ctx.user,
+        conversation_type: :group,
+        metadata: %{"name" => "Weekend plans"}
+      })
+
+    view = open_chat(ctx.conn, nil)
+    assert has_element?(view, ".ac-chat-name", "Weekend plans")
+    assert has_element?(view, "#appearance-scope option[value=group]")
+    render_hook(view, "save-appearance", %{scope: "family", style: "cutout"})
+    assert has_element?(view, "[data-appearance=meadow]")
+    render_hook(view, "save-appearance", %{scope: "group", style: "homelab"})
+    assert has_element?(view, "[data-appearance=homelab]")
+    assert Famichat.Repo.reload!(chat).metadata["appearance"] == "homelab"
   end
 
   describe "times" do
@@ -283,14 +331,8 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
       assert Enum.map(rows, &LazyHTML.attribute(&1, "data-send-state")) ==
                [["sent"], ["sent"]]
 
-      # The browser check reads the side from these two class names.
-      sides =
-        Enum.map(rows, fn row ->
-          [classes] = LazyHTML.attribute(row, "class")
-          "self-end" in String.split(classes)
-        end)
-
-      assert sides == [false, true]
+      assert Enum.map(rows, &LazyHTML.attribute(&1, "data-side")) ==
+               [["incoming"], ["outgoing"]]
 
       # The bubble holds the slot for the message text and nothing else (no
       # time, no name). The hook fills the slot with the text it opened.
@@ -319,7 +361,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
                |> Enum.map(&LazyHTML.attribute(&1, "data-send-state"))
 
       assert Enum.count(
-               LazyHTML.query(entry, ".ac-chat-bubble [data-outbox-body]")
+               LazyHTML.query(entry, "[data-message-body] [data-outbox-body]")
              ) ==
                1
 

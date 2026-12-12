@@ -7,6 +7,102 @@ defmodule FamichatWeb.ChatComponents do
   """
   use FamichatWeb, :html
 
+  attr :choices, :map, required: true
+  attr :family_admin, :boolean, required: true
+  attr :community_admin, :boolean, required: true
+  attr :group_admin, :boolean, required: true
+  attr :conversation_id, :string, required: true
+
+  def appearance_picker(assigns) do
+    assigns =
+      assign(assigns, :styles, [
+        {"meadow", gettext("Meadow")},
+        {"cutout", gettext("Cutout")},
+        {"homelab", gettext("Homelab")},
+        {"plain", gettext("Plain")},
+        {"", gettext("Inherit")}
+      ])
+
+    ~H"""
+    <div
+      id={"appearance-#{@conversation_id}"}
+      phx-hook="Appearance"
+      phx-update="ignore"
+      data-choices={Jason.encode!(@choices)}
+    >
+      <button
+        type="button"
+        class="ac-icon-button"
+        aria-haspopup="dialog"
+        aria-controls="appearance-picker"
+        aria-label={gettext("Appearance")}
+        title={gettext("Appearance")}
+      >
+        <Heroicons.swatch class="ac-icon" />
+      </button>
+      <dialog id="appearance-picker" aria-labelledby="appearance-title">
+        <form class="appearance-form">
+          <.typography tag="h2" id="appearance-title" size="lg" color="main">
+            {gettext("Appearance")}
+          </.typography>
+          <label for="appearance-scope">
+            <.typography tag="span" size="1xs" color="main">
+              {gettext("Change the theme for")}
+            </.typography>
+          </label>
+          <select id="appearance-scope" name="scope">
+            <option value="local">{gettext("This chat on this device")}</option>
+            <option :if={@group_admin} value="group">
+              {gettext("Everyone in this group")}
+            </option>
+            <option :if={@family_admin} value="family">
+              {gettext("Everyone in this family")}
+            </option>
+            <option :if={@community_admin} value="community">
+              {gettext("Everyone in this community")}
+            </option>
+          </select>
+          <fieldset class="appearance-options">
+            <legend class="sr-only">{gettext("Theme")}</legend>
+            <label :for={{id, name} <- @styles} data-style={id}>
+              <input type="radio" name="style" value={id} required />
+              <.typography tag="span" size="1xs" color="main">{name}</.typography>
+            </label>
+          </fieldset>
+          <.typography tag="p" size="2xs" color="deemphasized">
+            {gettext(
+              "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+            )}
+          </.typography>
+          <label class="appearance-reader">
+            <input name="plain" type="checkbox" />
+            <.typography tag="span" size="1xs" color="main">
+              {gettext("Always use Plain on this device")}
+            </.typography>
+          </label>
+          <div role="alert" hidden>
+            <.typography tag="p" size="1xs" color="main">
+              {gettext("Couldn’t save this theme. Try again.")}
+            </.typography>
+          </div>
+          <div class="appearance-actions">
+            <button type="button" data-cancel>
+              <.typography tag="span" size="1xs" color="main">
+                {gettext("Cancel")}
+              </.typography>
+            </button>
+            <button type="submit">
+              <.typography tag="span" size="1xs" color="callout">
+                {gettext("Apply")}
+              </.typography>
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    """
+  end
+
   @doc """
   One message: the sender's name (optional), the bubble, and a status line.
 
@@ -16,9 +112,8 @@ defmodule FamichatWeb.ChatComponents do
   Other code reads this markup, so keep these parts:
 
     * `[data-role=message]` with `data-send-state` and `data-client-id`
-    * the class `self-end` on a message this person sent, and `self-center`
-      on a notice
-    * `.ac-chat-bubble`, whose text is the message text and nothing else
+    * `data-side` names incoming, outgoing and system rows
+    * `[data-message-body]` holds the message text and nothing else
     * the message text is the only `<p>`
 
   The readers are the outbox hook (`message_channel_hook.js`), the browser
@@ -36,6 +131,7 @@ defmodule FamichatWeb.ChatComponents do
     ~H"""
     <div
       data-role="message"
+      data-side={@side}
       data-send-state={@state}
       data-client-id={@client_id}
       class={["ac-chat-message", row_class(@side)]}
@@ -47,9 +143,12 @@ defmodule FamichatWeb.ChatComponents do
         color="deemphasized"
         class="ac-chat-sender"
       >
-        {@sender}
+        <bdi>{@sender}</bdi>
       </.typography>
-      <div class={["ac-chat-bubble", "ac-chat-bubble-#{@side}"]}>
+      <div
+        data-message-body
+        class={["ac-chat-bubble", "ac-chat-bubble-#{@side}"]}
+      >
         <.typography
           tag="p"
           size={if @side == "system", do: "2xs", else: "md"}

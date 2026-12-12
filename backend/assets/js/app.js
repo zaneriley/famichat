@@ -2,6 +2,7 @@ import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
 import topbar from "topbar";
+import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
 import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
 import MessageChannelHook from "./hooks/message_channel_hook";
@@ -43,6 +44,7 @@ window.addEventListener("error", (event) => {
 
 // Define hooks before using them
 const Hooks = {
+  Appearance: AppearanceHook,
   ChatScroll: ChatScrollHook,
   MessageChannel: MessageChannelHook,
   PasskeyLogin: PasskeyLoginHook,

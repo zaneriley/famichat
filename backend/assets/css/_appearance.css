@@ -1,0 +1,372 @@
+/* The conversation owns the palette. Neither the reader nor a shared
+   setting can supply CSS, an image URL, or change the message layout. */
+.ac-chat[data-appearance] {
+  --ac-control-size: 2.75rem;
+  --ac-hairline: var(--text-muted);
+  --ac-header: var(--surface-primary);
+  --text-color-callout: white;
+  --signal-primary: var(--text-base);
+  --ac-bubble-tail-radius: 0.4rem;
+  --ac-bubble-radius: 1.3rem;
+  --plate: 1.25rem;
+  --texture: none;
+  --scene: none;
+  --canvas-base: #fff;
+  --surface-primary: #eef1f4;
+  --text-base: #132332;
+  --text-muted: #394b5a;
+  --ac-accent: #193751;
+
+  container-type: inline-size;
+}
+
+.ac-chat[data-appearance="meadow"] {
+  --scene: url("/images/meadow.svg");
+  --texture: radial-gradient(#ac853d26 0.055rem, transparent 0.09rem);
+  --canvas-base: #faf4df;
+  --surface-primary: #fffef6;
+  --text-base: #382e20;
+  --text-muted: #615134;
+  --ac-accent: #155d48;
+  --plate: 1.6rem 2rem 1.7rem 1.35rem;
+  --relief: 0 0.14rem #795c282e;
+}
+
+.ac-chat[data-appearance="cutout"] {
+  --scene: url("/images/cutout.svg");
+  --texture: radial-gradient(#ffffff19 0.055rem, transparent 0.09rem);
+  --canvas-base: #17161a;
+  --surface-primary: #2c2a30;
+  --text-base: #fffdf4;
+  --text-muted: #e6e1dc;
+  --ac-accent: #c10e28;
+  --plate: 0.2rem;
+  --ac-bubble-radius: 0.2rem;
+  --ac-bubble-tail-radius: 0.2rem;
+  --relief: 0.18rem 0.18rem #000;
+}
+
+.ac-chat[data-appearance="homelab"] {
+  --scene: url("/images/homelab.svg");
+  --texture: radial-gradient(#008eee29 0.055rem, transparent 0.09rem);
+  --canvas-base: #e1f4ff;
+  --surface-primary: white;
+  --text-base: #08215b;
+  --text-muted: #234e78;
+  --ac-accent: #004eb4;
+  --glass: linear-gradient(#0065c3, #003b9d 68%, #005cbe);
+  --plate: 1.6rem 0.9rem;
+  --relief: inset 0 0 0 0.0625rem #4380ad77, 0 0.15rem 0.4rem #00489216;
+}
+
+[data-theme="dark"] .ac-chat[data-appearance="plain"] {
+  --canvas-base: #11151a;
+  --surface-primary: #27313c;
+  --text-base: #fff;
+  --text-muted: #cdd6df;
+  --ac-accent: #24528e;
+}
+
+[data-theme="dark"] .ac-chat[data-appearance="meadow"] {
+  --canvas-base: #222c24;
+  --surface-primary: #35443a;
+  --text-base: #fffcec;
+  --text-muted: #d5ddbc;
+  --ac-accent: #176547;
+}
+
+[data-theme="dark"] .ac-chat[data-appearance="homelab"] {
+  --canvas-base: #071736;
+  --surface-primary: #102c59;
+  --text-base: #f1fbff;
+  --text-muted: #a6dcff;
+}
+
+.ac-chat-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  position: relative;
+  isolation: isolate;
+}
+
+.ac-chat-header::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  background-image: var(--scene);
+  background-position: 100% 50%;
+  background-size: cover;
+}
+
+.ac-chat-header:dir(rtl)::before {
+  transform: scaleX(-1);
+}
+
+.ac-chat-identity {
+  display: grid;
+  justify-self: start;
+  border-radius: var(--plate);
+  background: var(--surface-primary);
+  max-inline-size: 66%;
+  box-shadow: var(--relief, none);
+}
+
+.ac-chat-title {
+  padding: var(--space-1xs) var(--space-md) var(--space-3xs);
+}
+
+.ac-chat-actions,
+.ac-chat-actions ul {
+  flex-wrap: wrap;
+  gap: var(--space-1xs);
+}
+
+.ac-chat-actions {
+  padding-inline: var(--space-2xs);
+  justify-content: space-between;
+}
+
+.ac-chat-actions a {
+  display: grid;
+  min-inline-size: 2.25rem;
+  min-block-size: var(--ac-control-size);
+  place-items: center;
+}
+
+.ac-chat-actions [aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.ac-chat-scroll {
+  background-image: var(--texture);
+  background-size: 0.88rem 0.88rem;
+}
+
+.ac-chat-meta,
+.ac-chat-meta > [data-outbox-when] {
+  flex-wrap: wrap;
+}
+
+.ac-chat .ac-chat-bubble {
+  box-shadow: var(--relief, none);
+  opacity: 1;
+}
+
+.ac-chat-bubble :is([data-outbox-body], [data-encrypted-seq]) {
+  display: block;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+.ac-chat .ac-chat-bubble-outgoing,
+.ac-chat .ac-send-button {
+  background-image: var(--glass, none);
+  color: white;
+}
+
+.ac-chat .text-callout {
+  color: white;
+}
+
+.ac-chat .ac-composer:focus-within,
+.ac-chat :focus-visible {
+  outline: 0.15rem solid var(--text-base);
+  outline-offset: 0.13rem;
+}
+
+.ac-chat .ac-composer-input:focus-visible {
+  outline: none;
+}
+
+.ac-chat:dir(rtl) .ac-send-button svg {
+  transform: scaleX(-1);
+}
+
+[data-appearance="cutout"] .ac-chat-header {
+  background-color: #ed1831;
+}
+
+[data-appearance="cutout"] .ac-chat-identity {
+  box-shadow: 0.25rem 0.2rem white;
+}
+
+[data-appearance="cutout"] .ac-chat-name:lang(en),
+[data-appearance="homelab"] .ac-chat-name:lang(en) {
+  font-style: italic;
+  font-weight: 900;
+}
+
+[data-appearance="cutout"] .ac-chat-bubble-incoming {
+  --text-base: #161416;
+
+  background-color: #fffdf4;
+}
+
+[data-appearance="cutout"] .ac-chat-bubble:not(.ac-chat-bubble-system) {
+  clip-path: polygon(0.28rem 0, 100% 0, calc(100% - 0.28rem) 100%, 0 100%);
+}
+
+[data-appearance="homelab"] .ac-chat-bubble-outgoing,
+[data-appearance="homelab"] .ac-send-button {
+  box-shadow:
+    inset 0 0.18rem 0.3rem #63dfff99,
+    0 0.12rem 0.3rem #004fa432;
+}
+
+@container (width < 30rem) {
+  .ac-chat-header,
+  .ac-input-area,
+  .ac-chat-scroll {
+    padding-inline: var(--space-1xs);
+  }
+
+  .ac-chat-actions,
+  .ac-chat-actions ul {
+    gap: var(--space-3xs);
+  }
+
+  .ac-chat-identity {
+    max-inline-size: 100%;
+  }
+}
+
+@media (height < 30rem), (forced-colors: active) {
+  .ac-chat-identity {
+    display: flex;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    inline-size: 100%;
+  }
+
+  .ac-chat-header::before {
+    display: none;
+  }
+
+  .ac-chat .ac-chat-header {
+    display: flex;
+    flex-wrap: wrap;
+    background: var(--surface-primary);
+    padding-block: var(--space-3xs);
+  }
+}
+
+@media (forced-colors: active) {
+  .ac-chat .ac-chat-bubble,
+  [data-appearance="cutout"] .ac-chat-bubble:not(.ac-chat-bubble-system),
+  .ac-chat .ac-send-button {
+    border: 1px solid ButtonText;
+    clip-path: none;
+  }
+}
+
+/* A native modal keeps its own focus order and returns to the swatch. */
+#appearance-picker {
+  --canvas-base: #fff;
+  --surface-primary: #fff;
+  --text-base: #122439;
+  --text-muted: #425467;
+
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  inline-size: min(25rem, 94vi);
+  max-block-size: 92dvh;
+  border-radius: 1.25rem;
+  background: var(--surface-primary);
+  color: var(--text-base);
+  color-scheme: light;
+}
+
+#appearance-picker::backdrop {
+  background: #09182899;
+}
+
+.appearance-form,
+.appearance-options {
+  display: grid;
+  gap: var(--space-1xs);
+  min-inline-size: 0;
+}
+
+.appearance-form {
+  padding: var(--space-md);
+  grid-template-columns: minmax(0, 1fr);
+  accent-color: #164b75;
+}
+
+.appearance-form select,
+.appearance-actions button {
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-1xs);
+  border: 1px solid #647689;
+  border-radius: 0.75rem;
+}
+
+.appearance-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+.appearance-options label,
+.appearance-reader,
+.appearance-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-block-size: 2.75rem;
+  cursor: pointer;
+}
+
+.appearance-options label {
+  flex-wrap: wrap;
+  padding: var(--space-2xs);
+  border: 1px solid #647689;
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.appearance-options label:has(:checked) {
+  background-color: #e6f4ff;
+  box-shadow: 0 0 0 0.1rem #164b75;
+}
+
+.appearance-options label:not([data-style=""])::before {
+  content: "";
+  inline-size: 100%;
+  block-size: 3rem;
+  border-radius: 0.5rem;
+  background:
+    var(--preview-base, #e6eaef) var(--preview, none) 100% 50% / cover;
+}
+
+.appearance-options [data-style="meadow"] {
+  --preview: url("/images/meadow.svg");
+}
+
+.appearance-options [data-style="cutout"] {
+  --preview: url("/images/cutout.svg");
+  --preview-base: #ed1831;
+}
+
+.appearance-options [data-style="homelab"] {
+  --preview: url("/images/homelab.svg");
+}
+
+.appearance-options [data-style="plain"] {
+  --preview: linear-gradient(120deg, #eee 50%, #26394b 50%);
+  --preview-base: #f2f5f8;
+}
+
+.appearance-options [data-style=""] {
+  grid-column: 1 / -1;
+}
+
+.appearance-actions {
+  justify-content: flex-end;
+}
+
+.appearance-actions button[type="submit"] {
+  background: #164b75;
+}

@@ -232,6 +232,8 @@
         id="kitchen-table-chat"
         class="ac-canvas ac-chat"
         phx-hook="MessageChannel"
+        data-appearance={Appearance.resolve(@appearance)}
+        phx-mounted={JS.ignore_attributes("data-appearance")}
         data-conversation-type={@conversation_type}
         data-conversation-id={@conversation_id}
         data-user-id={@user_id}
@@ -241,38 +243,42 @@
         }
       >
         <header class="ac-chat-header">
-          <div class="ac-avatar" aria-hidden="true">
-            <.typography tag="span" size="md" color="callout">
-              {String.first(conversation_title(@family_members, @family))}
-            </.typography>
-          </div>
-          <div class="ac-chat-title">
-            <.typography tag="h1" size="md" color="main" class="ac-chat-name">
-              {conversation_title(@family_members, @family)}
-            </.typography>
-            <.typography
-              :if={conversation_subtitle(@family_members, @family)}
-              tag="p"
-              size="2xs"
-              color="deemphasized"
-            >
-              {conversation_subtitle(@family_members, @family)}
-            </.typography>
-          </div>
-          <div class="ac-chat-actions">
-            <FamichatWeb.Navigation.language_switcher
-              current_path={@current_path}
-              user_locale={@user_locale}
-            />
-            <button
-              type="button"
-              phx-click="sign-out"
-              class="ac-icon-button"
-              aria-label={gettext("Sign out")}
-              title={gettext("Sign out")}
-            >
-              <Heroicons.arrow_right_start_on_rectangle class="ac-icon" />
-            </button>
+          <div class="ac-chat-identity">
+            <div class="ac-chat-title">
+              <.typography tag="h1" size="md" color="main" class="ac-chat-name">
+                <bdi>{@chat_title}</bdi>
+              </.typography>
+              <.typography
+                :if={@conversation_type != "family"}
+                tag="p"
+                size="2xs"
+                color="deemphasized"
+              >
+                <bdi>{@family.name}</bdi>
+              </.typography>
+            </div>
+            <div class="ac-chat-actions">
+              <.appearance_picker
+                choices={@appearance}
+                family_admin={@is_admin}
+                community_admin={@current_user.community_admin}
+                group_admin={@group_admin}
+                conversation_id={@conversation_id}
+              />
+              <FamichatWeb.Navigation.language_switcher
+                current_path={@current_path}
+                user_locale={@user_locale}
+              />
+              <button
+                type="button"
+                phx-click="sign-out"
+                class="ac-icon-button"
+                aria-label={gettext("Sign out")}
+                title={gettext("Sign out")}
+              >
+                <Heroicons.arrow_right_start_on_rectangle class="ac-icon" />
+              </button>
+            </div>
           </div>
         </header>
         <%!-- TODO: At L2 (3+ members), restore family switcher and invite button to header --%>
@@ -339,35 +345,21 @@
             class="ac-chat-empty"
           >
             <.typography tag="p" size="md" color="main">
-              {case @family_members do
-                [other] ->
+              {case {@conversation_type, @chat_members} do
+                {"direct", [other]} ->
                   gettext("Your private space with %{name}.",
                     name: other.username
                   )
 
-                _ ->
+                {"family", _} ->
                   gettext("Your private family space.")
-              end}
-            </.typography>
-            <.typography tag="p" size="1xs" color="deemphasized">
-              <%= if @is_admin do %>
-                {gettext(
-                  "You'll be the first to see each other's messages here."
-                )}
-              <% else %>
-                {case @family_members do
-                  [other] ->
-                    gettext(
-                      "%{name} set this up for you. Say something — they're waiting.",
-                      name: other.username
-                    )
 
-                  _ ->
-                    gettext(
-                      "This space was set up for you. Say something — they're waiting."
-                    )
-                end}
-              <% end %>
+                {"self", _} ->
+                  gettext("Notes to myself")
+
+                _ ->
+                  gettext("Start the conversation.")
+              end}
             </.typography>
             <.typography tag="p" size="2xs" color="deemphasized">
               {gettext(
@@ -386,17 +378,18 @@
               <.message
                 side={message_side(message)}
                 client_id={message.client_message_id}
-                sender={sender_label(message, @family_members)}
+                sender={sender_label(message, @chat_members)}
               >
                 <%= if is_nil(message.body) do %>
                   <%!-- Encrypted: the hook fills the text this device opened. --%>
                   <span
                     id={"text-#{message.id}"}
                     phx-update="ignore"
+                    dir="auto"
                     data-encrypted-seq={message.seq}
                   ></span>
                 <% else %>
-                  {message.body}
+                  <bdi>{message.body}</bdi>
                 <% end %>
                 <:meta :if={message.local_time && !message.system_message}>
                   <.typography tag="span" size="2xs" color="deemphasized">
@@ -432,7 +425,7 @@
           </div>
           <template id="outbox-entry-template">
             <.message side="outgoing" state="pending">
-              <span data-outbox-body></span>
+              <span data-outbox-body dir="auto"></span>
               <:meta>
                 <div data-outbox-when="pending">
                   <.typography tag="span" size="2xs" color="deemphasized">
@@ -482,6 +475,7 @@
             <input
               type="text"
               id="message-input"
+              dir="auto"
               class="ac-composer-input"
               placeholder={
                 if is_nil(@last_seen_message_id),

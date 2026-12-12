@@ -82,16 +82,18 @@ const app = {
   // Runs in the page. The server list holds sent messages; the outbox holds
   // the sender's own messages that are pending or failed.
   extract: ([me, other]) => {
-    const text = (el) => (el.querySelector(".ac-chat-bubble")?.innerText || "").trim();
+    const text = (el) => (el.querySelector("[data-message-body], .ac-chat-bubble")?.innerText || "").trim();
     // The second selector reads the page as it was before the fix, so that
     // the check can run on the old code as a control.
     // The old page has no #messages-list. An empty new list has no rows.
     const rows = document.querySelector("#messages-list")
       ? document.querySelectorAll("#messages-list [data-role=message]")
       : document.querySelectorAll('#messages-scroll-container > div[id^="messages-"]');
+    // Older control builds only expose visual classes.
+    const side = (el) => el.dataset.side ?? (el.classList.contains("self-center") ? "system" : el.classList.contains("self-end") ? "outgoing" : "incoming");
     const sent = [...rows]
-      .filter((el) => !el.classList.contains("self-center"))
-      .map((el) => ({ sender: el.classList.contains("self-end") ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
+      .filter((el) => side(el) !== "system")
+      .map((el) => ({ sender: side(el) === "outgoing" ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
     const outbox = [...document.querySelectorAll("#outbox [data-client-id]")]
       .map((el) => ({ sender: me, text: text(el), state: el.dataset.sendState, client_id: el.dataset.clientId }));
     const state = document.querySelector("[data-channel-state]")?.dataset.channelState;

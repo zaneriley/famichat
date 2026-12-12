@@ -8,6 +8,7 @@ defmodule FamichatWeb.HomeLive do
   alias Famichat.Auth.Onboarding
   alias Famichat.Auth.FamilyMembers
   alias Famichat.Chat
+  alias Famichat.Chat.{Appearance, Membership}
 
   import FamichatWeb.ChatComponents
 
@@ -73,17 +74,10 @@ defmodule FamichatWeb.HomeLive do
 
     case conversations do
       [conversation | _] ->
-        page_title = conversation_title(family_members, family)
-        conv_type = Atom.to_string(conversation.conversation_type)
-
         result_socket =
           base_socket
-          |> assign(
-            conversation_id: conversation.id,
-            conversation_type: conv_type
-          )
+          |> select_conversation(conversation)
           |> load_messages(conversation.id, user.id)
-          |> assign_page_metadata(page_title)
 
         if connected?(result_socket) do
           send(self(), :auto_connect)
@@ -218,6 +212,30 @@ defmodule FamichatWeb.HomeLive do
      |> stream(:messages, [], reset: true)
      |> push_navigate(to: locale_path(socket, "/login"))}
   end
+
+  @impl true
+  def handle_event(
+        "save-appearance",
+        %{"scope" => scope, "style" => style},
+        socket
+      ) do
+    case Appearance.save(
+           socket.assigns.user_id,
+           socket.assigns.conversation_id,
+           scope,
+           style
+         ) do
+      {:ok, choices} ->
+        {:reply, %{choices: choices, shared: Appearance.resolve(choices)},
+         assign(socket, :appearance, choices)}
+
+      {:error, _} ->
+        {:reply, %{error: true}, socket}
+    end
+  end
+
+  def handle_event("save-appearance", _, socket),
+    do: {:reply, %{error: true}, socket}
 
   @impl true
   def handle_event("connect-channel", _params, socket) do
@@ -590,10 +608,21 @@ defmodule FamichatWeb.HomeLive do
 
   @impl true
   def handle_info(%{event: "member_joined"}, socket) do
-    if socket.assigns.conversation_id != nil do
-      {:noreply, socket}
-    else
-      {:noreply, open_first_conversation(socket)}
+    case socket.assigns.conversation_type do
+      nil ->
+        {:noreply, open_first_conversation(socket)}
+
+      "family" ->
+        members =
+          load_family_members(
+            socket.assigns.active_family_id,
+            socket.assigns.user_id
+          )
+
+        {:noreply, assign(socket, :chat_members, members)}
+
+      _ ->
+        {:noreply, socket}
     end
   end
 
@@ -662,22 +691,12 @@ defmodule FamichatWeb.HomeLive do
 
     case get_user_conversations(user_id, family_id) do
       {:ok, [conversation | _]} ->
-        conv_type = Atom.to_string(conversation.conversation_type)
-        family_members = load_family_members(family_id, user_id)
-
-        page_title = conversation_title(family_members, socket.assigns.family)
-
         result_socket =
           socket
-          |> assign(
-            conversation_id: conversation.id,
-            conversation_type: conv_type,
-            show_welcome_prompt: false,
-            family_members: family_members
-          )
+          |> assign(show_welcome_prompt: false)
+          |> select_conversation(conversation)
           |> maybe_send_welcome_message()
           |> load_messages(conversation.id, user_id)
-          |> assign_page_metadata(page_title)
 
         send(self(), :auto_connect)
 
@@ -923,13 +942,40 @@ defmodule FamichatWeb.HomeLive do
 
   ## -- What the template asks ---------------------------------------------------
 
-  defp conversation_title([other], _family), do: other.username
-  defp conversation_title(_members, %{name: name}), do: name
-  defp conversation_title(_members, _family), do: gettext("Your family")
+  # The family may contain people outside this conversation. Derive the
+  # audience and appearance from the same membership as the channel.
+  defp select_conversation(socket, conversation) do
+    %{family: family, user_id: user_id} = socket.assigns
+    members = Membership.list(conversation)
 
-  # Below the title of a chat of two: the family that the two are in.
-  defp conversation_subtitle([_other], %{name: name}), do: name
-  defp conversation_subtitle(_members, _family), do: nil
+    others =
+      for m <- members,
+          m.user_id != user_id,
+          do: %{id: m.user_id, username: m.user.username}
+
+    type = conversation.conversation_type
+
+    title =
+      case {type, others} do
+        {:direct, [other]} -> other.username || gettext("Direct chat")
+        {:self, _} -> gettext("Notes to myself")
+        {:group, _} -> conversation.metadata["name"]
+        _ -> family.name
+      end
+
+    socket
+    |> assign(
+      conversation_id: conversation.id,
+      conversation_type: Atom.to_string(type),
+      chat_title: title,
+      chat_members: others,
+      group_admin:
+        type == :group and is_nil(conversation.closed_at) and
+          Enum.any?(members, &(&1.user_id == user_id and &1.role == :admin)),
+      appearance: Appearance.choices(conversation, family)
+    )
+    |> assign_page_metadata(title)
+  end
 
   defp message_side(%{system_message: true}), do: "system"
   defp message_side(%{outgoing: true}), do: "outgoing"

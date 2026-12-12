@@ -32,7 +32,7 @@
   },
   "overrides": [
     {
-      "files": ["css/_chat.css"],
+      "files": ["css/_chat.css", "css/_appearance.css"],
       "rules": {
         "property-disallowed-list": [
           "left",

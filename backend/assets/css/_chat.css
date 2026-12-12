@@ -36,18 +36,6 @@ body:has(.ac-chat) nav[role="banner"] {
   border-bottom: 1px solid var(--ac-hairline);
 }
 
-.ac-avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--ac-control-size);
-  height: var(--ac-control-size);
-  border-radius: 50%;
-  background-color: var(--ac-accent);
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
 .ac-chat-title {
   display: flex;
   flex: 1;

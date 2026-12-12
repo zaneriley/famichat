@@ -1176,3 +1176,97 @@ msgstr "このファミリースペースは、ほかの人が設定中です。
 #, elixir-autogen, elixir-format
 msgid "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
 msgstr "設定は、始めたブラウザでしか完了できません。あなたが始めた場合は、そのブラウザに戻ってください。"
+
+#: lib/famichat_web/components/chat_components.ex:19
+#, elixir-autogen, elixir-format
+msgid "Meadow"
+msgstr "草原"
+
+#: lib/famichat_web/components/chat_components.ex:20
+#, elixir-autogen, elixir-format
+msgid "Cutout"
+msgstr "切り絵"
+
+#: lib/famichat_web/components/chat_components.ex:21
+#, elixir-autogen, elixir-format
+msgid "Homelab"
+msgstr "Homelab"
+
+#: lib/famichat_web/components/chat_components.ex:22
+#, elixir-autogen, elixir-format
+msgid "Plain"
+msgstr "シンプル"
+
+#: lib/famichat_web/components/chat_components.ex:23
+#, elixir-autogen, elixir-format
+msgid "Inherit"
+msgstr "上の設定を使う"
+
+#: lib/famichat_web/components/chat_components.ex:29
+#: lib/famichat_web/components/chat_components.ex:38
+#: lib/famichat_web/components/chat_components.ex:39
+#: lib/famichat_web/components/chat_components.ex:46
+#, elixir-autogen, elixir-format
+msgid "Appearance"
+msgstr "外観"
+
+#: lib/famichat_web/components/chat_components.ex:50
+#, elixir-autogen, elixir-format
+msgid "Change the theme for"
+msgstr "テーマの適用先"
+
+#: lib/famichat_web/components/chat_components.ex:54
+#, elixir-autogen, elixir-format
+msgid "This chat on this device"
+msgstr "この端末のこの会話だけ"
+
+#: lib/famichat_web/components/chat_components.ex:56
+#, elixir-autogen, elixir-format
+msgid "Everyone in this group"
+msgstr "グループ全員"
+
+#: lib/famichat_web/components/chat_components.ex:59
+#, elixir-autogen, elixir-format
+msgid "Everyone in this family"
+msgstr "家族全員"
+
+#: lib/famichat_web/components/chat_components.ex:62
+#, elixir-autogen, elixir-format
+msgid "Everyone in this community"
+msgstr "コミュニティ全員"
+
+#: lib/famichat_web/components/chat_components.ex:74
+#, elixir-autogen, elixir-format
+msgid "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+msgstr "会話、家族、コミュニティの順にテーマを優先します。他の人には会話を開き直すと反映されます。"
+
+#: lib/famichat_web/components/chat_components.ex:80
+#, elixir-autogen, elixir-format
+msgid "Always use Plain on this device"
+msgstr "この端末では常にシンプル表示"
+
+#: lib/famichat_web/components/chat_components.ex:85
+#, elixir-autogen, elixir-format
+msgid "Couldn’t save this theme. Try again."
+msgstr "テーマを保存できませんでした。もう一度お試しください。"
+
+#: lib/famichat_web/components/chat_components.ex:96
+#, elixir-autogen, elixir-format
+msgid "Apply"
+msgstr "適用"
+
+#: lib/famichat_web/live/home_live.ex:960
+#, elixir-autogen, elixir-format
+msgid "Direct chat"
+msgstr "個別の会話"
+
+#: lib/famichat_web/live/home_live.ex:961
+#: lib/famichat_web/live/home_live.html.heex:361
+#, elixir-autogen, elixir-format
+msgid "Notes to myself"
+msgstr "自分用メモ"
+
+#: lib/famichat_web/live/home_live.html.heex:364
+#, elixir-autogen, elixir-format
+msgid "Start the conversation."
+msgstr "メッセージを送ってみましょう。"
