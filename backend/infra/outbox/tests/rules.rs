@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 fn submit(cid: &str, body: &str) -> Event {
     Event::Submit {
         cid: cid.into(),
-        body: body.into(),
+        payload: famichat_outbox::Payload::Text { body: body.into() },
         at: None,
     }
 }
@@ -30,7 +30,12 @@ fn takes_the_text_as_an_argument_and_ignores_a_blank_text() {
 
     let (state, _) = step(&state, submit("a", "hello"));
     assert_eq!(state.entries.len(), 1);
-    assert_eq!(state.entries[0].body, "hello");
+    assert_eq!(
+        state.entries[0].payload,
+        famichat_outbox::Payload::Text {
+            body: "hello".into()
+        }
+    );
     assert_eq!(state.entries[0].status, Status::Queued);
 }
 
@@ -45,7 +50,7 @@ fn a_second_submit_with_the_same_id_changes_nothing() {
 fn keeps_a_restored_entry_in_front_of_a_new_one_and_sends_it_again() {
     let stored = StoredEntry {
         cid: "old".into(),
-        body: "old".into(),
+        payload: famichat_outbox::Payload::Text { body: "old".into() },
         at: None,
         status: Some("sending".into()),
         reason: None,

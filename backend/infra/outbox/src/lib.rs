@@ -1,20 +1,15 @@
-//! Outbox: the sender's list of messages that the server has not yet shown.
+//! One ordered queue for outgoing text and attachments. The browser holds the
+//! file bytes and runs the effects returned by [`step`]. The queue has no
+//! storage, clock or network access.
 //!
-//! This crate is pure. It has no socket, no clock and no storage.
-//! [`step`] takes a state and an event and returns the next state and the
-//! effects to run. The browser hook (`assets/js/hooks/message_channel_hook.js`)
-//! runs the effects and feeds events back. `tests/model.rs` runs this same
-//! function against a model server and a faulty network, for every order of
-//! events inside a bound.
+//! * Each submission has a stable client message ID, including on retry.
+//! * Text carries its own body. A file can only request an upload by ID.
+//! * Only one entry may be sending. Reconnect can repeat the same request.
+//! * Text leaves on server display or explicit discard after failure.
+//!   File completion covers all parts. A single part's reply is insufficient.
+//!   A person may remove a queued or failed file before completion.
 //!
-//! Rules (each one has a planted-bug test that fails without it):
-//!   1. The text is an argument of `submit`. It is never read from a copy.
-//!   2. Each message gets one client message id (`cid`) for its whole life.
-//!      A retry sends the same `cid`, so the server stores it once.
-//!   3. Only one message is in flight. The next one waits for the reply.
-//!      Without this, a late request from a dead connection can break order.
-//!   4. An entry leaves the outbox only when the server list shows it
-//!      (`shown`), or when the person discards a failed entry.
+//! See tests/model.rs for text delivery and tests/mixed.rs for mixed queues.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -34,11 +29,25 @@ pub enum Status {
     Failed,
 }
 
+/// Keep the existing text wire format. Only one of body or file is valid.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Payload {
+    Text { body: String },
+    File { file: FileRef },
+}
+
+/// The entry ID is the reference. No filename or bytes cross this boundary.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileRef {}
+
 /// One message that the server list does not show yet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Entry {
     pub cid: String,
-    pub body: String,
+    #[serde(flatten)]
+    pub payload: Payload,
     /// Time of submit in milliseconds. Used only to sort entries after a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<u64>,
@@ -54,11 +63,12 @@ pub struct State {
 }
 
 /// An entry read from storage after a reload. Storage is not trusted, so
-/// every field except `cid` and `body` is read loosely.
+/// time, status and reason are read loosely.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct StoredEntry {
     pub cid: String,
-    pub body: String,
+    #[serde(flatten)]
+    pub payload: Payload,
     #[serde(default, deserialize_with = "loose_millis")]
     pub at: Option<u64>,
     #[serde(default, deserialize_with = "loose_text")]
@@ -70,12 +80,26 @@ pub struct StoredEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
-    /// The person sent `body`. The caller makes the `cid`.
+    /// The caller supplies the ID and the content at submit time.
     Submit {
         cid: String,
-        body: String,
+        #[serde(flatten)]
+        payload: Payload,
         #[serde(default, deserialize_with = "loose_millis")]
         at: Option<u64>,
+    },
+    /// Remove local work. This cannot recall a completed send.
+    CancelFile {
+        cid: String,
+    },
+    /// All parts of this transfer are done.
+    Uploaded {
+        cid: String,
+    },
+    /// The transfer stopped, possibly after a disconnect.
+    FileFailed {
+        cid: String,
+        reason: Option<String>,
     },
     /// Entries loaded from storage after a reload. They keep their order.
     Restore {
@@ -117,6 +141,8 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Effect {
+    /// Look up the file by ID. Never send a text if it is missing.
+    Upload { cid: String },
     /// Push this message to the server.
     Send { cid: String, body: String },
 }
@@ -157,21 +183,42 @@ fn apply(state: &State, event: Event) -> State {
     let mut next = state.clone();
     let entries = &mut next.entries;
 
+    let is_text = |id: &str| {
+        entries
+            .iter()
+            .any(|e| e.cid == id && matches!(e.payload, Payload::Text { .. }))
+    };
     match event {
-        Event::Submit { cid, body, at } => {
-            let blank = body.trim().is_empty();
-            let known = status_of(entries, &cid).is_some();
-            if !blank && !known {
+        Event::Submit { cid, payload, at } => {
+            let blank = matches!(&payload, Payload::Text{body} if body.trim().is_empty());
+            if !blank && status_of(entries, &cid).is_none() {
                 entries.push(Entry {
                     cid,
-                    body,
+                    payload,
                     at,
                     status: Status::Queued,
                     reason: None,
                 });
             }
         }
-
+        Event::CancelFile { cid } => entries.retain(|e| {
+            !(e.cid == cid
+                && matches!(e.payload, Payload::File { .. })
+                && matches!(e.status, Status::Queued | Status::Failed))
+        }),
+        Event::Uploaded { cid } => {
+            entries.retain(|e| !(e.cid == cid && matches!(e.payload, Payload::File { .. })))
+        }
+        // A disconnect can requeue a file while its transfer is still running.
+        Event::FileFailed { cid, reason } => {
+            if let Some(e) = entries
+                .iter_mut()
+                .find(|e| e.cid == cid && matches!(e.payload, Payload::File { .. }))
+            {
+                e.status = Status::Failed;
+                e.reason = reason;
+            }
+        }
         Event::Restore { entries: stored } => {
             let mut restored: Vec<Entry> = Vec::new();
             for item in stored {
@@ -183,7 +230,7 @@ fn apply(state: &State, event: Event) -> State {
                 let failed = item.status.as_deref() == Some("failed");
                 restored.push(Entry {
                     cid: item.cid,
-                    body: item.body,
+                    payload: item.payload,
                     at: item.at,
                     status: if failed {
                         Status::Failed
@@ -207,26 +254,26 @@ fn apply(state: &State, event: Event) -> State {
             requeue_sending(entries);
         }
 
-        Event::Ack { cid } => {
+        Event::Ack { cid } if is_text(&cid) => {
             if matches!(status_of(entries, &cid), Some(status) if status != Status::Acked) {
                 set_status(entries, &cid, Status::Acked, None);
             }
         }
 
-        Event::Reject { cid, reason } => {
+        Event::Reject { cid, reason } if is_text(&cid) => {
             if status_of(entries, &cid) == Some(Status::Sending) {
                 set_status(entries, &cid, Status::Failed, reason);
             }
         }
 
-        Event::Timeout { cid } => {
+        Event::Timeout { cid } if is_text(&cid) => {
             if status_of(entries, &cid) == Some(Status::Sending) {
                 set_status(entries, &cid, Status::Queued, None);
             }
         }
 
         // This can come before the reply (after a reconnect, for example).
-        Event::Shown { cid } => entries.retain(|entry| entry.cid != cid),
+        Event::Shown { cid } if is_text(&cid) => entries.retain(|entry| entry.cid != cid),
 
         Event::Retry { cid } => {
             if status_of(entries, &cid) == Some(Status::Failed) {
@@ -240,13 +287,17 @@ fn apply(state: &State, event: Event) -> State {
             }
         }
 
-        Event::Unknown => {}
+        Event::Ack { .. }
+        | Event::Timeout { .. }
+        | Event::Reject { .. }
+        | Event::Shown { .. }
+        | Event::Unknown => {}
     }
 
     next
 }
 
-/// Rule 3: send the oldest queued entry, and only when nothing is in flight.
+/// Send the oldest queued entry, and only when nothing is in flight.
 fn pump(mut state: State) -> (State, Vec<Effect>) {
     let in_flight = state
         .entries
@@ -264,9 +315,13 @@ fn pump(mut state: State) -> (State, Vec<Effect>) {
         None => (state, Vec::new()),
         Some(next) => {
             next.status = Status::Sending;
-            let effect = Effect::Send {
-                cid: next.cid.clone(),
-                body: next.body.clone(),
+            let cid = next.cid.clone();
+            let effect = match &next.payload {
+                Payload::Text { body } => Effect::Send {
+                    cid,
+                    body: body.clone(),
+                },
+                Payload::File { .. } => Effect::Upload { cid },
             };
             (state, vec![effect])
         }
@@ -278,12 +333,14 @@ pub fn step(state: &State, event: Event) -> (State, Vec<Effect>) {
     pump(apply(state, event))
 }
 
-/// The entries to keep across a reload. An acked entry is on the server.
+/// Text for local storage. The browser persists files with their bytes in IndexedDB.
 pub fn stored_entries(state: &State) -> Vec<Entry> {
     state
         .entries
         .iter()
-        .filter(|entry| entry.status != Status::Acked)
+        .filter(|entry| {
+            entry.status != Status::Acked && matches!(entry.payload, Payload::Text { .. })
+        })
         .cloned()
         .collect()
 }

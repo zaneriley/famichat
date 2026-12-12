@@ -94,8 +94,17 @@ export function openStore(indexedDB = globalThis.indexedDB) {
         removeFile: (key) => run(FILES, "readwrite", (s) => s.delete(key)),
         getFile: (key) =>
           run(FILES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
-        putFile: (key, value) =>
-          run(FILES, "readwrite", (s) => s.put(value, key)),
+        putFile: (key, value, updateOnly = false) =>
+          run(FILES, "readwrite", (s) => {
+            if (!updateOnly) return s.put(value, key);
+            // A retry or late failure in another tab cannot resurrect a
+            // removed transfer. Check and write in the same transaction.
+            const existing = s.getKey(key);
+            existing.onsuccess = () => {
+              if (existing.result !== undefined) s.put(value, key);
+            };
+            return existing;
+          }),
       });
     };
   });
@@ -534,9 +543,9 @@ export async function startEncryptedChat(page) {
     },
     pendingFiles: () => store.pending(pendingKey),
     pendingFile: (cid) => store.getFile(pendingKey + cid),
-    savePending: async (entry) => {
+    savePending: async (entry, updateOnly) => {
       if (store.volatile) throw new Error("No durable storage");
-      await store.putFile(pendingKey + entry.cid, entry);
+      await store.putFile(pendingKey + entry.cid, entry, updateOnly);
     },
     removePending: (cid) => store.removeFile(pendingKey + cid),
     /** Sends a text. A sender cannot open its own message, so it keeps it. */

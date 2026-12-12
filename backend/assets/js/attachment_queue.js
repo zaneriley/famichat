@@ -41,11 +41,21 @@ export class AttachmentQueue {
     name.id = `file-name-${++this.serial}`;
     for (const button of [remove, retry])
       button.setAttribute("aria-describedby", name.id);
-    remove.onclick = () => {
+    remove.onclick = async () => {
+      if (item.state === "sending" || remove.disabled) return;
+      if (item.cid) {
+        remove.disabled = true;
+        retry.disabled = true;
+        const removed = await this.delivery.remove(item);
+        if (this.closed) return;
+        if (!removed) {
+          remove.disabled = false;
+          return;
+        }
+      }
       // Preserve an unsent caption without overwriting a newer draft.
       if (item.caption && item.state !== "partial" && !this.input.value)
         this.input.value = item.caption;
-      if (item.cid) this.delivery.remove(item);
       this.drop(item);
       this.update();
       this.input.focus({ preventScroll: true });
@@ -115,7 +125,7 @@ export class AttachmentQueue {
       entries.push({
         cid: record.cid,
         at: record.at,
-        body: record.file.name || this.panel.dataset.fallback,
+        file: {},
         status: record.state === "queued" ? "queued" : "failed",
         reason: record.state,
       });

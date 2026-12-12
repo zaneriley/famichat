@@ -18,7 +18,10 @@ function build(send, pending = new Map()) {
   const chat = {
     pendingFiles: async () => Array.from(pending.values()),
     pendingFile: async (cid) => pending.get(cid),
-    savePending: async (record) => pending.set(record.cid, record),
+    savePending: async (record, updateOnly) => {
+      if (!updateOnly || pending.has(record.cid))
+        pending.set(record.cid, record);
+    },
     removePending: async (cid) => pending.delete(cid),
     sendFile: (cid, file, caption, announce) =>
       send(file, caption, announce, cid),
@@ -137,6 +140,7 @@ describe("attachment composer", () => {
       queue.input.value = draft;
       await vi.waitFor(() => expect(first().dataset.state).toBe("too_large"));
       first().querySelector("[data-file-remove]").click();
+      await vi.waitFor(() => expect(first()).toBeNull());
       expect(queue.input.value).toBe(draft || "caption");
     },
   );
@@ -199,4 +203,124 @@ describe("attachment composer", () => {
     expect(first()).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("file and text delivery (ATT-03, MSG-02)", () => {
+  it.each([false, true])(
+    "removes a failed file before reconnect, disconnected = %s",
+    async (disconnected) => {
+      const upload = Promise.withResolvers();
+      const send = vi.fn(() => upload.promise);
+      const { hook, queue, pick, first, chat, pending } = build(send);
+      pick("private-doc.pdf");
+      queue.submit("caption");
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const [cid] = pending.keys();
+      if (disconnected) hook.dispatch({ type: "offline" });
+      upload.reject(new Error("interrupted"));
+      await vi.waitFor(() => expect(first().dataset.state).toBe("failed"));
+      first().querySelector("[data-file-remove]").click();
+      await vi.waitFor(() => expect(first()).toBeNull());
+      expect(pending.size).toBe(0);
+      hook.dispatch({ type: "online" });
+      hook.submitText("next");
+      await vi.waitFor(() => expect(chat.send).toHaveBeenCalled());
+      expect(chat.send.mock.calls).toEqual([
+        [expect.not.stringMatching(cid), "next"],
+      ]);
+      for (const [stored] of hook.saveStoredEntries.mock.calls)
+        expect(stored.some((entry) => entry.cid === cid)).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+      const resumed = build(send, pending);
+      await resumed.hook.restoreOutbox();
+      expect(resumed.first()).toBeNull();
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("returns submitted text and preserves newer typing if startup fails during file recovery", async () => {
+    const { hook, chat, queue } = build(vi.fn());
+    const read = Promise.withResolvers();
+    chat.pendingFiles = () => read.promise;
+    hook.tell = vi.fn();
+    const restoring = hook.restoreOutbox();
+    hook.submitText("first draft");
+    queue.input.value = "second draft";
+    hook.outboxDidNotLoad();
+    read.resolve([]);
+    await restoring;
+    expect(queue.input.value).toBe("first draft second draft");
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+});
+
+it("keeps the card until deletion commits and lets the person retry a failed removal", async () => {
+  const send = vi.fn();
+  const { hook, queue, pick, chat, first, pending } = build(send);
+  hook.dispatch({ type: "offline" });
+  pick("private-doc.pdf");
+  queue.submit("caption");
+  await vi.waitFor(() => expect(pending.size).toBe(1));
+  const deletion = Promise.withResolvers();
+  const remove = first().querySelector("[data-file-remove]");
+  chat.removePending = vi
+    .fn(chat.removePending)
+    .mockImplementationOnce(() => deletion.promise);
+  remove.click();
+  await vi.waitFor(() => expect(chat.removePending).toHaveBeenCalledOnce());
+  expect(remove.disabled).toBe(true);
+  expect(first()).not.toBeNull();
+  hook.dispatch({ type: "online" });
+  deletion.reject(new Error("write aborted"));
+  await vi.waitFor(() => expect(remove.disabled).toBe(false));
+  expect(hook.storageOff).toBe(true);
+  expect(pending.size).toBe(1);
+  queue.input.value = "keep typing";
+  remove.click();
+  await vi.waitFor(() => expect(first()).toBeNull());
+  expect(queue.input.value).toBe("keep typing");
+  expect(pending.size).toBe(0);
+  expect(send).not.toHaveBeenCalled();
+  expect(chat.send).not.toHaveBeenCalled();
+});
+
+it("does not recreate a file another tab removed when a stale tab retries", async () => {
+  const send = vi.fn().mockRejectedValue(new Error("offline"));
+  const a = build(send);
+  a.pick("private-doc.pdf");
+  a.queue.submit("");
+  await vi.waitFor(() =>
+    expect([...a.pending.values()][0]?.state).toBe("failed"),
+  );
+  const b = build(send, a.pending);
+  await b.hook.restoreOutbox();
+  a.first().querySelector("[data-file-remove]").click();
+  await vi.waitFor(() => expect(a.first()).toBeNull());
+  b.first().querySelector("[data-file-retry]").click();
+  await vi.waitFor(() => expect(b.first()).toBeNull());
+  expect(a.pending.size).toBe(0);
+  expect(send).toHaveBeenCalledOnce();
+  expect(b.chat.send).not.toHaveBeenCalled();
+});
+
+it("does not send a file removed while startup waits, even with identical typed text", async () => {
+  const send = vi.fn();
+  const { hook, queue, pick, chat, first, pending } = build(send);
+  const read = Promise.withResolvers();
+  chat.pendingFiles = () => read.promise;
+  const restoring = hook.restoreOutbox();
+  pick("private-doc.pdf");
+  queue.submit("");
+  await vi.waitFor(() => expect(pending.size).toBe(1));
+  const stale = Array.from(pending.values());
+  first().querySelector("[data-file-remove]").click();
+  hook.submitText("private-doc.pdf");
+  read.resolve(stale);
+  await restoring;
+  await vi.waitFor(() => expect(first()).toBeNull());
+  expect(send).not.toHaveBeenCalled();
+  expect(chat.send.mock.calls.map(([, body]) => body)).toEqual([
+    "private-doc.pdf",
+  ]);
+  expect(pending.size).toBe(0);
 });
