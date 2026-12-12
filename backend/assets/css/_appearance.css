@@ -17,7 +17,7 @@
   --text-muted: #394b5a;
   --ac-accent: #193751;
 
-  container-type: inline-size;
+  container: chat / size;
 }
 
 .ac-chat[data-appearance="meadow"] {
@@ -88,6 +88,7 @@
   gap: 0;
   position: relative;
   isolation: isolate;
+  overflow: clip;
 }
 
 .ac-chat-header::before {
@@ -102,11 +103,12 @@
 }
 
 .ac-chat-header:dir(rtl)::before {
-  transform: scaleX(-1);
+  scale: -1 1;
 }
 
 .ac-chat-identity {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-self: start;
   border-radius: var(--plate);
   background: var(--surface-primary);
@@ -217,7 +219,7 @@
     0 0.12rem 0.3rem #004fa432;
 }
 
-@container (width < 30rem) {
+@container chat (inline-size < 30rem) {
   .ac-chat-header,
   .ac-input-area,
   .ac-chat-scroll {
@@ -234,7 +236,42 @@
   }
 }
 
-@media (height < 30rem), (forced-colors: active) {
+/* Keep all four actions on one line when text is enlarged. */
+@container chat (inline-size < 22rem) {
+  .ac-chat-identity,
+  .ac-input-area {
+    --ac-control-size: min(2.75rem, 17cqi);
+  }
+
+  .ac-chat-actions a {
+    min-inline-size: var(--ac-control-size);
+  }
+
+  .ac-chat-actions,
+  .ac-chat-actions ul {
+    gap: 0;
+  }
+
+  .ac-chat-identity {
+    padding-inline: var(--space-3xs);
+  }
+
+  .ac-chat-title {
+    padding: var(--space-2xs) var(--space-1xs) 0;
+  }
+
+  .ac-composer-input {
+    padding-inline: var(--space-3xs);
+  }
+
+  .ac-chat-header,
+  .ac-input-area {
+    padding-inline: var(--space-2xs);
+  }
+}
+
+/* Size the header against the available chat pane, including split views. */
+@container chat (block-size < 30rem) {
   .ac-chat-identity {
     display: flex;
     flex-wrap: wrap;
@@ -242,8 +279,9 @@
     inline-size: 100%;
   }
 
-  .ac-chat-header::before {
-    display: none;
+  .ac-chat-header::before,
+  .ac-chat-header::after {
+    visibility: hidden;
   }
 
   .ac-chat .ac-chat-header {
@@ -254,7 +292,56 @@
   }
 }
 
+@container chat (block-size < 24rem) {
+  .ac-chat-actions,
+  .ac-chat-actions ul {
+    gap: 0;
+  }
+
+  .ac-chat-scroll {
+    padding-block: var(--space-3xs);
+  }
+
+  .ac-input-area {
+    padding-block: var(--space-3xs)
+      max(var(--space-3xs), env(safe-area-inset-bottom));
+  }
+
+  .ac-chat-title {
+    padding-block: var(--space-3xs);
+  }
+
+  .ac-composer-input {
+    padding-block: 0;
+  }
+}
+
+@container chat (block-size < 30rem) and (inline-size < 16rem) {
+  .ac-chat-title {
+    flex-basis: 100%;
+  }
+
+  .ac-chat-actions {
+    flex: auto;
+  }
+}
+
+@container chat (block-size < 24rem) and (inline-size >= 16rem) {
+  .ac-chat-identity,
+  .ac-input-area {
+    --ac-control-size: min(2.75rem, 12cqi);
+  }
+
+  .ac-chat-actions a {
+    min-inline-size: var(--ac-control-size);
+  }
+}
+
 @media (forced-colors: active) {
+  .ac-chat-header::before {
+    display: none;
+  }
+
   .ac-chat .ac-chat-bubble,
   [data-appearance="cutout"] .ac-chat-bubble:not(.ac-chat-bubble-system),
   .ac-chat .ac-send-button {
@@ -273,7 +360,10 @@
   inset: 50% auto auto 50%;
   translate: -50% -50%;
   inline-size: min(25rem, 94vi);
+  max-inline-size: 94vi;
+  container: picker / inline-size;
   max-block-size: 92dvh;
+  overflow: hidden;
   border-radius: 1.25rem;
   background: var(--surface-primary);
   color: var(--text-base);
@@ -285,6 +375,7 @@
 }
 
 .appearance-form,
+.appearance-body,
 .appearance-options {
   display: grid;
   gap: var(--space-1xs);
@@ -292,12 +383,57 @@
 }
 
 .appearance-form {
-  padding: var(--space-md);
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  max-block-size: 92dvh;
   accent-color: #164b75;
 }
 
-.appearance-form select,
+.appearance-body {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-md);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-1xs);
+}
+
+.appearance-form [role="alert"] {
+  padding-inline: var(--space-md);
+}
+
+.appearance-target {
+  position: relative;
+}
+
+.appearance-target-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+  overflow-wrap: anywhere;
+}
+
+.appearance-target-label > :last-child {
+  flex: none;
+}
+
+.appearance-target select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.appearance-target:focus-within {
+  border-radius: 0.75rem;
+  outline: 0.15rem solid var(--text-base);
+  outline-offset: 0.13rem;
+}
+
+.appearance-target-label,
 .appearance-actions button {
   min-block-size: 2.75rem;
   padding-inline: var(--space-1xs);
@@ -306,7 +442,7 @@
 }
 
 .appearance-options {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .appearance-options label,
@@ -365,8 +501,32 @@
 
 .appearance-actions {
   justify-content: flex-end;
+  padding: var(--space-1xs) var(--space-md);
+  border-block-start: 1px solid #cbd4de;
 }
 
 .appearance-actions button[type="submit"] {
   background: #164b75;
+}
+
+@container picker (inline-size < 18rem) {
+  .appearance-body,
+  .appearance-actions {
+    padding: var(--space-2xs);
+  }
+
+  .appearance-actions button {
+    min-inline-size: 0;
+    padding-inline: var(--space-2xs);
+    overflow-wrap: anywhere;
+  }
+
+  .appearance-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .appearance-options label:not([data-style=""])::before {
+    block-size: 2rem;
+    inline-size: 28%;
+  }
 }

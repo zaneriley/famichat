@@ -42,44 +42,56 @@ defmodule FamichatWeb.ChatComponents do
       </button>
       <dialog id="appearance-picker" aria-labelledby="appearance-title">
         <form class="appearance-form">
-          <.typography tag="h2" id="appearance-title" size="lg" color="main">
-            {gettext("Appearance")}
-          </.typography>
-          <label for="appearance-scope">
-            <.typography tag="span" size="1xs" color="main">
-              {gettext("Change the theme for")}
+          <div class="appearance-body">
+            <.typography tag="h2" id="appearance-title" size="lg" color="main">
+              {gettext("Appearance")}
             </.typography>
-          </label>
-          <select id="appearance-scope" name="scope">
-            <option value="local">{gettext("This chat on this device")}</option>
-            <option :if={@group_admin} value="group">
-              {gettext("Everyone in this group")}
-            </option>
-            <option :if={@family_admin} value="family">
-              {gettext("Everyone in this family")}
-            </option>
-            <option :if={@community_admin} value="community">
-              {gettext("Everyone in this community")}
-            </option>
-          </select>
-          <fieldset class="appearance-options">
-            <legend class="sr-only">{gettext("Theme")}</legend>
-            <label :for={{id, name} <- @styles} data-style={id}>
-              <input type="radio" name="style" value={id} required />
-              <.typography tag="span" size="1xs" color="main">{name}</.typography>
+            <label for="appearance-scope">
+              <.typography tag="span" size="1xs" color="main">
+                {gettext("Change the theme for")}
+              </.typography>
             </label>
-          </fieldset>
-          <.typography tag="p" size="2xs" color="deemphasized">
-            {gettext(
-              "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
-            )}
-          </.typography>
-          <label class="appearance-reader">
-            <input name="plain" type="checkbox" />
-            <.typography tag="span" size="1xs" color="main">
-              {gettext("Always use Plain on this device")}
+            <div class="appearance-target">
+              <div class="appearance-target-label" aria-hidden="true">
+                <.typography tag="span" size="1xs" color="main">
+                  <bdi data-scope-name></bdi>
+                </.typography>
+                <Heroicons.chevron_down class="ac-icon" />
+              </div>
+              <select id="appearance-scope" name="scope">
+                <option value="local">{gettext("This chat on this device")}</option>
+                <option :if={@group_admin} value="group">
+                  {gettext("Everyone in this group")}
+                </option>
+                <option :if={@family_admin} value="family">
+                  {gettext("Everyone in this family")}
+                </option>
+                <option :if={@community_admin} value="community">
+                  {gettext("Everyone in this community")}
+                </option>
+              </select>
+            </div>
+            <fieldset class="appearance-options">
+              <legend class="sr-only">{gettext("Theme")}</legend>
+              <label :for={{id, name} <- @styles} data-style={id}>
+                <input type="radio" name="style" value={id} required />
+                <.typography tag="span" size="1xs" color="main">
+                  {name}<bdi :if={id == ""} data-inherited></bdi>
+                </.typography>
+              </label>
+            </fieldset>
+            <.typography tag="p" size="2xs" color="deemphasized">
+              {gettext(
+                "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+              )}
             </.typography>
-          </label>
+            <label class="appearance-reader">
+              <input name="plain" type="checkbox" />
+              <.typography tag="span" size="1xs" color="main">
+                {gettext("Always use Plain on this device")}
+              </.typography>
+            </label>
+          </div>
           <div role="alert" hidden>
             <.typography tag="p" size="1xs" color="main">
               {gettext("Couldn’t save this theme. Try again.")}
