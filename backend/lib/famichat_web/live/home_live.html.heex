@@ -245,7 +245,13 @@
         <header class="ac-chat-header">
           <div class="ac-chat-identity">
             <div class="ac-chat-title">
-              <.typography tag="h1" size="md" color="main" class="ac-chat-name">
+              <.typography
+                id="chat-title"
+                tag="h1"
+                size="md"
+                color="main"
+                class="ac-chat-name"
+              >
                 <bdi>{@chat_title}</bdi>
               </.typography>
               <.typography
@@ -337,6 +343,9 @@
         <div
           id="messages-scroll-container"
           class="ac-chat-scroll"
+          role="region"
+          aria-labelledby="chat-title"
+          tabindex="0"
           phx-hook="ChatScroll"
         >
           <div

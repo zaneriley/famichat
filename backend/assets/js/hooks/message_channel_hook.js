@@ -7,6 +7,7 @@ import {
   renderWaiting,
 } from "../attachments";
 import { startEncryptedChat } from "../encrypted_chat";
+import { MessageMotion } from "../message_motion";
 import { initialState, isReady, ready, step } from "../outbox";
 
 /**
@@ -73,6 +74,7 @@ const MessageChannelHook = {
     this.seenMessageIds = new Set();
     this.notificationPromptRequested = false;
     this.outbox = initialState();
+    this.motion = new MessageMotion(this.el);
     this.waiting = [];
     this.outboxFailed = false;
     ready.then(
@@ -221,6 +223,7 @@ const MessageChannelHook = {
     slot.dataset.filled = "1";
     if (typeof value === "string") {
       slot.textContent = value;
+      this.motion?.filled(slot);
       return;
     }
     // A `follow` event: what it brought went on its message.
@@ -474,6 +477,7 @@ const MessageChannelHook = {
     const { state, effects, stored } = step(this.outbox, event);
     this.outbox = state;
     this.saveStoredEntries(stored);
+    if (event.type === "submit") this.motion?.submitting(event.cid);
     this.renderOutbox();
     for (const effect of effects) {
       if (effect.type === "send") this.sendEntry(effect);
@@ -528,6 +532,7 @@ const MessageChannelHook = {
 
     // ChatScroll owns the viewport, including when a queued send resumes.
     container.replaceChildren(...nodes);
+    for (const node of nodes) this.motion?.pending(node);
   },
 
   // Each entry has its own storage key, so two tabs of one person cannot
@@ -656,6 +661,7 @@ const MessageChannelHook = {
   // The connection dropped. Phoenix reconnects by itself. Queue what was in
   // flight and get a fresh token for the reconnect.
   connectionLost() {
+    this.motion?.reset();
     if (this.connected) {
       this.connected = false;
       this.dispatch({ type: "offline" });
@@ -688,6 +694,8 @@ const MessageChannelHook = {
 
     if (this.seenMessageIds.has(messageId)) return;
     this.seenMessageIds.add(messageId);
+    if (payload.kind === "application" && Number.isInteger(payload.message_seq))
+      this.motion?.receiving(payload.message_seq);
 
     // Every row is encrypted or a change to the group. The push holds the
     // row, so the core opens it at once (a row it misses, it reads from the
@@ -761,6 +769,7 @@ const MessageChannelHook = {
 
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
+      this.motion?.reset();
       clearInterval(this.tickTimer);
       this.secure = null;
       this.startEncryption();
@@ -775,6 +784,7 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.motion?.destroy();
     clearInterval(this.tickTimer);
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);

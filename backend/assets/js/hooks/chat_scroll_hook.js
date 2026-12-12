@@ -12,9 +12,13 @@ const NEAR_BOTTOM = 80;
 const ChatScrollHook = {
   mounted() {
     this.follows = true;
+    this.el.removeAttribute("data-reading-history");
 
     this.onScroll = () => {
-      this.follows = this.atBottom();
+      const follows = this.atBottom();
+      if (this.follows === follows) return;
+      this.follows = follows;
+      this.el.toggleAttribute("data-reading-history", !follows);
     };
     this.el.addEventListener("scroll", this.onScroll, { passive: true });
 
@@ -27,6 +31,11 @@ const ChatScrollHook = {
     }
 
     this.toBottom();
+  },
+
+  updated() {
+    // A LiveView patch can remove client-only attributes.
+    this.el.toggleAttribute("data-reading-history", !this.follows);
   },
 
   atBottom() {

@@ -1,5 +1,5 @@
-/* Motion belongs to the action. Themes vary only the illustrated layer.
-   No animation runs on mount, history hydration, delivery or reconnect. */
+/* Theme changes animate the illustrated layer.
+   Live message entrances are handled by message_motion.js. */
 .ac-chat {
   --press-time: 90ms;
   --picker-time: 155ms;
@@ -135,4 +135,20 @@
   .ac-chat .ac-icon {
     transition-property: none;
   }
+}
+
+/* A diagonal entrance can extend past the edge of a narrow conversation. */
+.ac-chat-scroll {
+  overflow-x: hidden;
+}
+
+/* Keep the bubble's tail anchored to the sender's side, even in mixed text. */
+[data-side="outgoing"] [data-message-body],
+[data-side="incoming"]:dir(rtl) [data-message-body] {
+  transform-origin: 100% 100%;
+}
+
+[data-side="incoming"]:dir(ltr) [data-message-body],
+[data-side="outgoing"]:dir(rtl) [data-message-body] {
+  transform-origin: 0 100%;
 }

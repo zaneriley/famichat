@@ -9,7 +9,6 @@
   --ac-bubble-tail-radius: 0.4rem;
   --ac-bubble-radius: 1.3rem;
   --plate: 1.25rem;
-  --texture: none;
   --scene: none;
   --canvas-base: #fff;
   --surface-primary: #eef1f4;
@@ -22,7 +21,6 @@
 
 .ac-chat[data-appearance="meadow"] {
   --scene: url("/images/meadow.svg");
-  --texture: radial-gradient(#ac853d26 0.055rem, transparent 0.09rem);
   --canvas-base: #faf4df;
   --surface-primary: #fffef6;
   --text-base: #382e20;
@@ -34,7 +32,6 @@
 
 .ac-chat[data-appearance="cutout"] {
   --scene: url("/images/cutout.svg");
-  --texture: radial-gradient(#ffffff19 0.055rem, transparent 0.09rem);
   --canvas-base: #17161a;
   --surface-primary: #2c2a30;
   --text-base: #fffdf4;
@@ -48,7 +45,6 @@
 
 .ac-chat[data-appearance="homelab"] {
   --scene: url("/images/homelab.svg");
-  --texture: radial-gradient(#008eee29 0.055rem, transparent 0.09rem);
   --canvas-base: #e1f4ff;
   --surface-primary: white;
   --text-base: #08215b;
@@ -143,11 +139,6 @@
   text-underline-offset: 0.25em;
 }
 
-.ac-chat-scroll {
-  background-image: var(--texture);
-  background-size: 0.88rem 0.88rem;
-}
-
 .ac-chat-meta,
 .ac-chat-meta > [data-outbox-when] {
   flex-wrap: wrap;
@@ -180,6 +171,12 @@
   outline-offset: 0.13rem;
 }
 
+.ac-chat .ac-chat-scroll:focus-visible {
+  outline: 0.16rem solid #fff;
+  outline-offset: -0.28rem;
+  box-shadow: inset 0 0 0 0.4rem #10243a;
+}
+
 .ac-chat .ac-composer-input:focus-visible {
   outline: none;
 }
@@ -206,10 +203,6 @@
   --text-base: #161416;
 
   background-color: #fffdf4;
-}
-
-[data-appearance="cutout"] .ac-chat-bubble:not(.ac-chat-bubble-system) {
-  clip-path: polygon(0.28rem 0, 100% 0, calc(100% - 0.28rem) 100%, 0 100%);
 }
 
 [data-appearance="homelab"] .ac-chat-bubble-outgoing,
@@ -343,7 +336,6 @@
   }
 
   .ac-chat .ac-chat-bubble,
-  [data-appearance="cutout"] .ac-chat-bubble:not(.ac-chat-bubble-system),
   .ac-chat .ac-send-button {
     border: 1px solid ButtonText;
     clip-path: none;

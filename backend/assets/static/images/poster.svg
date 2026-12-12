@@ -1,0 +1,18 @@
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 580" preserveAspectRatio="none">
+  <defs>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(25)">
+      <circle r="2.1" cx="3.5" cy="3.5" fill="#0f0d12"/>
+    </pattern>
+    <path id="star" d="m0-41 8 30 31-4-25 18 10 30L0 14l-25 19 11-30-25-18 31 4Z"/>
+  </defs>
+  <path fill="#353137" d="M0 0h420L0 230l164-55L0 364zM420 144 117 459l195-112L32 580h388Z"/>
+  <path fill="url(#dots)" d="M0 0h420L0 490zM420 99v481H0Z"/>
+  <path fill="#eb1232" d="M0 0h336L64 64l98-1L0 156ZM420 249 311 437l43-17L0 580h420Z"/>
+  <path fill="url(#dots)" d="M0 32 160 9 0 113ZM420 388 125 580h295Z"/>
+  <path fill="#fff9e7" d="M0 143 151 69 0 170ZM420 384 289 487l131-69Z"/>
+  <path fill="#070609" d="m0 475 21 16 15-54 24 12-12 79 27-6 8-25 12 3-3 28 38-10 3-25 17-8-4 34 37-16-1-23 7-3 4 23 34-14-4-45 13-5 9 40 19-10 11 25 34-12 7-37 30-9 6-29 17-5 6 26 20-9 15-84 21-16v263H0Z"/>
+  <use href="#star" transform="translate(49 57) rotate(-17) scale(.76)" fill="#fff9e7"/>
+  <use href="#star" transform="translate(48 52) rotate(-27) scale(.56)" fill="#101014"/>
+  <use href="#star" transform="translate(387 508) rotate(21)" fill="#eb1232"/>
+  <use href="#star" transform="translate(350 543) rotate(11) scale(.42)" fill="#fff9e7"/>
+</svg>
