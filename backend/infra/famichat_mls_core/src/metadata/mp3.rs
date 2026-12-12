@@ -36,7 +36,8 @@ fn frame_len(input: &[u8], at: usize) -> Option<usize> {
     let rate_index = usize::from(head[2] >> 4);
     let hertz_index = (head[2] >> 2) & 0x03;
     let padding = usize::from((head[2] >> 1) & 0x01);
-    if version == 1 || layer == 0 || rate_index == 0 || rate_index == 15 {
+    // Bit rate index 0 ("free") and 15 are not in `RATES`: no length below.
+    if version == 1 || layer == 0 {
         return None;
     }
     let row = match (version, layer) {
@@ -80,18 +81,24 @@ fn frame_len(input: &[u8], at: usize) -> Option<usize> {
 
 /// The length of the ID3v2 tag at `at` (header, data, and footer when the
 /// header says one is there), or `None` when no such tag starts there.
+/// The size field of an ID3v2 header or footer: 7 bits in each byte.
+fn id3_size(field: &[u8]) -> Option<usize> {
+    let mut size = 0_usize;
+    for byte in field {
+        if byte & 0x80 != 0 {
+            return None;
+        }
+        size = size.checked_mul(128)?.checked_add(usize::from(*byte))?;
+    }
+    Some(size)
+}
+
 fn id3v2_len(input: &[u8], at: usize) -> Option<usize> {
     let head = input.get(at..at.checked_add(10)?)?;
     if head.get(..3)? != b"ID3" {
         return None;
     }
-    let mut size = 0_usize;
-    for byte in head.get(6..10)? {
-        if byte & 0x80 != 0 {
-            return None;
-        }
-        size = size << 7 | usize::from(*byte);
-    }
+    let size = id3_size(head.get(6..10)?)?;
     let footer = if head.get(5)? & 0x10 != 0 { 10 } else { 0 };
     size.checked_add(10)?.checked_add(footer)
 }
@@ -151,10 +158,7 @@ fn tags_before(input: &[u8], end: usize) -> [Option<usize>; 5] {
         if foot.get(..3)? != b"3DI" {
             return None;
         }
-        let mut size = 0_usize;
-        for byte in foot.get(6..10)? {
-            size = size << 7 | usize::from(byte & 0x7F);
-        }
+        let size = id3_size(foot.get(6..10)?)?;
         end.checked_sub(size.checked_add(20)?)
     };
     [
@@ -244,9 +248,9 @@ pub fn mp3_clean(out: &[u8]) -> bool {
     let mut at = 0_usize;
     while let Some(length) = frame_len(out, at) {
         match at.checked_add(length) {
-            Some(next) if length > 0 && next <= out.len() => at = next,
-            Some(_) if length > 0 => return at > 0,
-            _ => return false,
+            Some(next) if next <= out.len() => at = next,
+            Some(_) => return at > 0,
+            None => return false,
         }
     }
     at == out.len() && !out.is_empty()
@@ -277,12 +281,17 @@ mod tests {
     fn id3v2(text: &[u8], footer: bool) -> Vec<u8> {
         let mut out = b"ID3\x04\0".to_vec();
         out.push(if footer { 0x10 } else { 0 });
-        let size = u8::try_from(text.len()).unwrap();
-        out.extend_from_slice(&[0, 0, 0, size]);
+        let size = [
+            0,
+            0,
+            u8::try_from(text.len() / 128).unwrap(),
+            u8::try_from(text.len() % 128).unwrap(),
+        ];
+        out.extend_from_slice(&size);
         out.extend_from_slice(text);
         if footer {
             out.extend_from_slice(b"3DI\x04\0\x10");
-            out.extend_from_slice(&[0, 0, 0, size]);
+            out.extend_from_slice(&size);
         }
         out
     }
@@ -557,6 +566,15 @@ mod tests {
                 assert!(mp3_clean(&out), "cut at {cut}");
             }
         }
+    }
+
+    #[test]
+    fn one_whole_frame_is_sound_and_a_long_tag_after_it_goes() {
+        assert_eq!(mp3(&frame(1)), Ok(frame(1)));
+        // A tag of more than 127 bytes with a footer, after the sound.
+        let long = id3v2(&[b't'; 300], true);
+        assert!(long.len() > 300);
+        assert_eq!(mp3(&[sound(), long].concat()), Ok(sound()));
     }
 
     #[test]

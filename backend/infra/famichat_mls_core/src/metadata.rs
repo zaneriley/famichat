@@ -93,8 +93,8 @@ const ORIENTATION_AT: usize = 29;
 const JFIF_LEN: u16 = 16;
 
 /// The longest head that `jpeg` writes: the start (2), the JFIF block
-/// (2 + 16) and the orientation block (36).
-const HEAD_ROOM: usize = 2 + 2 + JFIF_LEN as usize + ORIENTATION_BLOCK.len();
+/// (2 + 16) and the orientation block (36). A test makes the sum.
+const HEAD_ROOM: usize = 56;
 
 fn be16(bytes: &[u8], at: usize) -> Option<u16> {
     let pair = bytes.get(at..at.checked_add(2)?)?;
@@ -271,12 +271,11 @@ fn exif_orientation(tiff: &[u8]) -> u8 {
         })
     };
     let u32_at = |at: usize| -> Option<u32> {
-        let high = u32::from(u16_at(at)?);
-        let low = u32::from(u16_at(at.checked_add(2)?)?);
+        let four: [u8; 4] = tiff.get(at..at.checked_add(4)?)?.try_into().ok()?;
         Some(if big {
-            high << 16 | low
+            u32::from_be_bytes(four)
         } else {
-            low << 16 | high
+            u32::from_le_bytes(four)
         })
     };
     let find = || -> Option<u8> {
@@ -898,6 +897,76 @@ mod tests {
 
     // req: ATT-07
     #[test]
+    fn jpeg_reads_each_part_by_the_rule() {
+        let (file, picture) = sample(6);
+        let out = jpeg(&file).unwrap();
+        assert_eq!(
+            HEAD_ROOM,
+            2 + 2 + usize::from(JFIF_LEN) + ORIENTATION_BLOCK.len()
+        );
+        // Fill bytes before a marker, and a part with nothing in it: the
+        // same result.
+        let mut filled = file[..2].to_vec();
+        filled.extend_from_slice(&[0xFF, 0xFF]);
+        filled.extend_from_slice(&file[2..]);
+        assert_eq!(jpeg(&filled).unwrap(), out);
+        let mut empty_part = file[..2].to_vec();
+        empty_part.extend(part(0xFE, b""));
+        empty_part.extend_from_slice(&file[2..]);
+        assert_eq!(jpeg(&empty_part).unwrap(), out);
+        // The first JFIF block and the first EXIF block count; a second
+        // one with other values changes nothing.
+        let mut twice = vec![0xFF, 0xD8];
+        // After the first JFIF block and the first EXIF block.
+        let at = file.windows(6).position(|w| w == b"http:/").unwrap() - 4;
+        twice.extend_from_slice(&file[2..at]);
+        twice.extend(part(0xE0, b"JFIF\0\x01\x01\x02\x01\x2C\x01\x2C\0\0"));
+        twice.extend(part(0xE1, &exif(3, b"")));
+        twice.extend_from_slice(&file[at..]);
+        assert_eq!(jpeg(&twice).unwrap(), out);
+        // A field of the same type before the orientation is not the
+        // orientation.
+        let mut tiff = EXIF.to_vec();
+        tiff.extend_from_slice(b"MM\x00\x2A\x00\x00\x00\x08\x00\x02");
+        tiff.extend_from_slice(&[0x01, 0x28, 0, 3, 0, 0, 0, 1, 0, 5, 0, 0]);
+        tiff.extend_from_slice(&[0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0]);
+        tiff.extend_from_slice(&[0, 0, 0, 0]);
+        let mut other_field = vec![0xFF, 0xD8];
+        other_field.extend(part(0xE1, &tiff));
+        other_field.extend_from_slice(&picture);
+        other_field.extend([0xFF, 0xD9]);
+        let cleaned = jpeg(&other_field).unwrap();
+        assert_eq!(cleaned[2 + ORIENTATION_AT], 8);
+        assert!(jpeg_clean(&cleaned));
+        // A start, a restart or a stray byte where a part must start.
+        for marker in [0x00, 0x01, 0xD0, 0xD7, 0xD8] {
+            let mut stray = file[..2].to_vec();
+            stray.extend_from_slice(&[0xFF, marker]);
+            stray.extend_from_slice(&file[2..]);
+            assert_eq!(jpeg(&stray), Err(Refusal::Unknown), "{marker:#x}");
+        }
+        // Tables and a scan with no frame, and a frame with no scan.
+        let no_frame = [
+            vec![0xFF, 0xD8],
+            part(0xDB, &[0; 65]),
+            part(0xC4, &[0; 18]),
+            part(0xCC, &[0; 4]),
+            part(0xDA, &[1, 1, 0, 0, 0x3F, 0]),
+            vec![0x12, 0xFF, 0xD9],
+        ]
+        .concat();
+        assert_eq!(jpeg(&no_frame), Err(Refusal::NoPicture));
+        let no_scan = [
+            vec![0xFF, 0xD8],
+            part(0xC0, &[8, 0, 1, 0, 1, 1, 1, 0x11, 0]),
+            vec![0xFF, 0xD9],
+        ]
+        .concat();
+        assert_eq!(jpeg(&no_scan), Err(Refusal::NoPicture));
+    }
+
+    // req: ATT-07
+    #[test]
     fn jpeg_clean_refuses_each_metadata_part() {
         let (file, _) = sample(6);
         let out = jpeg(&file).unwrap();
@@ -922,6 +991,39 @@ mod tests {
         let mut tail = out.clone();
         tail.push(0);
         assert!(!jpeg_clean(&tail));
+    }
+
+    // req: ATT-07
+    #[test]
+    fn jpeg_clean_refuses_a_kept_block_that_is_not_the_one_jpeg_writes() {
+        let (file, _) = sample(6);
+        let out = jpeg(&file).unwrap();
+        // What `jpeg` wrote: the start, the JFIF block (18 bytes), then
+        // the orientation block.
+        let jfif = &out[2..20];
+        assert_eq!(&jfif[..2], &[0xFF, 0xE0]);
+        assert_eq!(
+            &out[20..20 + ORIENTATION_BLOCK.len()][..4],
+            &ORIENTATION_BLOCK[..4]
+        );
+        // A second JFIF block, good in itself, that is not the first part.
+        let twice = [&out[..20], jfif, &out[20..]].concat();
+        assert!(!jpeg_clean(&twice));
+        // A first block of the JFIF length that is not JFIF.
+        let mut other_name = out.clone();
+        other_name[6] = b'X';
+        assert!(!jpeg_clean(&other_name));
+        // An orientation block of the right length with one other byte
+        // before the value, and one with another byte after it.
+        for at in [20 + 10, 20 + ORIENTATION_AT + 1] {
+            let mut changed = out.clone();
+            changed[at] ^= 0x01;
+            assert!(!jpeg_clean(&changed), "byte {at}");
+        }
+        // An EXIF block of another kind that has a good orientation value
+        // at the same place.
+        let stranger = [&out[..20], &part(0xE1, &[6; 40])[..], &out[20..]].concat();
+        assert!(!jpeg_clean(&stranger));
     }
 
     // req: ATT-07
@@ -1016,6 +1118,230 @@ mod tests {
         let e = p.end..p.end + exif_data.len();
         let x = e.end..e.end + xmp.len();
         (file, p, e, x)
+    }
+
+    /// The forms of the index of a HEIF file that `heif` reads.
+    #[derive(Clone, Copy, Debug)]
+    struct Shape {
+        /// The version of "iloc": 0, 1 or 2 (or one that `heif` refuses).
+        iloc: u8,
+        /// The version of each "infe": 2 (ids of 2 bytes) or 3 (4 bytes).
+        infe: u8,
+        /// Offsets, lengths and bases of 8 bytes (not 4, and no base).
+        wide: bool,
+        /// An extent index of 4 bytes before each extent (not for iloc 0).
+        index: bool,
+        /// The metadata is in "idat" (not for iloc 0); else in "mdat".
+        in_idat: bool,
+        /// "mdat" gives its size as a 64-bit number.
+        large: bool,
+    }
+
+    /// A HEIF file of the given shape: a picture item and two metadata
+    /// items. In "mdat" the metadata comes first, and the picture comes
+    /// directly after it. Gives the file, the picture's place and the
+    /// places of the metadata.
+    fn heif_shaped(shape: Shape) -> (Vec<u8>, std::ops::Range<usize>, Vec<std::ops::Range<usize>>) {
+        fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = u32::try_from(body.len() + 8)
+                .unwrap()
+                .to_be_bytes()
+                .to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        }
+        let number = |value: usize, wide: bool| -> Vec<u8> {
+            if wide {
+                u64::try_from(value).unwrap().to_be_bytes().to_vec()
+            } else {
+                u32::try_from(value).unwrap().to_be_bytes().to_vec()
+            }
+        };
+        let picture = b"PICTUREDATA-hevc".to_vec();
+        let exif_data = b"\0\0\0\x06Exif\0\0MM\0*GPS35.6586".to_vec();
+        let xmp = b"<x:xmpmeta><rdf:RDF>GPS</rdf:RDF></x:xmpmeta>".to_vec();
+        let metadata = [exif_data.clone(), xmp.clone()].concat();
+        let ftyp = bx(b"ftyp", b"heic\0\0\0\0mif1heic");
+        let mut iinf_body = vec![0, 0, 0, 0, 0, 3];
+        for (id, kind, extra) in [
+            (1_u8, b"hvc1", &b""[..]),
+            (2, b"Exif", b""),
+            (3, b"mime", b"application/rdf+xml\0"),
+        ] {
+            let mut body = vec![shape.infe, 0, 0, 0];
+            if shape.infe == 3 {
+                body.extend_from_slice(&[0, 0]);
+            }
+            body.extend_from_slice(&[0, id, 0, 0]);
+            body.extend_from_slice(kind);
+            body.push(0);
+            body.extend_from_slice(extra);
+            iinf_body.extend(bx(b"infe", &body));
+        }
+        let iinf = bx(b"iinf", &iinf_body);
+        let idat = if shape.in_idat {
+            bx(b"idat", &metadata)
+        } else {
+            Vec::new()
+        };
+        // (id, method, place from the origin of the method, length)
+        let file_of = |places: [(u8, u8, usize, usize); 3]| -> Vec<u8> {
+            let size = if shape.wide { 8_u8 } else { 4 };
+            let base_size = if shape.wide { 8_u8 } else { 0 };
+            let index_size = if shape.index { 4_u8 } else { 0 };
+            let mut body = vec![
+                shape.iloc,
+                0,
+                0,
+                0,
+                size << 4 | size,
+                base_size << 4 | index_size,
+            ];
+            let wide_ids = shape.iloc >= 2;
+            body.extend_from_slice(if wide_ids { &[0, 0, 0, 3] } else { &[0, 3] });
+            for (id, method, place, length) in places {
+                body.extend_from_slice(if wide_ids { &[0, 0, 0] } else { &[0] });
+                body.push(id);
+                if shape.iloc > 0 {
+                    body.extend_from_slice(&[0, method]);
+                }
+                body.extend_from_slice(&[0, 0]);
+                // With a base, a part of the place is in the base.
+                let offset = if shape.wide { 3.min(place) } else { place };
+                if shape.wide {
+                    body.extend(number(place - offset, true));
+                }
+                body.extend_from_slice(&[0, 1]);
+                if shape.index {
+                    body.extend_from_slice(&[0, 0, 0, 9]);
+                }
+                body.extend(number(offset, shape.wide));
+                body.extend(number(length, shape.wide));
+            }
+            let meta = bx(
+                b"meta",
+                &[&[0, 0, 0, 0][..], &iinf, &bx(b"iloc", &body), &idat].concat(),
+            );
+            let data = if shape.in_idat {
+                picture.clone()
+            } else {
+                [metadata.clone(), picture.clone()].concat()
+            };
+            let mdat = if shape.large {
+                let mut out = vec![0, 0, 0, 1];
+                out.extend_from_slice(b"mdat");
+                out.extend(number(data.len() + 16, true));
+                out.extend(data);
+                out
+            } else {
+                bx(b"mdat", &data)
+            };
+            [ftyp.clone(), meta, mdat].concat()
+        };
+        let draft = file_of([(1, 0, 0, 1), (2, 0, 0, 1), (3, 0, 0, 1)]);
+        let find = |word: &[u8]| draft.windows(word.len()).position(|w| w == word).unwrap();
+        let p = find(&picture)..find(&picture) + picture.len();
+        let e = find(&exif_data)..find(&exif_data) + exif_data.len();
+        let x = find(&xmp)..find(&xmp) + xmp.len();
+        let (method, origin) = if shape.in_idat { (1, e.start) } else { (0, 0) };
+        let file = file_of([
+            (1, 0, p.start, p.len()),
+            (2, method, e.start - origin, e.len()),
+            (3, method, x.start - origin, x.len()),
+        ]);
+        assert_eq!(file.len(), draft.len());
+        (file, p, vec![e, x])
+    }
+
+    fn heif_shapes() -> Vec<Shape> {
+        let mut shapes = Vec::new();
+        for iloc in 0..=2 {
+            for infe in [2, 3] {
+                for bits in 0..16_u8 {
+                    let on = |bit: u8| bits & (1 << bit) != 0;
+                    let shape = Shape {
+                        iloc,
+                        infe,
+                        wide: on(0),
+                        index: on(1),
+                        in_idat: on(2),
+                        large: on(3),
+                    };
+                    if iloc > 0 || !(shape.index || shape.in_idat) {
+                        shapes.push(shape);
+                    }
+                }
+            }
+        }
+        shapes
+    }
+
+    // req: ATT-07
+    #[test]
+    fn heif_reads_every_form_of_the_index_and_changes_only_the_metadata() {
+        let shapes = heif_shapes();
+        assert_eq!(shapes.len(), 72);
+        for shape in shapes {
+            let (mut file, picture, metadata) = heif_shaped(shape);
+            let before = file.clone();
+            assert_eq!(heif(&mut file), Ok(2), "{shape:?}");
+            for at in 0..file.len() {
+                if metadata.iter().any(|m| m.contains(&at)) {
+                    assert_eq!(file[at], 0, "{shape:?}: byte {at}");
+                } else {
+                    assert_eq!(file[at], before[at], "{shape:?}: byte {at}");
+                }
+            }
+            assert_eq!(file[picture.clone()], before[picture]);
+        }
+    }
+
+    // req: ATT-07
+    #[test]
+    fn heif_refuses_an_index_it_does_not_know_and_a_place_that_leaves_its_box() {
+        let plain = Shape {
+            iloc: 1,
+            infe: 2,
+            wide: false,
+            index: false,
+            in_idat: false,
+            large: false,
+        };
+        // A version of "iloc" or of "infe" that is not known.
+        for shape in [
+            Shape { iloc: 3, ..plain },
+            Shape { infe: 1, ..plain },
+            Shape { infe: 4, ..plain },
+        ] {
+            let (mut file, ..) = heif_shaped(shape);
+            assert_eq!(heif(&mut file), Err(Refusal::Unknown), "{shape:?}");
+        }
+        // A box that says it is shorter than its own header.
+        let (mut short, ..) = heif_shaped(plain);
+        short.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 8, b'f', b'r', b'e', b'e']);
+        assert_eq!(heif(&mut short), Err(Refusal::Cut));
+        // Metadata that starts in "idat" and ends after it (a place from
+        // the start of the file, that is in no "mdat").
+        let (file, _, metadata) = heif_shaped(Shape {
+            in_idat: true,
+            ..plain
+        });
+        let start = u32::try_from(metadata[0].start).unwrap();
+        let length = u32::try_from(metadata[1].end - metadata[0].start + 4).unwrap();
+        // Item 2 of the index: id, method 1, reference, one extent, then
+        // the offset and the length.
+        let item = file
+            .windows(8)
+            .position(|w| w == [0, 2, 0, 1, 0, 0, 0, 1])
+            .unwrap();
+        let mut aimed = file.clone();
+        aimed[item + 3] = 0;
+        aimed[item + 8..item + 12].copy_from_slice(&start.to_be_bytes());
+        aimed[item + 12..item + 16].copy_from_slice(&length.to_be_bytes());
+        let before = aimed.clone();
+        assert_eq!(heif(&mut aimed), Err(Refusal::CannotRemove));
+        assert_eq!(aimed, before);
     }
 
     // req: ATT-07

@@ -633,6 +633,61 @@ compares with `mutants.json`: more missed fails, and fewer missed fails
 until the smaller number is written there. CI job "Mutation run on the
 metadata cleaners" (fuzz.yml), when a cleaner changes.
 
+Rounds 6 and 7 (2026-12-12), the 63 missed changes. For each one: a new
+test that fails with the change, or the code that made the change have no
+effect was removed.
+
+| file | changes | missed before | missed now |
+|---|---|---|---|
+| `metadata.rs` (JPEG, PNG, HEIF) | 181 | 40 | 0 |
+| `metadata/mp3.rs` | 95 | 8 | 0 |
+| `metadata/webp.rs` | 106 | 11 | 0 |
+| `metadata/gif.rs` | 51 | 4 | 0 |
+| all (`mutants.sh`, 9 minutes) | 433 | 63 | 0 |
+
+Of the 433: 427 caught, 4 that never end (all in the MP3 cleaner; the
+60-second limit stops them) and 2 that do not build. There are 36 fewer
+changes than in round 5 because code was removed.
+
+- Round 6, the 17 in the checks of the cleaners' own output. What each
+  check did not look at, and now has a test for: `jpeg_clean` took a JFIF
+  block that was not the first part, a first block of the JFIF length with
+  another name, an orientation block with another byte before or after the
+  value, and an EXIF block of another kind with a good value at the same
+  place. `webp_clean` took a file with only one of the two names of the
+  header, a wrong byte after an odd length of 5, a first chunk that was not
+  `VP8X`, a `VP8X` of another length, the EXIF flag without the chunk, two
+  EXIF chunks without the flag, an orientation chunk with one other byte,
+  and a frame with a chunk that is not a picture (the old test's frame
+  failed on its flags first). `gif_clean` took another application's
+  extension that had the form of a loop count. In `mp3_clean` the test
+  `length > 0` could not be false: removed.
+- Round 7, the 46 in the readers. HEIF: one test makes 72 files (index
+  versions 0, 1, 2; item entries of version 2 and 3; places of 4 and 8
+  bytes with a base; an extent index; metadata in `idat` or in `mdat`;
+  `mdat` with a 64-bit size; the picture directly after the metadata) and
+  needs that only the metadata bytes change. Before, the unit tests had
+  one form (version 1, 4 bytes, `mdat`), so version 0 and 2, 8-byte
+  places, version 3 entries and `idat` could be read wrong and no test saw
+  it. New refusals with a test: index version 3, entry versions 1 and 4,
+  a box shorter than its header, metadata that starts in `idat` and ends
+  after it. JPEG: fill bytes, a part of length 2, a second JFIF or EXIF
+  block, a field of the same type before the orientation, a marker that
+  starts no part, tables and a scan with no frame, a frame with no scan.
+  GIF, MP3, WebP: another application with the form of a loop count is
+  dropped; one whole frame is sound; a tag of more than 127 bytes with a
+  footer after the sound is dropped; the first of two EXIF chunks counts.
+- Code with no effect, removed: the test of a block's end against the
+  file's end in the GIF reader (the next read fails the same way); bit
+  rate index 0 and 15 in the MP3 frame length (the table has no such
+  row); `|` on bits that do not meet (WebP flags, EXIF and ID3 numbers:
+  now a number, `from_be_bytes`, and one function for the ID3 size that
+  refuses a high bit in the footer too); `HEAD_ROOM` is the number 56 and
+  a test makes the sum.
+
+`mutants.json` now says 0 for each file: a new change that no test sees
+fails the CI job.
+
 Not known: whether a graphics card gives the same bytes as the software
 path (to run on the Mac and a phone). A noise PNG inside an ICO came out
 18 bytes larger than the ICO (14,684 against 14,666): the writer has no

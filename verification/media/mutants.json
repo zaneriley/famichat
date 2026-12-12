@@ -1,6 +1,6 @@
 {
-  "famichat_mls_core/src/metadata.rs": 40,
-  "famichat_mls_core/src/metadata/gif.rs": 4,
-  "famichat_mls_core/src/metadata/mp3.rs": 8,
-  "famichat_mls_core/src/metadata/webp.rs": 11
+  "famichat_mls_core/src/metadata.rs": 0,
+  "famichat_mls_core/src/metadata/gif.rs": 0,
+  "famichat_mls_core/src/metadata/mp3.rs": 0,
+  "famichat_mls_core/src/metadata/webp.rs": 0
 }

@@ -38,9 +38,6 @@ fn blocks_end(input: &[u8], mut at: usize) -> Result<usize, Refusal> {
         if length == 0 {
             return Ok(at);
         }
-        if at > input.len() {
-            return Err(Refusal::Cut);
-        }
     }
 }
 
@@ -342,6 +339,19 @@ mod tests {
     }
 
     #[test]
+    fn gif_drops_another_application_that_has_the_form_of_a_loop_count() {
+        let input = [
+            head(),
+            extension(APPLICATION, &[b"XMP DataXMP", &[1, 5, 0]]),
+            picture(),
+            vec![TRAILER],
+        ]
+        .concat();
+        let out = gif(&input).unwrap();
+        assert_eq!(out, [head(), picture(), vec![TRAILER]].concat());
+    }
+
+    #[test]
     fn the_check_refuses_each_thing_the_rule_forbids() {
         let bad = |parts: &[Vec<u8>]| !gif_clean(&parts.concat());
         let end = || vec![TRAILER];
@@ -366,6 +376,13 @@ mod tests {
         assert!(bad(&[
             head(),
             extension(CONTROL, &[&[0; 4], b"more"]),
+            picture(),
+            end()
+        ]));
+        // Another application with blocks of the form of a loop count.
+        assert!(bad(&[
+            head(),
+            extension(APPLICATION, &[b"XMP DataXMP", &[1, 5, 0]]),
             picture(),
             end()
         ]));
