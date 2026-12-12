@@ -340,7 +340,10 @@ function r2(bytes, name) {
   const heics = (await deviceFiles(b)).filter((f) => f.subarray(4, 12).toString("latin1") === "ftypheic");
   check(heics.length === 1, "B gets the HEIC photo");
   if (heics.length === 1) {
-    check(heics[0].length === heic.length, "the HEIC keeps its length (metadata filled with zeros)");
+    // Made again without its metadata (loop round 8): the size that the
+    // media checks measured for the cleaned file.
+    const cleaned = JSON.parse(fs.readFileSync(path.join(CORPUS, "..", "sizes.json"), "utf8"))["photo-phone.heic"];
+    check(heics[0].length === cleaned && cleaned < heic.length, `the HEIC has only its picture's parts (${heics[0].length} of ${heic.length} bytes)`);
     const problems = r2(heics[0], "photo.heic");
     check(problems.length === 0, `exiftool finds no metadata in the HEIC B opened ${problems.length ? JSON.stringify(problems) : ""}`);
   }
