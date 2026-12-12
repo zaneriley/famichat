@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatScrollHook from "../../js/hooks/chat_scroll_hook.js";
 
 // jsdom has no layout, so the test gives the list its sizes.
@@ -100,4 +100,58 @@ describe("ChatScrollHook", () => {
 
     expect(hook.el.scrollTop).toBe(0);
   });
+});
+
+it("follows keyboard resize and pan in one frame without fighting pinch zoom", () => {
+  const viewport = Object.assign(new EventTarget(), {
+    height: 852,
+    offsetTop: 0,
+    scale: 1,
+  });
+  const frame = vi.fn(() => 1);
+  const cancel = vi.fn();
+  vi.stubGlobal("visualViewport", viewport);
+  vi.stubGlobal("requestAnimationFrame", frame);
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  const hook = Object.create(ChatScrollHook);
+  hook.el = buildList({ scrollHeight: 1000, clientHeight: 400 });
+  const measure = () =>
+    ["--chat-top", "--chat-height"].map((name) =>
+      document.documentElement.style.getPropertyValue(name),
+    );
+  try {
+    hook.mounted();
+    expect(measure()).toEqual(["0px", "852px"]);
+    viewport.height = 354;
+    viewport.dispatchEvent(new Event("resize"));
+    viewport.offsetTop = 146;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(frame).toHaveBeenCalledTimes(1);
+    frame.mock.lastCall[0]();
+    expect(measure()).toEqual(["146px", "354px"]);
+
+    viewport.scale = 2;
+    viewport.height = 177;
+    viewport.dispatchEvent(new Event("resize"));
+    frame.mock.lastCall[0]();
+    expect(measure()).toEqual(["146px", "354px"]);
+
+    Object.assign(viewport, { scale: 1, height: 852, offsetTop: 0 });
+    window.dispatchEvent(new Event("pageshow"));
+    frame.mock.lastCall[0]();
+    expect(measure()).toEqual(["0px", "852px"]);
+
+    viewport.dispatchEvent(new Event("scroll"));
+    hook.destroyed();
+    expect(cancel).toHaveBeenCalledWith(1);
+    expect(measure()).toEqual(["", ""]);
+    frame.mockClear();
+    viewport.dispatchEvent(new Event("resize"));
+    viewport.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("pageshow"));
+    expect(frame).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    hook.el.remove();
+  }
 });

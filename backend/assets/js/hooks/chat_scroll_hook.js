@@ -9,8 +9,45 @@
 // "At the bottom" has a small margin, in CSS pixels.
 const NEAR_BOTTOM = 80;
 
+// On iOS the keyboard can move the visual viewport independently of
+// the layout viewport. Keep its two measurements together across patches.
+// The document root lives outside the DOM that LiveView replaces.
+function fitChatToViewport(doc) {
+  const win = doc.defaultView;
+  const viewport = win?.visualViewport;
+  if (!viewport) return;
+
+  const style = doc.documentElement.style;
+  let frame;
+  const updateViewport = () => {
+    frame = undefined;
+    const { height, offsetTop, scale } = viewport;
+    // Leave pinch zoom and panning to the browser.
+    if (scale !== 1 || height <= 0) return;
+    style.setProperty("--chat-top", `${Math.max(0, offsetTop)}px`);
+    style.setProperty("--chat-height", `${height}px`);
+  };
+  const schedule = () => {
+    frame ??= win.requestAnimationFrame(updateViewport);
+  };
+
+  updateViewport();
+  viewport.addEventListener("resize", schedule);
+  viewport.addEventListener("scroll", schedule);
+  win.addEventListener("pageshow", schedule);
+  return () => {
+    viewport.removeEventListener("resize", schedule);
+    viewport.removeEventListener("scroll", schedule);
+    win.removeEventListener("pageshow", schedule);
+    if (frame !== undefined) win.cancelAnimationFrame(frame);
+    style.removeProperty("--chat-top");
+    style.removeProperty("--chat-height");
+  };
+}
+
 const ChatScrollHook = {
   mounted() {
+    this.releaseViewport = fitChatToViewport(this.el.ownerDocument);
     this.follows = true;
     this.list = this.el.querySelector("#messages-list");
     this.el.removeAttribute("data-reading-history");
@@ -96,6 +133,7 @@ const ChatScrollHook = {
   },
 
   destroyed() {
+    this.releaseViewport?.();
     this.el.removeEventListener("scroll", this.onScroll);
     this.mutationObserver.disconnect();
     if (this.resizeObserver) this.resizeObserver.disconnect();

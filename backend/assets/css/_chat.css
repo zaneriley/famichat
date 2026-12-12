@@ -4,6 +4,15 @@
 
 /* The chat has its own header, so the site header is not shown above it.
    The chat then fills the screen and the page itself does not scroll. */
+html:has(.ac-chat) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body:has(.ac-chat) {
+  min-block-size: 0;
+}
+
 body:has(.ac-chat) nav[role="banner"] {
   display: none;
 }
@@ -13,7 +22,12 @@ body:has(.ac-chat) nav[role="banner"] {
   flex-direction: column;
   width: 100%;
   max-width: 48rem;
-  height: 100dvh;
+
+  /* The keyboard can pan the visible area without resizing the page. */
+  position: fixed;
+  inset-inline: 0;
+  inset-block-start: var(--chat-top, 0);
+  height: var(--chat-height, 100dvh);
   margin-inline: auto;
   overflow: hidden;
 }
@@ -86,6 +100,9 @@ body:has(.ac-chat) nav[role="banner"] {
 /* -- Notices and developer tools, between the header and the messages ------ */
 
 .ac-chat-notices {
+  max-block-size: 25cqb;
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -93,7 +110,7 @@ body:has(.ac-chat) nav[role="banner"] {
   padding: var(--space-2xs) var(--space-md);
 }
 
-.ac-chat-notices:not(:has(*)) {
+.ac-chat-notices:not(:has(> :not([hidden]))) {
   display: none;
 }
 

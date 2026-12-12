@@ -735,6 +735,27 @@
   }
 }
 
+/* Landscape keyboards and large text can leave only a few lines.
+   Scroll a long draft inside the field and keep both header actions on one row. */
+@container chat (block-size < 14rem) {
+  .ac-chat .ac-chat-actions {
+    flex-direction: row;
+  }
+
+  .ac-chat-title,
+  .ac-composer {
+    padding-block: 0;
+  }
+
+  .ac-chat-heading p {
+    display: none;
+  }
+
+  .ac-composer-input {
+    max-block-size: 1lh;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ac-chat:not([data-appearance="plain"]) #chat-details[open] {
     transition: opacity var(--picker-time) var(--enter);
