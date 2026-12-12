@@ -1,4 +1,5 @@
 import { Socket } from "phoenix";
+import { AttachmentQueue } from "../attachment_queue";
 import {
   appendSaveLink,
   isMovie,
@@ -9,6 +10,7 @@ import {
 import { startEncryptedChat } from "../encrypted_chat";
 import { MessageMotion } from "../message_motion";
 import { initialState, isReady, ready, step } from "../outbox";
+import { PhotoGallery } from "../photo_gallery";
 
 /**
  * MessageChannelHook - connects the chat page to the Phoenix MessageChannel.
@@ -98,6 +100,7 @@ const MessageChannelHook = {
     // Other pages (the developer test page) ask the hook to send a text.
     this.handleEvent("send_message", ({ body }) => this.submitText(body));
 
+    this.mountFiles();
     this.onSubmit = (event) => {
       if (event.target.id !== "message-form") return;
       // The hook owns this form. The LiveView must not also handle it.
@@ -108,6 +111,10 @@ const MessageChannelHook = {
       if (!input) return;
       // Rule 1 of the outbox: read the text from the input itself, now.
       const text = input.value;
+      if (this.files?.submit(text.trim())) {
+        input.value = "";
+        return;
+      }
       if (text.trim() === "") return;
       if (this.outboxFailed) {
         // Nothing can send. The text stays in the box, and the page says so.
@@ -119,13 +126,19 @@ const MessageChannelHook = {
     };
     this.el.addEventListener("submit", this.onSubmit, true);
 
-    this.onFile = (event) => {
-      if (event.target.id !== "attach-input") return;
-      const [file] = event.target.files ?? [];
-      event.target.value = "";
-      this.sendFile(file);
+    this.onEnter = (event) => {
+      if (
+        event.target.id !== "message-input" ||
+        event.key !== "Enter" ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.keyCode === 229
+      )
+        return;
+      event.preventDefault();
+      event.target.form.requestSubmit();
     };
-    this.el.addEventListener("change", this.onFile);
+    this.el.addEventListener("keydown", this.onEnter);
 
     this.onClick = (event) => {
       const button = event.target.closest("[data-outbox-action]");
@@ -233,6 +246,7 @@ const MessageChannelHook = {
       return;
     }
     this.showAttachment(slot, value.attachment, true);
+    this.motion?.filled(slot);
   },
 
   // The blur at once, then the inline copy, then the display copy (or the
@@ -409,29 +423,23 @@ const MessageChannelHook = {
       .catch(() => {});
   },
 
-  // The person picked a file. The words in the box go with it as its
-  // caption. The status line says while it is on its way, or if it failed.
-  sendFile(file) {
-    if (!file || !this.secure) return;
-    const input = this.el.querySelector("#message-input");
-    const caption = input ? input.value.trim() : "";
-    if (input) input.value = "";
-    const status = this.el.querySelector("#attach-status");
-    if (status) status.dataset.state = "sending";
-    this.secure
-      .then((chat) => chat.sendFile(newClientMessageId(), file, caption))
-      .then(() => {
-        if (status) status.dataset.state = "";
-      })
-      .catch((error) => {
-        console.error("[MessageChannel] File not sent:", error);
-        // These refusals have their own words on the page.
-        const known = ["too_large", "cannot_prepare", "unusual_movie"].includes(
-          error?.code,
-        );
-        if (status) status.dataset.state = known ? error.code : "failed";
-        if (input && caption && input.value === "") input.value = caption;
-      });
+  mountFiles() {
+    this.gallery?.destroy();
+    this.files?.destroy();
+    if (!this.el?.querySelector("#attach-status")) return;
+    const files = new AttachmentQueue(
+      this.el,
+      async (file, caption, announced) => {
+        const chat = await this.secure;
+        const cid = newClientMessageId();
+        await chat.sendFile(cid, file, caption, () => {
+          announced();
+          if (this.files === files) this.motion?.submitting(cid);
+        });
+      },
+    );
+    this.files = files;
+    this.gallery = new PhotoGallery(this.el);
   },
 
   showStorageNotice() {
@@ -770,6 +778,7 @@ const MessageChannelHook = {
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
       this.motion?.reset();
+      this.mountFiles?.();
       clearInterval(this.tickTimer);
       this.secure = null;
       this.startEncryption();
@@ -789,7 +798,9 @@ const MessageChannelHook = {
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.el.removeEventListener("submit", this.onSubmit, true);
-    this.el.removeEventListener("change", this.onFile);
+    this.gallery?.destroy();
+    this.files?.destroy();
+    this.el.removeEventListener("keydown", this.onEnter);
     this.el.removeEventListener("click", this.onClick);
     if (this.listObserver) this.listObserver.disconnect();
     this.teardown();

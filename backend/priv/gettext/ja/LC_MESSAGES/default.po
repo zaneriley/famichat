@@ -1278,3 +1278,93 @@ msgstr "English"
 #. Keep the name in its own language in the language picker.
 msgid "日本語"
 msgstr "日本語"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "File"
+msgstr "ファイル"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Your message goes with the first file."
+msgstr "メッセージは最初のファイルに付きます。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Waiting to send"
+msgstr "送信待ち"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Sending the file…"
+msgstr "ファイルを送信中…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t send this file."
+msgstr "ファイルを送信できませんでした。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "The upload stopped. Check the chat before sending again."
+msgstr "アップロードが止まりました。もう一度送る前にチャットを確認してください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Your family’s storage is full."
+msgstr "家族の保存容量がいっぱいです。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Choose a file of 100 MB or less."
+msgstr "100 MB 以下のファイルを選んでください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t remove the location from this file."
+msgstr "ファイルの位置情報を削除できませんでした。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Choose an MP4 or MOV video."
+msgstr "MP4 または MOV の動画を選んでください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Attach photos or files"
+msgstr "写真やファイルを添付"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Photos"
+msgstr "写真"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Zoom"
+msgstr "拡大・縮小"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Next photo"
+msgstr "次の写真"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Previous photo"
+msgstr "前の写真"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Close"
+msgstr "閉じる"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Save original"
+msgstr "元のファイルを保存"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "This photo couldn’t be opened."
+msgstr "写真を開けませんでした。"

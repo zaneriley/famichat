@@ -460,12 +460,81 @@
         </div>
 
         <div class="ac-input-area">
-          <%!-- The MessageChannel hook handles this form: it reads the text
-          from the input at submit. Do not add phx-submit or phx-change, and
-          do not disable the button from a server copy of the text. --%>
+          <%!-- Keep local drafts and File objects out of LiveView patches. --%>
+          <div
+            id="attach-status"
+            data-fallback={gettext("File")}
+            data-photos={gettext("Photos")}
+            data-zoom={gettext("Zoom")}
+            data-next={gettext("Next photo")}
+            data-prev={gettext("Previous photo")}
+            data-close={gettext("Close")}
+            data-save={gettext("Save original")}
+            data-error={gettext("This photo couldn’t be opened.")}
+            class="ac-attach-status"
+            phx-update="ignore"
+          >
+            <div role="status" aria-live="polite" aria-relevant="additions text">
+              <div data-file-list></div>
+              <.typography
+                tag="p"
+                size="2xs"
+                color="deemphasized"
+                class="ac-caption-hint"
+              >
+                {gettext("Your message goes with the first file.")}
+              </.typography>
+            </div>
+            <template>
+              <div class="ac-transfer">
+                <div class="ac-file-info">
+                  <.typography tag="span" size="1xs" color="main">
+                    <bdi data-file-name></bdi>
+                  </.typography>
+                  <.typography tag="span" size="2xs" color="deemphasized">
+                    <bdi data-file-size></bdi>
+                    <span data-when="queued">{gettext("Waiting to send")}</span>
+                    <span data-when="sending">{gettext("Sending the file…")}</span>
+                    <span data-when="failed">{gettext(
+                      "Couldn’t send this file."
+                    )}</span>
+                    <span data-when="partial">{gettext(
+                      "The upload stopped. Check the chat before sending again."
+                    )}</span>
+                    <span data-when="family_limit">{gettext(
+                      "Your family’s storage is full."
+                    )}</span>
+                    <span data-when="too_large">{gettext(
+                      "Choose a file of 100 MB or less."
+                    )}</span>
+                    <span data-when="cannot_prepare">{gettext(
+                      "We couldn’t remove the location from this file."
+                    )}</span>
+                    <span data-when="unusual_movie">{gettext(
+                      "Choose an MP4 or MOV video."
+                    )}</span>
+                  </.typography>
+                  <.typography tag="span" size="1xs" color="main">
+                    <bdi data-file-caption></bdi>
+                  </.typography>
+                </div>
+                <button type="button" data-file-retry>
+                  <.typography tag="span" size="1xs" color="main">
+                    {gettext("Try again")}
+                  </.typography>
+                </button>
+                <button
+                  type="button"
+                  data-file-remove
+                  aria-label={gettext("Remove")}
+                >
+                  <Heroicons.x_mark class="ac-icon" />
+                </button>
+              </div>
+            </template>
+          </div>
           <form id="message-form" class="ac-composer">
-            <%!-- A file goes in a message of its own; the words in the box
-            are its caption. The hook seals and sends it. --%>
+            <%!-- Each file becomes one message when the person presses Send. --%>
             <label
               class="ac-attach-button"
               phx-update="ignore"
@@ -475,12 +544,13 @@
               <input
                 type="file"
                 id="attach-input"
+                multiple
                 class="ac-attach-input"
-                aria-label={gettext("Send a photo or file")}
+                aria-label={gettext("Attach photos or files")}
               />
             </label>
-            <input
-              type="text"
+            <textarea
+              rows="1"
               id="message-input"
               dir="auto"
               class="ac-composer-input"
@@ -494,7 +564,7 @@
               autocomplete="off"
               enterkeyhint="send"
               phx-update="ignore"
-            />
+            ></textarea>
             <button
               id="send-message-button"
               type="submit"
@@ -504,27 +574,6 @@
               <Heroicons.paper_airplane solid class="ac-icon" />
             </button>
           </form>
-          <div id="attach-status" class="ac-attach-status" phx-update="ignore">
-            <.typography tag="span" size="2xs" color="deemphasized">
-              <span data-when="sending">{gettext("Sending the file…")}</span>
-              <span data-when="failed">
-                {gettext("The file did not send. Try again.")}
-              </span>
-              <span data-when="too_large">
-                {gettext("That file is too big to send. The limit is 100 MB.")}
-              </span>
-              <span data-when="cannot_prepare">
-                {gettext(
-                  "This photo or video can't be sent yet: its location could not be removed."
-                )}
-              </span>
-              <span data-when="unusual_movie">
-                {gettext(
-                  "This kind of video can't be sent. Send an MP4 or MOV video."
-                )}
-              </span>
-            </.typography>
-          </div>
         </div>
       </div>
     <% end %>

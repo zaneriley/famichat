@@ -8,6 +8,8 @@
 @import "./_conversation.css";
 @import "./_motion.css";
 @import "./_pages.css";
+@import "photoswipe/style.css";
+@import "./_media.css";
 
 /* Theme, custom utilities and the phx-page-loading variant still live in the
    JS config (Tailwind v4 compatibility mode). */

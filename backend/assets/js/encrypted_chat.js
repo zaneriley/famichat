@@ -418,7 +418,12 @@ export async function startEncryptedChat(page) {
      * sealed bytes, then sends the message that holds the keys. The server
      * never gets a key or a file.
      */
-    sendFile: async (clientMessageId, file, caption = "") => {
+    sendFile: async (
+      clientMessageId,
+      file,
+      caption = "",
+      announced = () => {},
+    ) => {
       // Marks for the photo loop's timing (photo.js reads them).
       performance.mark("famichat:file:start");
       const core = await loadCore();
@@ -457,6 +462,7 @@ export async function startEncryptedChat(page) {
               attachment,
             });
             ask({ type: "send_file", clientMessageId, attachment });
+            announced();
             performance.mark("famichat:file:sent");
           },
         );
@@ -491,6 +497,7 @@ export async function startEncryptedChat(page) {
           attachment,
         });
         ask({ type: "send_file", clientMessageId, attachment });
+        announced();
         performance.mark("famichat:file:sent");
       };
       // A movie's display copy goes in pieces while its encoder runs

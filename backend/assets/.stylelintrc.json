@@ -36,7 +36,8 @@
         "css/_chat.css",
         "css/_appearance.css",
         "css/_conversation.css",
-        "css/_motion.css"
+        "css/_motion.css",
+        "css/_media.css"
       ],
       "rules": {
         "property-disallowed-list": [

@@ -6,6 +6,7 @@
     "phoenix": "1.8.17",
     "phoenix_html": "4.4.0",
     "phoenix_live_view": "1.2.15",
+    "photoswipe": "5.4.4",
     "topbar": "3.0.1"
   },
   "devDependencies": {

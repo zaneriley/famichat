@@ -1,0 +1,402 @@
+/* Attachments live inside the same bubble as their caption. */
+
+.ac-photo-trigger,
+.ac-slide,
+.ac-review {
+  display: block;
+  cursor: zoom-in;
+  inline-size: 100%;
+  border-radius: var(--ac-bubble-tail-radius);
+  overflow: clip;
+}
+
+.ac-chat-item[data-buried],
+[data-filled]:has(> .ac-stack) > .ac-photo-trigger {
+  display: none;
+}
+
+.ac-chat .ac-chat-bubble:has(.ac-photo-trigger, video) {
+  padding: var(--space-2xs);
+}
+
+.ac-chat-bubble:has(.ac-photo-trigger, video) .ac-attachment-caption {
+  padding-inline: var(--space-2xs);
+  padding-block-end: var(--space-3xs);
+}
+
+.ac-stack {
+  min-inline-size: 0;
+  display: grid;
+  isolation: isolate;
+  position: relative;
+  padding-block-start: var(--space-1xs);
+}
+
+.ac-stack::before,
+.ac-stack::after {
+  content: "";
+  position: absolute;
+  inset: 0 4% 10%;
+  border-radius: var(--ac-bubble-radius);
+  background: color-mix(in srgb, currentcolor 27%, var(--surface-primary));
+  transform: rotate(-2deg);
+  z-index: -1;
+}
+
+.ac-stack::after {
+  inset: 2% 2% 8%;
+  background: color-mix(in srgb, currentcolor 14%, var(--surface-primary));
+  transform: rotate(2deg);
+}
+
+.ac-slides {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline mandatory;
+  scrollbar-width: none;
+  border-radius: var(--ac-bubble-tail-radius);
+}
+
+.ac-slide {
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.ac-snapshot {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: var(--media-ratio, 4 / 3);
+  max-block-size: 52cqb;
+  object-fit: cover;
+}
+
+.ac-photo-count,
+.ac-prev,
+.ac-next {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 5rem;
+  color: white;
+  background: #101619c9;
+}
+
+.ac-photo-count {
+  pointer-events: none;
+  inset-block-start: var(--space-md);
+  inset-inline-end: var(--space-2xs);
+  padding: var(--space-3xs) var(--space-1xs);
+  font-size: var(--fs-1xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-prev,
+.ac-next {
+  inset-block-end: var(--space-2xs);
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  cursor: pointer;
+}
+
+.ac-next { inset-inline-end: var(--space-2xs); }
+.ac-prev { inset-inline-start: var(--space-2xs); }
+
+.ac-prev:disabled,
+.ac-next:disabled {
+  visibility: hidden;
+}
+
+.ac-prev::before,
+.ac-next::before {
+  content: "";
+  inline-size: 0.6rem;
+  block-size: 0.6rem;
+  border-block-start: solid 0.13rem;
+  border-inline-end: solid 0.13rem;
+  rotate: 45deg;
+}
+
+.ac-prev::before { rotate: -135deg; }
+.ac-next:dir(rtl)::before { rotate: -45deg; }
+.ac-prev:dir(rtl)::before { rotate: 135deg; }
+
+.ac-chat .ac-slide:focus-visible,
+.ac-chat .ac-photo-trigger:focus-visible {
+  outline-offset: -0.2rem;
+  outline-color: white;
+  box-shadow: inset 0 0 0 0.3rem black;
+}
+
+/* Staged photos form a horizontal strip. Keep errors in the same tray. */
+.ac-attach-status [data-file-list]:has(.ac-review) {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  overscroll-behavior-inline: contain;
+  padding: var(--space-3xs);
+}
+
+
+.ac-transfer:has(.ac-review) {
+  display: grid;
+  padding: 0;
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--ac-bubble-radius);
+  overflow: clip;
+}
+
+[data-file-list]:has(.ac-review) .ac-transfer {
+  flex: none;
+  inline-size: min(85%, 14rem);
+  scroll-snap-align: start;
+}
+
+.ac-transfer .ac-review {
+  padding: 0;
+  block-size: clamp(3rem, 18cqb, 8rem);
+}
+
+.ac-transfer .ac-review img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.ac-transfer [data-file-remove]:not([hidden]) {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  border-radius: 100%;
+  color: var(--text-base);
+}
+
+.ac-transfer:has(.ac-review) [data-file-remove] {
+  position: absolute;
+  inset-block-start: var(--space-3xs);
+  inset-inline-end: var(--space-3xs);
+  color: white;
+  background: #101619c9;
+}
+
+.ac-transfer:has(.ac-review) .ac-file-info {
+  padding: var(--space-2xs) var(--space-1xs);
+}
+
+.ac-transfer:is([data-state="staged"],[data-state="queued"],[data-state="sending"]):has(.ac-review) .ac-file-info {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  background: linear-gradient(transparent, #000d);
+  pointer-events: none;
+}
+
+.ac-transfer:has(.ac-review):is([data-state="staged"],[data-state="queued"],[data-state="sending"]) .ac-file-info :is(.text-main,.text-deemphasized) {
+  color: white;
+}
+
+.ac-transfer:has(.ac-review) [data-file-name] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-transfer .ac-review:focus-visible,
+.ac-transfer [data-file-remove]:focus-visible {
+  outline-offset: -0.2rem;
+  outline-color: white;
+}
+
+@container chat (block-size < 26rem) {
+  .ac-transfer:has(.ac-review):is([data-state="staged"],[data-state="queued"],[data-state="sending"]) .ac-file-info {
+    position: static;
+    background: #101619;
+  }
+}
+
+/* Photos occupy the same space in every appearance. */
+/* stylelint-disable selector-class-pattern -- PhotoSwipe names its own controls */
+.pswp { --pswp-bg: #0e1115; }
+
+.pswp .pswp__button--close { order: 5; }
+
+.pswp .pswp__top-bar {
+  padding-block-start: env(safe-area-inset-top);
+  padding-inline: max(0.6rem, env(safe-area-inset-left)) max(0.6rem, env(safe-area-inset-right));
+  align-items: center;
+  flex-wrap: wrap;
+  background: linear-gradient(#000b,transparent);
+}
+
+
+.pswp .pswp__button--arrow {
+  background: #0005;
+  border-radius: 100%;
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  translate: 0 1.375rem;
+}
+
+.pswp.pswp--touch .pswp__button--arrow {
+  visibility: visible;
+  inset-block: auto max(0.75rem, env(safe-area-inset-bottom));
+  translate: 0;
+}
+
+.pswp .pswp__button--arrow--prev {
+  inset-inline-start: max(var(--space-2xs), env(safe-area-inset-left));
+}
+
+.pswp .pswp__button--arrow--next {
+  inset-inline-end: max(var(--space-2xs), env(safe-area-inset-right));
+}
+
+.pswp .pswp__button--arrow .pswp__icn {
+  inset-inline: 0;
+  inline-size: 100%;
+  scale: 0.7;
+}
+
+
+.ac-view-count,
+.ac-view-save,
+.ac-view-caption {
+  color: white;
+  font-size: var(--fs-1xs);
+  line-height: 1.4;
+  text-shadow: 0 0.08rem 0.25rem #000c;
+}
+
+.ac-view-count {
+  flex: 1;
+  padding-inline: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-view-save {
+  padding: 0.8rem 0.5rem;
+  border-radius: 1.5rem;
+  pointer-events: auto;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.ac-view-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 5;
+  pointer-events: none;
+  padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #000a);
+}
+
+.ac-filmstrip {
+  display: flex;
+  gap: 0.25rem;
+  max-inline-size: 100%;
+  inline-size: fit-content;
+  justify-self: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.ac-film-frame {
+  flex: none;
+  inline-size: 3rem;
+  block-size: 3.5rem;
+  cursor: pointer;
+}
+
+.ac-filmstrip .ac-film-frame img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  border-radius: 0.65rem;
+  opacity: 0.6;
+  transform: scale(0.85);
+}
+
+.ac-film-frame[aria-current="true"] img {
+  opacity: 1;
+  transform: none;
+  border: 0.125rem solid white;
+}
+
+.pswp--touch .ac-view-footer {
+  padding-inline: 4.25rem;
+}
+
+.ac-view-caption {
+  pointer-events: auto;
+  max-block-size: 22dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: center;
+  padding: 0.6rem;
+}
+
+.ac-view-caption:empty,
+.pswp:not(.pswp--ui-visible) .ac-view-footer {
+  display: none;
+}
+
+.pswp .pswp__button:focus-visible,
+.pswp .ac-view-save:focus-visible {
+  outline: 0.15rem solid white;
+  outline-offset: -0.25rem;
+}
+
+/* stylelint-enable selector-class-pattern */
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ac-chat:not([data-appearance="plain"]) .ac-transfer {
+    animation: file-in var(--picker-time) var(--enter);
+  }
+
+  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew] .ac-photo-count {
+    animation: count-in var(--picker-time) var(--enter);
+  }
+
+  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew]::before,
+  .ac-chat:not([data-appearance="plain"]) .ac-stack[data-grew]::after {
+    animation: stack-in 210ms var(--settle);
+  }
+
+  .ac-chat:not([data-appearance="plain"]) .ac-transfer[data-state="sending"] .ac-review {
+    animation: lifting 185ms var(--settle) both;
+  }
+
+  .pswp[data-motion] .ac-film-frame img {
+    transition: opacity 160ms ease-out, transform 160ms ease-out;
+  }
+
+  @keyframes lifting {
+    to { transform: scale(0.96); opacity: 0.76; }
+  }
+
+  @keyframes stack-in {
+    from { transform: translateY(0.5rem) scale(0.94); opacity: 0; }
+  }
+
+  @keyframes count-in {
+    0% { transform: scale(0.83); }
+    55% { transform: scale(1.08); }
+  }
+
+  @keyframes file-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.45rem) scale(0.96);
+    }
+  }
+}

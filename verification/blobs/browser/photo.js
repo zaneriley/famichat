@@ -216,6 +216,7 @@ function r2(bytes, name) {
   }
   const picked = await a.evaluate(() => performance.timeOrigin + performance.now());
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: photo });
+  await a.locator("#send-message-button").click();
   await b.waitForSelector("a.ac-attachment-file img.ac-attachment-picture", { timeout: 60000 }).catch(() => {});
 
   const seen = await b.evaluate(async () => {
@@ -304,17 +305,19 @@ function r2(bytes, name) {
 
   // An SVG that says it is a picture: B gets a download, not a picture.
   await a.locator("#attach-input").setInputFiles({ name: "cute.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') });
-  const link = await b.waitForSelector("a.ac-attachment-file", { timeout: 60000 }).then(() => true, () => false);
+  await a.locator("#send-message-button").click();
+  const link = await b.waitForSelector('a.ac-attachment-file[download="cute.svg"]', { timeout: 60000 }).then(() => true, () => false);
   check(link, "B gets the SVG as a download link");
   const svgImgs = await b.evaluate(() => [...document.querySelectorAll("img")].filter((i) => i.src.startsWith("blob:") && !i.classList.contains("ac-attachment-picture") && !i.classList.contains("ac-attachment-preview")).length);
   check(svgImgs === 0, "no other picture is drawn from a file");
-  const href = await b.evaluate(() => document.querySelector("a.ac-attachment-file")?.href);
+  const href = await b.evaluate(() => document.querySelector('a.ac-attachment-file[download="cute.svg"]')?.href);
   check(href?.startsWith("blob:"), "the download is a local blob: link (attachments.js gives it the type application/octet-stream)");
 
   // An iPhone HEIC photo (corpus): Chromium cannot draw it, but the core
   // takes its metadata out without drawing it. B gets it as a download.
   const heic = fs.readFileSync(path.join(CORPUS, "photo-phone.heic"));
   await a.locator("#attach-input").setInputFiles({ name: "IMG_2042.HEIC", mimeType: "image/heic", buffer: heic });
+  await a.locator("#send-message-button").click();
   await b.waitForFunction(() => document.querySelectorAll("a.ac-attachment-file").length >= 3, null, { timeout: 60000 }).catch(() => {});
   const heics = (await deviceFiles(b)).filter((f) => f.subarray(4, 12).toString("latin1") === "ftypheic");
   check(heics.length === 1, "B gets the HEIC photo");
@@ -333,9 +336,10 @@ function r2(bytes, name) {
     ["clip.webm", "video/webm", Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])],
   ]) {
     await a.locator("#attach-input").setInputFiles({ name, mimeType, buffer });
+    await a.locator("#send-message-button").click();
     const state = await a.waitForFunction(() => {
-      const s = document.querySelector("#attach-status")?.dataset.state;
-      return s && s !== "sending" ? s : null;
+      const s = document.querySelector(".ac-transfer:last-child")?.dataset.state;
+      return s && !["staged", "queued", "sending"].includes(s) ? s : null;
     }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => "none");
     check(state === "unusual_movie", `A is told that ${name} cannot be sent (${state})`);
   }
@@ -366,6 +370,7 @@ function r2(bytes, name) {
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await a.locator("#attach-input").setInputFiles({ name: "VID_0007.mp4", mimeType: "video/mp4", buffer: realMovie });
+  await a.locator("#send-message-button").click();
   await b.waitForFunction(() => window.__movie.link && window.__movie.frame, null, { timeout: 60000 }).catch(() => {});
   const moviePath = await b.evaluate(() => window.__movie);
   check(moviePath.still > 0, "B sees the movie's first frame from the message");
@@ -418,6 +423,7 @@ function r2(bytes, name) {
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await a.locator("#attach-input").setInputFiles({ name: "VID_0008.mp4", mimeType: "video/mp4", buffer: vp9 });
+  await a.locator("#send-message-button").click();
   await b.waitForFunction(() => window.__copy.link && window.__copy.frame, null, { timeout: 90000 }).catch(() => {});
   const copyPath = await b.evaluate(() => window.__copy);
   check(copyPath.frame > 0, `the VP9 movie plays on B (${copyPath.size ?? "no frame"})`);
