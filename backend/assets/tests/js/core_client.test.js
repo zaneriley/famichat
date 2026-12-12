@@ -238,6 +238,41 @@ describe("the page's host of the client core", () => {
 });
 
 describe("the page's host when the network fails", () => {
+  it("rolls back the live cursor after a failed display commit and retries without reloading", async () => {
+    const srv = standInServer([
+      [PHONE, ALICE],
+      [LAPTOP, BOB],
+    ]);
+    const phone = await open(srv, memoryStore(), recorder(), PHONE, ALICE);
+    const store = memoryStore();
+    const rec = recorder();
+    const published = [];
+    rec.on.stage = async (_, row, writes) => {
+      writes.set(row.message_seq, row.text);
+      return () => published.push(row.text);
+    };
+    const laptop = await open(srv, store, rec, LAPTOP, BOB);
+    await phone.start(CONVERSATION);
+    await settle([phone, laptop]);
+    await phone.send(
+      CONVERSATION,
+      "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a",
+      "keep this",
+    );
+    const put = store.put;
+    store.put = async (key, value, writes) => {
+      if (writes?.size) throw new Error("aborted");
+      return put(key, value);
+    };
+    await expect(laptop.tick(CONVERSATION)).rejects.toThrow("aborted");
+    expect(published).toEqual([]);
+    expect(rec.shown).toEqual([]);
+    store.put = put;
+    await settle([phone, laptop]);
+    expect(published).toEqual(["keep this"]);
+    expect(rec.shown).toEqual(published);
+  });
+
   it("takes more work after a request fails", async () => {
     const srv = standInServer([
       [PHONE, ALICE],

@@ -82,11 +82,10 @@ instead of a random walk:
 | `lost-reply` | The server stores the message, and the reply to the sender is lost. The retry must not make a copy. | passes |
 | `storage-off` | The browser refuses `localStorage`. The page must work, show a notice, and ask before it closes with unsent text. | fails (page breaks, S1) |
 
-The opt-in `receive-abort` scenario sends three texts. It aborts the recipient's
+The `receive-abort` scenario sends three texts. It aborts the recipient's
 IndexedDB write for the middle text and reloads the page. Run the driver and
 checker together. The checker reports `view-log-divergence` if the cursor
-survives but the text does not. This scenario currently reproduces S5 failure.
-It is outside the default CI scenarios.
+survives but the text does not. CI runs it alongside the other fixed scenarios.
 
 `browser/restart-app.sh` is the `RESET` command that CI uses (needs `mix`,
 `psql`, and the app environment variables).

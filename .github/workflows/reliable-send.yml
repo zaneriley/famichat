@@ -179,7 +179,7 @@ jobs:
         run: |
           mkdir -p browser-history
           bad=0
-          for scenario in lost-last-update lost-reply storage-off; do
+          for scenario in lost-last-update lost-reply storage-off receive-abort; do
             echo "== scenario $scenario =="
             SCENARIO="$scenario" verification/reliable-send/browser/run-seeds.sh \
               http://localhost:8101 "browser-history/$scenario" 1 || bad=1

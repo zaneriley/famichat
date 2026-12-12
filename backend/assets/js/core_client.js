@@ -39,9 +39,7 @@ export async function openDevice({
 }) {
   const saveKey = `famichat:core:${deviceId}`;
   const saved = await store.get(saveKey);
-  const device = saved
-    ? core.Core.load(saved)
-    : new core.Core(deviceId, userId);
+  let device = saved ? core.Core.load(saved) : new core.Core(deviceId, userId);
   if (!saved) await store.put(saveKey, device.save());
 
   const read = new Map(); // conversation id -> last seq given to the core
@@ -64,12 +62,30 @@ export async function openDevice({
     if (reply.status !== 201) throw new Error(`key packages: ${reply.status}`);
   }
 
-  // One step of the core. The save comes first, then the outputs.
+  // MLS can open a row only once. Persist everything needed to display it
+  // in the same transaction as the cursor, before any observable effects.
   async function step(conversationId, event) {
+    if (!device) device = core.Core.load(await store.get(saveKey));
     const outputs = JSON.parse(
       device.step(conversationId, now(), JSON.stringify(event)),
     );
-    await store.put(saveKey, device.save());
+    const writes = new Map();
+    const publish = [];
+    try {
+      for (const output of outputs) {
+        if (on.stage && (output.type === "show" || output.type === "sent"))
+          publish.push(await on.stage(conversationId, output, writes));
+      }
+      await store.put(saveKey, device.save(), writes);
+    } catch (error) {
+      // An abort rolls back IndexedDB, but not the live WASM instance.
+      // Never let a subsequent step checkpoint the advanced cursor.
+      device.free();
+      device = null;
+      device = core.Core.load(await store.get(saveKey));
+      throw error;
+    }
+    for (const notify of publish) notify();
     for (const output of outputs) await carryOut(conversationId, output);
   }
 
@@ -90,9 +106,9 @@ export async function openDevice({
   }
 
   async function giveRow(conversationId, row) {
+    await step(conversationId, { type: "row", row });
     const last = read.get(conversationId) ?? 0;
     if (row.message_seq > last) read.set(conversationId, row.message_seq);
-    await step(conversationId, { type: "row", row });
   }
 
   async function carryOut(conversationId, output) {
@@ -145,15 +161,15 @@ export async function openDevice({
         );
         if (reply.status !== 200) return;
         for (const welcome of reply.body.data) {
-          welcomesRead.set(conversationId, welcome.message_seq);
           await step(conversationId, { type: "welcome", welcome });
+          welcomesRead.set(conversationId, welcome.message_seq);
         }
         return;
       }
       case "show":
-        return on.show(conversationId, output);
+        return on.show?.(conversationId, output);
       case "sent":
-        return on.sent(conversationId, output);
+        return on.sent?.(conversationId, output);
       case "stopped":
         return on.stopped(conversationId, output.report);
       case "welcome_refused":

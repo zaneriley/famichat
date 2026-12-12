@@ -41,17 +41,27 @@ export function openStore(indexedDB = globalThis.indexedDB) {
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
-      const run = (name, mode, work) =>
+      const run = (name, mode, work, writes) =>
         new Promise((done, fail) => {
-          const tx = db.transaction(name, mode);
-          const result = work(tx.objectStore(name));
-          tx.oncomplete = () => done(result.result);
-          tx.onerror = () => fail(tx.error);
+          const tx = db.transaction(writes?.size ? [name, TEXTS] : name, mode);
+          tx.onabort = () =>
+            fail(tx.error ?? new Error("Storage write aborted"));
+          try {
+            const result = work(tx.objectStore(name));
+            for (const [key, value] of writes ?? [])
+              tx.objectStore(TEXTS).put(value, key);
+            tx.oncomplete = () => done(result.result);
+          } catch (error) {
+            // A synchronous clone error must also undo earlier requests.
+            tx.abort();
+            fail(error);
+          }
         });
       resolve({
         get: (key) =>
           run(SAVES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
-        put: (key, value) => run(SAVES, "readwrite", (s) => s.put(value, key)),
+        put: (key, value, writes) =>
+          run(SAVES, "readwrite", (s) => s.put(value, key), writes),
         getText: (key) =>
           run(TEXTS, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         putText: (key, value) =>
@@ -176,7 +186,10 @@ export function memoryStore() {
   const files = new Map();
   return {
     get: async (key) => saves.get(key) ?? null,
-    put: async (key, value) => void saves.set(key, value),
+    put: async (key, value, writes) => {
+      saves.set(key, value);
+      for (const [k, v] of writes ?? []) texts.set(k, v);
+    },
     getText: async (key) => texts.get(key) ?? null,
     putText: async (key, value) => void texts.set(key, value),
     getFile: async (key) => files.get(key) ?? null,
@@ -237,77 +250,58 @@ export async function startEncryptedChat(page) {
       deviceId: page.deviceId,
       userId: page.userId,
       on: {
-        // What a message shows: its text, or `{ text, attachment }` for a
-        // file (the text is the caption). Edits and reactions show nothing
-        // yet.
-        show: async (conversationId, shown) => {
-          if (shown.follow) {
-            await putText(conversationId, shown.message_seq, NOT_SHOWN);
-            await follow(conversationId, shown.follow, shown.sender_device_id);
-            return;
+        stage: async (conversationId, row, writes) => {
+          const seq = row.message_seq;
+          const cid = row.client_message_id;
+          const own = row.type === "sent";
+          const sender = own ? page.deviceId : row.sender_device_id;
+          const value = own
+            ? await store.getText(ownKey(conversationId, cid))
+            : row;
+          const fills = [];
+          const putText = (position, text) => {
+            writes.set(seqKey(conversationId, position), text);
+            fills.push({ type: "fill", conversationId, seq: position, text });
+          };
+          if (value?.follow || value?.piece) {
+            putText(seq, NOT_SHOWN);
+            if (value.follow)
+              await follow(conversationId, value.follow, sender, putText);
+            else await piece(conversationId, value.piece, sender, putText);
+          } else if (value?.attachment) {
+            if (value.attachment.blob === null)
+              writes.set(waitKey(conversationId, cid), { seq, sender });
+            putText(seq, { text: value.text, attachment: value.attachment });
+          } else {
+            const text = own ? value : value?.text;
+            if (typeof text === "string") putText(seq, text);
           }
-          if (shown.piece) {
-            await putText(conversationId, shown.message_seq, NOT_SHOWN);
-            await piece(conversationId, shown.piece, shown.sender_device_id);
-            return;
-          }
-          if (typeof shown.text !== "string") return;
-          const value = shown.attachment
-            ? { text: shown.text, attachment: shown.attachment }
-            : shown.text;
-          // A file is downloaded when its message arrives, not when it is
-          // seen (media spec R4): the display copy first.
-          if (shown.attachment)
-            fetchAll(api, core, store, shown.attachment).catch((error) =>
-              console.error("[core] file", error),
-            );
-          if (shown.attachment && shown.attachment.blob === null)
-            await waits(
-              conversationId,
-              shown.client_message_id,
-              shown.message_seq,
-              shown.sender_device_id,
-            );
-          await putText(conversationId, shown.message_seq, value);
-        },
-        // A sender cannot open its own message: it kept the text when it sent.
-        sent: async (conversationId, sent) => {
-          const cid = sent.client_message_id;
-          tell({ type: "sent", conversationId, clientMessageId: cid });
-          const text = await store.getText(ownKey(conversationId, cid));
-          if (text === null) return;
-          if (text.follow) {
-            await putText(conversationId, sent.message_seq, NOT_SHOWN);
-            await follow(conversationId, text.follow, page.deviceId);
-            return;
-          }
-          if (text.piece) {
-            await putText(conversationId, sent.message_seq, NOT_SHOWN);
-            await piece(conversationId, text.piece, page.deviceId);
-            return;
-          }
-          if (text.attachment && text.attachment.blob === null)
-            await waits(conversationId, cid, sent.message_seq, page.deviceId);
-          await putText(conversationId, sent.message_seq, text);
+          // Broadcast and start downloads only after the transaction commits.
+          return () => {
+            for (const fill of fills) {
+              tell(fill);
+              if (fill.text.attachment && (!own || fill.seq !== seq))
+                fetchAll(api, core, store, fill.text.attachment).catch(
+                  (error) => console.error("[core] file", error),
+                );
+            }
+            if (own)
+              tell({ type: "sent", conversationId, clientMessageId: cid });
+          };
         },
         stopped: (conversationId, report) =>
           tell({ type: "stopped", conversationId, report }),
       },
     });
 
-    const putText = async (conversationId, seq, text) => {
-      await store.putText(seqKey(conversationId, seq), text);
-      tell({ type: "fill", conversationId, seq, text });
-    };
     // A message whose file follows, and what follows it (`follow`: its
     // display copy, its file, or both). Only the device that sent the
     // message fills it, and each part once (the core's fold: the author).
-    const waits = (conversationId, cid, seq, sender) =>
-      store.putText(waitKey(conversationId, cid), { seq, sender });
     const follow = async (
       conversationId,
       { target, display, file },
       sender,
+      putText,
     ) => {
       const waiting = await store.getText(waitKey(conversationId, target));
       if (waiting === null || waiting.sender !== sender) return;
@@ -325,15 +319,17 @@ export async function startEncryptedChat(page) {
         ...JSON.parse(filled),
         ...(value.attachment.pieces ? { pieces: value.attachment.pieces } : {}),
       };
-      fetchAll(api, core, store, attachment).catch((error) =>
-        console.error("[core] file", error),
-      );
-      await putText(conversationId, waiting.seq, { ...value, attachment });
+      putText(waiting.seq, { ...value, attachment });
     };
 
     // One more piece of a movie's display copy (video loop V7): the same
     // sender only, each index once (the core's rule, `pieceInto`).
-    const piece = async (conversationId, { target, ...given }, sender) => {
+    const piece = async (
+      conversationId,
+      { target, ...given },
+      sender,
+      putText,
+    ) => {
       const waiting = await store.getText(waitKey(conversationId, target));
       if (waiting === null || waiting.sender !== sender) return;
       const value = await store.getText(seqKey(conversationId, waiting.seq));
@@ -344,10 +340,7 @@ export async function startEncryptedChat(page) {
       );
       if (filled === undefined) return;
       const attachment = { ...value.attachment, pieces: JSON.parse(filled) };
-      fetchAll(api, core, store, attachment).catch((error) =>
-        console.error("[core] file", error),
-      );
-      await putText(conversationId, waiting.seq, { ...value, attachment });
+      putText(waiting.seq, { ...value, attachment });
     };
 
     const opened = new Set();
