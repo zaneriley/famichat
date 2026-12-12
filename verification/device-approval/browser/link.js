@@ -85,9 +85,9 @@ async function comparePair(first, peer) {
 
 async function check(browser) {
   const { page: first, credentials } = await open(browser);
-  const enrolled = page => page.waitForResponse(r =>
-    r.url().endsWith("/me/key_packages") && r.request().method() === "POST" && r.status() === 201);
-  const firstReady = enrolled(first);
+  const upload = page => page.waitForResponse(r =>
+    r.url().endsWith("/me/key_packages") && r.request().method() === "POST");
+  const firstUpload = upload(first);
   await first.goto(base, { waitUntil: "networkidle" });
   await first.locator("input[type=text]").nth(0).fill("Mum");
   await first.locator("input[type=text]").nth(1).fill("The Rileys");
@@ -102,11 +102,13 @@ async function check(browser) {
   await peer.locator("form button").first().click();
   // The composer renders before key enrollment finishes. Navigating away
   // then can cancel it. Confirm both real uploads before comparing identities.
-  await Promise.all([
-    firstReady,
-    enrolled(peer),
+  const [firstResponse, peerResponse] = await Promise.all([
+    firstUpload,
+    upload(peer),
     peer.getByRole("button", { name: /passkey/i }).click(),
   ]);
+  assert.equal(firstResponse.status(), 201, "first device enrollment");
+  assert.equal(peerResponse.status(), 201, "peer device enrollment");
   console.log("ok   both initial devices enrolled");
   await peer.goto(base + "/en", { waitUntil: "networkidle" });
   // Open the comparison while the initial roster is still in flight.

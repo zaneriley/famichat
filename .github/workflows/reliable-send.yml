@@ -190,10 +190,18 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-rust-
 
-      - name: Install dependencies
+      - name: Rebuild the app and load the MLS validator
+        working-directory: backend
+        # The Mix cache can restore the BEAM without priv/native. Recompile
+        # the app so Rustler installs the current library. Keep cached deps.
         run: |
-          (cd backend && mix deps.get && mix compile)
-          (cd backend/assets && npm ci && npx playwright install --with-deps chromium webkit)
+          mix deps.get
+          mix clean
+          mix run --no-start -e 'Code.ensure_loaded!(Famichat.Chat.MlsValidator)'
+
+      - name: Install browser dependencies
+        working-directory: backend/assets
+        run: npm ci && npx playwright install --with-deps chromium webkit
 
       - name: Build assets
         working-directory: backend/assets
