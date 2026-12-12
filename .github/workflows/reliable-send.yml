@@ -48,6 +48,13 @@ jobs:
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
 
+      # The claim ledger: each claim's check must pass, and must fail when
+      # the claim's planted fault is in the code (verification/claims).
+      - name: Claim ledger (self-test, then the page's claims)
+        run: |
+          python3 verification/claims/selftest.py
+          python3 verification/claims/run.py --needs js --summary "$GITHUB_STEP_SUMMARY"
+
       # MEM-07: a removed person's live channel gets no later row and closes.
       - name: Removal design model (TLA+)
         run: verification/membership/tla/check.sh
@@ -71,6 +78,12 @@ jobs:
 
       - name: Media checks (photos, movies, PDF)
         run: verification/media/check.sh
+
+      # The cleaner's claims in the ledger, each with its planted fault (a
+      # WebP that keeps XMP, a JPEG that keeps comments, an MP3 that keeps
+      # a tag): the metadata blind check must see each one.
+      - name: Claim ledger (the cleaner's claims)
+        run: python3 verification/claims/run.py --needs media --summary "$GITHUB_STEP_SUMMARY"
 
       # The same checks and a size ratchet on real photos at phone sizes
       # (downloaded, pinned by SHA-256): JPEGs are packed (ATT-09).
@@ -205,10 +218,13 @@ jobs:
       # on the WebP, GIF, BMP and MP3 corpus files. The browser must show or
       # play the file to send as it shows or plays the picked file, and
       # Pillow (a second decoder) must read the same pixels.
-      - name: Prepare check (WebP, GIF, BMP, MP3 in the browser)
+      - name: Prepare check (WebP, GIF, BMP, ICO, MP3 in the browser)
         run: |
           python3 -m pip install --break-system-packages pillow==13.0.0
           node verification/media/browser/prepare.mjs
+          # The same check through the claim ledger: it must fail with each
+          # planted fault (a see-through picture through the canvas).
+          python3 verification/claims/run.py --needs browser --summary "$GITHUB_STEP_SUMMARY"
 
       # ATT-01, ATT-05 to ATT-08: photos, HEIC, SVG, movie between two real
       # browsers.

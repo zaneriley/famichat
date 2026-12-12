@@ -5,8 +5,9 @@
 //
 // For each file it fails (exit 1) when:
 //   - a planted word (place, name, camera) is left in the bytes to send;
-//   - a still picture (WebP, BMP) does not draw to the same pixels, or to
-//     another size;
+//   - a still picture (WebP, BMP, ICO) does not draw to the same pixels,
+//     or to another size, in the browser or by Pillow (a second decoder,
+//     which reads see-through pixels with alpha apart);
 //   - an animation (WebP, GIF) does not decode to the same frames with the
 //     same times, or does not play the same number of times;
 //   - the MP3 does not decode to the same samples;
@@ -49,8 +50,11 @@ const FILES = [
   ["webp-moving.webp", "image/webp", "image/webp", "moving"],
   ["gif-moving.gif", "image/gif", "image/gif", "moving"],
   ["bmp-scan.bmp", "image/bmp", "image/png", "still"],
-  // 32 bits for each pixel, alphas from 3 to 255: must go byte for byte.
-  ["bmp-alpha.bmp", "image/bmp", "image/bmp", "bytes"],
+  // See-through pixels (alphas from 3 to 255): a PNG with the same pixels,
+  // alpha apart, by Pillow's reading; the canvas does not give that (the
+  // control below). The BMP has planted words after its pixels.
+  ["bmp-alpha.bmp", "image/bmp", "image/png", "still"],
+  ["ico-alpha.ico", "image/x-icon", "image/png", "still"],
   ["mp3-voice.mp3", "audio/mpeg", "audio/mpeg", "sound"],
   // M13: the page gives a PDF to its worker (/js/pdf/worker.js). What
   // comes back must be what the module writes; pdf_check.py (check.sh)

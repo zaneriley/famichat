@@ -500,10 +500,38 @@ defmodule Famichat.Chat.BlobsTest do
                100
              )
 
-    # The limit is that of a 500 MB file, no more (a 5 GB limit must fail
-    # here): its padding (1/8) and a 16-byte tag for each 1 MiB segment.
-    padded = 500_000_000 + div(500_000_000, 8)
+    # The limits come from the list that the page's tests also read, not
+    # from the code: a 5 GB file limit must fail here. The largest size is
+    # that of a file of the limit: its padding (1/8) and a 16-byte tag for
+    # each 1 MiB segment.
+    limits =
+      "../../../../verification/media/limits.json"
+      |> Path.expand(__DIR__)
+      |> File.read!()
+      |> Jason.decode!()
+
+    file = limits["movie_bytes"]
+    padded = file + div(file, 8)
     assert max == padded + 16 * (div(padded, 1_048_576) + 1)
+
+    # The largest size itself is taken, and so is a family's last byte.
+    family = limits["family_bytes"]
+    assert {:ok, _} = Blobs.create(ann.id, device, group.id, max)
+
+    for _ <- 2..div(family, max)//1 do
+      assert {:ok, _} =
+               Blobs.create(ben.id, sender_device(ben.id), group.id, max)
+    end
+
+    assert {:error, {:over_limit, ^family}} =
+             Blobs.create(ann.id, device, group.id, rem(family, max) + 1)
+
+    assert {:ok, _} = Blobs.create(ann.id, device, group.id, rem(family, max))
+
+    assert {:error, {:over_limit, ^family}} =
+             Blobs.create(ann.id, device, group.id, 16)
+
+    Repo.delete_all(Blob)
 
     Application.put_env(:famichat, Blobs, family_limit: 300)
     on_exit(fn -> Application.delete_env(:famichat, Blobs) end)

@@ -44,7 +44,7 @@ fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let out = args.next().unwrap_or_else(|| ".".into());
     for name in args {
-        let mut bytes = std::fs::read(&name)?;
+        let bytes = std::fs::read(&name)?;
         let lower = name.to_lowercase();
         let result = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
             metadata::jpeg(&bytes)
@@ -62,7 +62,7 @@ fn main() -> std::io::Result<()> {
         } else if lower.ends_with(".mp3") {
             metadata::mp3(&bytes)
         } else {
-            metadata::heif(&mut bytes).map(|_| bytes)
+            metadata::heif(&bytes)
         };
         let file = Path::new(&name).file_name().unwrap_or_default();
         match result {

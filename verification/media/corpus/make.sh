@@ -122,7 +122,9 @@ frames[0].save("gif-moving.gif", save_all=True, append_images=frames[1:],
 #     with the same pixels.
 little.convert("RGB").resize((64, 48)).save("bmp-scan.bmp")
 # 12. A BMP with see-through pixels (peer review 2026-12-11, R1): 32 bits
-#     for each pixel, every alpha from 3 to 255. The page sends it as it is.
+#     for each pixel, every alpha from 3 to 255, and planted words after
+#     the pixels (a BMP reader stops before them). The page sends a PNG
+#     with the same pixels, alpha apart, and without the words.
 import struct
 W = H = 64
 px = [(x * 4 % 256, y * 4 % 256, (x * y) % 256, (x * 4 + 3) % 256)
@@ -133,7 +135,13 @@ info += struct.pack("<I", 0x73524742) + bytes(48)
 rows = b"".join(struct.pack("<BBBB", b, g, r, a)
                 for yy in range(H) for (r, g, b, a) in px[(H - 1 - yy) * W:(H - yy) * W])
 open("bmp-alpha.bmp", "wb").write(
-    struct.pack("<2sIHHI", b"BM", 14 + len(info) + len(rows), 0, 0, 14 + len(info)) + info + rows)
+    struct.pack("<2sIHHI", b"BM", 14 + len(info) + len(rows), 0, 0, 14 + len(info)) + info + rows
+    + b"PLANTED Tokyo 35.6586 139.7454 iPhone")
+# 13. An ICO with the same see-through pixels (loop round of 2026-12-11:
+#     the rule for the BMP above did not cover it).
+see_through = Image.new("RGBA", (W, H))
+see_through.putdata(px)
+see_through.save("ico-alpha.ico", sizes=[(W, H)], bitmap_format="bmp")
 PY
 exiftool -q -overwrite_original "${tags[@]}" webp-drawing.webp
 exiftool -q -overwrite_original "${tags[@]}" webp-moving.webp

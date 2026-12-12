@@ -1,0 +1,245 @@
+# The claim ledger. run.py (here) reads it; its top comment says what a
+# claim and a control are. Add a claim when a pull request says something
+# about the app that a reader cannot see from the diff. Write the control
+# first: a check that still passes with the fault planted is not a check.
+#
+#   id, says   the claim: a name and one sentence
+#   why        where the claim or the gap came from
+#   needs      the CI job that has the tools: js, rust, elixir, browser, media
+#   check      a command, run from the repository root, that must pass
+#   control    one or more planted faults: `find` (once in `file`) becomes
+#              `replace`; the check must then fail with `expect` in its output
+
+[[claim]]
+id = "limit-page"
+says = "The page refuses a movie over 500 MB and any other file over 100 MB, and takes a file of the limit itself."
+why = "Peer review 2026-12-11: the test asked the code for its own limit, so a 5 GB limit passed. The numbers now come from verification/media/limits.json."
+needs = "js"
+check = "cd backend/assets && npx vitest run --project unit tests/js/attachments.test.js"
+
+[[claim.control]]
+name = "the movie limit is 5 GB"
+file = "backend/assets/js/attachments.js"
+find = "export const MAX_MOVIE_BYTES = 500_000_000;"
+replace = "export const MAX_MOVIE_BYTES = 5_000_000_000;"
+expect = "a movie over 100 MB goes only when no device holds it whole"
+
+[[claim.control]]
+name = "a movie of the limit itself is refused"
+file = "backend/assets/js/attachments.js"
+find = "if (file.size > MAX_MOVIE_BYTES) throw"
+replace = "if (file.size >= MAX_MOVIE_BYTES) throw"
+expect = "a movie over 100 MB goes only when no device holds it whole"
+
+[[claim.control]]
+name = "the limit of other files is 1 GB"
+file = "backend/assets/js/attachments.js"
+find = "export const MAX_FILE_BYTES = 100_000_000;"
+replace = "export const MAX_FILE_BYTES = 1_000_000_000;"
+expect = "a file over 500 MB, and a file over 100 MB that is no movie"
+
+[[claim.control]]
+name = "another file of the limit itself is refused"
+file = "backend/assets/js/attachments.js"
+find = "if (file.size > MAX_FILE_BYTES && kind !== \"movie\")"
+replace = "if (file.size >= MAX_FILE_BYTES && kind !== \"movie\")"
+expect = "a file over 500 MB, and a file over 100 MB that is no movie"
+
+[[claim]]
+id = "limit-server"
+says = "The server refuses a blob larger than a sealed 500 MB file and a family's bytes over 5 GB, and takes the largest size and the last byte."
+why = "Peer review 2026-12-11: the limit test passed with a 5 GB limit. Planted faults then showed two more holes: a server that refused its own largest size passed, and so did a 50 GB family limit."
+needs = "elixir"
+check = "cd backend && mix test test/famichat/chat/blobs_test.exs"
+
+[[claim.control]]
+name = "the file limit is 5 GB"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "defaults = [max_file_bytes: 500_000_000,"
+replace = "defaults = [max_file_bytes: 5_000_000_000,"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "the largest size itself is refused"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "if size <= max_size(), do: :ok"
+replace = "if size < max_size(), do: :ok"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "one byte over the largest size is taken"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "if size <= max_size(), do: :ok"
+replace = "if size <= max_size() + 1, do: :ok"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "the family limit is 50 GB"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "family_limit: 5_000_000_000]"
+replace = "family_limit: 50_000_000_000]"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim.control]]
+name = "a family's last byte is refused"
+file = "backend/lib/famichat/chat/attachments/blobs.ex"
+find = "if kept + size > config(:family_limit),"
+replace = "if kept + size >= config(:family_limit),"
+expect = "sizes over the file limit and over the family limit are refused"
+
+[[claim]]
+id = "unfinished-files-removed"
+says = "When the page opens its store, it removes each unfinished download older than a day and keeps newer ones and whole files."
+why = "Peer review 2026-12-11, R3. The fix had a test of the removal alone; with the call at the start taken out, that test still passed."
+needs = "js"
+check = "cd backend/assets && npx vitest run --project unit tests/js/fetch_file.test.js"
+
+[[claim.control]]
+name = "the page never runs the removal"
+file = "backend/assets/js/encrypted_chat.js"
+find = "  disk.sweep();\n"
+replace = ""
+expect = "the page runs the removal when it opens its store"
+
+[[claim.control]]
+name = "an unfinished file is kept for a year"
+file = "backend/assets/js/encrypted_chat.js"
+find = "const PART_MAX_AGE_MS = 24 * 60 * 60 * 1000;"
+replace = "const PART_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;"
+expect = "an old one is removed at the next start"
+
+
+[[claim]]
+id = "see-through-pictures"
+says = "A picture with see-through pixels that is drawn again (BMP, ICO) is sent as a PNG with the same pixels by Pillow's reading, and without words that were after its pixels."
+why = "Peer review 2026-12-11, R1, fixed for a 32-bit BMP only, by sending it as it was. The loop round of the same day found the same loss for an ICO (3,068 of 4,096 pixels) and planted words still in the sent BMP."
+needs = "browser"
+check = "node verification/media/browser/prepare.mjs"
+
+[[claim.control]]
+name = "a see-through picture goes through the canvas"
+file = "backend/assets/js/attachments.js"
+find = "if (draw.seeThrough(bitmap))"
+replace = "if (false)"
+expect = "pixels differ"
+
+[[claim.control]]
+name = "the pixels are read multiplied by alpha"
+file = "backend/assets/js/attachments.js"
+find = "premultiplyAlpha: \"none\","
+replace = "premultiplyAlpha: \"premultiply\","
+expect = "pixels differ"
+
+[[claim]]
+id = "png-writer"
+says = "The page's PNG writer gives back each pixel it was given."
+why = "New code of the loop round of 2026-12-11; the test reads the PNG with Node's zlib and its own row reader."
+needs = "js"
+check = "cd backend/assets && npx vitest run --project unit tests/js/attachments.test.js"
+
+[[claim.control]]
+name = "the filter of a row uses the wrong neighbour"
+file = "backend/assets/js/png.js"
+find = "const from = filter === 0 ? 0 : filter === 1 ? left : up;"
+replace = "const from = filter === 0 ? 0 : filter === 1 ? up : left;"
+expect = "a picture with see-through pixels is a PNG of its pixels"
+
+[[claim.control]]
+name = "a see-through picture is drawn by the canvas"
+file = "backend/assets/js/attachments.js"
+find = "if (draw.seeThrough(bitmap))"
+replace = "if (false)"
+expect = "a picture with see-through pixels is a PNG of its pixels"
+
+[[claim]]
+id = "metadata-blind"
+says = "What the cleaner writes does not depend on the metadata of the picked file, but for the colour profile and the MP3 encoder frame (Z's two exceptions of 2026-12-11)."
+why = "Peer review 2026-12-11: a colour profile and an MP3 encoder frame went through and no rule named them. check.py reads fields that exiftool knows; this check compares bytes, so it also sees what a reader does not name. It found the zeros that stayed in a HEIC in the place of the metadata; since loop round 8 a HEIC is made again without them, and the check needs the same bytes."
+needs = "media"
+timeout = 1200
+check = "cd backend/infra && cargo build -q -p famichat_mls_core --example remove_metadata && python3 ../../verification/media/blind.py ../../verification/media/corpus \"${CARGO_TARGET_DIR:-target}/debug/examples/remove_metadata\""
+
+[[claim.control]]
+name = "a WebP keeps its XMP chunk"
+file = "backend/infra/famichat_mls_core/src/metadata/webp.rs"
+find = "b\"ICCP\" | b\"ANIM\" => put(&mut out, &kind, data)?,"
+replace = "b\"ICCP\" | b\"ANIM\" | b\"XMP \" => put(&mut out, &kind, data)?,"
+expect = "FAIL blind webp-moving.webp"
+
+[[claim.control]]
+name = "a JPEG keeps its comments"
+file = "backend/infra/famichat_mls_core/src/metadata.rs"
+find = "            0xE2..=0xEF | 0xFE => {}\n"
+replace = "            0xFE => body.extend_from_slice(part),\n            0xE2..=0xEF => {}\n"
+expect = "FAIL blind jpeg-"
+
+[[claim.control]]
+name = "the MP3 copy also has an encoder frame, so no frame differs"
+file = "verification/media/blind.py"
+find = "\"-map_metadata\", \"-1\", \"-write_xing\", \"0\","
+replace = "\"-map_metadata\", \"-1\", \"-write_xing\", \"1\","
+expect = "FAIL blind mp3-voice.mp3"
+
+[[claim.control]]
+name = "an MP3 keeps the tag after its sound"
+file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
+find = "        starts_with(128, b\"TAG\"),\n"
+replace = "        None,\n"
+expect = "FAIL blind mp3-voice.mp3"
+
+[[claim.control]]
+name = "a HEIC keeps its XMP item"
+file = "backend/infra/famichat_mls_core/src/metadata/heif.rs"
+find = "const METADATA_ITEMS: [&[u8; 4]; 3] = [b\"Exif\", b\"mime\", b\"uri \"];"
+replace = "const METADATA_ITEMS: [&[u8; 4]; 3] = [b\"Exif\", b\"mimx\", b\"uri \"];"
+expect = "FAIL blind photo-phone.heic"
+
+[[claim.control]]
+name = "a HEIC keeps the bytes that no item has, after the picture"
+file = "backend/infra/famichat_mls_core/src/metadata/heif.rs"
+find = "        gone.push((at, holder.end));\n"
+replace = ""
+expect = "FAIL blind photo-phone.heic"
+
+[[claim]]
+id = "page-seal-memory"
+says = "The page's sealing of a whole file holds the file and the blob and no third copy (at most 2.2 times the file)."
+why = "Peer review 2026-12-11: the seal and open rows of tests/memory.rs measure the core's own cipher, which the page has not used since round M2. No check measured the code the page runs."
+needs = "js"
+check = "node verification/media/bench/seal_memory.mjs"
+
+[[claim.control]]
+name = "the page holds a third copy of the file"
+file = "backend/assets/js/seal.js"
+find = "    const blob = new Uint8Array(sealer.sealedSize);\n    let at = 0;\n    for (let step = sealer.step(); step; step = sealer.step()) {\n      try {\n        let plain = bytes.subarray(step.from, step.to);\n        if (step.zeros > 0) {"
+replace = "    const blob = new Uint8Array(sealer.sealedSize);\n    globalThis.held = bytes.slice();\n    let at = 0;\n    for (let step = sealer.step(); step; step = sealer.step()) {\n      try {\n        let plain = bytes.subarray(step.from, step.to);\n        if (step.zeros > 0) {"
+expect = "\"result\":\"FAIL\""
+
+[[claim.control]]
+name = "the page keeps each sealed segment a second time"
+file = "backend/assets/js/seal.js"
+find = "        sealer.sealed(sealed);\n        blob.set(sealed, at);\n        at += sealed.length;\n      } finally {\n        step.free?.();\n      }\n    }\n    return { key, sha256: sealer.finish(), size: bytes.length, blob };"
+replace = "        sealer.sealed(sealed);\n        blob.set(sealed, at);\n        (globalThis.kept ??= []).push(sealed);\n        at += sealed.length;\n      } finally {\n        step.free?.();\n      }\n    }\n    return { key, sha256: sealer.finish(), size: bytes.length, blob };"
+expect = "\"result\":\"FAIL\""
+
+[[claim]]
+id = "mp3-every-frame-kind"
+says = "The MP3 cleaner takes sound of every sample rate and bit rate that ffmpeg writes (layer II and III), and ffmpeg decodes the same sound from the cleaned file."
+why = "Mutation run of 2026-12-11 on metadata/mp3.rs: 6 rows of the frame length rules could be deleted and every check still passed (the corpus has one MP3)."
+needs = "media"
+timeout = 1200
+check = "cd backend/infra && cargo build -q -p famichat_mls_core --example remove_metadata && python3 ../../verification/media/mp3_matrix.py \"${CARGO_TARGET_DIR:-target}/debug/examples/remove_metadata\""
+
+[[claim.control]]
+name = "the sample rates of MPEG 2.5 are not known"
+file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
+find = "        (0, 0) => 11_025,\n        (0, 1) => 12_000,\n"
+replace = ""
+expect = "FAIL mp3 matrix layer-III-11025"
+
+[[claim.control]]
+name = "layer II of MPEG 1 uses the bit rates of layer III"
+file = "backend/infra/famichat_mls_core/src/metadata/mp3.rs"
+find = "        (3, 2) => 1,\n"
+replace = ""
+expect = "FAIL mp3 matrix layer-II-"

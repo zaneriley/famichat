@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { inflateSync } from "node:zlib";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   base64,
@@ -11,9 +12,7 @@ import {
   INLINE_QUALITY,
   jpegScale,
   jpegSize,
-  MAX_FILE_BYTES,
   MAX_INLINE_BYTES,
-  MAX_MOVIE_BYTES,
   MAX_PREVIEW_BYTES,
   moviePicture,
   pictureSize,
@@ -38,6 +37,16 @@ import { load as loadPdf } from "../../wasm/pdf/run.js";
 beforeAll(() => {
   initSync({ module: wasmBytes });
 });
+
+// The size limits, from the list that the server's tests also read. They
+// are not taken from attachments.js: a test that asks the code for its own
+// limit passes with any limit (peer review 2026-12-11).
+const LIMITS = JSON.parse(
+  readFileSync(
+    resolve(__dirname, "../../../../verification/media/limits.json"),
+    "utf8",
+  ),
+);
 
 // Picture headers with a given size (enough of each format for its size).
 const jpeg = (w, h) =>
@@ -294,6 +303,33 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     },
     rgba: (_bitmap, width, height) =>
       new Uint8Array(width * height * 4).fill(90),
+    seeThrough: () => false,
+  };
+  // Reads a PNG that has one IDAT part (8 bits, RGBA; filters none, left,
+  // up): the test's own reader, with Node's zlib.
+  const unPng = (png) => {
+    const view = new DataView(png.buffer, png.byteOffset, png.length);
+    const width = view.getUint32(16);
+    const height = view.getUint32(20);
+    expect([...png.subarray(24, 29)]).toEqual([8, 6, 0, 0, 0]);
+    const idat = png.indexOf(0x49, 33) - 4;
+    expect(String.fromCharCode(...png.subarray(idat + 4, idat + 8))).toBe(
+      "IDAT",
+    );
+    const rows = inflateSync(
+      png.subarray(idat + 8, idat + 8 + view.getUint32(idat)),
+    );
+    const stride = width * 4;
+    const rgba = new Uint8Array(stride * height);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < stride; x++) {
+        const filter = rows[y * (stride + 1)];
+        const left = x >= 4 ? rgba[y * stride + x - 4] : 0;
+        const up = y > 0 ? rgba[(y - 1) * stride + x] : 0;
+        rgba[y * stride + x] =
+          rows[y * (stride + 1) + 1 + x] + [0, left, up][filter];
+      }
+    return { width, height, rgba };
   };
   beforeEach(() => {
     draws.length = 0;
@@ -353,13 +389,15 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
   });
 
   // req: ATT-07
-  it("a HEIC keeps its length and picture and loses its EXIF and XMP", async () => {
+  it("a HEIC keeps its picture and loses its EXIF and XMP, and their length", async () => {
     const original = corpus("photo-phone.heic");
     expect(planted(original)).not.toEqual([]);
     // Chrome gives no type for HEIC: the first bytes decide.
     const ready = await prepare(file("", "IMG_1.HEIC", original), core, draw);
     expect(ready.mime).toBe("image/heic");
-    expect(ready.bytes.length).toBe(original.length);
+    // The picture's data is 32,257 bytes; the EXIF and XMP data were
+    // 3,493. No zeros stay in their place.
+    expect(ready.bytes.length).toBe(33214);
     expect(planted(ready.bytes)).toEqual([]);
     // The receiver's browser may not draw HEIC: it always gets a display copy.
     expect(ready.display).toMatchObject({
@@ -662,16 +700,36 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
-  // req: ATT-06 (peer review 2026-12-11, R1)
-  it("a BMP with 32 bits for each pixel is sent as it is, with a display copy", async () => {
+  // req: ATT-06 (peer review 2026-12-11, R1; the ICO and the words after
+  // a BMP's pixels came from the planted-fault round of the same day)
+  it("a picture with see-through pixels is a PNG of its pixels with alpha apart, never from the canvas, never as it is", async () => {
+    const width = 5;
+    const height = 3;
+    const rgba = Uint8Array.from({ length: width * height * 4 }, (_, i) =>
+      i % 4 === 3 ? (i * 7) % 256 : (i * 37 + 11) % 256,
+    );
+    const through = {
+      ...draw,
+      seeThrough: () => true,
+      unmultiplied: async () => ({ width, height, rgba }),
+    };
     const bmp = corpus("bmp-alpha.bmp");
-    const ready = await prepare(file("image/bmp", "logo.bmp", bmp), core, draw);
-    expect(ready).toMatchObject({ mime: "image/bmp", name: "logo.bmp" });
-    expect(ready.bytes).toEqual(bmp);
-    // Never through the canvas as a PNG: that changes see-through pixels.
+    const ready = await prepare(
+      file("image/bmp", "logo.bmp", bmp),
+      core,
+      through,
+    );
+    expect(ready).toMatchObject({ mime: "image/png", name: "logo.png" });
     expect(draws.filter((d) => d.type === "image/png").length).toBe(0);
-    // No receiver draws a BMP itself: it shows the display copy.
-    expect(await ready.display).not.toBeNull();
+    expect(unPng(ready.bytes)).toEqual({ width, height, rgba });
+    // A browser that cannot read the pixels so: not sent.
+    const cannot = {
+      ...through,
+      unmultiplied: async () => Promise.reject(new Error("no WebGL")),
+    };
+    await expect(
+      prepare(file("image/bmp", "logo.bmp", bmp), core, cannot),
+    ).rejects.toMatchObject({ code: "cannot_prepare" });
   });
 
   it("sends another file as it is", async () => {
@@ -765,17 +823,24 @@ describe("prepare a photo (ATT-06, ATT-07, ATT-08)", () => {
     const nothing = new Uint8Array(64);
     for (const huge of [
       {
-        ...unread("video/mp4", "big.mp4", MAX_MOVIE_BYTES + 1, nothing),
+        ...unread("video/mp4", "big.mp4", LIMITS.movie_bytes + 1, nothing),
         slice: () => {
           throw new Error("read");
         },
       },
-      unread("application/zip", "big.zip", MAX_FILE_BYTES + 1, nothing),
-      unread("image/png", "big.png", MAX_FILE_BYTES + 1, PNG),
+      unread("application/zip", "big.zip", LIMITS.file_bytes + 1, nothing),
+      unread("image/png", "big.png", LIMITS.file_bytes + 1, PNG),
     ])
       await expect(prepare(huge, core, draw)).rejects.toMatchObject({
         code: "too_large",
       });
+    // A file of the limit itself goes.
+    const zip = Uint8Array.from(ascii("PK plain bytes"));
+    const most = {
+      ...file("application/zip", "most.zip", zip),
+      size: LIMITS.file_bytes,
+    };
+    expect((await prepare(most, core, draw)).bytes).toEqual(zip);
   });
 });
 
@@ -1174,20 +1239,23 @@ describe("every video plays: a 720p copy first, unusual video refused (ATT-12, v
         movieFrame: async () => null,
       },
     };
-    const ready = await prepare(large(MAX_FILE_BYTES + 1), core, ways.all);
+    const ready = await prepare(large(LIMITS.file_bytes + 1), core, ways.all);
     expect(ready.bytes).toBe(null);
     expect(ready.copy).not.toBe(null);
     expect(typeof ready.sealed).toBe("function");
     // The whole-file way is closed for it.
     await expect(ready.later()).rejects.toMatchObject({ code: "too_large" });
-    await prepare(large(MAX_MOVIE_BYTES), core, ways.all);
+    await prepare(large(LIMITS.movie_bytes), core, ways.all);
+    await expect(
+      prepare(large(LIMITS.movie_bytes + 1), core, ways.all),
+    ).rejects.toMatchObject({ code: "too_large" });
     for (const way of ["noWorker", "noCopy", "notDecoded", "noFrame"]) {
       await expect(
-        prepare(large(MAX_FILE_BYTES + 1), core, ways[way]),
+        prepare(large(LIMITS.file_bytes + 1), core, ways[way]),
         way,
       ).rejects.toMatchObject({ code: "too_large" });
       // At the limit of other files, each of these ways still sends it.
-      await prepare(large(MAX_FILE_BYTES), core, ways[way]);
+      await prepare(large(LIMITS.file_bytes), core, ways[way]);
     }
   });
 
