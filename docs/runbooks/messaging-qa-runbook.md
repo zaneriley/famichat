@@ -320,12 +320,18 @@ cd backend && ./run elixir:static-analysis
 cd backend && ./run elixir:security-check
 ```
 
-## 14. CI Integration Direction
+## 14. CI checks
 
-1. PR job: run fast live-probe loop and enforce `gate_report.outcome == PASS`.
-2. Nightly/release job: run deep loop, enforce `gate_report.outcome == PASS`, and upload `.tmp/_qa_messaging/<RUN_ID>/` artifacts.
-3. Keep regression tests as secondary checks, not primary evidence of user-visible behavior.
-4. Preserve migration preflight in CI so pending migrations block QA before probe execution.
+PRs and main branch pushes run fast QA. The scheduled job runs deep QA.
+Both accept PASS or WARN and require a passing canonical flow with a new timing
+sample. Each of the three server intervals must be under 200 ms. These intervals
+exclude browser rendering and network latency. A coverage warning stays visible.
+
+Use a unique `QA_RUN_ID` for each attempt or let the runner generate one.
+The runner rejects an existing output directory. CI compares the report with
+the archived sample, run ID, mode and checked-out revision. Only
+`gate_report.json`, `canonical_flow_timing_detail.json` and `matrix_results.csv`
+are uploaded. Keep raw probe logs and session data local.
 
 ## 15. Related Docs
 

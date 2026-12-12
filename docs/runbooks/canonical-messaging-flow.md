@@ -110,6 +110,7 @@ cd backend && ./run qa:messaging:fast
 Artifacts:
 - `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_result.txt`
 - `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_timing.txt`
+- `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_timing_detail.json`
 - `.tmp/_qa_messaging/<RUN_ID>/gate_report.json`
 
 ## Coverage snapshot capture
