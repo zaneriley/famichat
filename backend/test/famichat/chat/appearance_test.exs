@@ -1,5 +1,6 @@
 defmodule Famichat.Chat.AppearanceTest do
-  use Famichat.DataCase, async: true
+  # Community appearance updates lock the singleton shared by other fixtures.
+  use Famichat.DataCase, async: false
 
   alias Famichat.Auth.FamilyMembers
   alias Famichat.Chat.Appearance
