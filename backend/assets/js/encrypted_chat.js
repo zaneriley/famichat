@@ -256,13 +256,15 @@ export async function startEncryptedChat(page) {
 
   const pendingKey = `outbox:${page.userId}:${page.deviceId}:${id}:`;
   const transfers = new Map();
-  // A BroadcastChannel send is neither durable nor an acknowledgement.
-  // Re-ask the current leader with the same id until Phoenix accepts it.
   const postMedia = async (cid, value) => {
     const key = ownKey(id, cid);
     const existing = await store.getText(key);
     if (!existing) await store.putText(key, value);
-    const saved = existing ?? value;
+    await postSaved(cid, existing ?? value);
+  };
+  // A BroadcastChannel send is neither durable nor an acknowledgement.
+  // Re-ask the current leader with the same id until Phoenix accepts it.
+  const postSaved = async (cid, saved) => {
     const type = saved.follow
       ? "send_follow"
       : saved.piece
@@ -570,14 +572,31 @@ export async function startEncryptedChat(page) {
       // envelope. Re-sealing and overwriting the sender's copy would make
       // it point to a different blob from the one in the log.
       const prior = await store.getText(ownKey(id, clientMessageId));
-      if (prior?.attachment?.blob) {
-        await postMedia(clientMessageId, prior);
+      const partKey = (part) => `${id}:part:${clientMessageId}:${part}`;
+      // A photo's display and original are ordered, separate messages.
+      // Replay each saved envelope before allocating any new blobs. An ID
+      // alone can survive a crash before the envelope was written.
+      const replay = async (part) => {
+        const cid = await store.getText(partKey(part));
+        if (!cid) return false;
+        const saved = await store.getText(ownKey(id, cid));
+        if (!saved) return false;
+        await postSaved(cid, saved);
+        return true;
+      };
+      const resumePhoto = prior?.attachment?.mime?.startsWith("image/");
+      let displaySent = false;
+      if (prior?.attachment?.blob || resumePhoto) {
+        await postSaved(clientMessageId, prior);
         announced();
-        return;
+        if (prior.attachment.blob) return;
+        displaySent =
+          Boolean(prior.attachment.display) || (await replay("display"));
+        if (await replay("original")) return;
       }
       // Follow and piece ids survive recovery just like their parent.
       const sendPart = async (part, value) => {
-        const key = `${id}:part:${clientMessageId}:${part}`;
+        const key = partKey(part);
         let partId = await store.getText(key);
         if (!partId) {
           partId = crypto.randomUUID();
@@ -600,7 +619,7 @@ export async function startEncryptedChat(page) {
         caption,
       };
       const inline = (ready.inline?.length ?? 0) > 0;
-      if (!inline && !ready.display) {
+      if (!resumePhoto && !inline && !ready.display) {
         const packed = await ready.packed;
         // A file with no preview must be readable even if the tab closes
         // immediately after the server accepts the message.
@@ -755,7 +774,7 @@ export async function startEncryptedChat(page) {
         await making;
         performance.mark("famichat:file:uploaded");
       };
-      if (inline) await sendMessage(null);
+      if (inline && !resumePhoto) await sendMessage(null);
       // The original starts when the receiver has the first pieces of the
       // copy (`ORIGINAL_AFTER`), and then gives way to each next piece
       // (`afterPiece`): the receiver's playback does not wait for the
@@ -779,7 +798,7 @@ export async function startEncryptedChat(page) {
           ? ready.sealed().catch(() => null)
           : null;
       const copy = await ready.display;
-      if (copy) {
+      if (copy && !displaySent) {
         const displayOf = (ref) => ({
           ...ref,
           mime: copy.mime,
@@ -789,7 +808,7 @@ export async function startEncryptedChat(page) {
         });
         const { ref } = await sealAndUpload(core, tabApi(), id, copy.bytes);
         await store.putFile(ref.blob, copy.bytes);
-        if (inline) await followUp({ display: displayOf(ref) });
+        if (inline || resumePhoto) await followUp({ display: displayOf(ref) });
         else await sendMessage(displayOf(ref));
         performance.mark("famichat:file:uploaded");
       }
