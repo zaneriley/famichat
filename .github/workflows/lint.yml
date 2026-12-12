@@ -102,3 +102,17 @@ jobs:
       - name: Run full lint suite
         working-directory: backend
         run: ./run ci:lint
+
+      # ci:lint already rebuilt and byte-compared the checked-in WASM.
+      - name: Compare native, browser and validator MLS behavior
+        working-directory: backend
+        run: |
+          cargo build --manifest-path infra/Cargo.toml --locked -p famichat_mls_test_client --example suite_probe
+          node scripts/check-mls-suite.mjs infra/target/debug/examples/suite_probe "$GITHUB_SHA" > "$RUNNER_TEMP/mls-suite.json"
+
+      - name: Save MLS build evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: mls-suite-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mls-suite.json
+          if-no-files-found: error
