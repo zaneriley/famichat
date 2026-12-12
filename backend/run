@@ -2490,7 +2490,7 @@ function js:test {
 
 function js:test:run {
   # Run JavaScript tests once without watch mode
-  _dc js vitest run 
+  _dc js vitest run "$@"
 }
 
 function js:test:browser {
@@ -2505,7 +2505,7 @@ function js:test:coverage {
 
 function js:test:watch {
   # Run JavaScript tests in watch mode (default behavior of vitest)
-  _dc js npx vitest
+  _dc js vitest --watch "$@"
 }
 
 function js:test:ui {

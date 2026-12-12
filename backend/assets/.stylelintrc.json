@@ -29,5 +29,32 @@
         }
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["css/_chat.css"],
+      "rules": {
+        "property-disallowed-list": [
+          "left",
+          "right",
+          "margin-left",
+          "margin-right",
+          "padding-left",
+          "padding-right",
+          "border-left",
+          "border-right",
+          "border-top-left-radius",
+          "border-top-right-radius",
+          "border-bottom-left-radius",
+          "border-bottom-right-radius"
+        ],
+        "declaration-property-value-disallowed-list": {
+          "/^transition(-property)?$/": [
+            "/\\ball\\b/i",
+            "/\\b(width|height|padding|margin|top|bottom|left|right)\\b/i"
+          ]
+        }
+      }
+    }
+  ]
 }
