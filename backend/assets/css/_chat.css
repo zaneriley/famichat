@@ -358,7 +358,8 @@ body:has(.ac-chat) nav[role="banner"] {
 .ac-input-area {
   flex: none;
   background-color: var(--surface-primary);
-  border-block-start: 1px solid var(--seam, var(--ac-hairline));
+  border-start-start-radius: var(--radius-xl);
+  border-start-end-radius: var(--radius-xl);
   padding: var(--space-2xs) var(--space-md)
     max(var(--space-2xs), env(safe-area-inset-bottom));
 }
