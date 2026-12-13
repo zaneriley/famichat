@@ -604,8 +604,7 @@
 }
 
 #chat-details,
-#contact-check,
-#device-link {
+#contact-check {
   inset: 50% auto auto 50%;
   translate: -50% -50%;
   inline-size: min(24rem, 94vi);
@@ -620,8 +619,7 @@
 }
 
 #chat-details::backdrop,
-#contact-check::backdrop,
-#device-link::backdrop {
+#contact-check::backdrop {
   background: #09182888;
 }
 
@@ -726,11 +724,9 @@
   }
 }
 
-#device-link,
 #contact-check {
   & > div,
   & [data-compare]:not([hidden]),
-  & [data-link-input]:not([hidden]),
   & label {
     display: grid;
     gap: var(--space-1xs);
@@ -739,7 +735,7 @@
   }
 
   & canvas {
-    inline-size: min(100%, 15rem);
+    inline-size: min(100%, 11.5rem);
     display: block;
     justify-self: center;
     image-rendering: pixelated;
@@ -759,15 +755,12 @@
     cursor: pointer;
   }
 
-  & [data-link-submit],
   & [data-match] {
     background: var(--text-base);
     color: var(--surface-primary);
     border-radius: var(--plate);
   }
-}
 
-#contact-check {
   & [data-contact-heading] {
     display: flex;
     align-items: center;
@@ -778,10 +771,6 @@
 
   & [data-dismiss] {
     flex: none;
-  }
-
-  & canvas {
-    inline-size: min(100%, 11.5rem);
   }
 
   & [data-scan] {

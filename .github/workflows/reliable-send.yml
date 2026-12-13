@@ -215,6 +215,11 @@ jobs:
           "$RESET"
           node verification/device-approval/browser/link.js http://localhost:8101
 
+      - name: Link without a camera after a reload
+        run: |
+          "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101 --clipboard
+
       - name: Send before the first family invitation
         run: |
           "$RESET"

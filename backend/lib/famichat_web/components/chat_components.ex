@@ -217,51 +217,180 @@ defmodule FamichatWeb.ChatComponents do
         </div>
       </div>
     </dialog>
-    <dialog id="device-link" phx-update="ignore" aria-labelledby="link-title">
-      <div>
-        <.typography tag="h2" id="link-title" size="1xl" color="main">
-          {gettext("Link your devices")}
-        </.typography>
-        <div data-link-step="request" hidden>
-          {gettext(
-            "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
-          )}
-        </div>
-        <div data-link-step="approve" hidden>
-          {gettext(
-            "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
-          )}
-        </div>
-        <div data-link-step="response" hidden>
-          {gettext(
-            "Scan this approval code on your new device to finish linking. Keep this code private."
-          )}
-        </div>
-        <div data-link-output hidden>
-          <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
-          <details>
-            <summary>{gettext("Show text code")}</summary>
-            <textarea dir="ltr" aria-label={gettext("Your code")} readonly></textarea>
-          </details>
-        </div>
-        <div data-link-input>
-          <label>
-            {gettext("Scan a code from a photo")}
-            <input type="file" accept="image/*" capture="environment" />
-          </label>
-          <label>
-            {gettext("Or paste the code from your other device")}
-            <textarea dir="ltr" autocomplete="off" spellcheck="false" data-link-code></textarea>
-          </label>
-          <button type="button" data-link-submit>
-            <span data-link-step="approve" hidden>{gettext("Approve my device")}</span>
-            <span data-link-step="request" hidden>{gettext("Finish linking")}</span>
+    <.device_link me={@me} />
+    """
+  end
+
+  attr :me, :string, required: true
+
+  defp device_link(assigns) do
+    ~H"""
+    <dialog
+      id="device-link"
+      phx-update="ignore"
+      aria-labelledby="link-title"
+      aria-describedby="link-guide"
+    >
+      <div class="link-shell">
+        <header>
+          <button
+            type="button"
+            class="ac-icon-button"
+            aria-label={gettext("Back")}
+            data-link-back
+            hidden
+          >
+            <Heroicons.chevron_left class="ac-icon" />
           </button>
+          <bdi>{@me}</bdi>
+          <button
+            type="button"
+            class="ac-icon-button"
+            aria-label={gettext("Close")}
+            data-link-close
+          >
+            <Heroicons.x_mark class="ac-icon" />
+          </button>
+        </header>
+        <div class="link-body">
+          <div class="link-art" aria-hidden="true">
+            <div class="link-laptop"><i></i></div>
+            <div class="link-phone"><i></i></div>
+            <div class="link-heart"></div>
+          </div>
+          <div data-link-output hidden>
+            <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
+          </div>
+          <div
+            class="link-copy"
+            tabindex="-1"
+            role="group"
+            aria-labelledby="link-title"
+            aria-describedby="link-guide"
+          >
+            <.typography tag="h2" id="link-title" size="1xl" color="main">
+              <span data-link-step="request">{gettext("Link this browser")}</span>
+              <span data-link-step="qr">{gettext("Scan on your other device")}</span>
+              <span data-link-step="return">{gettext("Finish linking")}</span>
+              <span data-link-step="approve">{gettext("Link another device")}</span>
+              <span data-link-step="review">{gettext("Add the new browser?")}</span>
+              <span data-link-step="response">{gettext("Return to the new browser")}</span>
+              <span data-link-step="help">{gettext("Can’t use your other device?")}</span>
+            </.typography>
+            <.typography id="link-guide" size="sm" color="deemphasized">
+              <span data-link-step="qr">{gettext(
+                "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+              )}</span>
+              <span data-link-step="request">{gettext(
+                "You’re signed in. To receive new messages here, get approval from a browser where you already chat."
+              )}</span>
+              <span data-link-step="return">{gettext(
+                "In your other browser, tap the chat name and choose “Link another device”. Approve your request there, then return here."
+              )}</span>
+              <span data-link-step="approve">{gettext(
+                "Paste or scan the request directly from the browser you’re adding."
+              )}</span>
+              <span data-link-step="review">{gettext(
+                "Only approve a request you made yourself. The new browser will receive future messages, not your history."
+              )}</span>
+              <span data-link-step="response">{gettext(
+                "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+              )}</span>
+              <span data-link-step="help">{gettext(
+                "Try another browser where you can still chat, even on this phone. A passkey alone can’t restore your message history."
+              )}</span>
+            </.typography>
+          </div>
+          <div data-manual hidden>
+            <textarea
+              dir="ltr"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-label={gettext("Device linking code")}
+              data-link-code
+            ></textarea>
+            <button type="button" data-use-code disabled>{gettext("Continue")}</button>
+          </div>
+          <div role="alert">
+            <span data-problem="photo" hidden>{gettext(
+              "No QR code found. Try a clearer photo or paste the code."
+            )}</span>
+            <span data-problem="request" hidden>{gettext(
+              "Use the request from your new browser."
+            )}</span>
+            <span data-problem="return" hidden>{gettext(
+              "Use the approval from your original device, not the request."
+            )}</span>
+            <span data-problem="invalid" hidden>{gettext(
+              "We couldn’t link these devices. Check the code and your connection, then try again."
+            )}</span>
+          </div>
+          <div class="link-actions">
+            <button
+              type="button"
+              class="link-primary"
+              data-link-copy
+              data-link-step="request response"
+            >
+              <Heroicons.document_duplicate class="ac-icon" />
+              <span data-link-step="request">{gettext("Copy request")}</span>
+              <span data-link-step="response">{gettext("Copy approval")}</span>
+            </button>
+            <button
+              type="button"
+              class="link-primary"
+              data-link-paste
+              data-link-step="approve return"
+            >
+              <Heroicons.clipboard class="ac-icon" />
+              <span data-link-step="approve">{gettext("Paste request")}</span>
+              <span data-link-step="return">{gettext("Paste approval")}</span>
+            </button>
+            <button
+              type="button"
+              class="link-primary"
+              data-link-submit
+              data-link-step="review"
+            >
+              <span data-sign>{gettext("Approve device")}</span>
+              <span data-sign-copy>{gettext("Approve and copy")}</span>
+            </button>
+            <button type="button" data-link-step="request response" data-show-qr>
+              <Heroicons.qr_code class="ac-icon" />
+              {gettext("Show QR code")}
+            </button>
+            <button type="button" data-link-step="request qr" data-have-approval>
+              {gettext("I have an approval")}
+            </button>
+            <button type="button" data-link-step="approve return" data-read-qr>
+              <Heroicons.camera class="ac-icon" />
+              {gettext("Scan or choose a QR image")}
+            </button>
+            <input type="file" accept="image/*" hidden />
+            <button type="button" data-link-step="request" data-help>
+              {gettext("Can’t use your other device?")}
+            </button>
+            <button type="button" data-link-step="response" data-done>{gettext(
+              "Done"
+            )}</button>
+            <button type="button" data-link-step="help" data-resume>{gettext(
+              "Back to linking"
+            )}</button>
+            <button type="button" data-save-qr hidden>
+              <Heroicons.arrow_down_tray class="ac-icon" />
+              {gettext("Save QR image")}
+            </button>
+          </div>
+          <div role="status" aria-live="polite">
+            <span data-feedback="copied" hidden>{gettext("Approval copied")}</span>
+            <span data-feedback="request" hidden>{gettext("Request copied")}</span>
+            <span data-feedback="busy" hidden>{gettext("Checking approval…")}</span>
+            <span data-feedback="manual" hidden>{gettext(
+              "Use your browser’s copy or paste menu."
+            )}</span>
+          </div>
         </div>
-        <div role="alert" hidden>
-          {gettext("These codes don’t match. Check both devices and try again.")}
-        </div>
-        <button type="button" data-link-close>{gettext("Close")}</button>
       </div>
     </dialog>
     """

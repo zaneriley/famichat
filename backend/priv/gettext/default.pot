@@ -1301,62 +1301,12 @@ msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Link your devices"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "On your other device, open conversation details and choose “Link another device”. Scan this code there, then bring the approval code back here."
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "Only approve a device you have with you. Scan the code on its screen. It will be able to read new messages."
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "Scan this approval code on your new device to finish linking. Keep this code private."
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
 msgid "Device linking code"
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Show text code"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "Your code"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "Scan a code from a photo"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "Or paste the code from your other device"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "Approve my device"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
 msgid "Finish linking"
-msgstr ""
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
-msgid "These codes don’t match. Check both devices and try again."
 msgstr ""
 
 #: lib/famichat_web/live/home_live.html.heex
@@ -1486,4 +1436,169 @@ msgstr ""
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
 msgid "New messages. Jump to latest"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Back"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link this browser"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan on your other device"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Add the new browser?"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Return to the new browser"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Can’t use your other device?"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "You’re signed in. To receive new messages here, get approval from a browser where you already chat."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "In your other browser, tap the chat name and choose “Link another device”. Approve your request there, then return here."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste or scan the request directly from the browser you’re adding."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Only approve a request you made yourself. The new browser will receive future messages, not your history."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Try another browser where you can still chat, even on this phone. A passkey alone can’t restore your message history."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "No QR code found. Try a clearer photo or paste the code."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Use the request from your new browser."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Use the approval from your original device, not the request."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t link these devices. Check the code and your connection, then try again."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Copy request"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Copy approval"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste request"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste approval"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve device"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve and copy"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show QR code"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "I have an approval"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan or choose a QR image"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Done"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Back to linking"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Save QR image"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approval copied"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Request copied"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Checking approval…"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Use your browser’s copy or paste menu."
 msgstr ""

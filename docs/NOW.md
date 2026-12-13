@@ -1,6 +1,6 @@
 # FamiChat alpha status
 
-Updated 13 December 2026. Use the
+Updated 14 December 2026. Use the
 [Linear project](https://linear.app/famichat/project/famichat-messaging-6af8e1915eb3)
 for the work queue and the [requirements register](requirements.yml) for
 implementation coverage. The [product spec](SPEC.md) includes future goals.
@@ -40,8 +40,20 @@ preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-11
 
 Sign-in establishes a session. When an active device is already enrolled,
 it must approve the new browser before that browser can publish its first
-KeyPackage. Open **Link another device** in conversation details. Exchange
-the two codes directly between screens. The existing device signs the
+KeyPackage. Keep the request and approval private.
+
+1. In the new browser choose **Copy request**.
+2. In the browser you already use, tap the chat name, choose **Link another
+   device** and paste the request. Review it before approving.
+3. Return to the new browser and choose **Paste approval**. Keep the
+   original device online until the chat opens.
+
+Copy and paste require a way to transfer text between the two browsers.
+If automatic clipboard access fails, use the browser's copy or paste
+menu. Alternatively, use **Show QR code**. Each browser can scan the
+other screen or open a QR image transferred directly between your devices.
+
+The existing device signs the
 person's ID, both device IDs and both signing keys. Linking provides access
 to future messages only.
 
@@ -60,8 +72,9 @@ pins still reject an unsigned replacement. Clearing site data loses local
 comparisons. There is no automatic trust reset or history transfer.
 
 The [three-browser test](../verification/device-approval/browser/link.js)
-uses virtual passkeys and QR images in Chromium. It leaves the independent
-hardware check open.
+uses virtual passkeys in Chromium. It runs once with saved QR images and
+again with clipboard transfer, cancellation and a reload. The independent
+hardware check remains open.
 
 ## Scope of the alpha
 

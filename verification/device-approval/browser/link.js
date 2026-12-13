@@ -20,13 +20,47 @@ async function open(browser, credential) {
 }
 
 async function scan(from, to) {
-  const png = await from.locator("#device-link canvas").evaluate(async (canvas) =>
-    Array.from(new Uint8Array(await (await new Promise(r => canvas.toBlob(r))).arrayBuffer())));
-  await to.locator("#device-link input").setInputFiles({
-    name: "scan.png", mimeType: "image/png", buffer: Buffer.from(png),
-  });
-  await to.waitForFunction(() => document.querySelector("[data-link-code]").value.length > 0);
-  await to.click("[data-link-submit]");
+  const download = from.waitForEvent("download");
+  await from.click("[data-save-qr]");
+  const image = await download;
+  await to.locator("#device-link input").setInputFiles(await image.path());
+  await image.delete();
+}
+
+// Independent Chromium contexts have independent clipboards. Transfer just
+// the text the user copied. No device store or login state crosses over.
+async function transfer(from, to) {
+  const text = await from.evaluate(() => navigator.clipboard.readText());
+  assert.ok(text);
+  await to.evaluate(value => navigator.clipboard.writeText(value), text);
+}
+
+async function pasteRequest(next, first) {
+  for (const page of [next, first]) {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  }
+  await next.click("[data-link-copy]");
+  await next.waitForSelector('[data-feedback="request"]:visible');
+  await next.reload({ waitUntil: "networkidle" });
+  await next.waitForSelector('#device-link[open][data-stage="return"]');
+  await next.click("[data-link-paste]");
+  await next.waitForSelector('[data-problem="return"]:visible');
+  // A denied clipboard read must still leave the native paste path usable.
+  await first.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: undefined, configurable: true,
+  }));
+  await first.click("[data-link-paste]");
+  const field = first.locator("[data-link-code]");
+  await field.waitFor({ state: "visible" });
+  await field.fill(await next.evaluate(() => navigator.clipboard.readText()));
+  await first.click("[data-use-code]");
+  await first.evaluate(() => { delete navigator.clipboard; });
+  await first.waitForSelector('#device-link[data-stage="review"]');
+  await first.keyboard.press("Escape");
+  await first.click(".ac-chat-details-trigger");
+  await first.click("#link-device");
+  await transfer(next, first);
+  await first.click("[data-link-paste]");
 }
 
 async function send(page, text) {
@@ -164,14 +198,31 @@ async function check(browser) {
   console.log("ok   signed in, waiting for device approval");
   await first.click(".ac-chat-details-trigger");
   await first.click("#link-device");
-  await scan(next, first);
-  await first.waitForSelector('[data-link-step="response"]:visible');
+  const clipboard = process.argv.includes("--clipboard");
+  if (clipboard) {
+    await pasteRequest(next, first);
+  } else {
+    await next.click("[data-show-qr]");
+    await scan(next, first);
+  }
+  // Neither input method can approve a device until its owner confirms.
+  await first.waitForSelector('#device-link[data-stage="review"]');
+  assert.equal(await first.locator("[data-link-output]").isVisible(), false);
+  await first.click("[data-link-submit]");
+  await first.waitForSelector('#device-link[data-stage="response"]');
   const accepted = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201);
-  await scan(first, next);
+  if (clipboard) {
+    await first.waitForSelector('[data-feedback="copied"]:visible');
+    await transfer(first, next);
+    await next.click("[data-link-paste]");
+  } else {
+    await next.click("[data-have-approval]");
+    await scan(first, next);
+  }
   await first.click("[data-link-close]");
   await accepted;
   await next.waitForSelector("#device-link[open]", { state: "detached" });
-  console.log("ok   both QR codes scanned and the server verified the signature");
+  console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
   // Approval authorizes the next group commit. The new browser's first
   // successful send proves that the group has actually admitted it.
   await next.waitForSelector("#link-waiting", { state: "hidden" });
