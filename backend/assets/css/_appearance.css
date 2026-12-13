@@ -233,7 +233,7 @@
 
       & .ac-chat-title {
         flex: 1 1 0;
-        padding-block: var(--space-3xs);
+        padding: var(--space-3xs);
       }
 
       & .ac-chat-actions {
@@ -506,13 +506,12 @@
   position: relative;
   flex-direction: row;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: var(--space-1xs);
   min-block-size: var(--ac-control-size);
 }
 
 .ac-chat-heading {
   min-inline-size: 0;
-  padding-inline-end: 1.25rem;
 }
 
 .ac-chat-heading > * {
@@ -524,16 +523,16 @@
 .ac-chat .ac-chat-details-trigger {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: end;
-  padding-inline-end: var(--space-2xs);
   border-radius: inherit;
-  color: var(--text-muted);
   cursor: pointer;
 }
 
-.ac-chat-details-trigger:dir(rtl) .ac-icon {
+.ac-chat-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.ac-chat-chevron:dir(rtl) {
   scale: -1 1;
 }
 
@@ -687,12 +686,8 @@
 
 @container chat (inline-size < 18rem) {
   .ac-chat .ac-chat-heading p,
-  .ac-chat-details-trigger .ac-icon {
+  .ac-chat-chevron {
     display: none;
-  }
-
-  .ac-chat-heading {
-    padding-inline-end: 0;
   }
 
   .ac-chat .ac-chat-actions {

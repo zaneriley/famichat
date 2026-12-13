@@ -351,27 +351,13 @@
           phx-hook="ChatScroll"
         >
           <div
-            :if={is_nil(@last_seen_message_id)}
+            :if={is_nil(@last_shown)}
             id="empty-state"
             class="ac-chat-empty"
           >
-            <.typography tag="p" size="md" color="main">
-              {case {@conversation_type, @chat_members} do
-                {"direct", [other]} ->
-                  gettext("Your private space with %{name}.",
-                    name: other.username
-                  )
-
-                {"family", _} ->
-                  gettext("Your private family space.")
-
-                {"self", _} ->
-                  gettext("Notes to myself")
-
-                _ ->
-                  gettext("Start the conversation.")
-              end}
-            </.typography>
+            <div class="ac-chat-emblem" aria-hidden="true">
+              <Heroicons.heart solid />
+            </div>
             <%= if @conversation_type == "family" and @chat_members == [] do %>
               <.typography tag="p" size="2xs" color="deemphasized">
                 {gettext(
@@ -379,12 +365,6 @@
                 )}
               </.typography>
               <.family_invite :if={@is_admin} invite_url={@invite_url} />
-            <% else %>
-              <.typography tag="p" size="2xs" color="deemphasized">
-                {gettext(
-                  "Messages here don't show when they've been read — just write naturally."
-                )}
-              </.typography>
             <% end %>
           </div>
           <div id="messages-list" class="ac-chat-list" phx-update="stream">
@@ -593,11 +573,7 @@
               id="message-input"
               dir="auto"
               class="ac-composer-input"
-              placeholder={
-                if is_nil(@last_seen_message_id),
-                  do: gettext("Say hello…"),
-                  else: gettext("Type a message…")
-              }
+              placeholder={gettext("Type a message…")}
               aria-label={gettext("Message")}
               name="value"
               autocomplete="off"

@@ -1,0 +1,17 @@
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="ice" x1=".4" y1="0" x2=".54" y2="1">
+      <stop stop-color="#66f9ff"/><stop offset=".33" stop-color="#0871df"/>
+      <stop offset=".5" stop-color="#012c8d"/><stop offset=".8" stop-color="#00b7fc"/><stop offset="1" stop-color="#ccffff"/>
+    </linearGradient>
+    <linearGradient id="shine" x2=".1" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#96e7ff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-9 32 32)">
+    <path fill="url(#ice)" stroke="#72f9ff" stroke-width="1.6" d="M32 57C25 56 3 37 3 22C3 7 20 1 32 15C45 0 61 8 61 22C61 37 40 56 32 57Z"/>
+    <path fill="url(#shine)" d="M8 26C4 11 20 4 32 18C46 3 59 13 56 24Q33 34 8 26Z"/>
+    <path fill="#fff" d="M11 22Q10 10 22 13Q14 14 11 22M45 5Q46 17 57 17Q46 18 45 30Q44 18 33 17Q44 16 45 5"/>
+    <path d="M21 44Q30 55 36 51" fill="none" stroke="#a8fbff" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

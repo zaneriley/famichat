@@ -44,6 +44,7 @@ defmodule FamichatWeb.ChatComponents do
           <% end %>
         </.typography>
       </div>
+      <Heroicons.chevron_right class="ac-icon ac-chat-chevron" aria-hidden="true" />
       <button
         type="button"
         class="ac-chat-details-trigger"
@@ -51,9 +52,7 @@ defmodule FamichatWeb.ChatComponents do
         aria-controls="chat-details"
         aria-label={gettext("Conversation details for %{name}", name: @title)}
         phx-click="chat-details"
-      >
-        <Heroicons.chevron_right class="ac-icon" />
-      </button>
+      />
     </div>
     """
   end

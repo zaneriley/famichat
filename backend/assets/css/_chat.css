@@ -166,18 +166,20 @@ body:has(.ac-chat) nav[role="banner"] {
   content: "";
 }
 
-.ac-chat-scroll:has(.ac-chat-empty)::before {
-  display: none;
-}
-
 .ac-chat-empty {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2xs);
+  gap: var(--space-1xs);
   text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ac-chat-scroll:has(.ac-chat-empty):not(:has(#outbox > *))::before,
+.ac-chat-scroll:has(#outbox > *) .ac-chat-empty {
+  display: none;
 }
 
 .ac-family-invite,
@@ -660,4 +662,29 @@ body:has(.ac-chat) nav[role="banner"] {
 
 .ac-send-button:hover {
   filter: brightness(1.08);
+}
+
+/* A quiet centre for a new conversation. The first date takes its place
+   once there are messages. Later dates keep their regular treatment. */
+.ac-chat-emblem {
+  display: grid;
+  place-items: center;
+  inline-size: min(4rem, 30cqi);
+  aspect-ratio: 1;
+  color: var(--text-muted);
+}
+
+.ac-chat-emblem svg {
+  inline-size: 2rem;
+}
+
+#messages-list > .ac-chat-item:first-child:has(> .ac-chat-day) {
+  padding-block: var(--space-1xs) 0;
+  gap: var(--space-md);
+}
+
+@container chat (block-size < 24rem) {
+  .ac-chat-empty:has(> p) .ac-chat-emblem {
+    display: none;
+  }
 }

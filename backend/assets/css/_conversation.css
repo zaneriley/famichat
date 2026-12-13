@@ -287,3 +287,62 @@
     }
   }
 }
+
+/* One motif frames the empty chat and the first local date. */
+@media (forced-colors: none) {
+  .ac-chat[data-appearance="meadow"] {
+    --flourish: url("/images/sprig.svg");
+    --emblem: url("/images/heart-meadow.svg");
+  }
+
+  .ac-chat[data-appearance="cutout"] {
+    --flourish: url("/images/flash.svg");
+    --emblem: url("/images/heart-cutout.svg");
+  }
+
+  .ac-chat[data-appearance="homelab"] {
+    --flourish: url("/images/comet.svg");
+    --emblem: url("/images/heart-homelab.svg");
+  }
+
+  .ac-chat:not([data-appearance="plain"]) .ac-chat-emblem {
+    background: var(--emblem) center / contain no-repeat;
+
+    & svg {
+      display: none;
+    }
+  }
+
+  .ac-chat:not([data-appearance="plain"])
+    :is(.ac-chat-emblem, .ac-chat-item:first-child > .ac-chat-day:has(time)) {
+    --wing: min(3.75rem, 16cqi);
+
+    position: relative;
+    max-inline-size: calc(100% - 2 * (var(--wing) + var(--space-1xs)));
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block-start: 50%;
+      translate: 0 -50%;
+      inline-size: var(--wing);
+      aspect-ratio: 68 / 32;
+      background: var(--flourish) center / contain no-repeat;
+      pointer-events: none;
+    }
+
+    &::before {
+      inset-inline-end: calc(100% + var(--space-2xs));
+    }
+
+    &::after {
+      inset-inline-start: calc(100% + var(--space-2xs));
+    }
+
+    &:dir(ltr)::after,
+    &:dir(rtl)::before {
+      scale: -1 1;
+    }
+  }
+}

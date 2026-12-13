@@ -84,6 +84,35 @@ async function checkFocus(page) {
   console.log("ok   touch, keyboard and mouse focus in the composer and appearance dialog");
 }
 
+// Keep the chevron in the title layout even when the illustrated header
+// limits the space for the label. The entire title opens the same dialog.
+async function checkHeading(page) {
+  const original = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.waitForFunction(() => Math.abs(document.querySelector(".ac-chat").clientHeight - innerHeight) <= 1);
+  const gaps = await page.locator(".ac-chat").evaluate(chat => {
+    const { appearance } = chat.dataset;
+    const dir = chat.dir;
+    const gaps = [];
+    for (const theme of ["meadow", "cutout", "homelab", "plain"]) {
+      chat.dataset.appearance = theme;
+      for (const direction of ["ltr", "rtl"]) {
+        chat.dir = direction;
+        const rect = selector => chat.querySelector(selector).getBoundingClientRect();
+        const label = rect(".ac-chat-heading");
+        const icon = rect(".ac-chat-chevron");
+        gaps.push(direction === "ltr" ? icon.left - label.right : label.left - icon.right);
+      }
+    }
+    chat.dataset.appearance = appearance;
+    if (dir) chat.dir = dir;
+    else chat.removeAttribute("dir");
+    return gaps;
+  });
+  assert.ok(gaps.every(gap => gap >= 8), "the chevron touches the chat label: " + gaps);
+  await page.setViewportSize(original);
+}
+
 // UX-14. A short viewport leaves the buttons on the last line of the draft.
 // Check the mounted LiveView and the actual field sizing in both engines.
 async function checkComposer(page) {
@@ -258,9 +287,16 @@ async function run(a, b, sql, checkDelivery) {
     await page.click("#send-message-button");
     if (peer) await peer.locator("#messages-list").getByText(text, { exact: true }).waitFor();
   };
+  await a.locator("#empty-state .ac-chat-emblem").waitFor();
+  assert.equal((await a.locator("#empty-state").innerText()).trim(), "");
   await checkFocus(a);
+  await checkHeading(a);
   await checkComposer(a);
   await send(a, "hi from ann", b);
+  for (const page of [a, b]) {
+    await page.locator("#messages-list .ac-chat-day time").first().waitFor();
+    assert.equal(await page.locator("#empty-state").count(), 0);
+  }
   await send(b, "hi from ben", a);
   await a.evaluate(() => { window.repeatPost = true; });
   await send(a, "one reply", b);
