@@ -264,9 +264,15 @@
 [data-appearance="meadow"] #device-link {
   --link-ink: #816343;
   --link-screen: var(--weave), var(--cloth);
-  --link-heart: url("/images/heart-meadow.svg");
+  --link-heart: url("/images/link-meadow.svg");
   --link-button: var(--ac-accent);
   --link-label: #fff;
+
+  & .link-heart {
+    inset: 1.6em auto auto 2.6em;
+    inline-size: 5.5em;
+    aspect-ratio: 4 / 3;
+  }
 
   & i {
     background-size: 1em 1em;
