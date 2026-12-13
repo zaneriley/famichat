@@ -177,8 +177,7 @@ body:has(.ac-chat) nav[role="banner"] {
   overflow-wrap: anywhere;
 }
 
-.ac-chat-scroll:has(.ac-chat-empty):not(:has(#outbox > *))::before,
-.ac-chat-scroll:has(#outbox > *) .ac-chat-empty {
+.ac-chat-scroll:has(.ac-chat-empty)::before {
   display: none;
 }
 
@@ -681,6 +680,11 @@ body:has(.ac-chat) nav[role="banner"] {
 #messages-list > .ac-chat-item:first-child:has(> .ac-chat-day) {
   padding-block: var(--space-1xs) 0;
   gap: var(--space-md);
+}
+
+/* A queued first message still needs the family invite action. */
+.ac-chat-scroll:has(#outbox > *) .ac-chat-emblem {
+  display: none;
 }
 
 @container chat (block-size < 24rem) {
