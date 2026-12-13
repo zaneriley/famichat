@@ -86,8 +86,6 @@ backend/lib/famichat_web/live/home_live.ex|last seen|9
 backend/lib/famichat_web/live/home_live.ex|security_state|1
 backend/lib/famichat_web/live/home_live.ex|security_state|2
 backend/lib/famichat_web/live/home_live.ex|security_state|3
-backend/lib/famichat_web/live/home_live.html.heex|last seen|1
-backend/lib/famichat_web/live/home_live.html.heex|last seen|2
 backend/lib/famichat_web/live/live_helpers.ex|Helpers|1
 backend/lib/famichat_web/router.ex|ChatReadController|1
 backend/lib/famichat_web/router.ex|ChatReadController|2
