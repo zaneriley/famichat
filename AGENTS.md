@@ -23,17 +23,20 @@ Use [FamiChat messaging](https://linear.app/famichat/project/famichat-messaging-
 ## Design System
 
 ### Typography
+
 - **All text must go through `<.typography>`** — defined in `backend/lib/famichat_web/components/typography.ex`
 - No raw `<p>`, `<h1>`–`<h6>`, `<span>` with text styling, or Tailwind typography classes (`text-sm`, `font-bold`, `leading-*`, etc.)
 - `backend/lib/famichat_web/components/core_components.ex` may be used as a fallback in a pinch
 
 ### Spacing
+
 - **No margins.** Use `gap` and space elements only.
 - **No hardcoded pixel values** — no `px-[14px]`, no inline `style="margin: 8px"`, nothing
 - **No raw Tailwind spacing classes** — no `p-4`, `mt-2`, `mb-6`, etc.
 - Maximum **4 spacing units** per layout — if you need more, the layout needs rethinking
 
 ### General
+
 - No hardcoded Tailwind classes for color, sizing, or layout beyond what the component system provides
 - No inline styles
 - **All user-visible strings must use `gettext/1`** — no bare string literals in templates. "Famichat" as a brand name is the only exception.
@@ -45,20 +48,24 @@ Use [FamiChat messaging](https://linear.app/famichat/project/famichat-messaging-
 These rules exist because agents repeatedly committed broken code that was never tested.
 
 ### Before committing any backend or routing change
+
 - `curl -sv http://localhost:8002/AFFECTED_ROUTE` — check the HTTP status and response body
 - If you deleted a function, `grep -r "function_name" lib/` before committing — check for other callers
 - If you modified a Plug or router, curl every route that pipeline touches
 
 ### Before committing any JS change
+
 - Read the actual API response shape with `curl -s ENDPOINT | python3 -m json.tool`
 - Verify field names match what the JS accesses — don't assume
 - Check the equivalent working hook for comparison (e.g. login hook vs register hook)
 
 ### Before committing any template change
+
 - `mix compile` must be clean (zero errors, no new warnings)
 - If you removed a helper function, search all templates for calls to it: `grep -r "function_name" lib/famichat_web/`
 
 ### The rule
+
 **If you have not curled the endpoint or seen the actual output, you have not tested it. Do not commit.**
 
 ---
@@ -73,7 +80,7 @@ These rules exist because agents repeatedly committed broken code that was never
 
 ## Architecture Rules
 
-- Read `docs/NOW.md` before starting any task — it states the current direction, the four phases, and the known gaps
+- Read `docs/NOW.md` before starting any task — it states what works in the alpha and which checks remain open
 - Read `docs/decisions/013-server-is-an-mls-delivery-service.md` (ADR 013) before any encryption work. The server is an MLS delivery service and all keys live on devices. There is no Svelte client and no server-side MLS NIF; ADR 011 and ADR 012 are superseded
 - Read `docs/SPEC.md` for product intent — don't build features marked as deferred or L3+
 - Follow [Track work in Linear](#track-work-in-linear) for current issues and check the repo for existing work before starting.
@@ -100,7 +107,7 @@ These rules exist because agents repeatedly committed broken code that was never
 
 - **Read `docs/brand-positioning.md` before writing any user-facing copy.** Headings, button labels, helper text, error messages — everything.
 - Use "Sign in" not "Log in", "Set up" not "Create", "name" not "username".
-- No corporate speak. Warm and familial. No E2EE claims in user-facing copy (messages are plain text on the server until phase 3 of ADR 013 ends). Never show an MLS word (KeyPackage, Welcome, commit, epoch, credential) to a person.
+- No corporate speak. Warm and familial. Avoid E2EE claims in user-facing copy. Phase 3 still needs independent device verification. See [current limits](docs/NOW.md#device-approval). Never show an MLS word (KeyPackage, Welcome, commit, epoch, credential) to a person.
 
 ### Config and Branding Consistency
 
@@ -157,7 +164,7 @@ The app runs in Docker. **Never run `mix`, `cargo`, `psql`, or `npm` directly on
 
 ### How it works
 
-```
+```text
 ./run <function_name> [args...]
 ```
 

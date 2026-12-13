@@ -4,8 +4,8 @@
 **Status**: Deprecated exploratory proposal
 **Superseded By**:
 1. [ADR 010](010-mls-first-for-neighborhood-scale.md)
-2. [Sprint 9 MLS contract](../sprints/9.0-mls-rust-nif-contract-deep-dive.md)
-3. [Sprint 9 MLS TDD plan](../sprints/9.1-mls-contract-tdd-plan.md)
+2. [Sprint 9 MLS contract](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/sprints/9.0-mls-rust-nif-contract-deep-dive.md)
+3. [Sprint 9 MLS TDD plan](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/sprints/9.1-mls-contract-tdd-plan.md)
 
 ---
 
@@ -34,10 +34,10 @@ The following idea remains valid and may be reused in MLS-specific designs:
 
 ## Canonical Sources (Use These Instead)
 
-1. [ENCRYPTION.md](../ENCRYPTION.md)
+1. [ENCRYPTION.md](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/ENCRYPTION.md)
 2. [ADR 010](010-mls-first-for-neighborhood-scale.md)
-3. [Sprint 9 MLS contract](../sprints/9.0-mls-rust-nif-contract-deep-dive.md)
-4. [Sprint 9 MLS TDD plan](../sprints/9.1-mls-contract-tdd-plan.md)
+3. [Sprint 9 MLS contract](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/sprints/9.0-mls-rust-nif-contract-deep-dive.md)
+4. [Sprint 9 MLS TDD plan](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/sprints/9.1-mls-contract-tdd-plan.md)
 
 ---
 

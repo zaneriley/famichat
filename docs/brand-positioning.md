@@ -24,7 +24,7 @@
 
 ## What it might eventually do differently
 
-- The "letters" mechanic (messages delayed by geographic distance) is an idea — not a built feature, not validated, could be annoying, could be the most interesting thing in the product
+- Delaying messages based on geographic distance is an idea for a future experiment.
 - Theming, a11y, i18n are first-class requirements but mostly invisible to end users after setup
 - Specific product differentiator is not yet clear; needs dogfooding to discover
 
@@ -82,6 +82,6 @@ Real decisions from the codebase. "Good" vs "almost good" — the second column 
 ## What we don't know yet
 
 - The one-sentence pitch a user would give to a friend — doesn't exist; will come from dogfooding
-- Whether "letters" becomes a core mechanic or a discarded idea
+- Whether to experiment with delivery delays based on distance
 - What the actual differentiator is that makes someone choose this over just using Signal group chats
 - Whether "neighborhood" reads as geographic or abstract to real users

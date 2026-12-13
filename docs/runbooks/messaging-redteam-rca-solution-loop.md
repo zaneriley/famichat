@@ -6,6 +6,7 @@
 ## Why this runbook exists
 
 This captures the working loop we have been using so it is repeatable and not person-dependent:
+
 1. Blindly break messaging behavior with black-box probes.
 2. Confirm and log user-visible bugs.
 3. Run multi-agent RCA for each confirmed bug.
@@ -15,6 +16,7 @@ This captures the working loop we have been using so it is repeatable and not pe
 ## Scope
 
 Use this for messaging areas including:
+
 1. `self`
 2. `direct`
 3. `group`
@@ -33,9 +35,9 @@ Use this for messaging areas including:
 
 1. Runtime is stable (`docker compose ps` healthy, compile state stable).
 2. Product context loaded by all agents:
-   - `docs/VISION.md`
-   - `docs/JTBD.md`
-   - `docs/ARCHITECTURE.md`
+   - [Product goals](../SPEC.md)
+   - [Alpha status](../NOW.md)
+   - [Delivery model](../decisions/013-server-is-an-mls-delivery-service.md)
 3. Fresh probe context exists (users, tokens, conversation IDs/topics for `self/direct/group/family`).
 
 ## Workflow
@@ -130,6 +132,7 @@ Use this for messaging areas including:
 ## Reference Execution (2026-02-25)
 
 This process was used in practice with:
+
 1. Fresh blind bug list and probe context.
 2. Multi-agent blind red-team run.
 3. Bug-specific 5-agent RCA run for bug #1.
