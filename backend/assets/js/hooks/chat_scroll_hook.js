@@ -7,7 +7,7 @@
  */
 
 // "At the bottom" has a small margin, in CSS pixels.
-const NEAR_BOTTOM = 80;
+const NEAR_BOTTOM = 2;
 
 // On iOS the keyboard can move the visual viewport independently of
 // the layout viewport. Keep its two measurements together across patches.
@@ -50,7 +50,24 @@ const ChatScrollHook = {
     this.releaseViewport = fitChatToViewport(this.el.ownerDocument);
     this.follows = true;
     this.list = this.el.querySelector("#messages-list");
+    this.outbox = this.el.querySelector("#outbox");
     this.el.removeAttribute("data-reading-history");
+    const chat = this.el.closest(".ac-chat");
+    this.latest = chat?.querySelector("#chat-latest");
+    this.input = chat?.querySelector("#message-input");
+    this.jump = () => {
+      if (this.follows) return;
+      this.follows = true;
+      this.anchor = null;
+      this.el.removeAttribute("data-reading-history");
+      if (!this.resizeObserver || !this.latest) this.toBottom();
+    };
+    this.onJump = () => {
+      this.el.focus({ preventScroll: true });
+      this.jump();
+    };
+    this.latest?.addEventListener("click", this.onJump);
+    this.el.addEventListener("chat:latest", this.jump);
 
     this.onScroll = () => {
       // WebKit can clamp scrollTop between a resize and the observer.
@@ -58,7 +75,9 @@ const ChatScrollHook = {
       if (
         this.resizeObserver &&
         (this.width !== this.el.clientWidth ||
-          this.height !== this.el.clientHeight)
+          this.height !== this.el.clientHeight ||
+          this.contentHeight !== this.el.scrollHeight ||
+          this.listHeight !== this.list?.offsetHeight)
       )
         return;
       const follows = this.atBottom();
@@ -69,18 +88,37 @@ const ChatScrollHook = {
     };
     this.el.addEventListener("scroll", this.onScroll, { passive: true });
 
-    this.mutationObserver = new MutationObserver(() => this.follow());
-    this.mutationObserver.observe(this.el, { childList: true, subtree: true });
-
+    // ResizeObserver runs after layout and batches the pane, stream and
+    // outbox. A DOM patch alone says nothing about the painted height.
     if (typeof ResizeObserver === "function") {
-      // A keyboard resizes the pane. Rewrapped text and late media can
-      // change only the list. Both must preserve the same reading position.
-      this.resizeObserver = new ResizeObserver(() => this.reflow());
-      if (this.list) this.resizeObserver.observe(this.list);
-      this.resizeObserver.observe(this.el);
+      this.resizeObserver = new ResizeObserver((entries) => {
+        const input = this.input;
+        if (
+          input &&
+          entries.some((entry) => entry.target === input) &&
+          input === input.ownerDocument.activeElement &&
+          input.selectionStart === input.value.length
+        )
+          input.scrollTop = input.scrollHeight;
+        this.reflow();
+      });
+      for (const box of [
+        this.el,
+        this.list,
+        this.input,
+        this.outbox,
+        this.el.querySelector("#outbox-storage-off"),
+      ]) {
+        if (box) this.resizeObserver.observe(box);
+      }
+    } else {
+      this.mutationObserver = new MutationObserver(() => this.reflow());
+      this.mutationObserver.observe(this.el, {
+        childList: true,
+        subtree: true,
+      });
     }
-
-    this.toBottom();
+    this.reflow();
   },
 
   updated() {
@@ -109,7 +147,22 @@ const ChatScrollHook = {
   reflow() {
     this.width = this.el.clientWidth;
     this.height = this.el.clientHeight;
-    if (this.follows) return this.toBottom();
+    this.contentHeight = this.el.scrollHeight;
+    // Swapping the pending and delivered rows can leave total height
+    // unchanged even when WebKit briefly clamped the scroll position.
+    this.listHeight = this.list?.offsetHeight;
+    // Short threads also move when a new message uses the empty space
+    // above them. Measure both lists before any scroll or animation writes.
+    const extent =
+      (this.listHeight ?? 0) + (this.outbox?.offsetHeight ?? 0) - this.height;
+    const shift = extent - this.extent;
+    this.extent = extent;
+    if (this.follows) {
+      this.toBottom();
+      if (shift > 0)
+        this.el.dispatchEvent(new CustomEvent("chat:shift", { detail: shift }));
+      return;
+    }
     if (!this.anchor) return;
     const row = this.el.ownerDocument.getElementById(this.anchor.id);
     if (!row || !this.list.contains(row)) {
@@ -124,18 +177,18 @@ const ChatScrollHook = {
     if (Math.abs(delta) >= 1) this.el.scrollTop += delta;
   },
 
-  follow() {
-    if (this.follows) this.toBottom();
-  },
-
   toBottom() {
-    this.el.scrollTop = this.el.scrollHeight;
+    const { scrollHeight, scrollTop, clientHeight } = this.el;
+    if (Math.abs(scrollHeight - clientHeight - scrollTop) >= 1)
+      this.el.scrollTop = scrollHeight;
   },
 
   destroyed() {
     this.releaseViewport?.();
     this.el.removeEventListener("scroll", this.onScroll);
-    this.mutationObserver.disconnect();
+    this.el.removeEventListener("chat:latest", this.jump);
+    this.latest?.removeEventListener("click", this.onJump);
+    this.mutationObserver?.disconnect();
     if (this.resizeObserver) this.resizeObserver.disconnect();
   },
 };

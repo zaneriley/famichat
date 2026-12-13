@@ -64,7 +64,7 @@ describe("attachment composer", () => {
     expect(send).not.toHaveBeenCalled();
     first().querySelector("[data-file-remove]").click();
     expect(first().querySelector("b")).toBeNull();
-    expect(queue.panel.hasAttribute("data-batch")).toBe(true);
+    expect(queue.list.children).toHaveLength(2);
     expect(queue.submit("hi")).toBe(true);
     expect(queue.submit("hi")).toBe(false);
     await vi.waitFor(() => expect(first()).toBeNull());

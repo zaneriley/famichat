@@ -171,12 +171,11 @@ export class AttachmentQueue {
   }
 
   update() {
-    let staged = 0;
     let state = "";
     for (const item of this.items) {
       const { node } = item;
-      if (item.state === "staged") staged++;
-      else if (item.state !== "queued") state = item.state;
+      if (item.state !== "staged" && item.state !== "queued")
+        state = item.state;
       if (item.state === node.dataset.state) continue;
       node.dataset.state = item.state;
       const review = node.querySelector(".ac-review");
@@ -190,7 +189,6 @@ export class AttachmentQueue {
       for (const label of node.querySelectorAll("[data-when]"))
         label.hidden = label.dataset.when !== item.state;
     }
-    this.panel.toggleAttribute("data-batch", staged > 1);
     this.panel.dataset.state = state;
   }
 

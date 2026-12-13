@@ -32,7 +32,10 @@ export class MessageMotion {
     this.live = new Map();
     this.outgoing = new Map();
     this.running = new Set();
+    this.onShift = (event) => this.moveEarlier(event.detail);
+    this.pane?.addEventListener("chat:shift", this.onShift);
     this.reset = () => {
+      this.previous = null;
       this.live.clear();
       this.outgoing.clear();
       for (const animation of this.running) animation.cancel();
@@ -51,6 +54,7 @@ export class MessageMotion {
 
   destroy() {
     this.reset();
+    this.pane?.removeEventListener("chat:shift", this.onShift);
     this.appearance.disconnect();
     this.allowed?.removeEventListener?.("change", this.reset);
     document.removeEventListener("visibilitychange", this.reset);
@@ -112,24 +116,88 @@ export class MessageMotion {
     const { duration, easing, scale, travel } = gestures[theme];
     if (elapsed >= duration) return;
     const incoming = row.dataset.side === "incoming";
+    // Only the first entrance in a batch moves the rows already on screen.
+    // A stream replacement continues the bubble without shifting them again.
+    if (incoming || row.closest("#outbox")) {
+      const previous = incoming
+        ? row.closest(".ac-chat-item")?.previousElementSibling
+        : this.pane?.querySelector("#messages-list")?.lastElementChild;
+      if (
+        previous &&
+        (!this.previous || performance.now() - this.previous.start >= duration)
+      )
+        this.previous = { row: previous, start: performance.now() };
+    }
     const direction =
       row.closest("[dir=ltr], [dir=rtl]")?.dir === "rtl" ? -1 : 1;
     const x =
       direction * (incoming ? -travel : theme === "cutout" ? travel : 0);
     const y = incoming ? 0.35 : travel;
+    // The timestamp and delivery label share the bubble's landing area.
+    // Reveal them only once the text has cleared that space.
+    const meta = row.querySelector(".ac-chat-meta");
+    if (meta?.animate) {
+      this.play(
+        meta,
+        [{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }],
+        { duration, delay: -elapsed },
+      );
+    }
+    this.play(
+      body,
+      [
+        {
+          transform: `translate(${x}rem,${y}rem) scale(${scale})`,
+          opacity: 0.22,
+        },
+        { transform: "none", opacity: 1 },
+      ],
+      { duration, easing, delay: -elapsed },
+    );
+  }
+
+  moveEarlier(distance) {
+    const previous = this.previous;
+    this.previous = null;
+    if (!previous || !this.enabled()) return;
+    const { duration } = gestures[this.chat.dataset.appearance];
+    const elapsed = performance.now() - previous.start;
+    if (elapsed >= duration || distance > this.pane.clientHeight / 2) return;
+
+    // Batch geometry reads. Stop at the visible edge and bound the walk
+    // even in a stream containing many hidden photo fragments.
+    const top = this.pane.getBoundingClientRect().top;
+    const targets = [];
+    let row = previous.row;
+    for (let i = 0; row && i < 32; i++, row = row.previousElementSibling) {
+      const rect = row.getBoundingClientRect();
+      if (!rect.height) continue;
+      if (rect.bottom + distance < top) break;
+      const message = row.querySelector("[data-side]");
+      if (message?.animate) targets.push(message);
+    }
+    for (const message of targets) {
+      this.play(
+        message,
+        [
+          { transform: `translateY(${distance}px)` },
+          { transform: "translateY(0)" },
+        ],
+        {
+          duration,
+          easing: "cubic-bezier(0.2,0,0,1)",
+          composite: "add",
+          delay: -elapsed,
+        },
+      );
+    }
+  }
+
+  play(target, frames, timing) {
     // Sending must still proceed if an engine rejects a keyframe.
     let animation;
     try {
-      animation = body.animate(
-        [
-          {
-            transform: `translate(${x}rem,${y}rem) scale(${scale})`,
-            opacity: 0.22,
-          },
-          { transform: "none", opacity: 1 },
-        ],
-        { duration, easing, delay: -elapsed },
-      );
+      animation = target.animate(frames, timing);
     } catch {
       return;
     }

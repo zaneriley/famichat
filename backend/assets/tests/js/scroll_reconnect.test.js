@@ -42,7 +42,10 @@ it.each([false, true])(
         pane.dispatchEvent(new Event("scroll"));
       }
       expect(scroll.follows).toBe(following);
+      // A real rewrap changes size. Reconnecting alone no longer
+      // replaces the pending row to trigger a mutation.
       height += 30;
+      scroll.reflow();
       channel.dispatch({ type: "online" });
       await nextTask();
       expect(channel.sendEntry).toHaveBeenCalledOnce();
@@ -57,3 +60,34 @@ it.each([false, true])(
     }
   },
 );
+
+it("keeps the same pending bubble until the matching text is readable", async () => {
+  await ready;
+  const el = document.createElement("div");
+  el.innerHTML = `
+    <div id="messages-list"></div>
+    <div id="outbox"></div>
+    <template id="outbox-entry-template">
+      <div data-side="outgoing"><span data-outbox-body></span></div>
+    </template>
+  `;
+  const chat = Object.assign(Object.create(MessageChannelHook), {
+    el,
+    outbox: initialState(),
+    saveStoredEntries: vi.fn(),
+    sendEntry: vi.fn(),
+  });
+  chat.dispatch({ type: "online" });
+  chat.dispatch({ type: "submit", cid: "one", body: "hello", at: 1 });
+  const pending = el.querySelector("[data-outbox-body]");
+  chat.dispatch({ type: "ack", cid: "one" });
+  expect(el.querySelector("[data-outbox-body]")).toBe(pending);
+  const list = el.querySelector("#messages-list");
+  list.innerHTML = `<div data-side="outgoing" data-client-id="one">
+    <span data-encrypted-seq="1"></span></div>`;
+  chat.settleShown();
+  expect(el.querySelector("[data-outbox-body]")).toBe(pending);
+  chat.fillSlot(list.querySelector("span"), "hello");
+  expect(list.textContent.trim()).toBe("hello");
+  expect(el.querySelector("[data-outbox-body]")).toBeNull();
+});

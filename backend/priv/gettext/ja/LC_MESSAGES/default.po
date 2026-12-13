@@ -1286,11 +1286,6 @@ msgstr "ファイル"
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
-msgid "Your message goes with the first file."
-msgstr "メッセージは最初のファイルに付きます。"
-
-#: lib/famichat_web/live/home_live.html.heex
-#, elixir-autogen, elixir-format
 msgid "Waiting to send"
 msgstr "送信待ち"
 
@@ -1572,3 +1567,8 @@ msgstr "誰かが参加するか、別の端末を連携すると、メッセー
 #, elixir-format
 msgid "Select the invite link to copy it."
 msgstr "招待リンクを選択してコピーしてください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Jump to latest"
+msgstr "最新のメッセージへ"

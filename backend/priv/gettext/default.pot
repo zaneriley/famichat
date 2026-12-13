@@ -1196,11 +1196,6 @@ msgstr ""
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
-msgid "Your message goes with the first file."
-msgstr ""
-
-#: lib/famichat_web/live/home_live.html.heex
-#, elixir-autogen, elixir-format
 msgid "Waiting to send"
 msgstr ""
 
@@ -1481,4 +1476,9 @@ msgstr ""
 
 #, elixir-format
 msgid "Select the invite link to copy it."
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Jump to latest"
 msgstr ""

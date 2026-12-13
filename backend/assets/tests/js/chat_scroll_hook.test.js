@@ -52,14 +52,24 @@ describe("ChatScrollHook", () => {
   it("follows again after the person comes back to the bottom", async () => {
     hook.el.scrollTop = 100;
     hook.el.dispatchEvent(new Event("scroll"));
-    // 1000 - 560 - 400 = 40, inside the margin of 80.
-    hook.el.scrollTop = 560;
+    hook.el.scrollTop = 599;
     hook.el.dispatchEvent(new Event("scroll"));
 
     hook.el.grow(60);
     await nextTask();
 
     expect(hook.el.scrollTop).toBe(1060);
+  });
+
+  it("holds a short upward scroll until an explicit jump", async () => {
+    hook.el.scrollTop = 545;
+    hook.el.dispatchEvent(new Event("scroll"));
+    hook.el.grow(56);
+    await nextTask();
+    expect(hook.el.scrollTop).toBe(545);
+    hook.el.dispatchEvent(new Event("chat:latest"));
+    expect(hook.el.scrollTop).toBe(1056);
+    expect(hook.el.hasAttribute("data-reading-history")).toBe(false);
   });
 
   it("restores only the remaining offset after reflow while reading", () => {
@@ -153,5 +163,38 @@ it("follows keyboard resize and pan in one frame without fighting pinch zoom", (
   } finally {
     vi.unstubAllGlobals();
     hook.el.remove();
+  }
+});
+
+it("defers burst measurements until layout and scrolls once per resize batch", async () => {
+  let resize;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const el = buildList({ scrollHeight: 1000, clientHeight: 400 });
+  const hook = Object.assign(Object.create(ChatScrollHook), { el });
+  const scroll = vi.spyOn(el, "scrollTop", "set");
+  try {
+    hook.mounted();
+    el.scrollTop = 600;
+    scroll.mockClear();
+    for (let i = 0; i < 5; i++) el.grow(45);
+    await nextTask();
+    expect(scroll).not.toHaveBeenCalled();
+    resize([]);
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(scroll).toHaveBeenCalledWith(1225);
+  } finally {
+    hook.destroyed();
+    scroll.mockRestore();
+    vi.unstubAllGlobals();
+    el.remove();
   }
 });

@@ -55,6 +55,37 @@ describe("message entrances", () => {
     expect(animate).toHaveBeenCalledOnce();
   });
 
+  it("moves earlier messages once per live batch and skips unrelated resizes", () => {
+    const pane = chat.firstElementChild;
+    Object.defineProperty(pane, "clientHeight", { value: 400 });
+    const previous = document.createElement("div");
+    previous.innerHTML = '<div data-side="outgoing"></div>';
+    previous.getBoundingClientRect = () => ({ height: 44, bottom: 300 });
+    previous.firstElementChild.animate = animate;
+    const item = document.createElement("div");
+    item.className = "ac-chat-item";
+    item.append(row);
+    pane.append(previous, item);
+    const shift = () =>
+      pane.dispatchEvent(new CustomEvent("chat:shift", { detail: 48 }));
+    shift();
+    expect(animate).not.toHaveBeenCalled();
+    motion.receiving(7);
+    motion.filled(slot);
+    shift();
+    shift();
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(animate.mock.calls[1][0][0].transform).toBe("translateY(48px)");
+    media.matches = false;
+    media.dispatchEvent(new Event("change"));
+    expect(animate.mock.results[1].value.cancel).toHaveBeenCalledOnce();
+    motion.receiving(8);
+    slot.dataset.encryptedSeq = "8";
+    motion.filled(slot);
+    shift();
+    expect(animate).toHaveBeenCalledTimes(2);
+  });
+
   it("mirrors the entrance in RTL independently of the message text", () => {
     chat.dir = "rtl";
     slot.dir = "ltr";

@@ -7,6 +7,11 @@ function faults() {
   const send = window.fetch.bind(window);
   window.fetch = async (url, options) => {
     if (options?.method === "POST" && typeof url === "string") {
+      if (window.pauseText && url.endsWith("/messages") &&
+          JSON.parse(options.body).kind === "application") {
+        window.pauseText = false;
+        await new Promise(resolve => { window.resumeText = resolve; });
+      }
       if (window.holdFiles && url.endsWith("/blobs")) {
         window.reservationPaused = true;
         return new Promise(() => {}); // the reload drops this page
@@ -65,6 +70,102 @@ async function checkComposer(page) {
   await page.setViewportSize(original);
 }
 
+// Inspect the handoff while it is happening. A final history comparison
+// alone cannot detect a missing frame or a second, briefly visible copy.
+async function checkFlow(a, b) {
+  const pane = a.locator("#messages-scroll-container");
+  const input = a.locator("#message-input");
+  const original = a.viewportSize();
+  await a.setViewportSize({ width: 393, height: 354 });
+  const latest = () => a.waitForFunction(() => {
+    const el = document.querySelector("#messages-scroll-container");
+    return el.scrollHeight > el.clientHeight + 60 &&
+      Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
+  });
+  await latest();
+  await input.fill("Next reply");
+  await pane.evaluate(el => { el.scrollTop -= 55; });
+  await a.locator("#chat-latest").waitFor();
+  assert.ok(await a.locator("#chat-latest").evaluate(button => {
+    const rect = el => el.getBoundingClientRect();
+    const arrow = rect(button);
+    const chat = rect(button.closest(".ac-chat"));
+    const list = rect(document.querySelector("#messages-scroll-container"));
+    const composer = rect(document.querySelector(".ac-input-area"));
+    return !button.textContent.trim() && arrow.top >= list.bottom && arrow.bottom <= composer.top &&
+      Math.abs(arrow.left + arrow.right - chat.left - chat.right) <= 1;
+  }), "the arrow must be centered outside both the messages and composer");
+  const before = await pane.evaluate(el => el.scrollTop);
+  await b.fill("#message-input", "Still reading");
+  await b.press("#message-input", "Enter");
+  await a.locator("#messages-list").getByText("Still reading", { exact: true }).waitFor();
+  assert.ok(Math.abs(before - await pane.evaluate(el => el.scrollTop)) <= 1, "arrival moved the reader");
+  await a.click("#send-message-button");
+  await latest();
+  await a.locator("#messages-list").getByText("Next reply", { exact: true }).waitFor();
+  assert.ok(await input.evaluate(el => el === document.activeElement), "Send lost typing focus");
+  await input.fill("A second reply");
+  await pane.evaluate(el => {
+    const anchor = el.querySelector("#messages-list").lastElementChild;
+    const gaps = [];
+    const positions = [];
+    window.pauseText = true;
+    const sample = () => {
+      const nodes = [...el.querySelectorAll("[data-outbox-body], [data-encrypted-seq]")]
+        .filter(n => n.textContent === "A second reply" && n.getClientRects().length);
+      if (nodes.length !== 1) gaps.push(nodes.length);
+    };
+    // Resize observers run after the browser lays out the frame. A raw
+    // animation-frame callback can see WebKit's temporary scroll clamp.
+    const observer = new ResizeObserver(() => positions.push(anchor.getBoundingClientRect().top));
+    const frame = () => { sample(); window.flowFrame = requestAnimationFrame(frame); };
+    document.addEventListener("submit", () => {
+      observer.observe(el.querySelector("#outbox"));
+      observer.observe(el.querySelector("#messages-list"));
+      window.flowFrame = requestAnimationFrame(frame);
+    }, { once: true, capture: true });
+    window.finishFlow = () => {
+      cancelAnimationFrame(window.flowFrame);
+      observer.disconnect();
+      sample();
+      return { gaps, positions };
+    };
+  });
+  await input.press("Enter");
+  await a.waitForFunction(() => !!window.resumeText);
+  await a.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+    window.resumeText();
+    resolve();
+  })));
+  await a.locator("#messages-list").getByText("A second reply", { exact: true }).waitFor();
+  await latest();
+  const { gaps, positions } = await a.evaluate(() => window.finishFlow());
+  assert.deepEqual(gaps, [], "every sampled frame contains one visible reply");
+  assert.ok(positions.length > 0 && positions.every((y, i) => !i || y <= positions[i - 1] + 1),
+    "earlier messages reversed direction during confirmation: " + positions);
+  assert.ok(await input.evaluate(el => el === document.activeElement), "Enter lost typing focus");
+  await a.locator(".ac-chat-time:visible").last().click();
+  await latest();
+  await input.fill("One\nTwo\nThree\nFour\nFive\nSix\nSeven");
+  await a.setInputFiles("#attach-input", [1, 2, 3, 4].map(n => ({
+    name: "Schedule " + n + ".txt", mimeType: "text/plain", buffer: Buffer.from("plans"),
+  })));
+  assert.ok(await a.locator("[data-file-list]").evaluate(list =>
+    list.scrollWidth > list.clientWidth && list.parentElement.parentElement.scrollHeight <=
+    list.parentElement.parentElement.clientHeight + 1), "files should scroll horizontally");
+  assert.equal(await a.locator("[data-file-remove]").count(), 4);
+  while (await a.locator("[data-file-remove]").count()) await a.locator("[data-file-remove]").first().click();
+  await a.setViewportSize(original);
+  await input.fill("Private draft");
+  for (const type of ["family", "direct"]) {
+    await a.click(".ac-chat-details-trigger");
+    await a.getByText("Open " + type + " chat", { exact: true }).click();
+    await a.waitForSelector('[data-conversation-type="' + type + '"][data-channel-state="joined"]');
+    assert.equal(await input.inputValue(), type === "direct" ? "Private draft" : "");
+  }
+  console.log("ok   typing focus, reading position, handoff, attachment strip and draft isolation");
+}
+
 async function run(a, b, sql, checkDelivery) {
   await a.addInitScript(faults);
   await a.reload({ waitUntil: "networkidle" });
@@ -111,6 +212,7 @@ async function run(a, b, sql, checkDelivery) {
     assert.equal(await page.locator("#outbox [data-client-id]").count(), 0);
   }
   console.log("ok   both reloaded histories match all seven stored rows");
+  await checkFlow(a, b);
 }
 
 module.exports = { run, faults };

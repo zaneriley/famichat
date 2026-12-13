@@ -162,6 +162,7 @@ body:has(.ac-chat) nav[role="banner"] {
   padding: var(--space-md);
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 
 /* A short conversation sits at the bottom, next to the text box. */
@@ -198,12 +199,15 @@ body:has(.ac-chat) nav[role="banner"] {
 }
 
 .ac-chat-list {
+  /* A keyboard resize changes the window onto the messages, never the
+     height of their contents. Skip flex shrinking the complete history. */
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
 }
 
-.ac-chat-list:empty {
+.ac-chat-list:not(:has(> *)) {
   display: none;
 }
 
@@ -261,6 +265,11 @@ body:has(.ac-chat) nav[role="banner"] {
 .ac-chat-meta button {
   text-decoration: underline;
   cursor: pointer;
+}
+
+#outbox :where([data-send-state="pending"]) .ac-chat-meta {
+  min-block-size: 2rem;
+  align-items: center;
 }
 
 /* Only the last visible message gets a time button, even when every
@@ -349,6 +358,31 @@ body:has(.ac-chat) nav[role="banner"] {
 [data-send-state="pending"] .ac-chat-bubble,
 [data-send-state="failed"] .ac-chat-bubble {
   opacity: 0.6;
+}
+
+/* Pending text occupies the same final status line as its timestamp. */
+.ac-chat:not(:has(#chat-times[aria-pressed="true"])):has(#outbox [data-send-state="pending"])
+  #messages-list .ac-chat-item .ac-chat-meta:has(time) {
+  display: none;
+}
+
+#messages-list:has(> .ac-chat-item:last-child [data-side="incoming"]) ~ #outbox {
+  padding-block-start: var(--space-1xs);
+}
+
+/* Reserve the arrow's touch target outside the transcript. */
+#chat-latest {
+  display: none;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  inline-size: var(--ac-control-size);
+  block-size: var(--ac-control-size);
+  color: var(--text-base);
+}
+
+.ac-chat-scroll[data-reading-history] + #chat-latest {
+  display: grid;
 }
 
 /* -- Text box -------------------------------------------------------------- */
@@ -441,12 +475,7 @@ body:has(.ac-chat) nav[role="banner"] {
   overflow-wrap: anywhere;
 }
 
-.ac-caption-hint {
-  grid-row: 1;
-}
-
 .ac-attach-status:not(:has(.ac-transfer)),
-.ac-attach-status:not([data-batch]) .ac-caption-hint,
 .ac-transfer [hidden],
 .ac-file-info > :has([data-file-caption]:empty) {
   display: none;
@@ -495,11 +524,11 @@ body:has(.ac-chat) nav[role="banner"] {
 
 @container chat (block-size < 24rem) {
   .ac-attach-status {
-    max-block-size: 26cqb;
+    max-block-size: 28cqb;
   }
 
-  .ac-input-area:has(.ac-transfer) .ac-composer-input {
-    max-block-size: 1lh;
+  .ac-attach-status .ac-transfer[data-state="staged"] {
+    padding-block: 0;
   }
 }
 

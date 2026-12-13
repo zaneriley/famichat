@@ -7,6 +7,7 @@ import {
   renderMovie,
   renderWaiting,
 } from "../attachments";
+import { chatDraft } from "../chat_draft";
 import { contactDialog } from "../contact_check";
 import { deviceLink } from "../device_link";
 import { startEncryptedChat } from "../encrypted_chat";
@@ -102,7 +103,20 @@ const MessageChannelHook = {
     // Other pages (the developer test page) ask the hook to send a text.
     this.handleEvent("send_message", ({ body }) => this.submitText(body));
 
+    this.draft = chatDraft(this.el);
     this.mountFiles();
+    // Keep the keyboard open when tapping Send mid-draft. Tab and keyboard
+    // activation still give the button normal focus.
+    this.keepTyping = (event) => {
+      if (
+        event.button === 0 &&
+        event.target.closest("#send-message-button") &&
+        this.el.ownerDocument.activeElement ===
+          this.el.querySelector("#message-input")
+      )
+        event.preventDefault();
+    };
+    this.el.addEventListener("mousedown", this.keepTyping);
     this.onSubmit = (event) => {
       if (event.target.id !== "message-form") return;
       // The hook owns this form. The LiveView must not also handle it.
@@ -118,13 +132,13 @@ const MessageChannelHook = {
         this.tell("socket_error", { reason: "outbox_unavailable" });
         return;
       }
-      if (this.files?.submit(text.trim())) {
-        input.value = "";
-        return;
-      }
-      if (text.trim() === "") return;
+      const sentFiles = this.files?.submit(text.trim());
+      if (!sentFiles && !text.trim()) return;
       input.value = "";
-      this.submitText(text);
+      this.el
+        .querySelector("#messages-scroll-container")
+        ?.dispatchEvent(new Event("chat:latest"));
+      if (!sentFiles) this.submitText(text);
     };
     this.el.addEventListener("submit", this.onSubmit, true);
 
@@ -157,10 +171,7 @@ const MessageChannelHook = {
     // An entry leaves the outbox when the server list shows it.
     const list = this.el.querySelector("#messages-list");
     if (list && typeof MutationObserver === "function") {
-      this.listObserver = new MutationObserver(() => {
-        this.settleShown();
-        this.fillAll();
-      });
+      this.listObserver = new MutationObserver(() => this.fillAll());
       this.listObserver.observe(list, { childList: true });
     }
 
@@ -267,6 +278,9 @@ const MessageChannelHook = {
     if (typeof value === "string") {
       slot.textContent = value;
       this.motion?.filled(slot);
+      // Retire the matching local copy in this same update, never on
+      // arrival of an empty encrypted slot.
+      if (this.outbox?.entries.length) this.settleShown();
       return;
     }
     // A `follow` event: what it brought went on its message.
@@ -691,7 +705,11 @@ const MessageChannelHook = {
 
     for (const entry of this.outbox.entries) {
       if (!("body" in entry)) continue;
-      if (list.querySelector(`[data-client-id="${CSS.escape(entry.cid)}"]`)) {
+      if (
+        list.querySelector(
+          `[data-side="outgoing"][data-client-id="${CSS.escape(entry.cid)}"] [data-filled]`,
+        )
+      ) {
         this.dispatch({ type: "shown", cid: entry.cid });
         return;
       }
@@ -711,21 +729,29 @@ const MessageChannelHook = {
     const template = this.el.querySelector("#outbox-entry-template");
     if (!container || !template) return;
 
-    const nodes = this.outbox.entries
-      .filter((entry) => "body" in entry)
-      .map((entry) => {
-        const node = template.content.firstElementChild.cloneNode(true);
-        const failed = entry.status === "failed";
+    // Entries are appended in submission order. An ack or a reconnect
+    // must not replace a focused button or restart an entrance animation.
+    const remaining = new Map(
+      Array.from(container.children, (node) => [node.dataset.clientId, node]),
+    );
+    for (const entry of this.outbox.entries) {
+      if (!("body" in entry)) continue;
+      const state = entry.status === "failed" ? "failed" : "pending";
+      const current = remaining.get(entry.cid);
+      remaining.delete(entry.cid);
+      if (current?.dataset.sendState === state) continue;
+      const node =
+        current ?? template.content.firstElementChild.cloneNode(true);
+      node.dataset.sendState = state;
+      this.updateOutboxStatus(node);
+      if (!current) {
         node.dataset.clientId = entry.cid;
-        node.dataset.sendState = failed ? "failed" : "pending";
         node.querySelector("[data-outbox-body]").textContent = entry.body;
-        this.updateOutboxStatus(node);
-        return node;
-      });
-
-    // ChatScroll owns the viewport, including when a queued send resumes.
-    container.replaceChildren(...nodes);
-    for (const node of nodes) this.motion?.pending(node);
+        container.append(node);
+        this.motion?.pending(node);
+      }
+    }
+    for (const node of remaining.values()) node.remove();
   },
 
   // Each entry has its own storage key, so two tabs of one person cannot
@@ -969,6 +995,10 @@ const MessageChannelHook = {
 
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
+      if (this.draft) {
+        this.draft.leave();
+        this.draft = chatDraft(this.el);
+      }
       this.contacts?.reset();
       this.motion?.reset();
       this.outbox = initialState();
@@ -991,6 +1021,7 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.draft?.destroy();
     this.contacts?.destroy();
     this.linking?.destroy();
     this.motion?.destroy();
@@ -998,6 +1029,7 @@ const MessageChannelHook = {
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.el.removeEventListener("submit", this.onSubmit, true);
+    this.el.removeEventListener("mousedown", this.keepTyping);
     this.gallery?.destroy();
     this.files?.destroy();
     this.el.removeEventListener("keydown", this.onEnter);

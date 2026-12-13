@@ -154,8 +154,8 @@
   box-shadow: inset 0 0 0 0.3rem black;
 }
 
-/* Staged photos form a horizontal strip. Keep errors in the same tray. */
-.ac-attach-status [data-file-list]:has(.ac-review) {
+/* Files and photos share one horizontal strip. Keep errors in the same tray. */
+.ac-attach-status [data-file-list]:has(.ac-transfer) {
   display: flex;
   overflow-x: auto;
   scroll-snap-type: inline proximity;
@@ -172,7 +172,7 @@
   overflow: clip;
 }
 
-[data-file-list]:has(.ac-review) .ac-transfer {
+[data-file-list] .ac-transfer {
   flex: none;
   inline-size: min(85%, 14rem);
   scroll-snap-align: start;
@@ -232,7 +232,7 @@
   color: white;
 }
 
-.ac-transfer:has(.ac-review) [data-file-name] {
+.ac-transfer [data-file-name] {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
