@@ -353,42 +353,37 @@ body:has(.ac-chat) nav[role="banner"] {
 
 /* -- Text box -------------------------------------------------------------- */
 
+/* One continuous surface from the transcript to the keyboard or home
+   indicator. Only the controls are inset, including when files are queued. */
 .ac-input-area {
   flex: none;
+  background-color: var(--surface-primary);
+  border-block-start: 1px solid var(--seam, var(--ac-hairline));
   padding: var(--space-2xs) var(--space-md)
-    max(var(--space-1xs), env(safe-area-inset-bottom));
+    max(var(--space-2xs), env(safe-area-inset-bottom));
 }
 
 .ac-composer {
   display: flex;
-  align-items: center;
+  align-items: end;
   gap: var(--space-2xs);
-  padding: var(--space-3xs);
-  border: 1px solid var(--ac-hairline);
-  border-radius: var(--radius-pill);
-  background-color: var(--surface-primary);
-}
-
-.ac-composer:focus-within {
-  border-color: var(--signal-primary);
 }
 
 .ac-composer-input {
   flex: 1;
   field-sizing: content;
-  min-block-size: 1lh;
+  min-block-size: max(1lh, var(--ac-control-size));
   max-block-size: max(2lh, min(6lh, 22cqb));
   resize: none;
   overflow-wrap: anywhere;
   min-width: 0;
-  padding: var(--space-2xs) var(--space-1xs);
+
+  /* Center one line beside the buttons. Additional lines grow upward. */
+  padding-block: max(0rem, (var(--ac-control-size) - 1lh) / 2);
+  padding-inline: var(--space-3xs);
   border: none;
   background: transparent;
   color: var(--text-base);
-}
-
-.ac-composer-input:focus {
-  outline: none;
 }
 
 .ac-composer-input::placeholder {

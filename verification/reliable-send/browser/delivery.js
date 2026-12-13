@@ -36,6 +36,35 @@ function compare(stored, visible, texts) {
   assert.deepEqual(visible, stored.map((row, i) => ({ ...row, text: texts[i] })));
 }
 
+// UX-14. A short viewport leaves the buttons on the last line of the draft.
+// Check the mounted LiveView and the actual field sizing in both engines.
+async function checkComposer(page) {
+  const original = page.viewportSize();
+  const size = { width: 375, height: 354 };
+  const measure = () => page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const area = rect(".ac-input-area");
+    return {
+      edges: [area.left, innerWidth - area.right, innerHeight - area.bottom],
+      buttons: [rect("#attach-button").bottom, rect("#send-message-button").bottom],
+      solid: getComputedStyle(document.querySelector(".ac-input-area")).backgroundColor !== "rgba(0, 0, 0, 0)",
+    };
+  });
+  await page.setViewportSize(size);
+  await page.waitForFunction(() => Math.abs(document.querySelector(".ac-chat").clientHeight - innerHeight) <= 1);
+  await page.fill("#message-input", "One");
+  const single = await measure();
+  await page.fill("#message-input", "One\nTwo\nThree");
+  const multi = await measure();
+  for (const row of [single, multi]) {
+    assert.ok(row.solid && row.edges.every(gap => Math.abs(gap) <= 1), "composer meets the viewport edges");
+    assert.ok(row.buttons.every(bottom => bottom > 0 && bottom <= size.height), "controls stay visible");
+  }
+  assert.deepEqual(multi.buttons, single.buttons, "typing more lines must not move the controls");
+  await page.fill("#message-input", "");
+  await page.setViewportSize(original);
+}
+
 async function run(a, b, sql, checkDelivery) {
   await a.addInitScript(faults);
   await a.reload({ waitUntil: "networkidle" });
@@ -47,6 +76,7 @@ async function run(a, b, sql, checkDelivery) {
     await page.click("#send-message-button");
     if (peer) await peer.locator("#messages-list").getByText(text, { exact: true }).waitFor();
   };
+  await checkComposer(a);
   await send(a, "hi from ann", b);
   await send(b, "hi from ben", a);
   await a.evaluate(() => { window.repeatPost = true; });

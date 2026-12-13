@@ -18,10 +18,6 @@
     & .ac-icon-button:hover {
       background-color: var(--canvas-base);
     }
-
-    & .ac-composer {
-      border-color: var(--seam);
-    }
   }
 
   /* Meadow: a soft cotton print, rounded type and a pressed seam. */
@@ -100,11 +96,6 @@
 
     & .ac-input-area {
       border-block-start: 2px dashed var(--seam);
-    }
-
-    & .ac-composer {
-      border-radius: 1.45rem 1.85rem 1.65rem 1.9rem;
-      box-shadow: var(--relief);
     }
 
     & .ac-send-button {
@@ -261,16 +252,6 @@
       background: var(--paper);
     }
 
-    & .ac-input-area {
-      background: var(--surface-primary);
-    }
-
-    & .ac-composer {
-      border: none;
-      border-block-end: 2px solid #fffaf0;
-      border-radius: 0;
-    }
-
     & .ac-send-button:where(:not(:focus-visible)) {
       border-radius: 0;
       clip-path: polygon(12% 5%, 100% 0, 86% 100%, 0 88%);
@@ -301,11 +282,8 @@
         0 0.12rem 0.28rem #23467714;
     }
 
-    & .ac-composer {
-      border-radius: 1.15rem;
-      box-shadow:
-        inset 0 0.1rem 0.25rem #00489213,
-        0 0.14rem 0.4rem #0048920a;
+    & .ac-input-area {
+      box-shadow: inset 0 0.08rem #ffffff40;
     }
 
     & .ac-send-button {

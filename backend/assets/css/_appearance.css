@@ -144,7 +144,6 @@
   color: white;
 }
 
-.ac-chat .ac-composer:focus-within,
 .ac-chat :focus-visible {
   outline: 0.15rem solid var(--text-base);
   outline-offset: 0.13rem;
@@ -156,8 +155,22 @@
   box-shadow: inset 0 0 0 0.4rem #10243a;
 }
 
-.ac-chat .ac-composer-input:focus-visible {
-  outline: none;
+@media (forced-colors: none) {
+  .ac-chat .ac-composer-input:focus-visible {
+    outline: none;
+    box-shadow: inset 0 -0.125rem color-mix(in srgb, var(--text-base) 70%, transparent);
+  }
+}
+
+/* On touch screens highlight the existing seam instead of framing the field. */
+@media (pointer: coarse) and (forced-colors: none) {
+  .ac-chat .ac-composer-input:focus-visible {
+    box-shadow: none;
+  }
+
+  .ac-chat .ac-input-area:has(.ac-composer-input:focus-visible) {
+    border-block-start-color: color-mix(in srgb, var(--text-base) 70%, transparent);
+  }
 }
 
 .ac-chat:dir(rtl) .ac-send-button svg {
@@ -201,10 +214,6 @@
 
   .ac-chat-title {
     padding-inline: var(--space-2xs);
-  }
-
-  .ac-composer-input {
-    padding-inline: var(--space-3xs);
   }
 
   .ac-chat-header,
@@ -294,10 +303,6 @@
 
   .ac-chat-title {
     padding-block: var(--space-3xs);
-  }
-
-  .ac-composer-input {
-    padding-block: 0;
   }
 }
 
@@ -742,8 +747,7 @@
     flex-direction: row;
   }
 
-  .ac-chat-title,
-  .ac-composer {
+  .ac-chat-title {
     padding-block: 0;
   }
 
