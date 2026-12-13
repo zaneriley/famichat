@@ -2,6 +2,7 @@
 // never the first browser's cookies, local trust view or MLS state.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const checkHomeScreen = require("./home-screen");
 const base = process.argv[2] || "http://localhost:8101";
 
 async function open(browser, credential) {
@@ -83,6 +84,24 @@ async function comparePair(first, peer) {
   console.log("ok   independent comparison, local confirmation, pause, reload and recheck");
 }
 
+// iOS can copy Safari cookies at install without copying IndexedDB. A session
+// by itself must never grant access to messages or replace the original keys.
+async function checkCookieOnlyLaunch(browser, original) {
+  const installed = await browser.newContext();
+  try {
+    await installed.addCookies(await original.context().cookies());
+    const page = await installed.newPage();
+    await page.goto(base, { waitUntil: "networkidle" });
+    await page.locator("#device-warning:visible, #link-waiting:visible").first().waitFor();
+    assert.equal(await page.getByText("Before linking", { exact: true }).count(), 0);
+  } finally {
+    await installed.close();
+  }
+  await original.reload({ waitUntil: "networkidle" });
+  await original.locator("#messages-list").getByText("Before linking").waitFor();
+  console.log("ok   copied cookies without device keys leave history on the original browser");
+}
+
 async function check(browser) {
   const { page: first, credentials } = await open(browser);
   const upload = page => page.waitForResponse(r =>
@@ -98,6 +117,7 @@ async function check(browser) {
   await first.goto(base + "/en", { waitUntil: "networkidle" });
   const { page: peer } = await open(browser);
   await peer.goto(invite, { waitUntil: "networkidle" });
+  await checkHomeScreen(peer);
   await peer.locator("#username").fill("Grandpa");
   await peer.locator("form button").first().click();
   // The composer renders before key enrollment finishes. Navigating away
@@ -127,6 +147,7 @@ async function check(browser) {
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
   await peer.reload({waitUntil:"networkidle"});
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
+  await checkCookieOnlyLaunch(browser, first);
   await peer.click(".ac-chat-time:visible");
   await peer.waitForSelector('#chat-times[aria-pressed=true]', {state:"attached",timeout:5000});
   await peer.click(".ac-chat-details-trigger");
