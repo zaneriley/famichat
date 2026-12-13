@@ -80,13 +80,7 @@ defmodule FamichatWeb.HomeLive do
         no_family: false
       )
 
-    # Invitations can create a newer direct chat. Keep the shared thread
-    # reachable, selecting only from this member's conversations.
-    requested =
-      if chat == "family",
-        do: Enum.find(conversations, &(&1.conversation_type == :family))
-
-    case requested || List.first(conversations) do
+    case initial_conversation(conversations, chat) do
       %{} = conversation ->
         result_socket =
           base_socket
@@ -110,6 +104,18 @@ defmodule FamichatWeb.HomeLive do
          |> stream(:messages, [], reset: true)}
     end
   end
+
+  # An invitation can create a newer direct chat. Resolve the shared
+  # thread only from this member's conversations, newest first.
+  defp initial_conversation(conversations, "family") do
+    Enum.find(
+      conversations,
+      List.first(conversations),
+      &(&1.conversation_type == :family)
+    )
+  end
+
+  defp initial_conversation(conversations, _chat), do: List.first(conversations)
 
   defp mount_without_family(socket, user, device_id) do
     {:ok,
