@@ -41,6 +41,49 @@ function compare(stored, visible, texts) {
   assert.deepEqual(visible, stored.map((row, i) => ({ ...row, text: texts[i] })));
 }
 
+// Use the same touch-capable browser for taps, mouse clicks and Tab.
+// A textarea can match :focus-visible for all three.
+async function checkFocus(page) {
+  const ring = selector => page.locator(selector).evaluate(el =>
+    getComputedStyle(el).outlineStyle !== "none");
+  const field = page.locator("#message-input");
+  const chromium = page.context().browser()?.browserType().name() === "chromium";
+  if (chromium) {
+    // WebKit can exclude links from its default Tab order.
+    await page.keyboard.press("Tab");
+    assert.ok(await page.locator('a[href="#main-content"]').evaluate(el =>
+      el === document.activeElement && getComputedStyle(el).clipPath === "none" &&
+      el.offsetWidth > 1), "the skip link stayed hidden");
+  }
+  await field.tap();
+  await page.keyboard.type("test");
+  assert.ok(!await ring("#message-input"), "typing after a tap drew a ring");
+  await field.fill("");
+  if (chromium) {
+    await page.emulateMedia({ forcedColors: "active" });
+    assert.ok(await ring("#message-input"), "forced colors lost visible focus");
+    await page.emulateMedia({ forcedColors: "none" });
+  }
+  await page.locator("#attach-input").focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await field.evaluate(el => el === document.activeElement));
+  assert.ok(await ring("#message-input"), "Tab needs a visible indicator on touch devices");
+  await field.click();
+  assert.ok(!await ring("#message-input"), "clicking the focused field kept the keyboard ring");
+
+  const trigger = page.locator('[aria-controls="appearance-picker"]');
+  await trigger.tap();
+  await page.locator("#appearance-picker[open]").waitFor();
+  assert.ok(!await ring(".appearance-target"), "opening by touch highlighted the selector");
+  await page.keyboard.press("Escape");
+  await trigger.press("Enter");
+  await page.locator("#appearance-picker[open]").waitFor();
+  assert.ok(await ring(".appearance-target"), "keyboard focus must reach the visible selector");
+  assert.ok(!await ring("#appearance-scope"), "the hidden control drew a second ring");
+  await page.keyboard.press("Escape");
+  console.log("ok   touch, keyboard and mouse focus in the composer and appearance dialog");
+}
+
 // UX-14. A short viewport leaves the buttons on the last line of the draft.
 // Check the mounted LiveView and the actual field sizing in both engines.
 async function checkComposer(page) {
@@ -83,7 +126,6 @@ async function checkFlow(a, b) {
       Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
   });
   await latest();
-  await input.fill("Next reply");
   const arrow = a.locator("#chat-latest");
   const bounds = () => pane.evaluate(el => [
     el.clientHeight, document.querySelector(".ac-input-area").getBoundingClientRect().top,
@@ -98,6 +140,18 @@ async function checkFlow(a, b) {
       return style.visibility === "visible" && style.opacity === "1" && style.pointerEvents !== "none";
     });
   };
+  // Exercise jump focus against the loaded history before send animations.
+  await readEarlier();
+  await arrow.press("Enter");
+  await latest();
+  assert.ok(await pane.evaluate(el => el === document.activeElement &&
+    getComputedStyle(el).outlineStyle !== "none"), "keyboard jump lost visible focus");
+  await a.locator('[aria-controls="appearance-picker"]').focus();
+  await readEarlier();
+  await arrow.tap();
+  await latest();
+  assert.ok(await pane.evaluate(el => el !== document.activeElement), "tap focused the transcript");
+  await input.fill("Next reply");
   await readEarlier();
   assert.deepEqual(await bounds(), initial, "showing the arrow must not shrink the transcript");
   assert.ok(await arrow.evaluate(button => {
@@ -204,6 +258,7 @@ async function run(a, b, sql, checkDelivery) {
     await page.click("#send-message-button");
     if (peer) await peer.locator("#messages-list").getByText(text, { exact: true }).waitFor();
   };
+  await checkFocus(a);
   await checkComposer(a);
   await send(a, "hi from ann", b);
   await send(b, "hi from ben", a);

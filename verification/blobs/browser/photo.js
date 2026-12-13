@@ -76,9 +76,10 @@ const check = (ok, what) => {
   if (!ok) failures.push(what);
 };
 
+const deliveryContext = { ignoreHTTPSErrors: true, serviceWorkers: "block", hasTouch: true };
+
 async function signIn(browser, who, invite) {
-  const ctx = await browser.newContext(engine
-    ? { ignoreHTTPSErrors: true, serviceWorkers: "block" } : {});
+  const ctx = await browser.newContext(engine ? deliveryContext : {});
   // --trace FILE: each socket frame and fetch of both people, in ms after
   // the pick (the photo loop's timeline).
   if (arg("trace", null)) await ctx.addInitScript(() => {
@@ -242,7 +243,7 @@ async function checkDelivery(a, b) {
         const states = await Promise.all([a, b].map(p => p.context().storageState({ indexedDB: true })));
         await browser.close();
         for (const state of states) {
-          const ctx = await webkit.launchPersistentContext("", { ignoreHTTPSErrors: true, serviceWorkers: "block" });
+          const ctx = await webkit.launchPersistentContext("", deliveryContext);
           profiles.push(ctx);
           await ctx.setStorageState(state);
         }

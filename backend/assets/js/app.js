@@ -2,6 +2,7 @@ import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
 import topbar from "topbar";
+import { trackFocusInput } from "./focus";
 import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
 import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
@@ -10,6 +11,8 @@ import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
 import PasskeyRegisterHook from "./hooks/passkey_register_hook";
 import { readStorage } from "./safe_storage";
+
+trackFocusInput(document);
 
 // Dev detection: localhost/127.0.0.1 are dev environments.
 // ?debug=1 enables verbose debug overlay (dev-only, not a production backdoor).

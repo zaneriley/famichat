@@ -21,14 +21,19 @@
     }
 
     /* Keep the hit area still and independent of the mirrored send icon. */
-    & :is(.ac-icon-button, .ac-attach-button, .ac-send-button) .ac-icon {
+    &
+      :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest)
+      .ac-icon {
       transition: scale var(--press-time) var(--settle);
     }
 
     &
-      :is(.ac-icon-button, .ac-attach-button, .ac-send-button):active:not(
-        :focus-visible
-      )
+      :is(
+        .ac-icon-button,
+        .ac-attach-button,
+        .ac-send-button,
+        #chat-latest
+      ):active:not(:focus-visible)
       .ac-icon {
       scale: 0.88;
     }

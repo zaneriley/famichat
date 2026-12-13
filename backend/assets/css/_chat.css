@@ -87,11 +87,6 @@ body:has(.ac-chat) nav[role="banner"] {
   color: var(--text-base);
 }
 
-.ac-chat .ac-icon-button:focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
-}
-
 .ac-icon {
   width: 1.25rem;
   height: 1.25rem;
@@ -361,12 +356,17 @@ body:has(.ac-chat) nav[role="banner"] {
 }
 
 /* Pending text occupies the same final status line as its timestamp. */
-.ac-chat:not(:has(#chat-times[aria-pressed="true"])):has(#outbox [data-send-state="pending"])
-  #messages-list .ac-chat-item .ac-chat-meta:has(time) {
+.ac-chat:not(:has(#chat-times[aria-pressed="true"])):has(
+    #outbox [data-send-state="pending"]
+  )
+  #messages-list
+  .ac-chat-item
+  .ac-chat-meta:has(time) {
   display: none;
 }
 
-#messages-list:has(> .ac-chat-item:last-child [data-side="incoming"]) ~ #outbox {
+#messages-list:has(> .ac-chat-item:last-child [data-side="incoming"])
+  ~ #outbox {
   padding-block-start: var(--space-1xs);
 }
 
@@ -419,7 +419,9 @@ body:has(.ac-chat) nav[role="banner"] {
   opacity: 1;
 }
 
-.ac-chat-scroll[data-scrolling] + .ac-input-area #chat-latest:not(:focus-visible) {
+.ac-chat-scroll[data-scrolling]
+  + .ac-input-area
+  #chat-latest:not(:focus-visible) {
   opacity: 0;
   pointer-events: none;
 }
@@ -510,11 +512,6 @@ body:has(.ac-chat) nav[role="banner"] {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.ac-attach-button:focus-within {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
 }
 
 /* The file tray has its own scroll area. Even a long list of files
@@ -663,9 +660,4 @@ body:has(.ac-chat) nav[role="banner"] {
 
 .ac-send-button:hover {
   filter: brightness(1.08);
-}
-
-.ac-send-button:focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
 }

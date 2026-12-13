@@ -70,11 +70,16 @@ const ChatScrollHook = {
       this.toBottom();
       this.followLatest();
     };
-    this.onJump = () => {
+    this.onJump = (event) => {
+      // Hand off keyboard and assistive focus before the button disappears.
+      if (
+        event.detail === 0 &&
+        this.el.ownerDocument.activeElement !== this.input
+      )
+        this.el.focus({ preventScroll: true });
+
       // Let native scrolling handle interruption. Stay in reading mode
       // until we actually reach the end, even if the gesture is cancelled.
-      if (this.el.ownerDocument.activeElement !== this.input)
-        this.el.focus({ preventScroll: true });
       if (
         chat.dataset.appearance !== "plain" &&
         window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches
@@ -108,10 +113,10 @@ const ChatScrollHook = {
       this.follows = false;
       this.el.toggleAttribute("data-reading-history", true);
       this.el.toggleAttribute("data-scrolling", true);
-      if (!("onscrollend" in this.el)) {
-        clearTimeout(this.scrollTimer);
-        this.scrollTimer = setTimeout(this.settled, 140);
-      }
+      // A quick reversal can deliver scrollend before the final scroll.
+      // Keep an idle fallback even when native scrollend is supported.
+      clearTimeout(this.scrollTimer);
+      this.scrollTimer = setTimeout(this.settled, 140);
     };
     this.el.addEventListener("scroll", this.onScroll, { passive: true });
 

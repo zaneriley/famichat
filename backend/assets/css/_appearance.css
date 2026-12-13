@@ -144,40 +144,6 @@
   color: white;
 }
 
-.ac-chat :focus-visible {
-  outline: 0.15rem solid var(--text-base);
-  outline-offset: 0.13rem;
-}
-
-.ac-chat .ac-chat-scroll:focus-visible {
-  outline: 0.16rem solid #fff;
-  outline-offset: -0.28rem;
-  box-shadow: inset 0 0 0 0.4rem #10243a;
-}
-
-@media (forced-colors: none) {
-  .ac-chat .ac-composer-input:focus-visible {
-    outline: none;
-    box-shadow: inset 0 -0.125rem
-      color-mix(in srgb, var(--text-base) 70%, transparent);
-  }
-}
-
-/* Touch focus changes the surface without drawing a line around the bar. */
-@media (pointer: coarse) and (forced-colors: none) {
-  .ac-chat .ac-composer-input:focus-visible {
-    box-shadow: none;
-  }
-
-  .ac-chat .ac-input-area:has(.ac-composer-input:focus-visible) {
-    background-color: color-mix(
-      in srgb,
-      var(--ac-accent) 6%,
-      var(--surface-primary)
-    );
-  }
-}
-
 .ac-chat:dir(rtl) .ac-send-button svg {
   transform: scaleX(-1);
 }
@@ -390,6 +356,7 @@
 
 .appearance-target {
   position: relative;
+  border-radius: 0.75rem;
 }
 
 .appearance-target-label {
@@ -428,12 +395,6 @@
   block-size: 100%;
   opacity: 0;
   cursor: pointer;
-}
-
-.appearance-target:focus-within {
-  border-radius: 0.75rem;
-  outline: 0.15rem solid var(--text-base);
-  outline-offset: 0.13rem;
 }
 
 .appearance-target-label,
@@ -574,11 +535,6 @@
 
 .ac-chat-details-trigger:dir(rtl) .ac-icon {
   scale: -1 1;
-}
-
-.ac-chat-details-trigger:focus-visible {
-  outline: 0.15rem solid var(--text-base);
-  outline-offset: -0.25rem;
 }
 
 .ac-chat .ac-chat-faces {
@@ -840,11 +796,6 @@
     border: thin solid currentcolor;
     border-radius: var(--plate);
     overflow: hidden;
-  }
-
-  & [data-scan]:focus-within {
-    outline: medium solid currentcolor;
-    outline-offset: var(--space-2xs);
   }
 
   & input {

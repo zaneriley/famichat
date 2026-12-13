@@ -199,6 +199,28 @@ it("defers burst measurements until layout and scrolls once per resize batch", a
   }
 });
 
+it("reveals the jump control if scrollend arrives before the final scroll", () => {
+  vi.useFakeTimers();
+  const el = buildList({ scrollHeight: 900, clientHeight: 400 });
+  el.onscrollend = null;
+  const hook = Object.assign(Object.create(ChatScrollHook), { el });
+  try {
+    hook.mounted();
+    el.scrollTop = 445;
+    el.dispatchEvent(new Event("scrollend"));
+    el.dispatchEvent(new Event("scroll"));
+    expect(el.hasAttribute("data-scrolling")).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(el.hasAttribute("data-scrolling")).toBe(false);
+    expect(el.hasAttribute("data-reading-history")).toBe(true);
+    expect(el.scrollTop).toBe(445);
+  } finally {
+    hook.destroyed();
+    el.remove();
+    vi.useRealTimers();
+  }
+});
+
 it("keeps the new message marker through interrupted scrolling until the end", () => {
   const chat = document.createElement("div");
   chat.className = "ac-chat";

@@ -156,12 +156,6 @@ html[data-theme="light"] {
   color: var(--text-base);
 }
 
-.ac-primary-button:focus-visible,
-.ac-secondary-button:focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
-}
-
 .ac-primary-button:disabled,
 .ac-secondary-button:disabled {
   opacity: 0.55;
@@ -196,8 +190,6 @@ html[data-theme="light"] {
 
 .ac-text-input:focus {
   border-color: var(--signal-primary);
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: -0.0625rem;
 }
 
 .ac-text-input::placeholder {
