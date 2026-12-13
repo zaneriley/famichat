@@ -1563,3 +1563,8 @@ msgstr "Select the invite link to copy it."
 #, elixir-autogen, elixir-format
 msgid "Jump to latest"
 msgstr "Jump to latest"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "New messages. Jump to latest"
+msgstr "New messages. Jump to latest"

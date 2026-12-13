@@ -84,22 +84,49 @@ async function checkFlow(a, b) {
   });
   await latest();
   await input.fill("Next reply");
-  await pane.evaluate(el => { el.scrollTop -= 55; });
-  await a.locator("#chat-latest").waitFor();
-  assert.ok(await a.locator("#chat-latest").evaluate(button => {
+  const arrow = a.locator("#chat-latest");
+  const bounds = () => pane.evaluate(el => [
+    el.clientHeight, document.querySelector(".ac-input-area").getBoundingClientRect().top,
+  ]);
+  const initial = await bounds();
+  assert.ok(await arrow.isHidden());
+  const readEarlier = async () => {
+    await pane.evaluate(el => { el.scrollTop -= 55; });
+    await a.waitForFunction(() => {
+      const button = document.querySelector("#chat-latest");
+      const style = getComputedStyle(button);
+      return style.visibility === "visible" && style.opacity === "1" && style.pointerEvents !== "none";
+    });
+  };
+  await readEarlier();
+  assert.deepEqual(await bounds(), initial, "showing the arrow must not shrink the transcript");
+  assert.ok(await arrow.evaluate(button => {
     const rect = el => el.getBoundingClientRect();
-    const arrow = rect(button);
+    const hit = rect(button);
     const chat = rect(button.closest(".ac-chat"));
     const list = rect(document.querySelector("#messages-scroll-container"));
-    const composer = rect(document.querySelector(".ac-input-area"));
-    return !button.textContent.trim() && arrow.top >= list.bottom && arrow.bottom <= composer.top &&
-      Math.abs(arrow.left + arrow.right - chat.left - chat.right) <= 1;
-  }), "the arrow must be centered outside both the messages and composer");
+    const disc = parseFloat(getComputedStyle(button, "::before").width);
+    return !button.textContent.trim() && hit.top >= list.top && hit.bottom <= list.bottom &&
+      Math.abs(hit.left + hit.right - chat.left - chat.right) <= 1 &&
+      hit.width >= 44 && hit.height >= 44 && disc >= 32 && disc <= 36;
+  }), "the small centered arrow floats inside the transcript with a full touch target");
+  const label = await arrow.getAttribute("aria-label");
+  assert.equal(await arrow.getAttribute("data-new"), null);
   const before = await pane.evaluate(el => el.scrollTop);
   await b.fill("#message-input", "Still reading");
   await b.press("#message-input", "Enter");
   await a.locator("#messages-list").getByText("Still reading", { exact: true }).waitFor();
   assert.ok(Math.abs(before - await pane.evaluate(el => el.scrollTop)) <= 1, "arrival moved the reader");
+  await a.locator("#chat-latest[data-new]").waitFor();
+  assert.notEqual(await arrow.getAttribute("aria-label"), label);
+  await arrow.click();
+  await latest();
+  await arrow.waitFor({ state: "hidden" });
+  assert.equal(await arrow.getAttribute("data-new"), null);
+  assert.equal(await arrow.getAttribute("aria-label"), label);
+  assert.equal(await input.inputValue(), "Next reply");
+  assert.ok(await input.evaluate(el => el === document.activeElement), "the jump stole typing focus");
+  await readEarlier();
   await a.click("#send-message-button");
   await latest();
   await a.locator("#messages-list").getByText("Next reply", { exact: true }).waitFor();

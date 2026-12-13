@@ -16,6 +16,10 @@
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ac-chat:not([data-appearance="plain"]) {
+    & #chat-latest {
+      transition: opacity var(--press-time) var(--settle);
+    }
+
     /* Keep the hit area still and independent of the mirrored send icon. */
     & :is(.ac-icon-button, .ac-attach-button, .ac-send-button) .ac-icon {
       transition: scale var(--press-time) var(--settle);

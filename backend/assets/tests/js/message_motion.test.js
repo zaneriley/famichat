@@ -86,6 +86,22 @@ describe("message entrances", () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
+  it("signals only a newly readable incoming message with motion disabled", () => {
+    const incoming = vi.fn();
+    chat.firstElementChild.addEventListener("chat:incoming", incoming);
+    media.matches = false;
+    motion.filled(slot);
+    motion.receiving(7);
+    expect(incoming).not.toHaveBeenCalled();
+    motion.filled(slot);
+    motion.filled(slot);
+    row.dataset.side = "outgoing";
+    motion.receiving(7);
+    motion.filled(slot);
+    expect(incoming).toHaveBeenCalledOnce();
+    expect(animate).not.toHaveBeenCalled();
+  });
+
   it("mirrors the entrance in RTL independently of the message text", () => {
     chat.dir = "rtl";
     slot.dir = "ltr";

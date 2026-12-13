@@ -55,19 +55,39 @@ const ChatScrollHook = {
     const chat = this.el.closest(".ac-chat");
     this.latest = chat?.querySelector("#chat-latest");
     this.input = chat?.querySelector("#message-input");
+    this.latestLabel = this.latest?.getAttribute("aria-label");
+    this.onIncoming = () => {
+      if (this.follows || !this.latest) return;
+      this.latest.setAttribute("data-new", "");
+      this.latest.setAttribute("aria-label", this.latest.dataset.newLabel);
+    };
+    this.settled = () => {
+      clearTimeout(this.scrollTimer);
+      this.el.removeAttribute("data-scrolling");
+    };
     this.jump = () => {
       if (this.follows) return;
-      this.follows = true;
-      this.anchor = null;
-      this.el.removeAttribute("data-reading-history");
-      if (!this.resizeObserver || !this.latest) this.toBottom();
+      this.toBottom();
+      this.followLatest();
     };
     this.onJump = () => {
-      this.el.focus({ preventScroll: true });
-      this.jump();
+      // Let native scrolling handle interruption. Stay in reading mode
+      // until we actually reach the end, even if the gesture is cancelled.
+      if (this.el.ownerDocument.activeElement !== this.input)
+        this.el.focus({ preventScroll: true });
+      if (
+        chat.dataset.appearance !== "plain" &&
+        window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches
+      ) {
+        this.el.scrollTo({ top: this.el.scrollHeight, behavior: "smooth" });
+      } else {
+        this.jump();
+      }
     };
     this.latest?.addEventListener("click", this.onJump);
     this.el.addEventListener("chat:latest", this.jump);
+    this.el.addEventListener("chat:incoming", this.onIncoming);
+    this.el.addEventListener("scrollend", this.settled);
 
     this.onScroll = () => {
       // WebKit can clamp scrollTop between a resize and the observer.
@@ -80,11 +100,18 @@ const ChatScrollHook = {
           this.listHeight !== this.list?.offsetHeight)
       )
         return;
-      const follows = this.atBottom();
-      this.anchor = follows ? null : this.visibleRow();
-      if (this.follows === follows) return;
-      this.follows = follows;
-      this.el.toggleAttribute("data-reading-history", !follows);
+      if (this.atBottom()) {
+        if (!this.follows) this.followLatest();
+        return;
+      }
+      this.anchor = this.visibleRow();
+      this.follows = false;
+      this.el.toggleAttribute("data-reading-history", true);
+      this.el.toggleAttribute("data-scrolling", true);
+      if (!("onscrollend" in this.el)) {
+        clearTimeout(this.scrollTimer);
+        this.scrollTimer = setTimeout(this.settled, 140);
+      }
     };
     this.el.addEventListener("scroll", this.onScroll, { passive: true });
 
@@ -124,6 +151,17 @@ const ChatScrollHook = {
   updated() {
     // A LiveView patch can remove client-only attributes.
     this.el.toggleAttribute("data-reading-history", !this.follows);
+  },
+
+  followLatest() {
+    this.follows = true;
+    this.anchor = null;
+    this.settled();
+    this.el.removeAttribute("data-reading-history");
+    if (this.latest?.hasAttribute("data-new")) {
+      this.latest.removeAttribute("data-new");
+      this.latest.setAttribute("aria-label", this.latestLabel);
+    }
   },
 
   atBottom() {
@@ -187,6 +225,9 @@ const ChatScrollHook = {
     this.releaseViewport?.();
     this.el.removeEventListener("scroll", this.onScroll);
     this.el.removeEventListener("chat:latest", this.jump);
+    this.el.removeEventListener("chat:incoming", this.onIncoming);
+    this.el.removeEventListener("scrollend", this.settled);
+    this.settled();
     this.latest?.removeEventListener("click", this.onJump);
     this.mutationObserver?.disconnect();
     if (this.resizeObserver) this.resizeObserver.disconnect();

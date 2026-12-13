@@ -105,12 +105,12 @@ const MessageChannelHook = {
 
     this.draft = chatDraft(this.el);
     this.mountFiles();
-    // Keep the keyboard open when tapping Send mid-draft. Tab and keyboard
+    // Keep the keyboard open when jumping or sending mid-draft. Tab and keyboard
     // activation still give the button normal focus.
     this.keepTyping = (event) => {
       if (
         event.button === 0 &&
-        event.target.closest("#send-message-button") &&
+        event.target.closest("#send-message-button, #chat-latest") &&
         this.el.ownerDocument.activeElement ===
           this.el.querySelector("#message-input")
       )

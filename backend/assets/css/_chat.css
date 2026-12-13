@@ -370,19 +370,69 @@ body:has(.ac-chat) nav[role="banner"] {
   padding-block-start: var(--space-1xs);
 }
 
-/* Reserve the arrow's touch target outside the transcript. */
+/* Float above the composer, including its file strip. Only the smaller
+   disc is painted. The transparent edge belongs to the touch target. */
 #chat-latest {
-  display: none;
-  flex: none;
-  align-self: center;
-  place-items: center;
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-3xs));
+  inset-inline: 0;
+  justify-self: center;
   inline-size: var(--ac-control-size);
   block-size: var(--ac-control-size);
-  color: var(--text-base);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-color-callout);
+  visibility: hidden;
+  opacity: 0;
 }
 
-.ac-chat-scroll[data-reading-history] + #chat-latest {
-  display: grid;
+#chat-latest::before {
+  content: "";
+  position: absolute;
+  inline-size: 2.125rem;
+  aspect-ratio: 1;
+  border-radius: inherit;
+  background: var(--ac-accent);
+  background-image: var(--glass, none);
+  box-shadow: 0 0.125rem 0.5rem #0003;
+}
+
+#chat-latest .ac-icon {
+  position: relative;
+}
+
+#chat-latest[data-new]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: var(--space-3xs);
+  inset-inline-end: var(--space-3xs);
+  inline-size: 0.75rem;
+  aspect-ratio: 1;
+  border: 0.125rem solid var(--ac-accent);
+  border-radius: inherit;
+  background: var(--text-color-callout);
+}
+
+.ac-chat-scroll[data-reading-history] + .ac-input-area #chat-latest {
+  visibility: visible;
+  opacity: 1;
+}
+
+.ac-chat-scroll[data-scrolling] + .ac-input-area #chat-latest:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  #chat-latest::before {
+    border: thin solid ButtonText;
+    background: ButtonFace;
+  }
+
+  #chat-latest[data-new]::after {
+    background: Highlight;
+  }
 }
 
 /* -- Text box -------------------------------------------------------------- */
@@ -390,6 +440,7 @@ body:has(.ac-chat) nav[role="banner"] {
 /* One continuous surface from the transcript to the keyboard or home
    indicator. Only the controls are inset, including when files are queued. */
 .ac-input-area {
+  position: relative;
   flex: none;
   background-color: var(--surface-primary);
   border-start-start-radius: var(--radius-xl);

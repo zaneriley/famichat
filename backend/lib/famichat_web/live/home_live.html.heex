@@ -496,16 +496,17 @@
           </template>
         </div>
 
-        <button
-          type="button"
-          id="chat-latest"
-          aria-controls="messages-scroll-container"
-          aria-label={gettext("Jump to latest")}
-        >
-          <Heroicons.arrow_down class="ac-icon" />
-        </button>
-
         <div class="ac-input-area">
+          <button
+            type="button"
+            id="chat-latest"
+            phx-update="ignore"
+            aria-controls="messages-scroll-container"
+            aria-label={gettext("Jump to latest")}
+            data-new-label={gettext("New messages. Jump to latest")}
+          >
+            <Heroicons.arrow_down class="ac-icon" />
+          </button>
           <%!-- Keep local drafts and File objects out of LiveView patches. --%>
           <div
             id="attach-status"

@@ -1572,3 +1572,8 @@ msgstr "招待リンクを選択してコピーしてください。"
 #, elixir-autogen, elixir-format
 msgid "Jump to latest"
 msgstr "最新のメッセージへ"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "New messages. Jump to latest"
+msgstr "新着メッセージがあります。最新のメッセージへ"

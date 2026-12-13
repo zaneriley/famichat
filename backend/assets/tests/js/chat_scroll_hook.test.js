@@ -198,3 +198,46 @@ it("defers burst measurements until layout and scrolls once per resize batch", a
     el.remove();
   }
 });
+
+it("keeps the new message marker through interrupted scrolling until the end", () => {
+  const chat = document.createElement("div");
+  chat.className = "ac-chat";
+  chat.dataset.appearance = "meadow";
+  chat.innerHTML =
+    '<button id="chat-latest" aria-label="Latest" data-new-label="New"></button>';
+  const arrow = chat.querySelector("button");
+  const el = buildList({ scrollHeight: 900, clientHeight: 400 });
+  el.scrollTo = vi.fn();
+  chat.prepend(el);
+  document.body.append(chat);
+  const hook = Object.assign(Object.create(ChatScrollHook), { el });
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const scroll = (top) => {
+    el.scrollTop = top;
+    el.dispatchEvent(new Event("scroll"));
+  };
+  try {
+    hook.mounted();
+    el.dispatchEvent(new Event("chat:incoming"));
+    expect(arrow.hasAttribute("data-new")).toBe(false);
+    scroll(100);
+    expect(el.hasAttribute("data-scrolling")).toBe(true);
+    el.dispatchEvent(new Event("scrollend"));
+    expect(el.hasAttribute("data-scrolling")).toBe(false);
+    el.dispatchEvent(new Event("chat:incoming"));
+    arrow.click();
+    expect(el.scrollTo).toHaveBeenCalledWith({ top: 900, behavior: "smooth" });
+    scroll(280);
+    el.dispatchEvent(new Event("scrollend"));
+    expect(arrow.getAttribute("aria-label")).toBe("New");
+    expect(hook.follows).toBe(false);
+    scroll(500);
+    expect(arrow.getAttribute("aria-label")).toBe("Latest");
+    expect(arrow.hasAttribute("data-new")).toBe(false);
+    expect(hook.follows).toBe(true);
+  } finally {
+    hook.destroyed();
+    chat.remove();
+    vi.unstubAllGlobals();
+  }
+});
