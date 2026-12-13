@@ -277,7 +277,7 @@ defmodule FamichatWeb.ChatComponents do
               <span data-link-step="response">{gettext("Return to the new browser")}</span>
               <span data-link-step="help">{gettext("Can’t use your other device?")}</span>
             </.typography>
-            <.typography id="link-guide" size="sm" color="deemphasized">
+            <.typography id="link-guide" size="md" color="deemphasized">
               <span data-link-step="qr">{gettext(
                 "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
               )}</span>

@@ -1,5 +1,6 @@
 // DEV-07. Run against an empty test database. Copy only the virtual passkey,
 // never the first browser's cookies, local trust view or MLS state.
+const { readFile } = require("node:fs/promises");
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const checkHomeScreen = require("./home-screen");
@@ -23,8 +24,17 @@ async function scan(from, to) {
   const download = from.waitForEvent("download");
   await from.click("[data-save-qr]");
   const image = await download;
-  await to.locator("#device-link input").setInputFiles(await image.path());
-  await image.delete();
+  try {
+    // Playwright stores downloads under extensionless names. Give WebKit
+    // the same file type a photo picker supplies.
+    await to.locator("#device-link input").setInputFiles({
+      name: image.suggestedFilename(),
+      mimeType: "image/png",
+      buffer: await readFile(await image.path()),
+    });
+  } finally {
+    await image.delete();
+  }
 }
 
 // Independent Chromium contexts have independent clipboards. Transfer just
