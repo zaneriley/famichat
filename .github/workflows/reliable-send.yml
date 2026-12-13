@@ -45,6 +45,13 @@ jobs:
         working-directory: backend/assets
         run: npm ci
 
+      # Upstream replaces the prerelease asset. Always verify restored bytes in tla-run.sh.
+      - name: Cache the pinned TLC download
+        uses: actions/cache@v6
+        with:
+          path: verification/.cache/tla2tools-*.jar
+          key: tlc-${{ hashFiles('verification/tla-run.sh') }}
+
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
 
@@ -85,6 +92,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      # Upstream replaces the prerelease asset. Always verify restored bytes in tla-run.sh.
+      - name: Cache the pinned TLC download
+        uses: actions/cache@v6
+        with:
+          path: verification/.cache/tla2tools-*.jar
+          key: tlc-${{ hashFiles('verification/tla-run.sh') }}
 
       # ATT-01, ATT-02, ATT-04, RET-03: blobs live and die with their entry.
       - name: Blobs design model (TLA+)
