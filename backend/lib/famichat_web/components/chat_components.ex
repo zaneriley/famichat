@@ -372,7 +372,7 @@ defmodule FamichatWeb.ChatComponents do
             </div>
           </div>
           <div data-manual hidden>
-            <.typography id="link-hint" size="sm" color="deemphasized">
+            <.typography id="link-hint" size="1xs" color="deemphasized">
               {gettext("Use your browser’s copy or paste menu.")}
             </.typography>
             <textarea
