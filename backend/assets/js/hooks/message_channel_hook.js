@@ -91,7 +91,6 @@ const MessageChannelHook = {
     this.connected = false;
     this.seenMessageIds = new Set();
     this.pendingArrivals = new Set();
-    this.notificationPromptRequested = false;
     this.outbox = initialState();
     present(() => {
       this.motion = new MessageMotion(this.el);
@@ -939,16 +938,6 @@ const MessageChannelHook = {
           if (this.channel !== channel) return;
           this.connected = true;
 
-          // Ask once, and only after sign-in: a "Block" answer is permanent.
-          if (
-            "Notification" in window &&
-            Notification.permission === "default" &&
-            !this.notificationPromptRequested
-          ) {
-            Notification.requestPermission();
-            this.notificationPromptRequested = true;
-          }
-
           this.tell("channel_joined", { topic });
           this.dispatch({ type: "online" });
         })
@@ -1036,29 +1025,9 @@ const MessageChannelHook = {
     if (Number.isInteger(payload.message_seq)) {
       this.tell("message_stored", { message_seq: payload.message_seq });
     }
-    if (payload.kind === "application") this.notify(messageId, payload);
+    // ADR 016. A socket can update the chat after decryption. It never
+    // owns a system banner, even if the browser previously granted permission.
     this.sendAcknowledgment(messageId, payload.message_seq);
-  },
-
-  // A notice when the tab is not focused. It names the sender only: the text
-  // never goes to the operating system (privacy, and encrypted text).
-  notify(messageId, payload) {
-    if (!document.hidden || !("Notification" in window)) return;
-    if (Notification.permission !== "granted") return;
-    try {
-      const notification = new Notification(payload.sender_name || "Famichat", {
-        body: "New message",
-        tag: `famichat-${messageId}`,
-      });
-      notification.onclick = () => {
-        window.focus();
-        notification.close();
-        const container = document.getElementById("messages-scroll-container");
-        if (container) container.scrollTop = container.scrollHeight;
-      };
-    } catch (error) {
-      console.warn("[MessageChannel] Notification failed:", error);
-    }
   },
 
   // Drop the connection without a word to the LiveView.

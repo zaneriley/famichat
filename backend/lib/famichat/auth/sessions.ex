@@ -398,6 +398,22 @@ defmodule Famichat.Auth.Sessions do
     device_access_state(user_id, device_id) == :ok
   end
 
+  @doc "Hold the device against revocation until the caller commits its decision."
+  @spec lock_active_device?(Ecto.UUID.t(), String.t()) :: boolean()
+  def lock_active_device?(user_id, device_id) do
+    true = Repo.in_transaction?()
+
+    locked =
+      Repo.one(
+        from d in UserDevice,
+          where: d.device_id == ^device_id and d.user_id == ^user_id,
+          select: true,
+          lock: "FOR SHARE"
+      )
+
+    locked == true and device_active?(user_id, device_id)
+  end
+
   @spec require_reauth?(Ecto.UUID.t(), String.t(), atom()) :: boolean()
   def require_reauth?(user_id, device_id, _action) do
     with {:ok, device} <- DeviceStore.fetch(device_id),

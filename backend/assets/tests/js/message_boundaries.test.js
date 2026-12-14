@@ -15,7 +15,6 @@ function fixture() {
     seenMessageIds: new Set(),
     pendingArrivals: new Set(),
     tell: vi.fn(),
-    notify: vi.fn(),
     sendAcknowledgment: vi.fn(),
   });
   return { el, hook, incoming };
@@ -151,3 +150,24 @@ it.each(["dictating", "contacts", "unavailable", "review fault"])(
     }
   },
 );
+
+// req: NTF-02
+it("a hidden tab updates its chat without creating a second OS banner", () => {
+  const { hook, incoming } = fixture();
+  const banner = vi.fn();
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  vi.stubGlobal(
+    "Notification",
+    Object.assign(banner, { permission: "granted" }),
+  );
+  try {
+    hook.receiveMessage(payload);
+    hook.fillText(7, "hello");
+    expect(banner).not.toHaveBeenCalled();
+    expect(incoming).toHaveBeenCalledOnce();
+    expect(hook.sendAcknowledgment).toHaveBeenCalledOnce();
+  } finally {
+    visibility.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

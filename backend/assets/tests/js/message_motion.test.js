@@ -42,7 +42,6 @@ describe("message entrances", () => {
       seenMessageIds: new Set(),
       pendingArrivals: new Set(),
       tell: vi.fn(),
-      notify: vi.fn(),
       sendAcknowledgment: vi.fn(),
     });
     const payload = { message_id: "test", message_seq: 7, kind: "application" };

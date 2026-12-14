@@ -4,6 +4,12 @@ const assert = require("node:assert/strict");
 const interruptReceive = require("./interrupt");
 
 function faults() {
+  // Joining a chat is not consent to a notification permission prompt.
+  window.permissionRequests = 0;
+  window.Notification = class {
+    static permission = "default";
+    static requestPermission() { window.permissionRequests++; return Promise.resolve("default"); }
+  };
   // Change appearance between the live push and its asynchronous fill.
   // Restore it before paint so a different font cannot affect the scroll check.
   window.WebSocket = class extends window.WebSocket {
@@ -485,6 +491,7 @@ async function run(a, b, sql, checkDelivery) {
     assert.equal(await page.locator("#empty-state").count(), 0);
   }
   await send(b, "hi from ben", a);
+  assert.equal(await a.evaluate(() => window.permissionRequests), 0);
   await a.evaluate(() => { window.repeatPost = true; });
   await send(a, "one reply", b);
   await a.waitForFunction(() => !!window.replies);

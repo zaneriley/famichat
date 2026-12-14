@@ -355,11 +355,14 @@ export async function startEncryptedChat(page) {
             writes.set(seqKey(conversationId, position), text);
             fills.push({ type: "fill", conversationId, seq: position, text });
           };
-          if (value?.follow || value?.piece) {
+          // The receiving core classifies non-messages. The sending
+          // device also replays locally saved parts without a hidden flag.
+          if (value?.hidden || value?.follow || value?.piece) {
             putText(seq, NOT_SHOWN);
             if (value.follow)
               await follow(conversationId, value.follow, sender, putText);
-            else await piece(conversationId, value.piece, sender, putText);
+            else if (value.piece)
+              await piece(conversationId, value.piece, sender, putText);
           } else if (value?.attachment) {
             if (value.attachment.blob === null)
               writes.set(waitKey(conversationId, cid), { seq, sender });

@@ -521,8 +521,8 @@ requirements:
   - id: NTF-02
     area: "Notifications"
     title: "Push when a message arrives"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "Rust distinguishes new messages from revisions on the device. The channel updates the chat without prompting or raising an OS banner. Elixir rechecks a claim under lock. Only tests supply pending work. No queue, subscriptions or provider delivery yet."
     api: "Web Push, no content"
     must_hold: "At most one generic alert per eligible incoming message per device. No content, own sends, devices online in that conversation, replays, file parts, edits or reactions. Recheck access and destination on open."
     who: metadata
@@ -530,8 +530,8 @@ requirements:
   - id: NTF-03
     area: "Notifications"
     title: "No push when muted"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "The dispatch decision checks the current mute under lock. A PostgreSQL race test verifies that ending the mute cannot revive a consumed claim. Cross-device dispatch and the quiet marker remain open."
     api: "Uses CNV-09"
     must_hold: "Mute suppresses alerts across devices. Preserve a quiet in-app marker and never replay missed alerts when mute ends."
     who: metadata
