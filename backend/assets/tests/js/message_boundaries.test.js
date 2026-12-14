@@ -95,3 +95,59 @@ it.each(["motion", "renderer", "none"])(
     }
   },
 );
+
+it.each(["dictating", "contacts", "unavailable", "review fault"])(
+  "keeps the draft and staged files until the form accepts a send (%s)",
+  async (scenario) => {
+    await ready;
+    const { el, hook } = fixture();
+    el.innerHTML =
+      '<form id="message-form"><textarea id="message-input">Meet at ten</textarea></form>';
+    Object.assign(hook, {
+      handleEvent: vi.fn(),
+      mountFiles: vi.fn(),
+      startEncryption: vi.fn(),
+      restoreOutbox: vi.fn(),
+      teardown: vi.fn(),
+      saveStoredEntries: vi.fn(),
+      sendEntry: vi.fn(),
+    });
+    hook.mounted();
+    const reviewFault = scenario === "review fault";
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      hook.dispatch({ type: "online" });
+      hook.voice = {
+        blocksSubmit: () => scenario === "dictating",
+        clearReview: vi.fn(() => {
+          throw Error("visual fault");
+        }),
+        destroy: vi.fn(),
+      };
+      hook.contacts = {
+        paused: () => scenario === "contacts",
+        destroy: vi.fn(),
+      };
+      hook.outboxFailed = scenario === "unavailable";
+      hook.files = { submit: vi.fn(() => false), destroy: vi.fn() };
+      el.querySelector("form").requestSubmit();
+      const text = el.querySelector("textarea").value;
+      if (reviewFault) {
+        expect(hook.sendEntry).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ body: "Meet at ten" }),
+        );
+        expect(hook.sendEntry).toHaveBeenCalledBefore(hook.voice.clearReview);
+        expect(text).toBe("");
+        expect(report).toHaveBeenCalledTimes(1);
+      } else {
+        expect(text).toBe("Meet at ten");
+        expect(hook.files.submit).not.toHaveBeenCalled();
+        expect(hook.voice.clearReview).not.toHaveBeenCalled();
+        expect(hook.sendEntry).not.toHaveBeenCalled();
+      }
+    } finally {
+      report.mockRestore();
+      hook.destroyed();
+    }
+  },
+);

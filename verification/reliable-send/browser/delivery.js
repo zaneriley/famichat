@@ -428,8 +428,22 @@ async function checkDictation(a, b) {
   await input.fill("Meet at ten tomorrow");
   await a.waitForTimeout(450);
   assert.equal(await b.locator("#messages-list").getByText(/^Meet at/).count(), 0);
+  // Fail the pending bubble once. Check the actual receiving client as
+  // well as the fault, so a missing renderer cannot make this test pass.
+  await a.evaluate(() => {
+    const template = document.querySelector("#outbox-entry-template").content.firstElementChild;
+    window.failedPendingBubble = false;
+    template.cloneNode = () => {
+      delete template.cloneNode;
+      window.failedPendingBubble = true;
+      throw new Error("test pending bubble failure");
+    };
+  });
   await a.click("#send-message-button");
+  assert.ok(await a.evaluate(() => window.failedPendingBubble));
   await b.locator("#messages-list").getByText("Meet at ten tomorrow", { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  console.log("ok   the message arrived despite a failed pending bubble");
   console.log("ok   denied mic kept the draft and only the edited, explicitly sent message arrived");
 }
 

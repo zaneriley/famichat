@@ -149,12 +149,12 @@ const MessageChannelHook = {
       }
       const sentFiles = this.files?.submit(text.trim());
       if (!sentFiles && !text.trim()) return;
+      if (!sentFiles) this.submitText(text);
       input.value = "";
-      this.voice?.clearReview();
+      present(() => this.voice?.clearReview());
       this.el
         .querySelector("#messages-scroll-container")
         ?.dispatchEvent(new Event("chat:latest"));
-      if (!sentFiles) this.submitText(text);
     };
     this.el.addEventListener("submit", this.onSubmit, true);
 
