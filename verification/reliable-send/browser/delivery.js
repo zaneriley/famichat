@@ -84,6 +84,62 @@ async function checkFocus(page) {
   console.log("ok   touch, keyboard and mouse focus in the composer and appearance dialog");
 }
 
+// Exercise the OS preference while the picker stays open. A layout-only
+// check cannot distinguish two identical schemes or a nearly invisible well.
+async function checkSchemes(page) {
+  const chat = page.locator(".ac-chat");
+  const original = await chat.getAttribute("data-appearance");
+  const trigger = chat.locator('[aria-controls="appearance-picker"]');
+  await trigger.press("Enter");
+  await chat.locator("#appearance-picker[open]").waitFor();
+  try {
+    const themes = await chat.locator(".appearance-options input").evaluateAll(inputs =>
+      inputs.map(input => input.value).filter(Boolean));
+    for (const theme of themes) {
+      const separation = [];
+      await chat.evaluate((el, id) => { el.dataset.appearance = id; }, theme);
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.waitForFunction(expected =>
+          matchMedia("(prefers-color-scheme: dark)").matches === (expected === "dark"), colorScheme);
+        const { paper, well, canvas, ink } = await chat.evaluate(el => {
+          const ctx = document.createElement("canvas").getContext("2d");
+          const luminance = color => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const linear = x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+            const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, x => linear(x / 255));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const dialog = getComputedStyle(el.querySelector("#appearance-picker"));
+          return {
+            canvas: luminance(getComputedStyle(el).backgroundColor),
+            paper: luminance(dialog.backgroundColor),
+            well: luminance(getComputedStyle(el.querySelector(".appearance-options")).backgroundColor),
+            ink: luminance(dialog.color),
+          };
+        });
+        const name = theme + " " + colorScheme;
+        const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        for (const surface of [canvas, paper, well]) {
+          assert.equal(surface > ink, colorScheme === "light", name + " polarity");
+          assert.ok(contrast(surface, ink) >= 4.5, name + " text contrast");
+        }
+        // Product targets for the two decorative layers, separate from text contrast.
+        separation.push(contrast(paper, well));
+        assert.ok(separation.at(-1) >= 1.1, name + " control separation");
+      }
+      assert.ok(Math.abs(separation[0] - separation[1]) <= 0.1,
+        theme + " control separation differs between schemes: " + separation.join(" vs "));
+    }
+  } finally {
+    await chat.evaluate((el, id) => { el.dataset.appearance = id; }, original);
+    await page.emulateMedia({ colorScheme: null });
+    await page.keyboard.press("Escape");
+  }
+  console.log("ok   live color scheme changes and readable picker surfaces");
+}
+
 // Keep the chevron in the title layout even when the illustrated header
 // limits the space for the label. The entire title opens the same dialog.
 async function checkHeading(page) {
@@ -337,6 +393,7 @@ async function run(a, b, sql, checkDelivery) {
   assert.equal((await a.locator("#empty-state").innerText()).trim(), "");
   await checkFocus(a);
   await checkHeading(a);
+  await checkSchemes(a);
   await checkComposer(a);
   await send(a, "hi from ann", b);
   for (const page of [a, b]) {

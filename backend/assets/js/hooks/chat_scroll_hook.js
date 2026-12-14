@@ -105,10 +105,16 @@ const ChatScrollHook = {
           this.listHeight !== this.list?.offsetHeight)
       )
         return;
+      // A scroll from our own correction can land a fraction of a pixel
+      // away. Treating it as a new reading position accumulates that error.
+      const restored = this.restoredTop;
+      this.restoredTop = null;
       if (this.atBottom()) {
         if (!this.follows) this.followLatest();
         return;
       }
+      if (restored != null && Math.abs(this.el.scrollTop - restored) < 1)
+        return;
       this.anchor = this.visibleRow();
       this.follows = false;
       this.el.toggleAttribute("data-reading-history", true);
@@ -217,7 +223,10 @@ const ChatScrollHook = {
       this.el.getBoundingClientRect().top -
       this.anchor.offset;
     // Browser scroll anchoring may have done some or all of the work.
-    if (Math.abs(delta) >= 1) this.el.scrollTop += delta;
+    if (Math.abs(delta) >= 1) {
+      this.restoredTop = this.el.scrollTop + delta;
+      this.el.scrollTop = this.restoredTop;
+    }
   },
 
   toBottom() {

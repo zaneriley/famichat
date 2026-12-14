@@ -33,6 +33,23 @@ defmodule Famichat.Chat.Appearance do
     )
   end
 
+  @doc "The style each scope inherits from its parents, independent of child choices."
+  @spec inherited(choices()) :: %{
+          group: String.t(),
+          family: String.t(),
+          community: String.t()
+        }
+  def inherited(choices) do
+    family = %{choices | group: nil}
+    community = %{family | family: nil}
+
+    %{
+      group: resolve(family),
+      family: resolve(community),
+      community: resolve(%{community | community: nil})
+    }
+  end
+
   # The caller has selected a conversation through Membership.for_user/1.
   @spec choices(Conversation.t(), Family.t()) :: choices()
   def choices(%Conversation{} = chat, %Family{id: id} = family)

@@ -7,6 +7,8 @@ defmodule FamichatWeb.ChatComponents do
   """
   use FamichatWeb, :html
 
+  alias Famichat.Chat.Appearance
+
   attr :title, :string, required: true
   attr :type, :string, required: true
   attr :family, :string, required: true
@@ -434,15 +436,9 @@ defmodule FamichatWeb.ChatComponents do
   attr :current_path, :string, required: true
   attr :user_locale, :string, required: true
 
+  @spec appearance_picker(map()) :: Phoenix.LiveView.Rendered.t()
   def appearance_picker(assigns) do
-    assigns =
-      assign(assigns, :styles, [
-        {"meadow", gettext("Meadow")},
-        {"cutout", gettext("Cutout")},
-        {"homelab", gettext("Homelab")},
-        {"plain", gettext("Plain")},
-        {"", gettext("Inherit")}
-      ])
+    assigns = assign(assigns, :styles, Appearance.styles() ++ [""])
 
     ~H"""
     <div
@@ -450,6 +446,7 @@ defmodule FamichatWeb.ChatComponents do
       phx-hook="Appearance"
       phx-update="ignore"
       data-choices={Jason.encode!(@choices)}
+      data-inherited-styles={Jason.encode!(Appearance.inherited(@choices))}
     >
       <button
         type="button"
@@ -492,20 +489,23 @@ defmodule FamichatWeb.ChatComponents do
                 </option>
               </select>
             </div>
-            <fieldset class="appearance-options">
-              <legend class="sr-only">{gettext("Theme")}</legend>
-              <label :for={{id, name} <- @styles} data-style={id}>
-                <input type="radio" name="style" value={id} required />
-                <.typography tag="span" size="1xs" color="main">
-                  {name}<bdi :if={id == ""} data-inherited></bdi>
-                </.typography>
-              </label>
-            </fieldset>
-            <.typography tag="p" size="2xs" color="deemphasized">
-              {gettext(
-                "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
-              )}
-            </.typography>
+            <div>
+              <fieldset class="appearance-options">
+                <legend class="sr-only">{gettext("Theme")}</legend>
+                <label :for={id <- @styles} data-style={id}>
+                  <input type="radio" name="style" value={id} required />
+                  <.typography tag="span" size="1xs" color="main">
+                    {style_name(id)}<bdi :if={id == ""} data-inherited></bdi>
+                  </.typography>
+                  <Heroicons.check class="appearance-check" aria-hidden="true" />
+                </label>
+              </fieldset>
+            </div>
+            <div data-shared-hint hidden>
+              <.typography tag="p" size="2xs" color="deemphasized">
+                {gettext("Others see changes when they reopen the chat.")}
+              </.typography>
+            </div>
             <label class="appearance-reader">
               <input name="plain" type="checkbox" />
               <.typography tag="span" size="1xs" color="main">
@@ -517,11 +517,18 @@ defmodule FamichatWeb.ChatComponents do
               user_locale={@user_locale}
               native_names
             />
-          </div>
-          <div role="alert" hidden>
-            <.typography tag="p" size="1xs" color="main">
-              {gettext("Couldn’t save this theme. Try again.")}
-            </.typography>
+            <div
+              role="alert"
+              hidden
+              data-failed={gettext("Couldn’t save this theme. Try again.")}
+              data-partial={
+                gettext("Theme saved. This device couldn’t save the Plain setting.")
+              }
+            >
+              <.typography tag="p" size="1xs" color="main">
+                <span data-feedback></span>
+              </.typography>
+            </div>
           </div>
           <div class="appearance-actions">
             <button type="button" data-cancel>
@@ -540,6 +547,12 @@ defmodule FamichatWeb.ChatComponents do
     </div>
     """
   end
+
+  defp style_name("meadow"), do: gettext("Meadow")
+  defp style_name("cutout"), do: gettext("Cutout")
+  defp style_name("homelab"), do: gettext("Homelab")
+  defp style_name("plain"), do: gettext("Plain")
+  defp style_name(""), do: gettext("Inherit")
 
   @doc """
   One message: the sender's name (optional), the bubble, and a status line.

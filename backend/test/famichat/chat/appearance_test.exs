@@ -36,8 +36,15 @@ defmodule Famichat.Chat.AppearanceTest do
           true -> "meadow"
         end
 
-      assert Appearance.resolve(%{community: a, family: b, group: c}) ==
-               expected
+      choices = %{community: a, family: b, group: c}
+      assert Appearance.resolve(choices) == expected
+
+      # Reset previews describe the parent even when a child overrides it.
+      assert Appearance.inherited(choices) == %{
+               group: Appearance.resolve(%{choices | group: nil}),
+               family: Appearance.resolve(%{choices | group: nil, family: nil}),
+               community: "meadow"
+             }
     end
   end
 

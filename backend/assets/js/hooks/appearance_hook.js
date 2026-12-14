@@ -6,15 +6,6 @@ export function resolveAppearance(shared, local, plain, styles) {
   return shared;
 }
 
-// Show what resetting this scope would actually choose. A more specific
-// override has no bearing on what the parent supplies.
-export function inheritedStyle(scope, choices, shared) {
-  if (scope === "local") return shared;
-  if (scope === "group" && choices.family) return choices.family;
-  if (scope !== "community" && choices.community) return choices.community;
-  return "meadow";
-}
-
 // A different attribute value restarts a different CSS animation without
 // measuring layout. The static DOM is already in the final state.
 function reveal(element, name) {
@@ -49,6 +40,7 @@ const Appearance = {
     const localKey = `${key}:${chat.dataset.conversationId}`;
     const local = read(localKey);
     let choices = JSON.parse(this.el.dataset.choices);
+    let inherited = JSON.parse(this.el.dataset.inheritedStyles);
     let shared = chat.dataset.appearance;
     let personal = styles.includes(local) ? local : "";
     let simple = read(key) === "plain";
@@ -63,11 +55,14 @@ const Appearance = {
     // A pseudo-element removed mid-transition may never dispatch cancel.
     // Do not replay a stale gesture when motion is enabled again.
     this.motion = motion;
-    motion.onchange = () => {
-      delete header.dataset.reveal;
+    const clearPreviews = () => {
       for (const item of dialog.querySelectorAll("[data-reveal]")) {
         delete item.dataset.reveal;
       }
+    };
+    motion.onchange = () => {
+      delete header.dataset.reveal;
+      clearPreviews();
     };
     const apply = (pointer = false) => {
       const next = resolveAppearance(shared, personal, simple, styles);
@@ -78,6 +73,12 @@ const Appearance = {
     };
     apply();
 
+    const showParent = () => {
+      const parent = scope.value === "local" ? shared : inherited[scope.value];
+      const label = form.querySelector(`[data-style="${parent}"]`);
+      form.querySelector("[data-inherited]").textContent =
+        ` · ${label.textContent.trim()}`;
+    };
     const select = () => {
       const value =
         scope.value === "local" ? personal : choices[scope.value] || "";
@@ -85,10 +86,8 @@ const Appearance = {
       // The native select clips long translations. Its visible label wraps.
       form.querySelector("[data-scope-name]").textContent =
         scope.selectedOptions[0].textContent.trim();
-      const inherited = inheritedStyle(scope.value, choices, shared);
-      const label = form.querySelector(`[data-style="${inherited}"]`);
-      form.querySelector("[data-inherited]").textContent =
-        ` · ${label.textContent.trim()}`;
+      form.querySelector("[data-shared-hint]").hidden = scope.value === "local";
+      showParent();
       error.hidden = true;
     };
     // Keyboard activation, Escape and assistive clicks are immediate.
@@ -102,6 +101,8 @@ const Appearance = {
     let opening = 0;
     this.el.querySelector("button").onclick = (event) => {
       opening++;
+      // Closing mid-preview can leave a swatch marked for replay.
+      clearPreviews();
       dialog.toggleAttribute("data-pointer", event.detail > 0);
       scope.value = "local";
       plain.checked = simple;
@@ -131,8 +132,10 @@ const Appearance = {
       const target = scope.value;
       const selected = style.value;
       const reader = plain.checked;
+      let saved = false;
       try {
-        if (target !== "local") {
+        // A retry after a blocked device write must not repeat a shared edit.
+        if (target !== "local" && selected !== (choices[target] || "")) {
           const reply = await this.pushEvent("save-appearance", {
             scope: target,
             style: selected,
@@ -140,9 +143,13 @@ const Appearance = {
           if (reply.error) throw new Error("appearance");
           choices = reply.choices;
           shared = reply.shared;
-        } else if (personal !== selected) {
+          inherited = reply.inherited;
+          saved = true;
+          showParent();
+        } else if (target === "local" && personal !== selected) {
           localStorage.setItem(localKey, selected);
           personal = selected;
+          saved = true;
         }
         if (simple !== reader) {
           localStorage.setItem(key, reader ? "plain" : "");
@@ -152,7 +159,13 @@ const Appearance = {
         if (submitted === opening) dialog.close();
       } catch {
         apply();
-        if (submitted === opening) error.hidden = false;
+        if (submitted === opening && dialog.open) {
+          error.querySelector("[data-feedback]").textContent = saved
+            ? error.dataset.partial
+            : error.dataset.failed;
+          error.hidden = false;
+          error.scrollIntoView?.({ block: "nearest" });
+        }
       } finally {
         save.disabled = false;
       }
