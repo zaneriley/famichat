@@ -219,3 +219,56 @@ it("leaves confirmed words for review if the engine never finishes stopping", as
   click("finish");
   expect(input.value).toBe("Meet at ten");
 });
+
+it.each(["natural", "finish"])(
+  "never accepts interim words on %s end",
+  async (end) => {
+    await mount();
+    click("mic");
+    session.onresult({ results: [phrase("maybe", false)] });
+    if (end === "finish") click("finish");
+    else session.onend();
+    vi.advanceTimersByTime(500);
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual([
+      "Meet at noon",
+      8,
+      12,
+    ]);
+    expect(find("undo").hidden).toBe(true);
+    expect(find("listening").hidden).toBe(true);
+  },
+);
+
+it("offers only confirmed words when recognition ends with an interim suffix", async () => {
+  await mount();
+  click("mic");
+  session.onresult({
+    results: [phrase("the park"), phrase("tomorrow", false)],
+  });
+  session.onend();
+  expect(view.blocksSubmit()).toBe(true);
+  expect(input.value).toBe("Meet at noon");
+  expect(find("partial").textContent).toBe("");
+  expect(find("stable").textContent).toBe("Meet at the park");
+  click("finish");
+  expect(input.value).toBe("Meet at the park");
+  click("undo");
+  expect(input.value).toBe("Meet at noon");
+});
+
+it("a replacement result list can finalize or withdraw a tentative suffix while stopping", async () => {
+  await mount();
+  click("mic");
+  session.stop = vi.fn();
+  session.onresult({ results: [phrase("ten"), phrase("twenty", false)] });
+  click("finish");
+  session.onresult({ results: [phrase("ten")] });
+  session.onend();
+  expect(input.value).toBe("Meet at ten");
+  click("undo");
+  click("mic");
+  session.onresult({ results: [phrase("tentative", false)] });
+  session.onresult({ results: [] });
+  session.onend();
+  expect(input.value).toBe("Meet at noon");
+});

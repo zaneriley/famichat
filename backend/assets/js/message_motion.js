@@ -72,8 +72,7 @@ export class MessageMotion {
   remember(map, key) {
     // A hidden follow event or a failed send might never get a text node.
     if (map.size >= 32) map.delete(map.keys().next().value);
-    // An incoming push still matters to readers with motion disabled.
-    map.set(key, this.enabled() ? performance.now() : null);
+    if (this.enabled()) map.set(key, performance.now());
   }
 
   submitting(cid) {
@@ -94,9 +93,7 @@ export class MessageMotion {
       this.pending(row);
       this.outgoing.delete(row.dataset.clientId);
     } else if (row.dataset.side === "incoming" && arrived !== undefined) {
-      this.pane?.dispatchEvent(new Event("chat:incoming"));
-      if (arrived !== null && performance.now() - arrived < 2000)
-        this.enter(row);
+      if (performance.now() - arrived < 2000) this.enter(row);
     }
   }
 

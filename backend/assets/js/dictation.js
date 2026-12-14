@@ -81,17 +81,21 @@ export function dictation(root) {
     fixed.textContent = partial.textContent = suffix.textContent = "";
     clearReview();
     status(reason);
-    if (keep && s.text && input.value === s.original) {
+    if (keep && s.stable && input.value === s.original) {
+      // Only confirmed words can cross the draft boundary. The preview
+      // may also contain interim results that change on the next callback.
+      const prefix = join(s.original.slice(0, s.start), s.stable);
+      const text = join(prefix, s.original.slice(s.end));
       previous = {
         original: s.original,
         start: s.start,
         end: s.end,
-        text: s.text,
+        text,
       };
       mic.hidden = true;
       undo.hidden = false;
       guardUntil = performance.now() + 420;
-      edit(s.text, s.caret);
+      edit(text, prefix.length);
     } else if (focus) input.focus({ preventScroll: true });
   }
 
@@ -116,6 +120,7 @@ export function dictation(root) {
       else pending = join(pending, words);
     }
     s.stable = stable;
+    s.pending = pending;
     render(s, stable, pending);
   }
 
@@ -123,11 +128,12 @@ export function dictation(root) {
     prompt.hidden = !!(stable || pending);
     const prefix = join(s.original.slice(0, s.start), stable);
     const spoken = join(prefix, pending);
-    s.text = prompt.hidden ? join(spoken, s.original.slice(s.end)) : "";
-    s.caret = spoken.length;
+    const previewText = prompt.hidden
+      ? join(spoken, s.original.slice(s.end))
+      : "";
     fixed.textContent = prompt.hidden ? prefix : "";
     partial.textContent = spoken.slice(prefix.length);
-    suffix.textContent = s.text.slice(s.caret);
+    suffix.textContent = previewText.slice(spoken.length);
     cancelAnimationFrame(s.frame);
     s.frame = requestAnimationFrame(() => {
       if (active !== s) return;
@@ -188,7 +194,11 @@ export function dictation(root) {
         interrupt(s, reason);
       };
       engine.onend = () => {
-        if (!s.review) close(s, true, s.text ? undefined : "no-speech");
+        if (active !== s || s.review) return;
+        // End can arrive without a final result. Never commit the preview's
+        // tentative suffix, even after an explicit stop.
+        if (s.pending) return interrupt(s, "no-speech");
+        close(s, true, s.stable ? undefined : "no-speech");
       };
       engine.start();
     } catch {

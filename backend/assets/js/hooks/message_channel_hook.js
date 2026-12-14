@@ -66,6 +66,16 @@ export function newClientMessageId() {
   ].join("-");
 }
 
+// A failed visual update must not cancel an accepted delivery or interrupt
+// processing the next event in a restored queue. Never log the message.
+function present(draw) {
+  try {
+    draw();
+  } catch {
+    console.error("[MessageChannel] Could not update message presentation");
+  }
+}
+
 const MessageChannelHook = {
   mounted() {
     this.conversationType = this.el.dataset.conversationType || "direct";
@@ -78,9 +88,12 @@ const MessageChannelHook = {
     this.channelToken = null;
     this.connected = false;
     this.seenMessageIds = new Set();
+    this.pendingArrivals = new Set();
     this.notificationPromptRequested = false;
     this.outbox = initialState();
-    this.motion = new MessageMotion(this.el);
+    present(() => {
+      this.motion = new MessageMotion(this.el);
+    });
     this.contacts = contactDialog(this.el, () => this.secure);
     this.linking = deviceLink(this.el, async (code) =>
       (await this.secure).approve(code),
@@ -278,9 +291,12 @@ const MessageChannelHook = {
       return;
     }
     slot.dataset.filled = "1";
+    const live = this.pendingArrivals?.delete(
+      Number(slot.dataset.encryptedSeq),
+    );
     if (typeof value === "string") {
       slot.textContent = value;
-      this.motion?.filled(slot);
+      this.messageVisible(slot, live);
       // Retire the matching local copy in this same update, never on
       // arrival of an empty encrypted slot.
       if (this.outbox?.entries.length) this.settleShown();
@@ -293,7 +309,17 @@ const MessageChannelHook = {
       return;
     }
     this.showAttachment(slot, value.attachment, true);
-    this.motion?.filled(slot);
+    this.messageVisible(slot, live);
+  },
+
+  messageVisible(slot, live) {
+    // The first visible fill is a conversation event. Animation may be
+    // disabled, reset by a theme change, or unavailable altogether.
+    if (live && slot.closest("[data-side]")?.dataset.side === "incoming")
+      this.el
+        .querySelector("#messages-scroll-container")
+        ?.dispatchEvent(new Event("chat:incoming"));
+    present(() => this.motion?.filled(slot));
   },
 
   // The blur at once, then the inline copy, then the display copy (or the
@@ -542,7 +568,8 @@ const MessageChannelHook = {
           }
           await chat.sendFile(item.cid, item.file, item.caption, () => {
             announced();
-            if (this.files === files) this.motion?.submitting(item.cid);
+            if (this.files === files)
+              present(() => this.motion?.submitting(item.cid));
           });
           await chat
             .removePending(item.cid)
@@ -653,9 +680,6 @@ const MessageChannelHook = {
     // File objects, captions and their queue positions live together in
     // IndexedDB. Never restore a filename as a text-only submission.
     this.saveStoredEntries(stored);
-    if (event.type === "submit" && "body" in event)
-      this.motion?.submitting(event.cid);
-    this.renderOutbox();
     for (const effect of effects) {
       if (effect.type === "send") this.sendEntry(effect);
       if (effect.type === "upload") {
@@ -669,6 +693,9 @@ const MessageChannelHook = {
           });
       }
     }
+    if (event.type === "submit" && "body" in event)
+      present(() => this.motion?.submitting(event.cid));
+    present(() => this.renderOutbox());
     this.settleShown();
 
     // Joining a family can create a newer direct chat. Keep a reload on
@@ -751,7 +778,7 @@ const MessageChannelHook = {
         node.dataset.clientId = entry.cid;
         node.querySelector("[data-outbox-body]").textContent = entry.body;
         container.append(node);
-        this.motion?.pending(node);
+        present(() => this.motion?.pending(node));
       }
     }
     for (const node of remaining.values()) node.remove();
@@ -890,7 +917,7 @@ const MessageChannelHook = {
   // The connection dropped. Phoenix reconnects by itself. Queue what was in
   // flight and get a fresh token for the reconnect.
   connectionLost() {
-    this.motion?.reset();
+    present(() => this.motion?.reset());
     if (this.connected) {
       this.connected = false;
       this.dispatch({ type: "offline" });
@@ -923,8 +950,13 @@ const MessageChannelHook = {
 
     if (this.seenMessageIds.has(messageId)) return;
     this.seenMessageIds.add(messageId);
-    if (payload.kind === "application" && Number.isInteger(payload.message_seq))
-      this.motion?.receiving(payload.message_seq);
+    if (
+      payload.kind === "application" &&
+      Number.isInteger(payload.message_seq)
+    ) {
+      this.pendingArrivals.add(payload.message_seq);
+      present(() => this.motion?.receiving(payload.message_seq));
+    }
 
     // Every row is encrypted or a change to the group. The push holds the
     // row, so the core opens it at once (a row it misses, it reads from the
@@ -999,13 +1031,12 @@ const MessageChannelHook = {
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
       this.voice?.destroy();
-      if (this.draft) {
-        this.draft.leave();
-        this.draft = chatDraft(this.el);
-        this.voice = dictation(this.el);
-      }
+      this.draft?.leave();
+      this.draft = chatDraft(this.el);
+      this.voice = dictation(this.el);
       this.contacts?.reset();
-      this.motion?.reset();
+      this.pendingArrivals?.clear();
+      present(() => this.motion?.reset());
       this.outbox = initialState();
       this.storedKeys = new Set();
       this.waiting = [];
@@ -1030,7 +1061,7 @@ const MessageChannelHook = {
     this.draft?.destroy();
     this.contacts?.destroy();
     this.linking?.destroy();
-    this.motion?.destroy();
+    present(() => this.motion?.destroy());
     clearInterval(this.tickTimer);
     window.removeEventListener("beforeunload", this.onBeforeUnload);
     document.removeEventListener("visibilitychange", this.onVisible);
