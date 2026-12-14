@@ -247,12 +247,24 @@ defmodule FamichatWeb.HomeLiveSendTest do
       {host, phone} = CoreHost.add_device(host, user)
       {host, _laptop} = CoreHost.add_device(host, other)
       host = host |> CoreHost.new_conversation(phone) |> CoreHost.settle()
+
+      # A membership commit advances the cursor, but nobody has spoken.
+      render_hook(view, "catch_up", %{})
+
+      assert has_element?(
+               view,
+               "#empty-state .ac-chat-emblem[aria-hidden=true]"
+             )
+
+      assert shown(view) == []
+
       {host, _id} = CoreHost.send_text(host, phone, "a secret for the family")
       _host = CoreHost.settle(host)
 
       render_hook(view, "catch_up", %{})
       html = render(view)
 
+      refute has_element?(view, "#empty-state")
       refute html =~ "a secret for the family"
 
       slots =

@@ -1,143 +1,139 @@
-# Famichat NOW
+# FamiChat alpha status
 
-**Last updated:** 2026-12-05
+Updated 14 December 2026. Use the
+[Linear project](https://linear.app/famichat/project/famichat-messaging-6af8e1915eb3)
+for the work queue and the [requirements register](requirements.yml) for
+implementation coverage. The [product spec](SPEC.md) includes future goals.
 
-This document says what is true now and what to work on next. It changes often. For the decision behind the current direction, read [ADR 013](decisions/013-server-is-an-mls-delivery-service.md). For product intent, read [SPEC.md](SPEC.md). For finished work, read [BACKLOG-ARCHIVE.md](BACKLOG-ARCHIVE.md). For settled decisions, read [DECISIONS.md](DECISIONS.md).
+**Keep the alpha within a trusted group.** The browser and server work
+together in automated tests. Phase 3 remains open until people verify
+delivery and device approval on independent machines. Do not promise
+end-to-end encryption to users.
 
----
+## What a family can try
 
-## Current direction
+- Set up a family, sign in with a passkey and invite a second person.
+  A message sent before anyone joins waits on the device. The invitation
+  must remain available after a reload.
+- Exchange text, photos and files. Check that retrying after a lost reply
+  leaves one copy in each browser. Open a stack of photos and inspect a
+  file before sending it.
+- Choose Meadow, Cutout, Homelab or Plain. The conversation can inherit a
+  family or community style. A personal choice can override the shared one.
+- Use the English or Japanese interface. Try a narrow window, a long name,
+  a multiline draft and keyboard navigation.
 
-Famichat is getting real end-to-end encryption with MLS (RFC 9420, OpenMLS 0.10.0-rc.1, the hybrid post-quantum cipher suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519`, one MLS member per device).
+The mixed media viewer, branded audio player and dictation are design
+studies. Sending a file does not establish that the browser can play or
+preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-113).
 
-- **Keys live on devices.** One Rust crate, the client core `famichat_mls_core`, holds all keys and all MLS state. It is `backend/infra/famichat_mls_core`. It builds as WASM for the browser and as native code for tests.
-- **The server is an MLS delivery service.** It stores opaque bytes, orders them, and hands out KeyPackages. It never holds a private key or plain text. The server work lives inside the existing `Famichat.Chat` context.
-- **The browser gets a small TypeScript message pane** that loads the client core. Elixir/Phoenix stays. LiveView keeps sign-in, lists, settings, and admin.
+## Next checks
 
-Two old plans are dropped:
+| Test | Evidence still needed |
+| --- | --- |
+| [Two independent devices](https://linear.app/famichat/issue/FAM-102) | Use real cameras. Check access before approval, exchange the two codes, send both ways and reload. Check the server for a synthetic message marker. |
+| [Older devices](https://linear.app/famichat/issue/FAM-100) | Test one and several older devices. A missing approval chain must leave existing identity checks intact. |
+| [Phone accessibility](https://linear.app/famichat/issue/FAM-117) | Check keyboard resizing, focus, reading order, announcements, enlarged text, contrast and reduced motion on hardware. |
+| [Frame timing](https://linear.app/famichat/issue/FAM-118) | Measure send, receive, zoom, appearance changes and keyboard resize at 60 and 120 Hz. Record missed frames and forced layout. |
 
-- **No Svelte and no single-page application.** No Svelte code exists. None will be written. ADR 011 and ADR 012 are superseded.
-- **No server-side MLS.** The Rust NIF (`backend/infra/mls_nif`) and its Elixir modules held keys on the server. They are being deleted in phase 0.
+## Device approval
 
-**Famichat is not end-to-end encrypted yet.** Messages are plain text on the server until phase 3 ends. Do not claim end-to-end encryption in the interface or in documents.
+A new family member opens an invitation, chooses a name and sets up a
+passkey. The invitation opens the shared conversation.
+Use **Link another device** only to add a browser for yourself.
 
----
+Sign-in establishes a session. When an active device is already enrolled,
+it must approve the new browser before that browser can publish its first
+KeyPackage. Keep the request and approval private.
 
-## The four phases
+**On one phone** you can switch between the Home Screen app and the
+browser where you already chat. Use the phone clipboard directly.
 
-| Phase | Work | Gate | Status |
-|---|---|---|---|
-| 0. Clear the ground | Delete the fake server MLS path. Fix known auth defects. Correct the documents. | The repository no longer describes or contains the old plan. | In progress |
-| 1. Client core | Build `famichat_mls_core`. | Three native test devices create a group, add, send, remove, and commit at the same time. A device crashes between save and send and recovers. | Done (2026-12-05): exhaustive search with stops; real cores restart from their save after every step (`real_core_test.exs`) |
-| 2. Server | Build the delivery service inside `Famichat.Chat`. | Test devices exchange messages through Phoenix. A marker search finds no plain text in the database. | Done (2026-12-05): `Famichat.CoreHost` drives real cores through the HTTP API; each test searches every row for the texts |
-| 3. Browser message pane | Build the TypeScript pane. Then delete the plain text path. | Two browsers on two machines exchange messages that the server cannot read. | In progress: the chat page sends and shows text only through the client core (WebAssembly, `assets/js/encrypted_chat.js`); the browser history check finds no message text on the server. The plain text path is deleted (2026-12-05, SEC-07): no route or channel event takes text, and the database refuses a new plain row. Left: two browsers on two machines, device approval (slice 6) |
+1. In the new browser choose **Copy request**.
+2. In the browser you already use, tap the chat name, choose **Link another
+   device** and paste the request. Review it before approving.
+3. Return to the new browser and choose **Paste approval**. Keep the
+   original device online until the chat opens.
 
-Do the phases in order. Each gate must pass before the next phase starts.
+If clipboard access fails, use the browser’s copy or paste menu.
 
----
+**On two screens** keep both browsers open.
 
-## Phase 0 work
+1. In the new browser choose **Show QR code**.
+2. Where you already chat, tap the chat name, **Link another device**,
+   then **Scan QR code**. Point the camera at the new screen. Review the
+   request and choose **Approve device**.
+3. The original browser now displays the approval. In the new browser
+   choose **Continue after approval**, then **Scan QR code**. Aim at the
+   original screen.
 
-1. **Delete the fake server MLS path.** Remove `backend/infra/mls_nif` and the Elixir modules that call it. Plain text messaging stays as the only temporary path.
-2. **Fix known auth defects.**
-3. **Correct the documents.** Write ADR 013. Fix NOW.md, README.md, AGENTS.md, SPEC.md, and the lexicon. Delete the NIF phase plans and the old spike result files.
+**Choose a QR image** also accepts a photo or saved image. Keep the code
+centered and close. If you have no browser that can approve the request,
+keep any existing app data intact. The recovery flow is still open.
 
----
+The existing device signs the
+person's ID, both device IDs and both signing keys. Linking provides access
+to future messages only.
 
-## What the server will get (phase 2)
+The first contact uses trust on first use. Choose **Check identity** and
+scan in person or compare all 16 groups over an independent call. Both
+people confirm locally. Each additional contact needs a separate check.
+Signing in or approving a device does not confirm someone's identity.
 
-All of this lives in `Famichat.Chat`. There is no new context.
+A reported mismatch or a change to a previously checked device list pauses
+outgoing messages on that browser. Compare the current lists again before
+resuming. This dialog cannot approve an unsigned key replacement.
 
-- A new table, `key_packages`.
-- New columns on `user_devices` for the MLS client on that device.
-- A new column, `conversations.security_epoch`.
-- Changes to `messages`: plain rows keep `content` until phase 3; kind is `plain`, `application` or `commit`; MLS rows have ciphertext, an epoch, a sender device id, and a client message id. A commit row also carries the Welcome bytes and the ids of the devices it adds or removes.
-- Commits and messages share one ordered conversation log per conversation. The log uses the existing `message_seq`.
-- The server accepts one commit per epoch. It rejects anything for an old epoch with one error, `stale`.
-- The server checks each commit and KeyPackage with OpenMLS (step S3). The first commit of a conversation carries the GroupInfo of epoch 0.
-- Any member client that sees a gap between the roster and the MLS group closes it with a commit. The server does not push a task.
-- Each roster read and each `stale` answer carries `roster_version` (only goes up), `group_orphaned` and `latest_message_seq`. An orphaned group (no device of it in the roster) can start again with a new first commit.
+An incomplete approval chain can also pause a chat. If no active device
+remains, Phoenix permits a new first enrollment. Contacts with existing
+pins still reject an unsigned replacement. Clearing site data loses local
+comparisons. There is no automatic trust reset or history transfer.
 
-The words client, conversation log, roster, and gap are defined in [ia-lexicon.md](ia-lexicon.md).
+The [three-browser test](../verification/device-approval/browser/link.js)
+uses virtual passkeys in Chromium. It checks a saved image, rotated JPEGs,
+a simulated camera stream and clipboard transfer after reload. The independent
+hardware check remains open.
 
----
+See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for the browser and native apps.
 
-## What NOT to build now
+## Scope of the alpha
 
-These are deferred until after phase 3. See the "Deferred" list in ADR 013.
+[ADR 013](decisions/013-server-is-an-mls-delivery-service.md) puts removal
+of server-held keys first, then the client core, the delivery service and
+finally the browser integration. The current work tests that last phase.
 
-- History for a new device
-- A recovery phrase and a per-person key
-- Log retention and removal of stale devices
-- Key renewal
-- Browser store encryption with a key derived from a passkey
-- More than one tab
-- A device that joins by itself with an external commit
-- A post-quantum cipher suite
-- Interoperability tests and fuzzing
-- A native client
+Sign-out ends the session. It does not transfer history to a new device.
+There is no recovery phrase, email sign-in or server search of message
+contents. Losing the only copy of a device store can lose keys and
+history. Test with disposable messages.
 
-Also not now:
+## What the system protects
 
-- Anything from the Svelte plan: SPA routes, a `frontend/` directory, SvelteKit, Capacitor, Tauri, Dexie.js, Comlink
-- Server-side message previews or server-side search of message text
-- **Sign-in by email (magic link, OTP).** Removed on 2026-12-04. The server stores no email address.
-- **Photo sharing, message threads, letters, and reactions on a screen.** Validate daily text use first. Reply, edit, reaction and mention exist in the client core only (#78).
-- **Design system work and LiveView abstractions.** Keep the LiveViews simple and tightly coupled.
-- **QR pairing interface.** The invite link is enough for two people.
-- **Multi-family context switching.** The code exists (`FamilyContext`). It does not matter for one family.
-- **Unread counts on a screen.** `GET /me/conversations` returns `unread_count`; the page does not show it.
+Phoenix LiveView renders the app. JavaScript hooks load the
+[Rust client core](../backend/infra/famichat_mls_core) as WebAssembly.
+Each device has its own MLS state. The client checks the actual group
+members and pending additions before saving or publishing group changes.
 
----
+The server orders encrypted messages and membership changes in one
+conversation log. It rejects new plaintext messages. It still sees
+membership and delivery metadata, and the operator supplies the browser
+code. Older rows and backups can contain readable messages. Local keys,
+history and queued files have no application-level encryption at rest.
 
-## What works today
+[ADR 013](decisions/013-server-is-an-mls-delivery-service.md) defines the
+delivery model. [ADR 014](decisions/014-server-holds-as-little-as-possible.md)
+defines the retention target. Expiry after delivery, the retention cap and
+exclusion of the mailbox from backups remain open under RET-01, RET-02
+and RET-05. Deleting a message and its associated files is a separate check.
 
-This list was true on 2026-03-21. It has not been checked again since then.
+## How to verify a build
 
-| Item | Status | Notes |
-|---|---|---|
-| Operator sets up an instance | PASS | Setup, passkey, automatic sign-in, invite creation |
-| Operator invites a second person | PASS | |
-| Second person completes onboarding | PASS | The session waits for the passkey step to finish |
-| Two people exchange messages | PASS | Plain text on the server. Channel join, send, receive, browser notifications |
-| Japanese locale works end to end | PASS | |
-| Instance deploys with environment variables only | PASS | `.env.production.example`, `runtime.exs` guards |
-| Deployment target chosen | PASS | Homelab, Docker Compose, Cloudflare Tunnel |
-
----
-
-## Decisions in force
-
-| Decision | Details |
-|---|---|
-| Encryption | MLS on devices; the server is a delivery service. ADR 013. |
-| Client core | One Rust crate, `famichat_mls_core` (`backend/infra/famichat_mls_core`) |
-| Browser | A small TypeScript message pane. No Svelte. No single-page application. |
-| LiveView scope | Sign-in, lists, settings, admin |
-| Server-side MLS | Deleted. The server never holds a private key. |
-| Device id | One stable device id per browser profile and person. The server keeps it in a signed cookie; a client cannot choose it. Sign-out ends the session and keeps the device. Only removing a device revokes it, and a revoked id is never used again. |
-| Plain text path | Temporary. Deleted at the end of phase 3. |
-| Browser store | Not encrypted in version 1. This returns later with a key derived from a passkey. |
-| Recovery | Deferred. No recovery phrase in version 1. |
-| No server-side previews | The server cannot read messages, so it cannot make previews. |
-| Invite lifetime | 72 hours, per SPEC |
-| Deployment | Homelab, Docker Compose, Cloudflare Tunnel |
-
----
-
-## Known gaps
-
-Carried over from 2026-03-21. Not checked again since then.
-
-- `mix compile --warnings-as-errors` does not gate CI yet.
-- Sobelow is not part of `ci:lint` yet.
-- Passkey challenge options use `Base.encode64` and not `Base.url_encode64`. This may fail on strict browsers.
-- `GET /api/v1/devices` is not built.
-- Device pending-state enforcement is not built.
-- `HomeLive.load_family_data/1` picks the first membership. This is fine for one family and wrong for more than one.
-- Revoking a device ends its session. It does not remove the device from any MLS group. Under ADR 013 a member client closes this gap with a commit once phase 2 and phase 3 are done.
-
-Known gaps in the documents:
-
-- [BACKLOG.md](BACKLOG.md) still lists many items from the Svelte plan. They are not work to do. The backlog needs a new triage against ADR 013.
-- [SPEC.md](SPEC.md) describes validation layers L0 to L6. The four phases above are the order of work for encryption. The layers still describe product scope.
+- Run the [messaging checks](runbooks/canonical-messaging-flow.md).
+  The [delivery harness](../verification/reliable-send/README.md) covers
+  retries, restarts and interrupted delivery. Server timings do not measure
+  the display frame rate.
+- From the repository root run `node verification/ci/status.mjs` for the
+  current pull request. An earlier passing commit cannot clear a newer one.
+- Read [the decision history](DECISIONS.md) and the
+  [historical backlog](BACKLOG.md) for context only. The former Svelte
+  plan and server-held group keys were superseded by ADR 013.

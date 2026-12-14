@@ -17,7 +17,7 @@ defmodule FamichatWeb.AuthLive.InviteLive do
        `passkey_register_token` once the invite is consumed server-side, enabling
        token-skip on retry.
     4. `:success` — shown for 1.5 s after successful registration before
-       `Process.send_after/3` fires `:redirect_home` and navigates to `/locale/`.
+       `Process.send_after/3` fires `:redirect_home` and opens the shared family chat.
 
   ## Error taxonomy
 
@@ -293,7 +293,7 @@ defmodule FamichatWeb.AuthLive.InviteLive do
     # The 1.5s success animation delay before this handler fires is load-bearing:
     # it ensures the session cookie from the passkey_register fetch() call is
     # fully written before the redirect reads it.
-    {:noreply, redirect(socket, to: locale_path(socket, "/"))}
+    {:noreply, redirect(socket, to: locale_path(socket, "/?chat=family"))}
   end
 
   defp username_taken?(username) do

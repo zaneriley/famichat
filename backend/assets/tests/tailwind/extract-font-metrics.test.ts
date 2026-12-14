@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CSSParsingError,
@@ -10,9 +9,13 @@ import {
   getFontPathsFromCSS,
 } from "../../tailwind/extract-font-metrics";
 
-describe("getFontPathsFromCSS", () => {
-  const cssFilePath = path.resolve(__dirname, "../../css/_fontface.css");
+// The app uses system fonts. Exercise actual file parsing without requiring
+// licensed fonts in the app or installed on the machine running the tests.
+const webRoot = path.join(__dirname, "fixtures");
+const cssFilePath = path.join(webRoot, "faces.css");
+const fontsDirectory = path.join(webRoot, "fonts");
 
+describe("getFontPathsFromCSS", () => {
   it("should extract font paths from a valid CSS file", () => {
     const fontPaths = getFontPathsFromCSS(cssFilePath);
 
@@ -49,8 +52,8 @@ describe("getFontPathsFromCSS", () => {
 
   it("should extract paths with different formats and multiple URLs", () => {
     const fontPaths = getFontPathsFromCSS(cssFilePath);
-    expect(fontPaths).toContain("/fonts/cheee-small.woff2");
-    expect(fontPaths).toContain("/fonts/cheee-small.woff");
+    expect(fontPaths).toContain("/fonts/tall.woff2");
+    expect(fontPaths).toContain("/fonts/sample.woff");
   });
 
   it("should handle malformed @font-face declarations", () => {
@@ -85,37 +88,17 @@ describe("getFontPathsFromCSS", () => {
   });
 
   it("should resolve relative and absolute font paths correctly", () => {
-    console.log(`Current working directory: ${process.cwd()}`);
-    console.log(`Directory of current file: ${__dirname}`);
-    console.log(
-      `Absolute path of this test file: ${path.resolve(__dirname, __filename)}`,
-    );
-
-    const webRoot = path.resolve(__dirname, "../../static");
-    console.log(`Calculated webRoot: ${webRoot}`);
-
-    const cssFilePath = path.resolve(__dirname, "../../css/_fontface.css");
-    console.log(`CSS file path: ${cssFilePath}`);
-
     const fontPaths = getFontPathsFromCSS(cssFilePath, webRoot);
-
-    for (const absoluteFontPath of fontPaths) {
-      const exists = fs.existsSync(absoluteFontPath);
-      console.log(`Checking if file exists: ${absoluteFontPath} -> ${exists}`);
-      expect(exists).toBe(true);
+    expect(fontPaths).toHaveLength(3);
+    for (const file of fontPaths) {
+      expect(fs.existsSync(file)).toBe(true);
     }
   });
 });
 
 describe("extractFontMetrics", () => {
-  const fontsDirectory = path.resolve(__dirname, "../../static/fonts");
-
   it("should successfully extract metrics from a valid font file", () => {
-    // Update this line to use an existing font file
-    const fontPath = path.join(
-      fontsDirectory,
-      "trials/CardinalFruitWeb-Medium-Trial.woff2",
-    );
+    const fontPath = path.join(fontsDirectory, "tall.woff2");
     const metrics: FontMetrics = extractFontMetrics(fontPath);
 
     // Corrected property names
@@ -147,28 +130,23 @@ describe("extractFontMetrics", () => {
   });
 
   it("should correctly extract metrics from different font formats", () => {
-    // Update this test to use existing font files
-    const fontFiles = [
-      "trials/CardinalFruitWeb-Medium-Trial.woff2",
-      "trials/GT-Flexa-Trial-VF.woff2",
-      "cheee-small.woff",
-      "noto-sans-jp.ttf",
-    ];
-
-    // Replace forEach with for...of loop
-    for (const fontFile of fontFiles) {
-      const fontPath = path.join(fontsDirectory, fontFile);
-
-      const metrics: FontMetrics = extractFontMetrics(fontPath);
-
-      expect(metrics).toBeDefined();
-      expect(metrics.capHeight).toBeGreaterThan(0);
-      expect(metrics.capHeight).toBeLessThanOrEqual(1);
+    for (const [file, capHeight] of [
+      ["sample.ttf", 0.7],
+      ["sample.woff", 0.7],
+      ["tall.woff2", 0.8],
+    ] as const) {
+      expect(extractFontMetrics(path.join(fontsDirectory, file))).toEqual({
+        unitsPerEm: 1000,
+        capHeight,
+        ascent: 0.95,
+        descent: -0.22,
+        xHeight: 0.5,
+      });
     }
   });
 
   it("should produce consistent results across multiple runs", () => {
-    const fontPath = path.join(fontsDirectory, "cheee-small.woff");
+    const fontPath = path.join(fontsDirectory, "sample.woff");
     const metrics1: FontMetrics = extractFontMetrics(fontPath);
     const metrics2: FontMetrics = extractFontMetrics(fontPath);
 
@@ -179,12 +157,10 @@ describe("extractFontMetrics", () => {
 // Adding tests for generateFontMetricsJSON
 
 describe("generateFontMetricsJSON", () => {
-  const cssFilePath = path.resolve(__dirname, "../../css/_fontface.css");
   const outputJsonPath = path.resolve(
     __dirname,
     "../../tailwind/font-metrics.test.json",
   );
-  const webRoot = path.resolve(__dirname, "../../static"); // Updated webRoot
 
   afterEach(() => {
     // Clean up after each test
@@ -205,8 +181,8 @@ describe("generateFontMetricsJSON", () => {
     expect(Object.keys(metrics).length).toBeGreaterThan(0);
 
     // Check that metrics for known fonts are present
-    expect(metrics).toHaveProperty("cheee-small");
-    expect(metrics).toHaveProperty("CardinalFruitWeb-Medium-Trial");
+    expect(metrics).toHaveProperty("sample");
+    expect(metrics).toHaveProperty("tall");
   });
 
   it("should handle missing CSS file gracefully", () => {
@@ -248,7 +224,7 @@ describe("generateFontMetricsJSON", () => {
     const cssContent = `
       @font-face {
         font-family: 'Valid Font';
-        src: url('/fonts/cheee-small.woff') format('woff');
+        src: url('/fonts/sample.woff') format('woff');
       }
       @font-face {
         font-family: 'Invalid Font';
@@ -266,7 +242,7 @@ describe("generateFontMetricsJSON", () => {
       const metrics = JSON.parse(data);
 
       // Should only contain the valid font
-      expect(metrics).toHaveProperty("cheee-small");
+      expect(metrics).toHaveProperty("sample");
       expect(metrics).not.toHaveProperty("nonexistent-font");
     } finally {
       // Clean up
@@ -297,7 +273,7 @@ describe("generateFontMetricsJSON", () => {
 
   it("should correctly serialize fontMetrics into JSON", () => {
     const fontMetrics = {
-      "cheee-small": {
+      sample: {
         unitsPerEm: 1000,
         capHeight: 0.64,
         ascent: 1.164,
@@ -305,9 +281,6 @@ describe("generateFontMetricsJSON", () => {
         xHeight: 0.6,
       },
     };
-
-    const outputJsonPath =
-      "/app/assets/tailwind/font-metrics.serialize-test.json";
 
     fs.writeFileSync(
       outputJsonPath,

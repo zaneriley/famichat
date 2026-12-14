@@ -200,7 +200,7 @@ It is the base for playing while the file comes (V3, V4): a player needs
 
 ## To run a round again
 
-```
+```bash
 verification/media/real/fetch.sh /tmp/real            # the photos
 verification/media/check.sh --set /tmp/real --limits verification/media/real/sizes.json
 node verification/media/bench/packing.js /tmp/real/*.jpg        # needs the app on :8101

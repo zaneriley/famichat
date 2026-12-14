@@ -7,7 +7,7 @@
 // open; see README.md):
 //   node driver.js --base http://localhost:8101 --seed 7 --steps 25 \
 //        --faults all|none|<list> [--two-tabs] --out h.jsonl
-//   or:  --scenario lost-last-update|lost-reply|storage-off  (fixed steps; see SCENARIOS)
+//   or:  --scenario lost-last-update|lost-reply|storage-off|receive-abort
 //   node checker.js h.jsonl
 //
 // PSQL must hold a command that runs psql against the app's database, for
@@ -32,10 +32,13 @@ const scenario = arg("scenario", null);
 //   lost-reply        the server stores a message, the sender gets no reply.
 //   storage-off       person A's browser blocks site data. The page must say
 //                     so, and must ask before it closes with unsent text.
+//   receive-abort     interrupt B's second text write and reload. The final
+//                     history must include all three texts on both devices.
 const SCENARIOS = {
   "lost-last-update": [["send", "A1"], ["settle"], ["lose-update", "B"], ["send", "A1"]],
   "lost-reply": [["lose-reply", "A"], ["send", "A1"], ["settle"], ["send", "A1"]],
   "storage-off": [["offline", "A"], ["send", "A1"], ["check-storage-off", "A1"]],
+  "receive-abort": [["send", "A1"], ["settle"], ["interrupt-receive", "B1"], ["send", "A1"]],
 };
 if (scenario && !SCENARIOS[scenario]) { console.error(`unknown scenario ${scenario}`); process.exit(2); }
 // The product promise the checker holds the app to: when the network is good
@@ -55,7 +58,7 @@ const NAMES = { A: "Mum", B: "Grandpa" };
 
 const app = {
   pages: {},
-  async open(ctx, user) {
+  async open(ctx, user, { invite = true, followInvite = false } = {}) {
     const p = await ctx.newPage();
     const cdp = await ctx.newCDPSession(p);
     await cdp.send("WebAuthn.enable");
@@ -67,13 +70,20 @@ const app = {
       await p.locator("input[type=text]").nth(1).fill("The Rileys");
       await p.locator("form button").first().click(); await p.waitForTimeout(1500);
       await p.getByRole("button", { name: /passkey/i }).click(); await p.waitForTimeout(3000);
-      await p.getByRole("button", { name: /invite/i }).click(); await p.waitForTimeout(800);
-      this.invite = (await p.locator("input[type=text]").first().inputValue()).replace(/^https?:\/\/[^/]+/, base);
+      if (invite) {
+        await p.getByRole("button", { name: /invite/i }).click(); await p.waitForTimeout(800);
+        this.invite = (await p.locator("input[type=text]").first().inputValue()).replace(/^https?:\/\/[^/]+/, base);
+      }
     } else {
       await p.goto(this.invite, { waitUntil: "networkidle" });
       await p.locator("#username").fill(NAMES.B);
       await p.locator("form button").first().click(); await p.waitForTimeout(1500);
-      await p.getByRole("button", { name: /passkey/i }).click(); await p.waitForTimeout(3500);
+      await p.getByRole("button", { name: /passkey/i }).click();
+      if (followInvite) {
+        await p.waitForSelector("[data-conversation-type][data-channel-state=joined]");
+        return p;
+      }
+      await p.waitForTimeout(3500);
     }
     await p.goto(`${base}/en`, { waitUntil: "networkidle" });
     this.pages[user] = p;
@@ -82,16 +92,18 @@ const app = {
   // Runs in the page. The server list holds sent messages; the outbox holds
   // the sender's own messages that are pending or failed.
   extract: ([me, other]) => {
-    const text = (el) => (el.querySelector(".ac-chat-bubble")?.innerText || "").trim();
+    const text = (el) => (el.querySelector("[data-message-body], .ac-chat-bubble")?.innerText || "").trim();
     // The second selector reads the page as it was before the fix, so that
     // the check can run on the old code as a control.
     // The old page has no #messages-list. An empty new list has no rows.
     const rows = document.querySelector("#messages-list")
       ? document.querySelectorAll("#messages-list [data-role=message]")
       : document.querySelectorAll('#messages-scroll-container > div[id^="messages-"]');
+    // Older control builds only expose visual classes.
+    const side = (el) => el.dataset.side ?? (el.classList.contains("self-center") ? "system" : el.classList.contains("self-end") ? "outgoing" : "incoming");
     const sent = [...rows]
-      .filter((el) => !el.classList.contains("self-center"))
-      .map((el) => ({ sender: el.classList.contains("self-end") ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
+      .filter((el) => side(el) !== "system")
+      .map((el) => ({ sender: side(el) === "outgoing" ? me : other, text: text(el), state: "sent", ...(el.dataset.clientId ? { client_id: el.dataset.clientId } : {}) }));
     const outbox = [...document.querySelectorAll("#outbox [data-client-id]")]
       .map((el) => ({ sender: me, text: text(el), state: el.dataset.sendState, client_id: el.dataset.clientId }));
     const state = document.querySelector("[data-channel-state]")?.dataset.channelState;
@@ -161,8 +173,70 @@ const app = {
   },
 };
 
+// MSG-01: the first send in a family can precede its first invitation.
+// Exercise the real outbox and MLS clients before the normal two-user setup.
+async function firstFamily(browser) {
+  const assert = require("node:assert/strict");
+  const context = () => browser.newContext({ viewport: { width: 320, height: 600 } });
+  const family = "[data-conversation-type=family][data-channel-state=joined]";
+  const a = await app.open(await context(), "A", { invite: false });
+  await a.waitForSelector(family);
+  const first = "First family message";
+  await a.fill(INPUT, first);
+  await a.click(BUTTON);
+  const waiting = a.locator("#outbox [data-outbox-when=waiting]");
+  const queued = a.locator("#outbox [data-client-id]");
+  await waiting.waitFor();
+  const cid = await queued.getAttribute("data-client-id");
+  assert.ok(cid);
+  await a.reload();
+  await a.waitForSelector(family);
+  await waiting.waitFor();
+  assert.equal(await queued.getAttribute("data-client-id"), cid);
+  assert.equal(await queued.locator("[data-outbox-body]").innerText(), first);
+  assert.equal(await queued.locator("[data-outbox-when=pending]").isVisible(), false);
+  assert.deepEqual(app.readLog(), []);
+
+  await a.getByRole("button", { name: "Invite a family member" }).click();
+  const link = await a.locator("#invite-url-display").inputValue();
+  const fits = await a.locator("#messages-scroll-container").evaluate(el => el.scrollWidth <= el.clientWidth);
+  assert.ok(fits, "the invite and queued text must fit a narrow chat");
+  app.invite = link.replace(/^https?:\/\/[^/]+/, base);
+  // Follow the real post-registration redirect. A test-side navigation
+  // here can conceal a new member landing in an empty direct chat.
+  const b = await app.open(await context(), "B", { followInvite: true });
+  assert.equal(await b.locator("[data-conversation-type]").first().getAttribute("data-conversation-type"), "family");
+  assert.equal(await b.locator("#device-link[open]").count(), 0);
+  await b.waitForSelector(family);
+  const pages = [a, b];
+  const visible = (page, text) => page.locator("#messages-list [data-message-body]").getByText(text, { exact: true }).waitFor();
+  await Promise.all(pages.map((p) => visible(p, first)));
+  await queued.waitFor({ state: "detached" });
+  const reply = "I got it";
+  await b.fill(INPUT, reply);
+  await b.click(BUTTON);
+  for (const page of pages) {
+    await visible(page, reply);
+    await page.reload();
+    await page.waitForSelector(family);
+    await visible(page, first);
+    await visible(page, reply);
+    assert.equal(await page.locator("#outbox [data-client-id]").count(), 0);
+    assert.equal(await page.locator("#messages-list [data-message-body]").count(), 2);
+  }
+  const rows = app.readLog();
+  assert.deepEqual(rows.map((r) => r.sender), ["A", "B"]);
+  assert.equal(rows[0].client_id, cid);
+  assert.ok(rows.every((r) => r.text === null));
+  console.log("First family message survived reload, arrived once and received one encrypted reply.");
+}
+
 (async () => {
   const browser = await chromium.launch();
+  if (arg("first-family", false)) {
+    try { await firstFamily(browser); } finally { await browser.close(); }
+    return;
+  }
   const tabs = {}, ctxs = {}, st = {}, ops = [];
   const other = (u) => (u === "A" ? "B" : "A");
   for (const u of ["A", "B"]) { ctxs[u] = await browser.newContext({ viewport: { width: 420, height: 900 } }); st[u] = { dropOut: 0, dropReply: 0, dropUpdate: 0, offline: false, n: 0 }; }
@@ -267,6 +341,18 @@ const app = {
     else if (kind === "offline") { st[who].offline = true; await ctxs[who].setOffline(true); emit({ type: "info", f: "offline", user: who }); await sleep(500); }
     else if (kind === "lose-reply") { st[who].dropReply += 1; emit({ type: "info", f: "lose-reply", user: who }); }
     else if (kind === "lose-update") { st[who].dropUpdate += 1; emit({ type: "info", f: "lose-update", user: who }); }
+    else if (kind === "interrupt-receive") {
+      const { page } = tabs[who];
+      // Abort one real IndexedDB transaction. If the cursor shares that
+      // transaction, the next load can read the same row again.
+      await page.evaluate(require("./interrupt"));
+      await send("A1");
+      // Fail the run if the fault never fired, even if the views agree.
+      await page.waitForFunction(() => window.receiveAborted === true, null, { timeout: 15000 });
+      emit({ type: "info", f: "receive-abort", view: who });
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator(INPUT).waitFor({ timeout: 15000 });
+    }
     else if (kind === "check-storage-off") {
       const { page } = tabs[who];
       await sleep(500);

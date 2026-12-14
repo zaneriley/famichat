@@ -49,17 +49,21 @@ const mediabunnySoundLength = {
   },
 };
 
+// Select a single decoder when building the worker. No runtime switch.
+const rustQR = process.env.FAMICHAT_QR_READER === "rust";
 const config = {
+  define: { FAMICHAT_RUST_QR: String(rustQR) },
   // The movie worker (video loop V5) is its own file: only a person who
   // sends a movie loads it.
   entryPoints: {
     app: "./js/app.js",
+    qr_worker: "./js/qr/worker.js",
     movie_worker: "./js/movie_worker.js",
     seal_worker: "./js/seal_worker.js",
   },
   outdir: `${copyDest}/js`,
   bundle: true,
-  // The outbox (Rust, built as WebAssembly) is put inside app.js as bytes.
+  // Each WebAssembly import stays in the bundle that uses it.
   loader: { ".wasm": "binary" },
   minify: minify,
   sourcemap: sourcemap,
@@ -78,5 +82,15 @@ if (watch) {
   const context = await esbuild.context({ ...config, logLevel: "info" });
   await context.watch();
 } else {
-  esbuild.build(config);
+  // A second decoder once survived minification even though it never ran.
+  const { metafile } = await esbuild.build({ ...config, metafile: true });
+  for (const output of Object.values(metafile.outputs)) {
+    const worker = output.entryPoint === "js/qr/worker.js";
+    const sources = Object.keys(output.inputs);
+    const js = sources.some((file) => file.includes("node_modules/jsqr/"));
+    const wasm = sources.some((file) => file.startsWith("wasm/qr/"));
+    if (js !== (worker && !rustQR) || wasm !== (worker && rustQR)) {
+      throw new Error("Only the QR worker may contain the selected decoder");
+    }
+  }
 }

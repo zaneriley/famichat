@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { PhotoGallery, photoRuns } from "../../js/photo_gallery";
+
+function chat(...types) {
+  const root = document.createElement("div");
+  root.innerHTML =
+    '<div id="attach-status"></div><div id="messages-list"></div>';
+  const list = root.lastElementChild;
+  for (const type of types) {
+    const row = document.createElement("div");
+    row.className = "ac-chat-item";
+    if (type === "sender" || type === "boundary") row.dataset.groupStart = "";
+    if (type === "follow" || type === "boundary") row.hidden = true;
+    const slot = document.createElement("span");
+    slot.dataset.filled = "1";
+    if (!["follow", "boundary", "text"].includes(type)) {
+      slot.innerHTML = '<img class="ac-attachment-picture" alt="Photo">';
+      if (type === "movie") slot.firstElementChild.dataset.movie = "";
+      if (type === "caption")
+        slot.insertAdjacentHTML(
+          "beforeend",
+          '<span class="ac-attachment-caption">Words</span>',
+        );
+      if (type === "day")
+        row.innerHTML = '<span class="ac-chat-day">Today</span>';
+    }
+    row.append(slot);
+    list.append(row);
+  }
+  return { root, list };
+}
+
+describe("conversation photos", () => {
+  it("ignores hidden delivery parts within a sender group", () => {
+    const { list } = chat("caption", "follow", "photo", "photo");
+    expect(photoRuns(list).map((run) => run.length)).toEqual([3]);
+  });
+
+  it.each(["sender", "day", "caption", "movie", "text", "boundary"])(
+    "starts over at a %s",
+    (type) => {
+      const { list } = chat("photo", "photo", type, "photo");
+      const last = ["movie", "text", "boundary"].includes(type) ? 1 : 2;
+      expect(photoRuns(list).map((run) => run.length)).toEqual([2, last]);
+    },
+  );
+
+  it("restores individual photos after a removal, even across a late follow", async () => {
+    const { root, list } = chat("photo", "text", "photo");
+    document.body.append(root);
+    const gallery = new PhotoGallery(root);
+    try {
+      expect(root.querySelector(".ac-stack")).toBeNull();
+      list.children[1].hidden = true;
+      await Promise.resolve();
+      expect(root.querySelectorAll(".ac-slide")).toHaveLength(2);
+      expect(list.lastElementChild.hasAttribute("data-buried")).toBe(true);
+      list.firstElementChild.remove();
+      await Promise.resolve();
+      expect(list.lastElementChild.hasAttribute("data-buried")).toBe(false);
+      expect(root.querySelectorAll(".ac-photo-trigger")).toHaveLength(1);
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+  });
+
+  it("merges two stacks after intervening text disappears and releases rows on teardown", async () => {
+    const { root, list } = chat("photo", "photo", "text", "photo", "photo");
+    document.body.append(root);
+    const gallery = new PhotoGallery(root);
+    try {
+      expect(root.querySelectorAll(".ac-stack")).toHaveLength(2);
+      list.children[2].remove();
+      await Promise.resolve();
+      expect(root.querySelectorAll(".ac-stack")).toHaveLength(1);
+      expect(root.querySelectorAll("[data-buried]")).toHaveLength(3);
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+    expect(root.querySelector("[data-buried]")).toBeNull();
+    expect(root.querySelectorAll(".ac-attachment-picture")).toHaveLength(4);
+  });
+});

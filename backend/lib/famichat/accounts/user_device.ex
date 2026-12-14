@@ -22,7 +22,8 @@ defmodule Famichat.Accounts.UserDevice do
           last_active_at: DateTime.t() | nil,
           revoked_at: DateTime.t() | nil,
           mls_credential: binary() | nil,
-          mls_signature_key: binary() | nil
+          mls_signature_key: binary() | nil,
+          mls_approval: map() | nil
         }
 
   @primary_key {:id, :binary_id, autogenerate: true}
@@ -41,6 +42,7 @@ defmodule Famichat.Accounts.UserDevice do
     # its first KeyPackage. Write owner: `Famichat.Chat.KeyPackages`.
     field :mls_credential, :binary
     field :mls_signature_key, :binary
+    field :mls_approval, :map
 
     timestamps(type: :utc_datetime_usec)
   end

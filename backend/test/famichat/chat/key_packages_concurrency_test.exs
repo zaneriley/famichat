@@ -26,6 +26,41 @@ defmodule Famichat.Chat.KeyPackagesConcurrencyTest do
     {:ok, world}
   end
 
+  @tag req: "DEV-07"
+  test "simultaneous first uploads enroll just one device", world do
+    test = self()
+
+    clients =
+      Sandbox.unboxed_run(Repo, fn ->
+        user = Repo.get!(User, world.alice.user_id)
+        revoke_device(world.alice.device_id)
+
+        for _ <- 1..2 do
+          id = device_fixture(user, enrolled: false)
+          {%{device_id: id, user_id: user.id}, key_package(id)}
+        end
+      end)
+
+    tasks =
+      for {sender, package} <- clients do
+        Task.async(fn ->
+          Sandbox.unboxed_run(Repo, fn ->
+            send(test, {:ready, self()})
+
+            receive do
+              :go -> KeyPackages.publish(sender, [package])
+            end
+          end)
+        end)
+      end
+
+    for %{pid: pid} <- tasks, do: assert_receive({:ready, ^pid}, 5_000)
+    Enum.each(tasks, &send(&1.pid, :go))
+
+    assert [{:error, :approval_required}, {:ok, _}] =
+             Enum.sort(Task.await_many(tasks, 15_000))
+  end
+
   test "claims that race never get the same KeyPackage; the rest get the last-resort one",
        world do
     test = self()

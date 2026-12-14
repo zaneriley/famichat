@@ -84,11 +84,13 @@ Departure "two membership paths" was fixed in PRs #47 to #51 (one `conversation_
 ## Naming Guardrails
 
 Use:
+
 1. `KeyPackage` / `key_packages`, `Welcome`, `commit`, `epoch`, `credential` (MLS meaning) in Chat code names
 2. `client`, `conversation log`, `roster`, `gap`
 3. `channel_token` as the canonical term for WebSocket auth tokens
 
 Avoid in active docs/code (the full machine-read list is "Retired Terms" in `ia-lexicon.md`):
+
 1. `ConversationEncryptionPolicy`
 2. `ConversationTypePolicy` for security-only behavior
 3. `message security state` for durable conversation state naming
@@ -161,6 +163,7 @@ Each gate has a control in `backend/test/tooling/` that plants a violation and c
 ## Review Rule
 
 Any new naming proposal that affects security/state/policy boundaries must:
+
 1. update `docs/ia-lexicon.md` first,
 2. pass `./run lint:lexicon`,
 3. then update implementation docs/code.

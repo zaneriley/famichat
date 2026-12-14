@@ -43,7 +43,9 @@ describe("Critical Functional Tests - generateCSS", () => {
   it("should integrate font metrics correctly", () => {
     const css = generateCSS();
 
-    expect(css).toContain("--cheee-small-units-per-em:");
+    expect(css).toContain("--cheee-small-units-per-em: 1000;");
+    expect(css.match(/--cheee-small-distance-top:/g)).toHaveLength(1);
+    expect(css).toContain("--cheee-small-distance-bottom: 0.238;");
     expect(css).toContain("--noto-sans-jp-cap-height:");
     expect(css).toContain("--GT-Flexa-Trial-VF-ascent:");
   });

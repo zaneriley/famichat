@@ -50,11 +50,13 @@ Evidence: `/mnt/project-files/agent-walkthrough/` (both runs' agent reports, tri
 | Agent time, sequential | about 52 minutes, about 980k tokens | about 50 minutes, about 850k tokens |
 
 What else it found (not planted; the code is the same as main outside the patches):
+
 - **Real security defects, confirmed by a script on unmodified main** (`/mnt/project-files/agent-walkthrough/setup-security-check.js`): after first-run setup, a visitor with no cookies can open `/en/setup` and make a working invite into the admin's family; and before the admin's passkey exists, any visitor to `/en/setup` gets the admin's passkey step. Both runs found both.
 - A family setup link that has a name but no passkey yet can be taken over from another browser: the other browser registers its own passkey and is signed in as that family's admin (run r2; confirmed by `/mnt/project-files/agent-walkthrough/setup-link-takeover-check.js`).
 - Several clean-build FAILs come from EXPECTED lines that disagree with the design: the inputs have `maxlength`, so a 210-character name is cut by the browser, not refused by the server. Decide what is wanted and fix the EXPECTED lines or the app.
 
 Problems in the walkthrough itself, found by this bench and fixed in the skill:
+
 - The chat agent was blocked in run r1 because an earlier agent's extra account moved the admin to another conversation. The chat agent now invites its own partner.
 - Sign out had no EXPECTED line, so bug 07 was only UNEXPECTED. Agent 2 now has a sign-out step.
 - curl results were thrown out for lack of a screenshot. Rule 8 now says the command and response are the evidence, and agent 6 records each command.
