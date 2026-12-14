@@ -144,7 +144,9 @@
     box-shadow: var(--relief, none);
   }
 
-  & :is([data-show-qr], [data-camera]) {
+  & :is([data-show-qr], [data-camera]:has([data-scan-label]:not([hidden]))),
+  & .link-actions:has([data-retry-label]:not([hidden])) [data-read-qr],
+  & .link-actions:has([data-camera][hidden]) [data-read-qr] {
     background: var(--link-wash);
   }
 
@@ -186,19 +188,19 @@
     font-size: 1rem;
   }
 
-  & :is([role="alert"], [role="status"]):not(:has(> :not([hidden]))) {
+  & .link-body > [role="status"] {
+    color: var(--text-muted);
+  }
+
+  & .link-body > [role="status"]:not(:has(> :not([hidden]))) {
     position: absolute;
     inline-size: 0;
     block-size: 0;
     overflow: hidden;
   }
 
-  & [role="alert"] {
-    font-weight: 600;
-  }
-
-  & [role="status"] {
-    color: var(--text-muted);
+  & #link-guide:has([data-problem]:not([hidden])) > p {
+    display: none;
   }
 
   & .link-art {
@@ -360,7 +362,7 @@
     }
 
     & #link-title > :not([hidden]),
-    & #link-guide > :not([hidden]) {
+    & #link-guide [data-link-step]:not([hidden]) {
       display: block;
       animation: link-step-in var(--picker-time) var(--enter);
     }

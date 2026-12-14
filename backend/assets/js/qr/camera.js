@@ -40,6 +40,7 @@ export function capture(video, send, fail) {
         },
       });
     } catch (error) {
+      if (error?.name === "NotFoundError") return fail("missing");
       return fail(error?.name === "NotAllowedError" ? "permission" : "camera");
     }
     // Back may have been pressed while the permission prompt was open.

@@ -17,7 +17,7 @@ export function draw(canvas, value) {
 
 /**
  * @typedef {{kind: "decoded", text: string} | {kind: "unreadable"} |
- *   {kind: "cancelled"} | {kind: "failed", reason: "permission" | "camera" | "reader"}} ReadResult
+ *   {kind: "cancelled"} | {kind: "failed", reason: "permission" | "missing" | "camera" | "reader"}} ReadResult
  */
 
 /** @returns {Promise<ReadResult>} */

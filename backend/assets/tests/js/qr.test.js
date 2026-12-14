@@ -67,6 +67,7 @@ it("releases a late camera grant without stopping the next preview", async () =>
 it.each([
   ["AbortError", "camera"],
   ["NotAllowedError", "permission"],
+  ["NotFoundError", "missing"],
   ["NotReadableError", "camera"],
 ])("reports a live camera %s while a scan is active", async (name, reason) => {
   navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(

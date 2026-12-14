@@ -1665,13 +1665,13 @@ msgstr "ブラウザのコピーまたは貼り付けメニューを使ってく
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Center the QR code and move closer, or paste the code."
-msgstr "QRコードを中央に合わせて近づくか、コードを貼り付けてください。"
+msgid "Choose a clearer photo with all four corners of the QR code."
+msgstr "QRコードの四隅がはっきり写った写真を選んでください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Couldn’t scan. Try again or paste the code."
-msgstr "読み取れませんでした。もう一度試すか、コードを貼り付けてください。"
+msgid "Couldn’t scan. Try pasting the code."
+msgstr "読み取れませんでした。コードを貼り付けてください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1695,8 +1695,8 @@ msgstr "このスマホの別のブラウザでチャット中なら、リクエ
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then paste or scan the approval here."
-msgstr "いつものブラウザでチャット名をタップし、「別の端末を連携」から承認します。ここに承認コードを貼り付けるか、読み取ってください。"
+msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
+msgstr "いつものチャットでチャット名をタップし、「別のデバイスをリンク」を選びます。承認したら、ここで承認コードを使ってください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1710,13 +1710,13 @@ msgstr "ホーム画面に追加した場合は、以前使っていたブラウ
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Camera unavailable. Choose an image or paste the code."
-msgstr "カメラを使えません。画像を選ぶか、コードを貼り付けてください。"
+msgid "Camera unavailable"
+msgstr "カメラを使えません"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Allow camera access, choose an image or paste the code."
-msgstr "カメラへのアクセスを許可するか、画像を選ぶか、コードを貼り付けてください。"
+msgid "Camera access is off"
+msgstr "カメラへのアクセスがオフです"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1727,3 +1727,13 @@ msgstr "承認後に進む"
 #, elixir-autogen, elixir-format
 msgid "Choose a QR image"
 msgstr "QRコードの画像を選択"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "No camera found"
+msgstr "カメラが見つかりません"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Try camera again"
+msgstr "カメラをもう一度試す"

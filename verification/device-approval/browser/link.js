@@ -121,6 +121,20 @@ async function scanLive(from, to) {
   });
   await button.click();
   await to.waitForSelector('[data-problem="permission"]:visible');
+  assert.ok(await to.locator("[data-retry-label]").isVisible());
+  assert.equal(await to.locator("#link-guide [data-link-step]:visible").count(), 0);
+  await to.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Missing", "NotFoundError"); };
+  });
+  await button.click();
+  await to.waitForSelector('[data-problem="missing"]:visible');
+  assert.ok(await button.isHidden());
+  assert.ok(await to.locator("[data-link-paste]").isVisible());
+  assert.ok(await to.locator("[data-read-qr]").isVisible());
+  await to.click("[data-link-close]");
+  await to.click(".ac-chat-details-trigger");
+  await to.click("#link-device");
+  assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
   await to.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Interrupted", "AbortError"); };
   });

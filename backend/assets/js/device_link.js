@@ -45,7 +45,18 @@ export function deviceLink(root, approve) {
     }
   }
   const feedback = (value) => select("feedback", value);
-  const problem = (value) => select("problem", value);
+  function problem(value) {
+    select("problem", value);
+    const retry = value === "camera" || value === "permission";
+    const camera = find("[data-camera]");
+    const image = find("[data-read-qr]");
+    find("[data-scan-label]")?.toggleAttribute("hidden", retry);
+    find("[data-retry-label]")?.toggleAttribute("hidden", !retry);
+    if (value === "missing") camera.hidden = true;
+    // Keep keyboard order in sync with the available alternatives.
+    if (retry && camera.nextElementSibling === image) image.after(camera);
+    if (!retry && image.nextElementSibling === camera) camera.after(image);
+  }
 
   function clearInput() {
     version++;

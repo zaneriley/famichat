@@ -282,32 +282,58 @@ defmodule FamichatWeb.ChatComponents do
               <span data-link-step="response">{gettext("Return to the new browser")}</span>
               <span data-link-step="help">{gettext("Can’t use your other device?")}</span>
             </.typography>
-            <.typography id="link-guide" size="md" color="deemphasized">
-              <span data-link-step="scan">{gettext(
-                "Center the code on the other screen in the frame."
-              )}</span>
-              <span data-link-step="qr">{gettext(
-                "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
-              )}</span>
-              <span data-link-step="request">{gettext(
-                "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
-              )}</span>
-              <span data-link-step="return">{gettext(
-                "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then paste or scan the approval here."
-              )}</span>
-              <span data-link-step="approve">{gettext(
-                "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
-              )}</span>
-              <span data-link-step="review">{gettext(
-                "Only approve a request you made yourself. The new browser will receive future messages, not your history."
-              )}</span>
-              <span data-link-step="response">{gettext(
-                "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
-              )}</span>
-              <span data-link-step="help">{gettext(
-                "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
-              )}</span>
-            </.typography>
+            <div id="link-guide">
+              <.typography size="md" color="deemphasized">
+                <span data-link-step="scan">{gettext(
+                  "Center the code on the other screen in the frame."
+                )}</span>
+                <span data-link-step="qr">{gettext(
+                  "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+                )}</span>
+                <span data-link-step="request">{gettext(
+                  "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
+                )}</span>
+                <span data-link-step="return">{gettext(
+                  "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
+                )}</span>
+                <span data-link-step="approve">{gettext(
+                  "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
+                )}</span>
+                <span data-link-step="review">{gettext(
+                  "Only approve a request you made yourself. The new browser will receive future messages, not your history."
+                )}</span>
+                <span data-link-step="response">{gettext(
+                  "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+                )}</span>
+                <span data-link-step="help">{gettext(
+                  "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
+                )}</span>
+              </.typography>
+              <div class="ac-recovery" role="status" aria-atomic="true">
+                <.typography tag="span" size="1xs" color="main">
+                  <span data-problem="photo" hidden>{gettext(
+                    "Choose a clearer photo with all four corners of the QR code."
+                  )}</span>
+                  <span data-problem="missing" hidden>{gettext("No camera found")}</span>
+                  <span data-problem="camera" hidden>{gettext("Camera unavailable")}</span>
+                  <span data-problem="permission" hidden>{gettext(
+                    "Camera access is off"
+                  )}</span>
+                  <span data-problem="reader" hidden>{gettext(
+                    "Couldn’t scan. Try pasting the code."
+                  )}</span>
+                  <span data-problem="request" hidden>{gettext(
+                    "Use the request from your new browser."
+                  )}</span>
+                  <span data-problem="return" hidden>{gettext(
+                    "Use the approval from your original device, not the request."
+                  )}</span>
+                  <span data-problem="invalid" hidden>{gettext(
+                    "We couldn’t link these devices. Check the code and your connection, then try again."
+                  )}</span>
+                </.typography>
+              </div>
+            </div>
           </div>
           <div data-manual hidden>
             <textarea
@@ -319,29 +345,6 @@ defmodule FamichatWeb.ChatComponents do
               data-link-code
             ></textarea>
             <button type="button" data-use-code disabled>{gettext("Continue")}</button>
-          </div>
-          <div role="alert">
-            <span data-problem="photo" hidden>{gettext(
-              "Center the QR code and move closer, or paste the code."
-            )}</span>
-            <span data-problem="camera" hidden>{gettext(
-              "Camera unavailable. Choose an image or paste the code."
-            )}</span>
-            <span data-problem="permission" hidden>{gettext(
-              "Allow camera access, choose an image or paste the code."
-            )}</span>
-            <span data-problem="reader" hidden>{gettext(
-              "Couldn’t scan. Try again or paste the code."
-            )}</span>
-            <span data-problem="request" hidden>{gettext(
-              "Use the request from your new browser."
-            )}</span>
-            <span data-problem="return" hidden>{gettext(
-              "Use the approval from your original device, not the request."
-            )}</span>
-            <span data-problem="invalid" hidden>{gettext(
-              "We couldn’t link these devices. Check the code and your connection, then try again."
-            )}</span>
           </div>
           <div class="link-actions">
             <button
@@ -382,7 +385,8 @@ defmodule FamichatWeb.ChatComponents do
             </button>
             <button type="button" data-link-step="approve return" data-camera hidden>
               <Heroicons.camera class="ac-icon" />
-              {gettext("Scan QR code")}
+              <span data-scan-label>{gettext("Scan QR code")}</span>
+              <span data-retry-label hidden>{gettext("Try camera again")}</span>
             </button>
             <button type="button" data-link-step="approve return" data-read-qr>
               <Heroicons.photo class="ac-icon" />
