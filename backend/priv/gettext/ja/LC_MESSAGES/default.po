@@ -1458,6 +1458,11 @@ msgstr "コードが一致しました。確認して完了してください。
 msgid "Couldn’t read that code. Try another photo."
 msgstr "コードを読み取れませんでした。別の写真でお試しください。"
 
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t scan. Try again or compare on a call."
+msgstr "読み取れませんでした。もう一度試すか、通話で照合してください。"
+
 #, elixir-format
 msgid "Every group matches"
 msgstr "すべて一致しました"
@@ -1665,8 +1670,8 @@ msgstr "QRコードを中央に合わせて近づくか、コードを貼り付�
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Couldn’t open this image. Choose another image or paste the code."
-msgstr "画像を開けませんでした。別の画像を選ぶか、コードを貼り付けてください。"
+msgid "Couldn’t scan. Try again or paste the code."
+msgstr "読み取れませんでした。もう一度試すか、コードを貼り付けてください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1707,6 +1712,11 @@ msgstr "ホーム画面に追加した場合は、以前使っていたブラウ
 #, elixir-autogen, elixir-format
 msgid "Camera unavailable. Choose an image or paste the code."
 msgstr "カメラを使えません。画像を選ぶか、コードを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Allow camera access, choose an image or paste the code."
+msgstr "カメラへのアクセスを許可するか、画像を選ぶか、コードを貼り付けてください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format

@@ -177,6 +177,9 @@ defmodule FamichatWeb.ChatComponents do
           <div data-result="unreadable" hidden>
             {gettext("Couldn’t read that code. Try another photo.")}
           </div>
+          <div data-result="reader" hidden>
+            {gettext("Couldn’t scan. Try again or compare on a call.")}
+          </div>
           <div data-result="failed" hidden>
             {gettext(
               "We couldn’t confirm these devices. Reopen this check when you’re both connected."
@@ -324,8 +327,11 @@ defmodule FamichatWeb.ChatComponents do
             <span data-problem="camera" hidden>{gettext(
               "Camera unavailable. Choose an image or paste the code."
             )}</span>
-            <span data-problem="image" hidden>{gettext(
-              "Couldn’t open this image. Choose another image or paste the code."
+            <span data-problem="permission" hidden>{gettext(
+              "Allow camera access, choose an image or paste the code."
+            )}</span>
+            <span data-problem="reader" hidden>{gettext(
+              "Couldn’t scan. Try again or paste the code."
             )}</span>
             <span data-problem="request" hidden>{gettext(
               "Use the request from your new browser."

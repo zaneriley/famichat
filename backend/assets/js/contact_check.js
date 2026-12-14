@@ -16,21 +16,31 @@ export function contactDialog(root, chat) {
   const content = find("[data-compare]");
   let session;
   const current = (s) => s && s === session && dialog.open;
-  function result(name) {
+  // The saved comparison remains authoritative until a fresh decision.
+  // Only the current interaction can supply a new match.
+  function canCompare(phase) {
+    return ["ready", "matched", "unreadable", "reader"].includes(phase);
+  }
+  function canConfirm(phase) {
+    return phase === "matched" || (call.open && canCompare(phase));
+  }
+  function render(s, phase) {
+    s.phase = phase;
+    const ready = phase === "ready";
+    const reading = phase === "reading";
+    const status = ready || reading ? s.check.status : phase;
     for (const el of dialog.querySelectorAll("[data-result]"))
-      el.hidden = el.dataset.result !== name;
-    content.hidden = ["loading", "different", "failed", "unsaved"].includes(
-      name,
-    );
+      el.hidden = el.dataset.result !== status;
+    content.hidden = !reading && !canCompare(phase);
+    content.setAttribute("aria-busy", String(reading));
+    file.disabled = different.disabled = !canCompare(phase);
+    match.hidden = match.disabled = !canConfirm(phase);
   }
   call.ontoggle = () => {
-    match.hidden = !call.open && !session?.matched;
+    if (current(session)) render(session, session.phase);
   };
-  function busy(value) {
-    match.disabled = different.disabled = file.disabled = value;
-  }
   function clear() {
-    session?.scan.abort();
+    session?.photoRead?.abort();
     session = null;
     canvas.width = 0;
     call.open = false;
@@ -42,10 +52,10 @@ export function contactDialog(root, chat) {
   async function launch(event) {
     const button = event.target.closest("[data-check-person]");
     if (!button || !details.contains(button)) return;
-    const s = { button, scan: new AbortController() };
+    const s = { button };
     session = s;
     find("[data-person]").textContent = button.dataset.name;
-    result("loading");
+    render(s, "loading");
     details.close();
     dialog.showModal();
     dialog.scrollTop = 0;
@@ -63,26 +73,27 @@ export function contactDialog(root, chat) {
       if (resume) notice.hidden = false;
       find("[data-resume]").hidden = !resume;
       find("[data-normal]").hidden = resume;
-      result(s.check.status);
-      busy(false);
+      render(s, "ready");
     } catch {
-      if (current(s)) result("failed");
+      if (current(s)) render(s, "failed");
     }
   }
-  async function decide(s, accepted) {
-    if (!current(s) || !s.check || s.saving) return;
-    s.saving = true;
-    busy(true);
+  function decide(s, accepted) {
+    if (!current(s) || !s.check) return;
+    if (accepted ? !canConfirm(s.phase) : !canCompare(s.phase)) return;
+    return save(s, accepted);
+  }
+  async function save(s, accepted) {
+    render(s, "saving");
     try {
       if (accepted) await s.check.confirm();
       else await s.check.pause();
       s.chat.tick();
       if (!current(s)) return;
       if (!accepted) notice.hidden = false;
-      result(accepted ? "checked" : "different");
-      content.hidden = true;
+      render(s, accepted ? "checked" : "different");
     } catch {
-      if (current(s)) result(accepted ? "failed" : "unsaved");
+      if (current(s)) render(s, accepted ? "failed" : "unsaved");
     } finally {
       if (current(s)) {
         dialog.scrollTop = 0;
@@ -93,30 +104,22 @@ export function contactDialog(root, chat) {
   file.onchange = async () => {
     const s = session;
     const photo = file.files[0];
-    if (!photo || !current(s)) return;
+    if (!photo || !current(s) || !canCompare(s.phase)) return;
     file.value = "";
-    s.matched = false;
-    match.hidden = !call.open;
-    busy(true);
-    let text;
-    try {
-      text = await readPhoto(photo, s.scan.signal);
-    } catch (error) {
-      if (error.name === "AbortError") {
-        if (current(s)) busy(false);
-        return;
-      }
-    }
-    if (!current(s)) return;
-    const verdict = s.check.scan(text);
-    if (verdict === "different") return decide(s, false);
-    s.matched = verdict === "matched";
-    result(s.matched ? "matched" : "unreadable");
-    busy(false);
-    if (s.matched) {
-      match.hidden = false;
-      match.focus();
-    }
+    call.open = false;
+    const photoRead = new AbortController();
+    s.photoRead = photoRead;
+    render(s, "reading");
+    const result = await readPhoto(photo, photoRead.signal);
+    if (!current(s) || s.photoRead !== photoRead) return;
+    s.photoRead = null;
+    if (result.kind === "cancelled") return render(s, "ready");
+    if (result.kind === "failed") return render(s, "reader");
+    if (result.kind === "unreadable") return render(s, "unreadable");
+    const verdict = s.check.scan(result.text);
+    if (verdict === "different") return save(s, false);
+    render(s, verdict);
+    if (verdict === "matched") match.focus();
   };
   details.addEventListener("click", launch);
   notice.querySelector("button").onclick = () => details.showModal();

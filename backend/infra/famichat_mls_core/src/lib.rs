@@ -14,7 +14,7 @@
 //! - `preview`: the ThumbHash preview of a picture.
 //! - `seal`: seal and open a file with AES-256-GCM on that layout.
 //! - `wasm`: the browser binding (wasm32 only), built by
-//!   `scripts/build-core-wasm.sh`.
+//!   `./run core:wasm:build`.
 
 pub mod blob;
 pub mod content;

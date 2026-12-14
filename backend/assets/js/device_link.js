@@ -33,7 +33,6 @@ export function deviceLink(root, approve) {
   let version = 0;
   let request;
   let response;
-  let scanned = false;
   let sending = false;
   let gone = false;
 
@@ -78,7 +77,8 @@ export function deviceLink(root, approve) {
       find("[data-link-copy]").hidden = true;
     }
     if (step === "review") {
-      const canCopy = !scanned && Boolean(navigator.clipboard?.writeText);
+      const canCopy =
+        !request.fromQR && Boolean(navigator.clipboard?.writeText);
       find("[data-sign-copy]").hidden = !canCopy;
       find("[data-sign]").hidden = canCopy;
     }
@@ -152,7 +152,8 @@ export function deviceLink(root, approve) {
 
   // Parsing only routes the UI. The core checks both identities and the
   // signature. A scan or a paste on the trusted browser never signs anything.
-  async function receive(text, fromScan = false) {
+  async function receive(text, { fromQR = false } = {}) {
+    scan?.abort();
     const value = text.trim();
     let data;
     try {
@@ -170,8 +171,7 @@ export function deviceLink(root, approve) {
         data.user_id !== root.dataset.userId
       )
         return problem("request");
-      request = value;
-      scanned = fromScan;
+      request = { text: value, fromQR };
       show("review");
     } else if (step === "return" && pending && !sending) {
       if (!data?.signer || !data.signature) return problem("return");
@@ -238,21 +238,21 @@ export function deviceLink(root, approve) {
     } else show("scan");
     scan = new AbortController();
     const { signal } = scan;
-    let value;
-    try {
-      value = photo
-        ? await readPhoto(photo, signal)
-        : await scanCamera(find("video"), signal);
-    } catch (error) {
-      if (signal.aborted || !dialog.open) return;
-      show(origin);
-      if (error.name !== "AbortError") problem(photo ? "image" : "camera");
-      return;
-    }
+    const result = photo
+      ? await readPhoto(photo, signal)
+      : await scanCamera(find("video"), signal);
     if (signal.aborted || !dialog.open) return;
     show(origin);
-    if (value === null) problem("photo");
-    else await receive(value, true);
+    switch (result.kind) {
+      case "decoded":
+        return receive(result.text, { fromQR: true });
+      case "unreadable":
+        return problem("photo");
+      case "failed":
+        return problem(result.reason);
+      case "cancelled":
+        return;
+    }
   }
   find("[data-camera]").onclick = () => read();
   find("[data-read-qr]").onclick = () => file.click();
@@ -266,11 +266,11 @@ export function deviceLink(root, approve) {
     const current = version;
     busy(true);
     try {
-      const signed = await approve(request);
+      const signed = await approve(request.text);
       if (!dialog.open || version !== current) return;
       const copy = !find("[data-sign-copy]").hidden;
       response = signed;
-      show("response", scanned);
+      show("response", request.fromQR);
       if (copy) await copyOutput();
     } catch {
       if (current === version) {

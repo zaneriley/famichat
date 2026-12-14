@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const checkHomeScreen = require("./home-screen");
 const base = process.argv[2] || "http://localhost:8101";
 
-async function open(browser, credential) {
+async function open(browser, passkey) {
   const context = await browser.newContext({ viewport: { width: 390, height: 760 } });
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
@@ -16,8 +16,13 @@ async function open(browser, credential) {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true,
       hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
-  if (credential) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
-  return { page, credentials: () => cdp.send("WebAuthn.getCredentials", { authenticatorId }) };
+  if (passkey) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: passkey });
+  async function readPasskey() {
+    const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
+    assert.equal(credentials.length, 1);
+    return credentials[0];
+  }
+  return { page, readPasskey };
 }
 
 // A valid code can occupy only part of a phone photo. Exercise the actual
@@ -74,8 +79,8 @@ async function rejectContact(peer, first) {
 
 // The same passkey can start another session. A valid approval still belongs
 // only to the browser whose pending key the trusted device signed.
-async function rejectOtherApproval(browser, credential, first) {
-  const { page } = await open(browser, credential);
+async function rejectOtherApproval(browser, passkey, first) {
+  const { page } = await open(browser, passkey);
   try {
     await page.goto(base + "/en/login", { waitUntil: "networkidle" });
     await page.click("#passkey-login-btn");
@@ -98,7 +103,7 @@ async function rejectOtherApproval(browser, credential, first) {
 async function checkPhotoRetry(page) {
   const input = page.locator("#device-link input");
   await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("unreadable") });
-  await page.waitForSelector('[data-problem="image"]:visible');
+  await page.waitForSelector('[data-problem="reader"]:visible');
   const blank = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
   await input.setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: Buffer.from(blank, "base64") });
   await page.waitForSelector('[data-problem="photo"]:visible');
@@ -115,7 +120,13 @@ async function scanLive(from, to) {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); };
   });
   await button.click();
+  await to.waitForSelector('[data-problem="permission"]:visible');
+  await to.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Interrupted", "AbortError"); };
+  });
+  await button.click();
   await to.waitForSelector('[data-problem="camera"]:visible');
+  console.log("ok   permission denial and camera interruption give different recovery options");
   assert.ok(await to.locator("[data-link-paste]").isVisible());
   assert.ok(await to.locator("[data-read-qr]").isVisible());
 
@@ -153,6 +164,7 @@ async function scanLive(from, to) {
   async function stopped() {
     await to.waitForFunction(() => window.testStream.getVideoTracks()[0].readyState === "ended");
     assert.equal(await preview.evaluate(v => v.srcObject), null);
+    assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
   }
   await start();
   await to.click("[data-link-back]");
@@ -261,9 +273,25 @@ async function comparePair(first, peer) {
   for (const page of [first, peer]) await page.click("[data-call] summary");
   const png = await peer.locator("#contact-check canvas").evaluate(async canvas =>
     Array.from(new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve))).arrayBuffer())));
-  await first.locator("#contact-check input").setInputFiles({
+  const photo = first.locator("#contact-check input");
+  const check = () => photo.setInputFiles({
     name: "contact.png", mimeType: "image/png", buffer: Buffer.from(png),
   });
+  await check();
+  await first.waitForSelector('[data-result="matched"]:visible');
+  // Hide the page after the replacement read starts, before any worker reply.
+  await photo.evaluate(input => input.addEventListener("change", () => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  }, { once: true }));
+  await check();
+  await first.waitForSelector('[data-result="unchecked"]:visible');
+  assert.equal(await first.locator('[data-result="matched"]').isVisible(), false);
+  assert.equal(await first.locator("[data-match]").isVisible(), false);
+  assert.ok(await photo.isEnabled());
+  console.log("ok   cancelling a replacement photo clears the previous match");
+  await check();
   await first.waitForSelector('[data-result="matched"]:visible');
   await first.click("[data-match]");
   await first.waitForSelector('[data-result="checked"]:visible');
@@ -304,7 +332,7 @@ async function checkCookieOnlyLaunch(browser, original) {
 }
 
 async function check(browser) {
-  const { page: first, credentials } = await open(browser);
+  const { page: first, readPasskey } = await open(browser);
   const upload = page => page.waitForResponse(r =>
     r.url().endsWith("/me/key_packages") && r.request().method() === "POST");
   const firstUpload = upload(first);
@@ -356,7 +384,7 @@ async function check(browser) {
   await peer.waitForSelector('#chat-times[aria-pressed=false]', {state:"attached",timeout:5000});
   await peer.keyboard.press("Escape");
   console.log("ok   message time and chat details toggle the same setting");
-  const { page: next, credentials: nextCredentials } = await open(browser, (await credentials()).credentials[0]);
+  const { page: next, readPasskey: readNextPasskey } = await open(browser, await readPasskey());
   const decoderRequests = [];
   next.on("request", request => {
     if (/\/js\/qr(?:_worker\.js|\/)/.test(request.url())) decoderRequests.push(request.url());
@@ -389,7 +417,7 @@ async function check(browser) {
   assert.equal(await first.locator("[data-link-output]").isVisible(), false);
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
-  if (!clipboard) await rejectOtherApproval(browser, (await nextCredentials()).credentials[0], first);
+  if (!clipboard) await rejectOtherApproval(browser, await readNextPasskey(), first);
   await Promise.all([
     next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
     returnApproval(first, next, clipboard),

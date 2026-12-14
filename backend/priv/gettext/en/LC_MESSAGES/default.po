@@ -1449,6 +1449,11 @@ msgstr "The codes match. Confirm to finish."
 msgid "Couldn’t read that code. Try another photo."
 msgstr "Couldn’t read that code. Try another photo."
 
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t scan. Try again or compare on a call."
+msgstr "Couldn’t scan. Try again or compare on a call."
+
 #, elixir-format
 msgid "Every group matches"
 msgstr "Every group matches"
@@ -1656,8 +1661,8 @@ msgstr "Center the QR code and move closer, or paste the code."
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Couldn’t open this image. Choose another image or paste the code."
-msgstr "Couldn’t open this image. Choose another image or paste the code."
+msgid "Couldn’t scan. Try again or paste the code."
+msgstr "Couldn’t scan. Try again or paste the code."
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1698,6 +1703,11 @@ msgstr "If you added FamiChat to your Home Screen, try the browser you used befo
 #, elixir-autogen, elixir-format
 msgid "Camera unavailable. Choose an image or paste the code."
 msgstr "Camera unavailable. Choose an image or paste the code."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Allow camera access, choose an image or paste the code."
+msgstr "Allow camera access, choose an image or paste the code."
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format

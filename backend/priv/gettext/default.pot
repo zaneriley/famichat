@@ -1368,6 +1368,11 @@ msgstr ""
 msgid "Couldn’t read that code. Try another photo."
 msgstr ""
 
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t scan. Try again or compare on a call."
+msgstr ""
+
 #, elixir-format
 msgid "Every group matches"
 msgstr ""
@@ -1575,7 +1580,7 @@ msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Couldn’t open this image. Choose another image or paste the code."
+msgid "Couldn’t scan. Try again or paste the code."
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
@@ -1616,6 +1621,11 @@ msgstr ""
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
 msgid "Camera unavailable. Choose an image or paste the code."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Allow camera access, choose an image or paste the code."
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex

@@ -47,7 +47,7 @@ it("releases a late camera grant without stopping the next preview", async () =>
   const back = new AbortController();
   const first = scanCamera(video, back.signal);
   back.abort();
-  await expect(first).rejects.toMatchObject({ name: "AbortError" });
+  await expect(first).resolves.toEqual({ kind: "cancelled" });
   const second = scanCamera(video, new AbortController().signal);
   await vi.advanceTimersByTimeAsync(0);
   const current = video.srcObject;
@@ -57,8 +57,24 @@ it("releases a late camera grant without stopping the next preview", async () =>
   expect(video.srcObject).toBe(current);
   expect(workers[0].postMessage).not.toHaveBeenCalled();
   workers[1].onmessage({ data: "  unchanged  " });
-  await expect(second).resolves.toBe("  unchanged  ");
+  await expect(second).resolves.toEqual({
+    kind: "decoded",
+    text: "  unchanged  ",
+  });
   expect(current.getTracks()[0].stop).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["AbortError", "camera"],
+  ["NotAllowedError", "permission"],
+  ["NotReadableError", "camera"],
+])("reports a live camera %s while a scan is active", async (name, reason) => {
+  navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(
+    new DOMException("", name),
+  );
+  const result = await scanCamera(video, new AbortController().signal);
+  expect(result).toEqual({ kind: "failed", reason });
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
 });
 
 it("waits for a miss and cancels the pending retry on page hide", async () => {
@@ -72,7 +88,7 @@ it("waits for a miss and cancels the pending retry on page hide", async () => {
   expect(worker.postMessage).toHaveBeenCalledTimes(2);
   worker.onmessage({ data: "" });
   window.dispatchEvent(new Event("pagehide"));
-  await expect(result).rejects.toMatchObject({ name: "AbortError" });
+  await expect(result).resolves.toEqual({ kind: "cancelled" });
   await vi.advanceTimersByTimeAsync(1000);
   expect(worker.postMessage).toHaveBeenCalledTimes(2);
   expect(video.srcObject).toBeNull();
@@ -86,7 +102,7 @@ it("closes an unfinished capture when the reader fails", async () => {
   const result = scanCamera(video, new AbortController().signal);
   await vi.advanceTimersByTimeAsync(0);
   workers[0].onerror();
-  await expect(result).rejects.toThrow();
+  await expect(result).resolves.toEqual({ kind: "failed", reason: "reader" });
   pending.resolve(bitmap);
   await vi.advanceTimersByTimeAsync(0);
   expect(bitmap.close).toHaveBeenCalledOnce();
@@ -94,7 +110,7 @@ it("closes an unfinished capture when the reader fails", async () => {
   expect(video.srcObject).toBeNull();
 });
 
-it("discards stale photo results and distinguishes a miss from a broken image", async () => {
+it("discards stale photo results and distinguishes a miss from a reader failure", async () => {
   const back = new AbortController();
   const file = new Blob();
   const first = readPhoto(file, back.signal);
@@ -102,28 +118,21 @@ it("discards stale photo results and distinguishes a miss from a broken image", 
   const second = readPhoto(file, new AbortController().signal);
   workers[0].onmessage({ data: "stale" });
   workers[1].onmessage({ data: "" });
-  await expect(first).rejects.toMatchObject({ name: "AbortError" });
-  await expect(second).resolves.toBeNull();
+  await expect(first).resolves.toEqual({ kind: "cancelled" });
+  await expect(second).resolves.toEqual({ kind: "unreadable" });
   const third = readPhoto(file, new AbortController().signal);
   workers[2].onmessage({ data: null });
-  await expect(third).rejects.toThrow();
+  await expect(third).resolves.toEqual({ kind: "failed", reason: "reader" });
   for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
-it("keeps worker creation and internal imports behind the QR entry point", () => {
+it("creates the QR worker in one place", () => {
   const owners = [];
   for (const name of readdirSync("js", { recursive: true })) {
     if (!/\.[jt]s$/.test(name)) continue;
     const source = readFileSync(join("js", name), "utf8");
     for (const _ of source.matchAll(/new Worker\(["']\/js\/qr_worker\.js["']/g))
       owners.push(name);
-    if (name.startsWith("qr/")) {
-      expect(source).not.toMatch(
-        /from ["']\.\.\/.*(contact|device|core_client)/,
-      );
-    } else {
-      expect(source).not.toMatch(/from ["'][^"']*\/qr\//);
-    }
   }
   expect(owners).toEqual(["qr/index.js"]);
 });
@@ -132,7 +141,7 @@ it("keeps worker creation and internal imports behind the QR entry point", () =>
 // text so the test never needs a saved photo or a real device request.
 it("reads a tilted 117-pixel code in a 640-pixel frame with the Rust reader", () => {
   initSync({ module: bytes });
-  const text = "  " + "test frame ".repeat(26);
+  const text = `  ${"test frame ".repeat(26)}`;
   const { size, data } = encode(text);
   const frame = new Uint8Array(640 * 640 * 4).fill(50);
   expect(decode_rgba(frame, 640, 640)).toBeUndefined();

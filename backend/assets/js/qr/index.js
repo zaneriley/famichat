@@ -15,20 +15,27 @@ export function draw(canvas, value) {
   });
 }
 
+/**
+ * @typedef {{kind: "decoded", text: string} | {kind: "unreadable"} |
+ *   {kind: "cancelled"} | {kind: "failed", reason: "permission" | "camera" | "reader"}} ReadResult
+ */
+
+/** @returns {Promise<ReadResult>} */
 export function readPhoto(file, signal) {
   return read({ file, signal });
 }
 
+/** @returns {Promise<ReadResult>} */
 export function scanCamera(video, signal) {
   return read({ video, signal });
 }
 
 // One worker per scan. Keep the wire format compatible with open tabs.
 function read({ file, video, signal }) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     let worker, camera;
     let done = false;
-    function finish(value, error) {
+    function finish(result) {
       if (done) return;
       done = true;
       signal.removeEventListener("abort", cancel);
@@ -36,11 +43,13 @@ function read({ file, video, signal }) {
       window.removeEventListener("pagehide", cancel);
       camera?.stop();
       worker?.terminate();
-      if (error) reject(error);
-      else resolve(value);
+      resolve(result);
     }
-    const cancel = () =>
-      finish(null, new DOMException("Cancelled", "AbortError"));
+    // Only withdrawing the request cancels it. Camera APIs can also
+    // report AbortError while a person is still trying to scan.
+    const cancel = () => finish({ kind: "cancelled" });
+    const fail = (reason) => finish({ kind: "failed", reason });
+    const readerFailed = () => fail("reader");
     const visibility = () => {
       if (document.hidden) cancel();
     };
@@ -50,24 +59,23 @@ function read({ file, video, signal }) {
     window.addEventListener("pagehide", cancel);
     try {
       worker = new Worker("/js/qr_worker.js");
-      worker.onerror = worker.onmessageerror = () =>
-        finish(null, new Error("QR reader failed"));
+      worker.onerror = worker.onmessageerror = readerFailed;
       worker.onmessage = ({ data }) => {
         if (done) return;
-        if (typeof data !== "string")
-          return finish(null, new Error("Invalid image"));
-        if (!data && camera) return camera.retry();
-        finish(data || null);
+        if (typeof data !== "string") return readerFailed();
+        if (data) return finish({ kind: "decoded", text: data });
+        if (camera) camera.retry();
+        else finish({ kind: "unreadable" });
       };
       if (video) {
         camera = capture(
           video,
           (bitmap) => worker.postMessage(bitmap, [bitmap]),
-          (error) => finish(null, error),
+          fail,
         );
       } else worker.postMessage(file);
-    } catch (error) {
-      finish(null, error);
+    } catch {
+      readerFailed();
     }
   });
 }
