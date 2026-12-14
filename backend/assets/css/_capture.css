@@ -1,14 +1,39 @@
-/* Put the next useful action beside the control that needs it. */
+/* Keep the icon and copy on one inline box. The parent owns alignment. */
 .ac-recovery {
-  inline-size: fit-content;
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
   max-inline-size: 100%;
-  place-self: center;
+  gap: var(--space-2xs);
   overflow-wrap: anywhere;
   text-wrap: balance;
   color: var(--text-base);
   background: color-mix(in srgb, currentcolor 6%, transparent);
-  padding: var(--space-2xs) var(--space-md);
+  padding: var(--space-1xs) var(--space-md);
   border-radius: var(--plate);
+
+  & [data-problem]:not([hidden]) {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    gap: var(--space-1xs);
+  }
+}
+
+.ac-recovery-icon {
+  flex: none;
+  color: var(--recovery-icon, currentcolor);
+
+  & svg {
+    display: block;
+    inline-size: 1.15rem;
+    block-size: 1.15rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
 
 [data-appearance="meadow"] .ac-recovery {
@@ -33,6 +58,8 @@
 }
 
 [data-appearance="homelab"] .ac-recovery {
+  --recovery-icon: color-mix(in srgb, var(--text-base) 60%, #00baff);
+
   background: linear-gradient(#57cfff20, #2975d30a);
   box-shadow:
     inset 0 0 0 0.075rem #54b9ff66,
@@ -94,10 +121,6 @@
 }
 
 #dictation-status .ac-recovery:has([data-problem]:not([hidden])) {
-  display: flex;
-  align-items: center;
-  text-align: start;
-  gap: var(--space-1xs);
   padding-block: 0;
   padding-inline-end: var(--space-3xs);
 
@@ -114,7 +137,6 @@
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   #dictation :is([data-finish], [data-cancel], [data-undo]):not([hidden]) svg,
   .ac-recovery [data-problem]:not([hidden]) {
-    display: inline-block;
     animation: capture-in var(--picker-time) var(--enter);
   }
 }

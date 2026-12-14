@@ -349,6 +349,21 @@ async function checkDictation(a, b) {
   await a.click("[data-mic]");
   await a.evaluate(() => window.speechTest.onerror({ error: "not-allowed" }));
   await a.waitForSelector('#dictation-status [data-problem="permission"]:visible');
+  assert.ok(await a.locator('#dictation-status [data-problem="permission"] [aria-hidden="true"] svg').isVisible());
+  assert.ok(await a.locator("#dictation-status").evaluate(host => {
+    const notice = host.querySelector(".ac-recovery");
+    const action = notice.querySelector("button");
+    const original = host.dir;
+    const aligned = ["ltr", "rtl"].every(dir => {
+      host.dir = dir;
+      const edge = dir === "rtl" ? "right" : "left";
+      return Math.abs(host.getBoundingClientRect()[edge] - notice.getBoundingClientRect()[edge]) < 1 &&
+        action.getBoundingClientRect().width >= 44;
+    });
+    if (original) host.dir = original;
+    else host.removeAttribute("dir");
+    return aligned;
+  }), "the mic notice starts at the leading edge and keeps a full dismiss target");
   assert.equal(await input.inputValue(), "Meet at noon");
   await input.evaluate(el => el.setSelectionRange(8, 12));
   await a.click("[data-mic]");

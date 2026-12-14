@@ -553,30 +553,30 @@
             </template>
           </div>
           <div id="dictation-status" phx-update="ignore">
-            <div class="ac-recovery" role="status" aria-atomic="true">
-              <.typography tag="span" size="1xs" color="main">
-                <span data-problem="permission" hidden>{gettext(
-                  "Microphone access is off"
-                )}</span>
-                <span data-problem="audio-capture" hidden>{gettext(
-                  "Microphone unavailable"
-                )}</span>
-                <span data-problem="no-speech" hidden>{gettext(
-                  "No speech detected"
-                )}</span>
-                <span data-problem="interrupted" hidden>{gettext(
-                  "Dictation stopped"
-                )}</span>
-              </.typography>
-              <button
-                type="button"
-                data-dismiss-voice
-                hidden
-                aria-label={gettext("Close")}
-              >
-                <Heroicons.x_mark class="ac-icon" />
-              </button>
-            </div>
+            <.recovery>
+              <:problem name="permission" icon={:mic_off}>
+                {gettext("Microphone access is off")}
+              </:problem>
+              <:problem name="audio-capture" icon={:mic_off}>
+                {gettext("Microphone unavailable")}
+              </:problem>
+              <:problem name="no-speech" icon={:mic_off}>
+                {gettext("No speech detected")}
+              </:problem>
+              <:problem name="interrupted" icon={:pause}>
+                {gettext("Dictation stopped")}
+              </:problem>
+              <:action>
+                <button
+                  type="button"
+                  data-dismiss-voice
+                  hidden
+                  aria-label={gettext("Close")}
+                >
+                  <Heroicons.x_mark class="ac-icon" />
+                </button>
+              </:action>
+            </.recovery>
           </div>
           <form id="message-form" class="ac-composer">
             <%!-- Each file becomes one message when the person presses Send. --%>

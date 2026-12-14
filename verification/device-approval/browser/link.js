@@ -110,6 +110,31 @@ async function checkPhotoRetry(page) {
   assert.equal(await page.locator("[data-link-submit]").isVisible(), false);
 }
 
+// The notice follows the guide's alignment, including on browsers that
+// ignore justify-self in block layout. Measure the whole notice, not the text.
+async function checkNotice(page) {
+  const positions = await page.locator("#link-guide").evaluate(guide => {
+    const notice = guide.querySelector(".ac-recovery");
+    const mid = el => {
+      const box = el.getBoundingClientRect();
+      return box.x + box.width / 2;
+    };
+    const delta = () => mid(notice) - mid(document.querySelector("#link-title"));
+    const center = delta();
+    const align = guide.style.textAlign;
+    guide.style.textAlign = "start";
+    const start = delta();
+    guide.style.textAlign = "end";
+    const end = delta();
+    guide.style.textAlign = align;
+    return { center, start, end };
+  });
+  assert.ok(Math.abs(positions.center) < 1, "notice centered under the heading");
+  assert.ok(positions.start < -1 && positions.end > 1, "notice follows its parent");
+  const icon = page.locator('#link-guide [data-problem="missing"] [aria-hidden="true"] svg');
+  assert.ok(await icon.isVisible(), "missing camera has an icon beside the label");
+}
+
 // Use the real video element and worker without granting the test runner
 // access to a physical camera. Only the synthetic request crosses contexts.
 async function scanLive(from, to) {
@@ -128,6 +153,7 @@ async function scanLive(from, to) {
   });
   await button.click();
   await to.waitForSelector('[data-problem="missing"]:visible');
+  await checkNotice(to);
   assert.ok(await button.isHidden());
   assert.ok(await to.locator("[data-link-paste]").isVisible());
   assert.ok(await to.locator("[data-read-qr]").isVisible());

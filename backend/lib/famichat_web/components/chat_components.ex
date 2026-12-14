@@ -224,6 +224,61 @@ defmodule FamichatWeb.ChatComponents do
     """
   end
 
+  @doc "A polite status that follows its parent's text alignment and direction."
+  slot :problem, required: true do
+    attr :name, :string, required: true
+
+    attr :icon, :atom,
+      required: true,
+      values: [
+        :camera_off,
+        :mic_off,
+        :photo,
+        :qr_code,
+        :clipboard,
+        :shield,
+        :pause
+      ]
+  end
+
+  slot :action
+
+  @spec recovery(map()) :: Phoenix.LiveView.Rendered.t()
+  def recovery(assigns) do
+    ~H"""
+    <div class="ac-recovery" role="status" aria-atomic="true">
+      <div :for={problem <- @problem} data-problem={problem.name} hidden>
+        <span class="ac-recovery-icon" aria-hidden="true">
+          <%= case problem.icon do %>
+            <% :camera_off -> %>
+              <svg viewBox="0 0 24 24">
+                <path d="M3 3l18 18M9 4l.5-1h5l2 3H20a2 2 0 0 1 2 2v9M17 20H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2M8.6 11.6A4 4 0 0 0 14 17M12 9a4 4 0 0 1 4 4" />
+              </svg>
+            <% :mic_off -> %>
+              <svg viewBox="0 0 24 24">
+                <path d="M3 3l18 18M9 5a3 3 0 0 1 6 0v6M9 9v3a3 3 0 0 0 5 2.2M5 11v1a7 7 0 0 0 12 4.9M19 11v1q0 1-.3 2M12 19v3" />
+              </svg>
+            <% :photo -> %>
+              <Heroicons.photo />
+            <% :qr_code -> %>
+              <Heroicons.qr_code />
+            <% :clipboard -> %>
+              <Heroicons.clipboard_document />
+            <% :shield -> %>
+              <Heroicons.shield_exclamation />
+            <% :pause -> %>
+              <Heroicons.pause_circle />
+          <% end %>
+        </span>
+        <.typography tag="span" size="1xs" color="main">
+          {render_slot(problem)}
+        </.typography>
+      </div>
+      {render_slot(@action)}
+    </div>
+    """
+  end
+
   attr :me, :string, required: true
 
   defp device_link(assigns) do
@@ -309,30 +364,38 @@ defmodule FamichatWeb.ChatComponents do
                   "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
                 )}</span>
               </.typography>
-              <div class="ac-recovery" role="status" aria-atomic="true">
-                <.typography tag="span" size="1xs" color="main">
-                  <span data-problem="photo" hidden>{gettext(
+              <.recovery>
+                <:problem name="photo" icon={:photo}>
+                  {gettext(
                     "Choose a clearer photo with all four corners of the QR code."
-                  )}</span>
-                  <span data-problem="missing" hidden>{gettext("No camera found")}</span>
-                  <span data-problem="camera" hidden>{gettext("Camera unavailable")}</span>
-                  <span data-problem="permission" hidden>{gettext(
-                    "Camera access is off"
-                  )}</span>
-                  <span data-problem="reader" hidden>{gettext(
-                    "Couldn’t scan. Try pasting the code."
-                  )}</span>
-                  <span data-problem="request" hidden>{gettext(
-                    "Use the request from your new browser."
-                  )}</span>
-                  <span data-problem="return" hidden>{gettext(
+                  )}
+                </:problem>
+                <:problem name="missing" icon={:camera_off}>
+                  {gettext("No camera found")}
+                </:problem>
+                <:problem name="camera" icon={:camera_off}>
+                  {gettext("Camera unavailable")}
+                </:problem>
+                <:problem name="permission" icon={:camera_off}>
+                  {gettext("Camera access is off")}
+                </:problem>
+                <:problem name="reader" icon={:qr_code}>
+                  {gettext("Couldn’t scan. Try pasting the code.")}
+                </:problem>
+                <:problem name="request" icon={:clipboard}>
+                  {gettext("Use the request from your new browser.")}
+                </:problem>
+                <:problem name="return" icon={:clipboard}>
+                  {gettext(
                     "Use the approval from your original device, not the request."
-                  )}</span>
-                  <span data-problem="invalid" hidden>{gettext(
+                  )}
+                </:problem>
+                <:problem name="invalid" icon={:shield}>
+                  {gettext(
                     "We couldn’t link these devices. Check the code and your connection, then try again."
-                  )}</span>
-                </.typography>
-              </div>
+                  )}
+                </:problem>
+              </.recovery>
             </div>
           </div>
           <div data-manual hidden>

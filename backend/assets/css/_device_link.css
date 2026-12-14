@@ -88,6 +88,7 @@
 
   & .link-copy {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1xs);
     inline-size: min(100%, 21rem);
     outline: none;
