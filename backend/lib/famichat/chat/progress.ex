@@ -14,7 +14,7 @@ defmodule Famichat.Chat.Progress do
   alias Famichat.Auth.Sessions
   alias Famichat.Chat
   alias Famichat.Chat.ConversationMember
-  alias Famichat.Chat.Message
+  alias Famichat.Chat.Membership
   alias Famichat.Repo
 
   @batch 64
@@ -58,10 +58,8 @@ defmodule Famichat.Chat.Progress do
     delivered = delivered_position(chat, device)
 
     rows =
-      from m in Message,
-        where:
-          m.conversation_id == ^chat and m.message_seq >= ^joined and
-            m.kind == :application,
+      from m in Membership.messages(chat, person),
+        where: m.kind == :application,
         order_by: m.message_seq,
         select: m.message_seq,
         limit: @batch

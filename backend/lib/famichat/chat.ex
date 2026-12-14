@@ -188,7 +188,6 @@ defmodule Famichat.Chat do
     to: ConversationService
 
   alias Famichat.Chat.Conversation
-  alias Famichat.Chat.ConversationMember
   alias Famichat.Chat.Membership
 
   @doc """
@@ -324,17 +323,10 @@ defmodule Famichat.Chat do
   @spec unread_estimates(Ecto.UUID.t(), [Ecto.UUID.t()]) :: map()
   def unread_estimates(person, chats) do
     Repo.all(
-      from m in Message,
-        join: member in ConversationMember,
-        on:
-          member.conversation_id == m.conversation_id and
-            member.user_id == ^person,
+      from m in Membership.messages(chats, person),
         left_join: pos in UserReadCursor,
         on: pos.user_id == ^person and pos.conversation_id == m.conversation_id,
-        where:
-          m.conversation_id in ^chats and m.kind == :application and
-            m.sender_id != ^person,
-        where: m.message_seq >= member.joined_seq,
+        where: m.kind == :application and m.sender_id != ^person,
         # lexicon:allow last_acked_seq legacy column
         where: m.message_seq > coalesce(pos.last_acked_seq, 0),
         group_by: m.conversation_id,
