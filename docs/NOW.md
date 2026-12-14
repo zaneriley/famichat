@@ -98,81 +98,15 @@ still needs approval after reload. Hardware checks remain open.
 
 See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for the browser and native apps.
 
-### Can the approval come back automatically?
+### Can I approve once and return to chat?
 
-**Design under review.** The app still uses both transfers. The existing
-[approval model](../verification/device-approval/tla/DeviceApproval.tla)
-starts with a trusted device. A fresh browser first needs to learn which
-signer it can trust. Today it learns that from the other screen. A valid
-signature shows that the signer controls the corresponding key. If the
-relay supplies both, the browser still has to authenticate the key.
+The app still needs both transfers. A shared passkey and a fresh challenge
+cannot identify which browser you meant to approve. A simulator test found
+no broadcast channel between Safari and the Home Screen app.
 
-The [return model](../verification/device-approval/tla/ApprovalReturn.tla)
-tests a candidate with one private scan. The new browser shows a fresh
-secret alongside its request. The existing browser scans it, waits for
-**Approve device**, then returns the signed approval inside an authenticated,
-encrypted reply. The delivery service only needs a separate routing ID
-and the sealed reply. The new browser verifies the reply for its still-open
-attempt, then runs the existing signature and enrollment checks. A retry
-needs a fresh secret even when the device keys stay the same.
-
-Run `verification/device-approval/tla/check.sh` to check all approval models.
-The return model assumes trusted clients and a private, authentic first
-transfer. Exposing the secret breaks that assumption. Keep this request
-out of downloads, shared links and ordinary clipboard flows. A camera-free
-return needs its own reviewed way to authenticate the other browser.
-
-The model treats cancellation and expiry as local closure before acceptance.
-It cannot revoke an approval already issued. It checks whether a valid
-reply can be accepted after resuming. Delivery, browser storage, real
-timeouts and the cryptography remain outside the model.
-
-### Can a shared passkey replace the first transfer?
-
-**A shared passkey alone is insufficient.** Two browsers can each prove
-they have the same passkey. If both request access, the service can hide
-one. Even a genuine tap on **Approve** can sign the wrong request. The
-[negative control](../verification/device-approval/tla/MC.tla) requires
-TLC to find this failure. It assumes both browsers can use the same
-passkey and the person approves the only request shown.
-
-The [browser experiment](../verification/device-approval/browser/passkey.js)
-uses three isolated origins with one virtual authenticator and the Rust
-client. When the [passkey extension](https://www.w3.org/TR/webauthn-3/#prf-extension)
-works, both requests pass the same shared-key check. Changing the target
-under a valid proof fails. The test also checks an unavailable extension.
-
-A test credential that records the first device's public fingerprint lets
-the joining browser recognize that signer. This assumes an authentic,
-unchanged credential and a trusted first registration. Existing credentials
-carry only the person's ID. The experiment covers neither provider sync
-nor rotation, revocation or approval from later devices. It cannot tell
-the first browser which request the person intended.
-
-### What changes if the trusted browser starts?
-
-A fresh challenge identifies an attempt. Both browsers can answer it.
-The [trusted start model](../verification/device-approval/tla/TrustedStart.tla)
-sets the person's intended destination before the service presents either
-reply. It requires independent evidence of the exact destination for this
-attempt. The browser test supplies that evidence directly from the intended
-browser's local state. **The app has no such channel yet.**
-
-The model fixes the key at review and rejects approval after closure. It
-allows delayed or missing replies. Completion requires the device to stay
-online and the reply eventually to arrive. The current Rust signature
-covers both device identities but carries no attempt identifier. Adding a
-tag made with a shared passkey cannot make it specific to one holder.
-
-In an iOS 26.5 simulator, Safari and an installed web app each received
-their own local broadcast test messages. No message crossed between them.
-Repeat on hardware in both directions. Check a fresh install and a return
-visit, including a session with no local keys.
-
-Keep the direct exchange. Before enabling automatic linking, demonstrate
-how the trusted browser rejects a valid but unintended request when it is
-the only one shown. Then repeat the test through the first delivered reply
-after an interruption, with no camera, clipboard, push permission or reload.
+[The device linking proposal](decisions/016-device-linking.md) covers
+automatic pairing, a comparison on both screens and a private scan.
+It includes the experiments, their limits and the checks before release.
 
 ## Scope of the alpha
 
