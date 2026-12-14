@@ -26,6 +26,34 @@ accepts the approval, the [linking dialog](../../backend/assets/js/device_link.j
 closes and the page waits for admission to the conversation. The study
 simulates switching apps. It cannot approve a browser.
 
+### Walk through the proposed screens
+
+Run these commands from the repository root. Open the resulting HTML file
+and use **Study options** to try another scenario. Closing the page clears
+the study. It uses synthetic values and has no access to chat.
+
+```sh
+mkdir -p .tmp
+node verification/device-approval/study/preview.mjs > .tmp/device-linking.html
+node --test verification/device-approval/study/flow.test.mjs
+NODE_PATH="$PWD/backend/assets/node_modules" node --test verification/device-approval/study/browser.test.cjs
+```
+
+The browser checks use the Playwright installation and browsers used by
+the existing device checks. The [finite state model](../../verification/device-approval/study/flow.mjs)
+drives all three themes. The study simulates both apps in one page, with
+one number visible at a time. It knows the expected answer. When a
+person approves a mismatch, the study reports the mistake and
+stops. Real clients cannot rely on this feedback.
+
+The [transition tests](../../verification/device-approval/study/flow.test.mjs)
+walk every reachable screen in each scenario and test stale events.
+The [browser checks](../../verification/device-approval/study/browser.test.cjs)
+cover number visibility, interruption, consent targets and storage.
+The two-minute timeout and delays are study settings. These checks
+cannot establish cryptographic trust, reliable human comparison,
+independent app scheduling or actual message delivery.
+
 ### Does this person need linking?
 
 | Situation | New app | Trusted app |

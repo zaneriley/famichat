@@ -33,6 +33,9 @@ jobs:
       - name: Check the PR acceptance rules
         run: node --test verification/ci/checks.test.mjs
 
+      - name: Check device linking study transitions
+        run: node --test verification/device-approval/study/flow.test.mjs
+
       - name: Check terminology before installing toolchains
         working-directory: backend
         run: ./run lint:lexicon

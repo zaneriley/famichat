@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 166">
+<defs>
+<linearGradient id="ink" x1=".65" y1=".18" x2=".3" y2=".95"><stop stop-color="#00101e"/><stop offset=".2" stop-color="#001522"/><stop offset=".55" stop-color="#008dc5"/><stop offset=".78" stop-color="#48deff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<linearGradient id="back" x1=".15" x2="1" y1="1" y2=".1"><stop stop-color="#003775"/><stop offset=".54" stop-color="#27bfff"/><stop offset="1" stop-color="#f6ffff"/></linearGradient>
+<radialGradient id="bubble" cx=".3" cy=".22" r=".83">
+<stop stop-color="#fff"/><stop offset=".14" stop-color="#81faff"/><stop offset=".36" stop-color="#0ed7ff"/><stop offset=".69" stop-color="#005bbf"/><stop offset=".85" stop-color="#003079"/><stop offset="1" stop-color="#73ddff"/></radialGradient>
+<linearGradient id="ring" x2=".35" y2="1"><stop stop-color="#f4ffff"/><stop offset=".25" stop-color="#38dcff"/><stop offset=".49" stop-color="#f1ffff"/><stop offset=".73" stop-color="#64b9ff"/><stop offset="1" stop-color="white"/></linearGradient>
+<linearGradient id="rim" x2=".2" y2="1"><stop stop-color="#fff"/><stop offset=".3" stop-color="#8eefff"/><stop offset=".54" stop-color="#f0ffff"/><stop offset=".74" stop-color="#529afa"/><stop offset="1" stop-color="#defdff"/></linearGradient>
+<path id="glint" d="M0-15C1-3 3-1 13 0C3 1 1 3 0 15C-1 3-3 1-13 0C-3-1-1-3 0-15Z"/>
+</defs>
+<g transform="rotate(-15 180 83)" fill="none" stroke="url(#ring)">
+<ellipse cx="180" cy="83" rx="150" ry="32" opacity=".7"/>
+<ellipse cx="180" cy="83" rx="132" ry="41" stroke-width="1.7"/>
+<ellipse cx="180" cy="83" rx="125" ry="45" opacity=".4"/>
+</g>
+<g transform="translate(53 -46) scale(.445)">
+<path d="M187.073 387.553C153.948 354.428 153.91 300.759 186.989 267.681C220.068 234.602 273.736 234.64 306.861 267.765C339.986 300.89 340.024 354.558 306.945 387.637C273.867 420.716 220.198 420.678 187.073 387.553Z" fill="white" stroke="url(#rim)" stroke-width="5"/><path d="M328.584 170.307C328.18 174.066 329.706 177.724 332.4 180.316L340.787 188.297C343.836 191.143 343.89 195.969 340.946 198.913L311.609 228.759C309.934 230.434 307.496 231.245 305.159 230.735L246.587 219.469C234.851 216.057 221.596 218.943 212.46 228.181L167.59 273.559C139.47 301.984 140.315 347.8 169.287 375.35L213.455 417.286C242.02 444.328 287.734 443.649 315.295 415.782L361.18 369.288C364.987 365.481 367.625 361.013 369.145 356.239C370.919 350.907 371.321 344.812 369.844 338.361L355.732 277.957C355.171 275.57 355.881 273.031 357.606 271.305L386.741 241.764C389.584 238.921 394.206 238.772 397.154 241.618L405.235 249.294C408.031 251.988 411.943 253.362 415.701 252.857C434.544 250.178 438.645 231.133 428.276 221.272L360.371 156.819C349.951 146.907 330.653 151.566 328.584 170.307Z" fill="white" stroke="url(#rim)" stroke-width="5"/><path d="M312.791 249.432C324.069 251.574 332.964 260.062 335.562 271.086L350.081 333.115C350.438 334.792 350.744 336.417 350.847 338.043C352.224 346.628 349.64 355.718 343.042 362.418L284.011 422.16C272.793 433.48 254.406 433.771 242.818 422.792L162.409 346.444C150.872 335.515 150.554 317.433 161.772 306.114L220.802 246.371C222.731 244.442 224.863 242.819 227.097 241.499C233.037 237.491 240.554 235.566 249.088 237.197L312.791 249.432Z" fill="white"/><path fill="url(#back)" d="M276.343 309.08C253.077 307.442 224.151 292.843 225.39 266.821C222.275 263.706 225.587 259.745 224.458 257.195C224.868 256.974 225.231 256.705 225.641 256.484C228.489 254.674 232.146 253.753 236.155 253.894C258.119 256.835 280.045 270.946 292.683 292.741C295.226 297.178 297.218 301.696 298.824 306.222C295.541 305.071 279.762 309.341 276.343 309.08Z"/><path fill="url(#ink)" d="M232.045 262.523C245.194 288.829 272.097 303.109 300.174 301.878C317.449 301.076 333.062 310.377 340.199 325.002C342.975 330.666 344.218 337.151 342.444 343.399C341.247 347.443 339.063 351.356 335.8 354.619L300.651 390.174C279.734 411.295 245.866 412.725 225.296 393.331L193.476 363.223C172.553 343.37 172.784 309.479 194.183 287.877L228.316 253.338C229.384 256.439 230.506 259.486 232.045 262.523Z"/>
+</g>
+<g fill="url(#bubble)" stroke="#a2f9ff" stroke-width=".6">
+<circle cx="75" cy="130" r="12"/><circle cx="99" cy="145" r="4"/><circle cx="270" cy="28" r="16"/><circle cx="302" cy="42" r="5"/>
+</g>
+<g fill="#fff">
+<use href="#glint" transform="translate(106 47) scale(.93)"/><use href="#glint" transform="translate(91 59) scale(.43)"/>
+<use href="#glint" transform="translate(267 111) scale(1.18)"/><use href="#glint" transform="translate(251 121) scale(.4)"/>
+<use href="#glint" transform="translate(204 36) scale(.64)"/>
+</g></svg>

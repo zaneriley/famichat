@@ -223,6 +223,9 @@ jobs:
           NODE_ENV=production node esbuild.config.mjs
           npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
 
+      - name: Check the isolated linking simulation in WebKit and Chromium
+        run: node --test verification/device-approval/study/browser.test.cjs
+
       - name: Check what a shared passkey proves across separate browser stores
         run: node verification/device-approval/browser/passkey.js
 
