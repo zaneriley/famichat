@@ -1728,3 +1728,48 @@ msgstr "No camera found"
 #, elixir-autogen, elixir-format
 msgid "Try camera again"
 msgstr "Try camera again"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone access is off"
+msgstr "Microphone access is off"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone unavailable"
+msgstr "Microphone unavailable"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "No speech detected"
+msgstr "No speech detected"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictation stopped"
+msgstr "Dictation stopped"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictate on this device"
+msgstr "Dictate on this device"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Undo dictation"
+msgstr "Undo dictation"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Cancel dictation"
+msgstr "Cancel dictation"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Listening…"
+msgstr "Listening…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Finish dictation and edit"
+msgstr "Finish dictation and edit"

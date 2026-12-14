@@ -46,3 +46,105 @@
   block-size: 0;
   padding: 0;
 }
+
+#dictation {
+  display: contents;
+
+  & [hidden] {
+    display: none;
+  }
+
+  & .ac-icon-button:not([hidden]) {
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex: none;
+  }
+
+  & [data-listening]:not([hidden]) {
+    display: flex;
+    gap: var(--space-2xs);
+    align-items: end;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  & [data-preview] {
+    position: relative;
+    white-space: normal;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  & :is([data-stable], [data-partial], [data-suffix]) {
+    white-space: pre-wrap;
+  }
+
+  & :is([data-prompt], [data-partial]) {
+    color: var(--text-muted);
+  }
+
+  & [data-finish] svg {
+    transform: none;
+  }
+}
+
+#message-form:has([data-listening]:not([hidden])) > :not(#dictation) {
+  display: none;
+}
+
+#dictation-status .ac-recovery:has([data-problem]:not([hidden])) {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: var(--space-1xs);
+  padding-block: 0;
+  padding-inline-end: var(--space-3xs);
+
+  & button {
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    block-size: var(--ac-control-size);
+    inline-size: var(--ac-control-size);
+    flex: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #dictation :is([data-finish], [data-cancel], [data-undo]):not([hidden]) svg,
+  .ac-recovery [data-problem]:not([hidden]) {
+    display: inline-block;
+    animation: capture-in var(--picker-time) var(--enter);
+  }
+}
+
+@keyframes capture-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.18rem) scale(0.97);
+  }
+}
+
+#dictation [data-live] [data-preview]::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.4em;
+  block-size: 0.4em;
+  border-radius: 50%;
+  background: currentcolor;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #dictation [data-live] [data-preview]::before {
+    animation: listening 1.1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes listening {
+  to {
+    transform: scale(1.35);
+    opacity: 0.45;
+  }
+}

@@ -1737,3 +1737,48 @@ msgstr "カメラが見つかりません"
 #, elixir-autogen, elixir-format
 msgid "Try camera again"
 msgstr "カメラをもう一度試す"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone access is off"
+msgstr "マイクへのアクセスがオフです"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone unavailable"
+msgstr "マイクを使えません"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "No speech detected"
+msgstr "声を聞き取れませんでした"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictation stopped"
+msgstr "音声入力が停止しました"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictate on this device"
+msgstr "このデバイスで音声入力"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Undo dictation"
+msgstr "音声入力を取り消す"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Cancel dictation"
+msgstr "音声入力をキャンセル"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Listening…"
+msgstr "聞き取り中…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Finish dictation and edit"
+msgstr "音声入力を終了して編集"

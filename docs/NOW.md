@@ -23,8 +23,13 @@ end-to-end encryption to users.
 - Use the English or Japanese interface. Try a narrow window, a long name,
   a multiline draft and keyboard navigation.
 
-The mixed media viewer, branded audio player and dictation are design
-studies. Sending a file does not establish that the browser can play or
+The microphone appears only when the browser reports an audio input and
+installed on-device recognition for the interface language. Dictation
+edits a draft. The person still presses Send. Other browsers keep the
+ordinary text field and any dictation their keyboard provides.
+
+The mixed media viewer and branded audio player are design studies.
+Sending a file does not establish that the browser can play or
 preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-113).
 
 ## Next checks
