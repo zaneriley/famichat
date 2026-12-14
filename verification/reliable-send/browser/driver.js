@@ -58,7 +58,7 @@ const NAMES = { A: "Mum", B: "Grandpa" };
 
 const app = {
   pages: {},
-  async open(ctx, user, { invite = true } = {}) {
+  async open(ctx, user, { invite = true, followInvite = false } = {}) {
     const p = await ctx.newPage();
     const cdp = await ctx.newCDPSession(p);
     await cdp.send("WebAuthn.enable");
@@ -78,7 +78,12 @@ const app = {
       await p.goto(this.invite, { waitUntil: "networkidle" });
       await p.locator("#username").fill(NAMES.B);
       await p.locator("form button").first().click(); await p.waitForTimeout(1500);
-      await p.getByRole("button", { name: /passkey/i }).click(); await p.waitForTimeout(3500);
+      await p.getByRole("button", { name: /passkey/i }).click();
+      if (followInvite) {
+        await p.waitForSelector("[data-conversation-type][data-channel-state=joined]");
+        return p;
+      }
+      await p.waitForTimeout(3500);
     }
     await p.goto(`${base}/en`, { waitUntil: "networkidle" });
     this.pages[user] = p;
@@ -197,11 +202,11 @@ async function firstFamily(browser) {
   const fits = await a.locator("#messages-scroll-container").evaluate(el => el.scrollWidth <= el.clientWidth);
   assert.ok(fits, "the invite and queued text must fit a narrow chat");
   app.invite = link.replace(/^https?:\/\/[^/]+/, base);
-  const b = await app.open(await context(), "B");
-  if (await b.locator("[data-conversation-type=direct]").count()) {
-    await b.click("[aria-controls=chat-details]");
-    await b.getByRole("link", { name: "Open family chat" }).click();
-  }
+  // Follow the real post-registration redirect. A test-side navigation
+  // here can conceal a new member landing in an empty direct chat.
+  const b = await app.open(await context(), "B", { followInvite: true });
+  assert.equal(await b.locator("[data-conversation-type]").first().getAttribute("data-conversation-type"), "family");
+  assert.equal(await b.locator("#device-link[open]").count(), 0);
   await b.waitForSelector(family);
   const pages = [a, b];
   const visible = (page, text) => page.locator("#messages-list [data-message-body]").getByText(text, { exact: true }).waitFor();
