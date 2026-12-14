@@ -13,6 +13,7 @@ defmodule Famichat.Chat do
       Family,
       KeyPackage,
       Membership,
+      Progress,
       Message,
       Self,
       UserReadCursor,
@@ -35,7 +36,8 @@ defmodule Famichat.Chat do
       Famichat,
       Famichat.Accounts,
       Famichat.Auth.FamilyMembers,
-      Famichat.Auth.Identity
+      Famichat.Auth.Identity,
+      Famichat.Auth.Sessions
     ]
 
   import Ecto.Query, warn: false
@@ -186,6 +188,7 @@ defmodule Famichat.Chat do
     to: ConversationService
 
   alias Famichat.Chat.Conversation
+  alias Famichat.Chat.ConversationMember
   alias Famichat.Chat.Membership
 
   @doc """
@@ -236,7 +239,7 @@ defmodule Famichat.Chat do
   end
 
   @doc """
-  Moves the user's read cursor for a conversation forward to `message_seq`.
+  Moves the user's private position for a conversation forward to `message_seq`.
   The cursor never moves backward, and never past the latest seq of the
   conversation (SIG-03): an ack for a seq that does not exist yet must not
   hide the messages that come later.
@@ -291,7 +294,7 @@ defmodule Famichat.Chat do
     |> Map.new()
   end
 
-  @doc "Returns a map of conversation id to the user's read cursor."
+  @doc "Returns a map of conversation id to the user's reading position."
   @spec read_cursors(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
           Ecto.UUID.t() => UserReadCursor.t()
         }
@@ -304,6 +307,39 @@ defmodule Famichat.Chat do
       select: {urc.conversation_id, urc}
     )
     |> Repo.all()
+    |> Map.new()
+  end
+
+  @spec read_position(Ecto.UUID.t(), Ecto.UUID.t()) :: non_neg_integer()
+  def read_position(person, chat) do
+    # lexicon:allow read_cursor existing persistence function
+    case read_cursors(person, [chat]) do
+      # lexicon:allow last_acked_seq legacy column
+      %{^chat => row} -> row.last_acked_seq
+      _ -> 0
+    end
+  end
+
+  @doc "Incoming application entries only. Devices resolve encrypted revisions and file parts."
+  @spec unread_estimates(Ecto.UUID.t(), [Ecto.UUID.t()]) :: map()
+  def unread_estimates(person, chats) do
+    Repo.all(
+      from m in Message,
+        join: member in ConversationMember,
+        on:
+          member.conversation_id == m.conversation_id and
+            member.user_id == ^person,
+        left_join: pos in UserReadCursor,
+        on: pos.user_id == ^person and pos.conversation_id == m.conversation_id,
+        where:
+          m.conversation_id in ^chats and m.kind == :application and
+            m.sender_id != ^person,
+        where: m.message_seq >= member.joined_seq,
+        # lexicon:allow last_acked_seq legacy column
+        where: m.message_seq > coalesce(pos.last_acked_seq, 0),
+        group_by: m.conversation_id,
+        select: {m.conversation_id, count(m.id)}
+    )
     |> Map.new()
   end
 

@@ -341,9 +341,9 @@ requirements:
   - id: SIG-02
     area: "Receipts and signals"
     title: "Delivered position per device (required by RET-01)"
-    status: missing
-    now: "message_ack exists but is stored as read"
-    api: "Channel delivered {seq}"
+    status: partial
+    now: "Device positions are stored separately. The server checks contiguous application entries and active membership. Delivery never authorizes deletion in this build."
+    api: "Channel progress with delivered positions"
     must_hold: "Advance per device only through durable, recoverable data, never beyond the latest seq or across a gap. A preview alone cannot authorize deleting the file."
     who: metadata
     proof: [example, property, tla]
@@ -351,8 +351,8 @@ requirements:
     area: "Receipts and signals"
     title: "Read position per person"
     status: partial
-    now: "user_read_cursors.last_acked_seq; fed by ack on arrival"
-    api: "POST /conversations/:id/read {seq}"
+    now: "Arrival only records telemetry. The channel accepts a presented prefix or an explicit mark and signals this person’s other sessions."
+    api: "Channel progress with read positions or an explicit mark"
     must_hold: "Advance private progress across devices only through presented messages or explicit mark-as-read. Never move backward or past the latest seq. Arrival and sending cannot clear earlier unread messages."
     who: metadata
     proof: [example, property, database, tla]
@@ -369,7 +369,7 @@ requirements:
     area: "Receipts and signals"
     title: "Unread count per conversation and in total"
     status: partial
-    now: "Per conversation in list; no total. My own messages count as unread (known_failure test in chat_read_controller_test.exs)."
+    now: "The list estimates incoming application entries in one query. Commits, erased rows and own sends do not count. Encrypted revisions and file parts still need device classification for an exact total."
     api: "Device count after opening events. Server entry counts are estimates."
     must_hold: "Count each visible incoming message after the read position once. Exclude own and erased messages, edits, reactions and file parts."
     who: client

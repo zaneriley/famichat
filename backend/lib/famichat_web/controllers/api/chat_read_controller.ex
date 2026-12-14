@@ -19,9 +19,9 @@ defmodule FamichatWeb.API.ChatReadController do
 
     conversation_ids = Enum.map(conversations, & &1.id)
 
-    # Batch-load summaries, cursors and my member rows: three queries, not N+1.
+    # Batch-load summaries, estimates and my member rows: three queries, not N+1.
     summaries = Chat.conversation_summaries(conversation_ids)
-    cursors = Chat.read_cursors(user_id, conversation_ids)
+    estimates = Chat.unread_estimates(user_id, conversation_ids)
     mine = Membership.mine(user_id, conversation_ids)
 
     data =
@@ -32,7 +32,7 @@ defmodule FamichatWeb.API.ChatReadController do
         |> present_conversation(
           user_id,
           Map.get(summaries, conversation.id, %{}),
-          unread_count(summaries, cursors, conversation.id)
+          Map.get(estimates, conversation.id, 0)
         )
         |> Map.put(
           "my_settings",
@@ -86,18 +86,6 @@ defmodule FamichatWeb.API.ChatReadController do
       _ -> conversation.updated_at
     end
     |> DateTime.to_unix(:microsecond)
-  end
-
-  defp unread_count(summaries, cursors, conversation_id) do
-    latest =
-      summaries
-      |> Map.get(conversation_id, %{})
-      |> Map.get(:latest_message_seq, 0)
-
-    acked =
-      cursors |> Map.get(conversation_id, %{}) |> Map.get(:last_acked_seq, 0)
-
-    max(0, latest - acked)
   end
 
   defp present_conversation(

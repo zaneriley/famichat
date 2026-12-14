@@ -7,7 +7,6 @@ backend/lib/famichat/chat.ex|last_acked_seq|1
 backend/lib/famichat/chat.ex|last_acked_seq|2
 backend/lib/famichat/chat.ex|read cursor|1
 backend/lib/famichat/chat.ex|read cursor|10
-backend/lib/famichat/chat.ex|read cursor|11
 backend/lib/famichat/chat.ex|read cursor|2
 backend/lib/famichat/chat.ex|read cursor|3
 backend/lib/famichat/chat.ex|read cursor|4
@@ -36,30 +35,19 @@ backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|1
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|2
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|3
 backend/lib/famichat/chat/user_read_cursor.ex|last_acked_seq|4
-backend/lib/famichat/chat/user_read_cursor.ex|message_ack|1
 backend/lib/famichat/chat/user_read_cursor.ex|read cursor|1
-backend/lib/famichat/chat/user_read_cursor.ex|read cursor|2
 backend/lib/famichat/chat/user_read_cursor.ex|user_read_cursors|1
 backend/lib/famichat_web/channels/message_channel.ex|message_ack|1
 backend/lib/famichat_web/channels/message_channel.ex|message_ack|2
 backend/lib/famichat_web/channels/message_channel.ex|message_ack|3
-backend/lib/famichat_web/channels/message_channel.ex|message_ack|4
-backend/lib/famichat_web/channels/message_channel.ex|message_ack|5
-backend/lib/famichat_web/channels/message_channel.ex|message_ack|6
-backend/lib/famichat_web/channels/message_channel.ex|read cursor|1
-backend/lib/famichat_web/channels/message_channel.ex|read cursor|2
-backend/lib/famichat_web/channels/message_channel.ex|read cursor|3
-backend/lib/famichat_web/channels/message_channel.ex|read cursor|4
 backend/lib/famichat_web/channels/message_channel.ex|security_state|1
 backend/lib/famichat_web/channels/user_socket.ex|channel_bootstrap_token|1
 backend/lib/famichat_web/components/typography_helpers.ex|Helpers|1
 backend/lib/famichat_web/conn_helpers.ex|Helpers|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|ChatReadController|1
-backend/lib/famichat_web/controllers/api/chat_read_controller.ex|last_acked_seq|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|1
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|2
 backend/lib/famichat_web/controllers/api/chat_read_controller.ex|participant|3
-backend/lib/famichat_web/controllers/api/chat_read_controller.ex|read cursor|1
 backend/lib/famichat_web/controllers/api/chat_write_controller.ex|ChatWriteController|1
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|1
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|10
