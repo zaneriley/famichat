@@ -32,13 +32,7 @@
   },
   "overrides": [
     {
-      "files": [
-        "css/_chat.css",
-        "css/_appearance.css",
-        "css/_conversation.css",
-        "css/_motion.css",
-        "css/_media.css"
-      ],
+      "files": ["css/**/*.css"],
       "rules": {
         "property-disallowed-list": [
           "left",

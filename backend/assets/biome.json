@@ -39,5 +39,29 @@
     "parser": {
       "tailwindDirectives": true
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["js/message_motion.js", "js/photo_stack.js"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "localStorage": "Keep network and storage access outside motion code.",
+                  "sessionStorage": "Keep network and storage access outside motion code.",
+                  "indexedDB": "Keep network and storage access outside motion code.",
+                  "fetch": "Keep network and storage access outside motion code.",
+                  "navigator": "Keep network and storage access outside motion code.",
+                  "WebSocket": "Keep network and storage access outside motion code."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
