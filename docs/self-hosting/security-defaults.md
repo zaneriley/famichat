@@ -31,6 +31,7 @@ CSP restricts which origins the browser trusts for scripts, styles, connections,
 These gates are compile-time (`@env == :dev`). They don't exist in the production binary — not disabled, absent.
 
 **What the operator controls:**
+
 - `CSP_ADDITIONAL_HOSTS` (optional) — comma-separated list of extra allowed origins, for CDNs or asset hosts. Most operators won't need this.
 
 ### Why not a nonce-based CSP?
@@ -41,7 +42,7 @@ Phoenix LiveView injects inline scripts for its WebSocket bootstrap. A strict no
 
 Phoenix checks the `Origin` header on WebSocket upgrade requests to prevent cross-site WebSocket hijacking. In production, Famichat auto-derives the allowed origin from the endpoint's existing `url` config:
 
-```
+```elixir
 check_origin: ["https://your-domain.example:443"]
 ```
 

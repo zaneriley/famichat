@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  model-checks:
-    name: Design model and outbox model check
+  delivery-models:
+    name: Delivery, membership and media checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -45,6 +45,13 @@ jobs:
         working-directory: backend/assets
         run: npm ci
 
+      # Upstream replaces the prerelease asset. Always verify restored bytes in tla-run.sh.
+      - name: Cache the pinned TLC download
+        uses: actions/cache@v6
+        with:
+          path: verification/.cache/tla2tools-*.jar
+          key: tlc-${{ hashFiles('verification/tla-run.sh') }}
+
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
 
@@ -55,10 +62,6 @@ jobs:
       # DEV-07, DEV-08: no hidden device under a hostile server and admin.
       - name: Device approval design model (TLA+)
         run: verification/device-approval/tla/check.sh
-
-      # ATT-01, ATT-02, ATT-04, RET-03: blobs live and die with their entry.
-      - name: Blobs design model (TLA+)
-        run: verification/blobs/tla/check.sh
 
       # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
       # metadata and keeps its pixels and samples; exiftool, Pillow and
@@ -78,6 +81,43 @@ jobs:
         run: |
           verification/media/real/fetch.sh "${RUNNER_TEMP}/real"
           verification/media/check.sh --set "${RUNNER_TEMP}/real" --limits verification/media/real/sizes.json
+
+  blob-model:
+    name: Attachment lifetime model
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Upstream replaces the prerelease asset. Always verify restored bytes in tla-run.sh.
+      - name: Cache the pinned TLC download
+        uses: actions/cache@v6
+        with:
+          path: verification/.cache/tla2tools-*.jar
+          key: tlc-${{ hashFiles('verification/tla-run.sh') }}
+
+      # ATT-01, ATT-02, ATT-04, RET-03: blobs live and die with their entry.
+      - name: Blobs design model (TLA+)
+        run: verification/blobs/tla/check.sh
+
+  # Keep the existing required check. Skips and cancellations cannot pass it.
+  model-checks:
+    name: Design model and outbox model check
+    needs: [delivery-models, blob-model]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both model jobs
+        env:
+          DELIVERY: ${{ needs.delivery-models.result }}
+          BLOBS: ${{ needs.blob-model.result }}
+        run: |
+          test "$DELIVERY" = success
+          test "$BLOBS" = success
 
   browser-history:
     name: Browser history check (real app, faults)
@@ -164,16 +204,18 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-rust-
 
-      - name: Install dependencies
+      - name: Rebuild the app and load the MLS validator
+        working-directory: backend
+        # The Mix cache can restore the BEAM without priv/native. Recompile
+        # the app so Rustler installs the current library. Keep cached deps.
         run: |
-          (cd backend && mix deps.get && mix compile)
-          # The validator NIF is copied to priv/native when its module is
-          # compiled. priv/native is not in the cache: with a cache that
-          # needs no compile, the NIF is not there, the server takes no
-          # message, and every text stays pending (2026-12-10).
-          (cd backend && { [ -f priv/native/famichat_mls_validator_nif.so ] || mix compile --force; })
-          test -f backend/priv/native/famichat_mls_validator_nif.so
-          (cd backend/assets && npm ci && npx playwright install --with-deps chromium)
+          mix deps.get
+          mix clean
+          mix run --no-start -e 'Code.ensure_loaded!(Famichat.Chat.MlsValidator)'
+
+      - name: Install browser dependencies
+        working-directory: backend/assets
+        run: npm ci && npx playwright install --with-deps chromium webkit
 
       - name: Build assets
         working-directory: backend/assets
@@ -181,11 +223,27 @@ jobs:
           NODE_ENV=production node esbuild.config.mjs
           npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
 
+      - name: Link a second browser with approval from the first
+        run: |
+          mkdir -p browser-history
+          "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101
+
+      - name: Link without a camera after a reload
+        run: |
+          "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101 --clipboard
+
+      - name: Send before the first family invitation
+        run: |
+          "$RESET"
+          node verification/reliable-send/browser/driver.js --first-family --base http://localhost:8101
+
       - name: Run fixed scenarios
         run: |
           mkdir -p browser-history
           bad=0
-          for scenario in lost-last-update lost-reply storage-off; do
+          for scenario in lost-last-update lost-reply storage-off receive-abort; do
             echo "== scenario $scenario =="
             SCENARIO="$scenario" verification/reliable-send/browser/run-seeds.sh \
               http://localhost:8101 "browser-history/$scenario" 1 || bad=1
@@ -217,6 +275,25 @@ jobs:
           $RESET
           node verification/blobs/browser/photo.js --base http://localhost:8101 \
             --shot browser-history/photo.png --times browser-history/photo-times.json
+
+      - name: Check encrypted delivery in Chromium and WebKit
+        run: |
+          node verification/reliable-send/browser/delivery.js
+          export BROWSER_TLS_DIR
+          BROWSER_TLS_DIR="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost' -keyout "$BROWSER_TLS_DIR/local.key" \
+            -out "$BROWSER_TLS_DIR/local.crt"
+          for engine in chromium webkit; do
+            "$RESET"
+            node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
+          done
+
+      - name: Repeat device approval with the Rust QR reader
+        run: |
+          (cd backend/assets && FAMICHAT_QR_READER=rust NODE_ENV=production node esbuild.config.mjs)
+          "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101
 
       - name: Upload histories
         if: always()

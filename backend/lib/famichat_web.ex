@@ -46,9 +46,10 @@ defmodule FamichatWeb do
 
   def static_paths,
     do:
-      ~w(app css fonts images js play_worker.js favicon.ico favicon-32x32.png favicon-16x16.png site.webmanifest mstile
+      ~w(app css fonts images js play_worker.js favicon.ico favicon-32x32.png favicon-16x16.png site.webmanifest
         robots.txt 502.html maintenance.html
-        apple-touch-icon.png android-chrome browserconfig manifest.json mstile
+        apple-touch-icon.png android-chrome-192x192.png android-chrome-512x512.png
+        browserconfig mstile
         safari-pinned-tab.svg)
 
   def router do

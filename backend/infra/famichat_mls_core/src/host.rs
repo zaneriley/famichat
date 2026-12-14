@@ -23,6 +23,8 @@
 
 use std::collections::BTreeMap;
 
+mod approval;
+
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use openmls::prelude::OpenMlsProvider;
 use serde_json::{json, Value};
@@ -142,6 +144,9 @@ impl<P: OpenMlsProvider> Client<P> {
                     roster,
                     version,
                 }
+            }
+            "rejected" => {
+                Event::Rejected(ClientMessageId(uuid(text(event, "client_message_id")?)?))
             }
             "send" => {
                 let message = match (

@@ -428,6 +428,29 @@ fn only_the_next_row_of_a_member_is_read() {
 }
 
 #[test]
+fn a_refused_post_stops_retrying_only_that_id() {
+    let first = ClientMessageId(7);
+    let second = ClientMessageId(8);
+    let (state, _) = run(&pair(), vec![Input::Send(first), Input::Send(second)]);
+    let (state, effects) = decide(&state, Input::Rejected(first));
+    assert!(effects.is_empty());
+    nothing_happens(&state, Input::Rejected(first));
+    let (_, effects) = decide(&state, Input::Retry);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::FetchLog {
+                from: state.view.next
+            },
+            Effect::EncryptAndPost {
+                id: second,
+                epoch: Epoch(1)
+            },
+        ]
+    );
+}
+
+#[test]
 fn a_repeated_send_of_a_message_in_the_log_ends_when_the_row_comes_back() {
     let (state, _) = run(&pair(), vec![Input::Send(ClientMessageId(7))]);
     let (state, effects) = decide(&state, message(1, 1, 1, 7));

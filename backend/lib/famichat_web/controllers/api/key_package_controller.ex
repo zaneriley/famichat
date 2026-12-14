@@ -14,7 +14,9 @@ defmodule FamichatWeb.API.KeyPackageController do
       {"key_packages": ["<base64>", ...], "last_resort_key_package": "<base64>"}
 
   The first upload sets the MLS credential and the signature key of the
-  device, read from the KeyPackage. A later upload with another signature key
+  device, read from the KeyPackage. Another active device requires an
+  `approval` object containing `by` (device id) and `signature` (base64).
+  A missing or invalid proof returns 409. A later upload with another signature key
   is refused with 409.
   """
   def create(conn, params) do
@@ -22,7 +24,12 @@ defmodule FamichatWeb.API.KeyPackageController do
          {:ok, last_resort} <-
            decode_optional(params["last_resort_key_package"]),
          {:ok, supply} <-
-           KeyPackages.publish(sender(conn), key_packages, last_resort) do
+           KeyPackages.publish(
+             sender(conn),
+             key_packages,
+             last_resort,
+             params["approval"]
+           ) do
       conn
       |> put_status(:created)
       |> json(%{data: supply})
@@ -135,7 +142,12 @@ defmodule FamichatWeb.API.KeyPackageController do
   end
 
   defp error(conn, reason)
-       when reason in [:signature_key_mismatch, :signature_key_in_use] do
+       when reason in [
+              :signature_key_mismatch,
+              :signature_key_in_use,
+              :approval_required,
+              :invalid_approval
+            ] do
     conn
     |> put_status(:conflict)
     |> json(%{error: %{code: Atom.to_string(reason)}})

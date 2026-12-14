@@ -25,9 +25,9 @@ The project later moved to MLS-first due to neighborhood/inter-family trajectory
 ## Canonical Sources (Use These Instead)
 
 1. [ADR 010: MLS-first E2EE direction](010-mls-first-for-neighborhood-scale.md)
-2. [ENCRYPTION.md](../ENCRYPTION.md)
-3. [Sprint 9 MLS NIF contract](../sprints/9.0-mls-rust-nif-contract-deep-dive.md)
-4. [Sprint 9 MLS TDD plan](../sprints/9.1-mls-contract-tdd-plan.md)
+2. [ENCRYPTION.md](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/ENCRYPTION.md)
+3. [Sprint 9 MLS NIF contract](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/sprints/9.0-mls-rust-nif-contract-deep-dive.md)
+4. [Sprint 9 MLS TDD plan](https://github.com/zaneriley/famichat/blob/fe99200a2536fd59e2dc6790033a67ffd6103365/docs/sprints/9.1-mls-contract-tdd-plan.md)
 
 ---
 

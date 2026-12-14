@@ -23,6 +23,7 @@ defmodule Famichat.Chat do
       MlsHeader,
       Roster,
       # Service modules used by web layer and other domains
+      Appearance,
       ConversationService,
       MessageRateLimiter,
       MessageService,

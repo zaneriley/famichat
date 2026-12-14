@@ -34,6 +34,18 @@ defmodule Famichat.Chat.Roster do
     |> Repo.all()
   end
 
+  @doc "Public keys and optional signed approvals, indexed by roster device id."
+  @spec proofs(Conversation.t()) :: %{String.t() => map()}
+  def proofs(%Conversation{} = conversation) do
+    conversation
+    |> roster_query()
+    |> select([device: d], {d.device_id, d.mls_signature_key, d.mls_approval})
+    |> Repo.all()
+    |> Map.new(fn {id, key, approval} ->
+      {id, %{signature_key: Base.encode64(key), approval: approval}}
+    end)
+  end
+
   # The one definition of the roster. The triggers of migration
   # 20261202100000 bump `conversations.roster_version` on every change to it.
   defp roster_query(conversation) do

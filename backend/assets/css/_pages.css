@@ -48,11 +48,6 @@
   text-decoration: underline;
 }
 
-.ac-page a:not([class]):focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
-}
-
 /* An error is in a box with a red line, so that it does not look like help
    text. */
 .ac-page [role="alert"] {
@@ -117,11 +112,6 @@ button.ac-chip {
 
 button.ac-chip:hover {
   background-color: var(--ac-hairline);
-}
-
-button.ac-chip:focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
 }
 
 /* The bar above the pages: the name of the app and the languages. */

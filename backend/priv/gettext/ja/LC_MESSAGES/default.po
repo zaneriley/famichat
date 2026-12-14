@@ -1176,3 +1176,544 @@ msgstr "このファミリースペースは、ほかの人が設定中です。
 #, elixir-autogen, elixir-format
 msgid "Setup can only be finished in the browser where it was started. If that was you, go back to that browser."
 msgstr "設定は、始めたブラウザでしか完了できません。あなたが始めた場合は、そのブラウザに戻ってください。"
+
+#: lib/famichat_web/components/chat_components.ex:19
+#, elixir-autogen, elixir-format
+msgid "Meadow"
+msgstr "草原"
+
+#: lib/famichat_web/components/chat_components.ex:20
+#, elixir-autogen, elixir-format
+msgid "Cutout"
+msgstr "切り絵"
+
+#: lib/famichat_web/components/chat_components.ex:21
+#, elixir-autogen, elixir-format
+msgid "Homelab"
+msgstr "Homelab"
+
+#: lib/famichat_web/components/chat_components.ex:22
+#, elixir-autogen, elixir-format
+msgid "Plain"
+msgstr "シンプル"
+
+#: lib/famichat_web/components/chat_components.ex:23
+#, elixir-autogen, elixir-format
+msgid "Inherit"
+msgstr "上の設定を使う"
+
+#: lib/famichat_web/components/chat_components.ex:29
+#: lib/famichat_web/components/chat_components.ex:38
+#: lib/famichat_web/components/chat_components.ex:39
+#: lib/famichat_web/components/chat_components.ex:46
+#, elixir-autogen, elixir-format
+msgid "Appearance"
+msgstr "外観"
+
+#: lib/famichat_web/components/chat_components.ex:50
+#, elixir-autogen, elixir-format
+msgid "Change the theme for"
+msgstr "テーマの適用先"
+
+#: lib/famichat_web/components/chat_components.ex:54
+#, elixir-autogen, elixir-format
+msgid "This chat on this device"
+msgstr "この端末のこの会話だけ"
+
+#: lib/famichat_web/components/chat_components.ex:56
+#, elixir-autogen, elixir-format
+msgid "Everyone in this group"
+msgstr "グループ全員"
+
+#: lib/famichat_web/components/chat_components.ex:59
+#, elixir-autogen, elixir-format
+msgid "Everyone in this family"
+msgstr "家族全員"
+
+#: lib/famichat_web/components/chat_components.ex:62
+#, elixir-autogen, elixir-format
+msgid "Everyone in this community"
+msgstr "コミュニティ全員"
+
+#: lib/famichat_web/components/chat_components.ex:74
+#, elixir-autogen, elixir-format
+msgid "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+msgstr "会話、家族、コミュニティの順にテーマを優先します。他の人には会話を開き直すと反映されます。"
+
+#: lib/famichat_web/components/chat_components.ex:80
+#, elixir-autogen, elixir-format
+msgid "Always use Plain on this device"
+msgstr "この端末では常にシンプル表示"
+
+#: lib/famichat_web/components/chat_components.ex:85
+#, elixir-autogen, elixir-format
+msgid "Couldn’t save this theme. Try again."
+msgstr "テーマを保存できませんでした。もう一度お試しください。"
+
+#: lib/famichat_web/components/chat_components.ex:96
+#, elixir-autogen, elixir-format
+msgid "Apply"
+msgstr "適用"
+
+#: lib/famichat_web/live/home_live.ex:960
+#, elixir-autogen, elixir-format
+msgid "Direct chat"
+msgstr "個別の会話"
+
+#: lib/famichat_web/live/home_live.ex:961
+#: lib/famichat_web/live/home_live.html.heex:361
+#, elixir-autogen, elixir-format
+msgid "Notes to myself"
+msgstr "自分用メモ"
+
+#: lib/famichat_web/live/home_live.html.heex:364
+#, elixir-autogen, elixir-format
+msgid "Start the conversation."
+msgstr "メッセージを送ってみましょう。"
+
+#. Keep the name in its own language in the language picker.
+msgid "English"
+msgstr "English"
+
+#. Keep the name in its own language in the language picker.
+msgid "日本語"
+msgstr "日本語"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "File"
+msgstr "ファイル"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Waiting to send"
+msgstr "送信待ち"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Sending the file…"
+msgstr "ファイルを送信中…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t send this file."
+msgstr "ファイルを送信できませんでした。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "The upload stopped. Check the chat before sending again."
+msgstr "アップロードが止まりました。もう一度送る前にチャットを確認してください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Your family’s storage is full."
+msgstr "家族の保存容量がいっぱいです。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Choose a video of 500 MB or less, or another file of 100 MB or less."
+msgstr "動画は 500 MB 以下、その他のファイルは 100 MB 以下のものを選んでください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t remove the location from this file."
+msgstr "ファイルの位置情報を削除できませんでした。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Choose an MP4 or MOV video."
+msgstr "MP4 または MOV の動画を選んでください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Attach photos or files"
+msgstr "写真やファイルを添付"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Photos"
+msgstr "写真"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Zoom"
+msgstr "拡大・縮小"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Next photo"
+msgstr "次の写真"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Previous photo"
+msgstr "前の写真"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Close"
+msgstr "閉じる"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Save original"
+msgstr "元のファイルを保存"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "This photo couldn’t be opened."
+msgstr "写真を開けませんでした。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Member"
+msgstr "メンバー"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Conversation details for %{name}"
+msgstr "%{name}の会話の詳細"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show all message times"
+msgstr "すべてのメッセージの時刻を表示"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Toggle message times"
+msgstr "メッセージの時刻の表示を切り替える"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link another device"
+msgstr "別の端末を連携"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Device linking code"
+msgstr "端末連携コード"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Finish linking"
+msgstr "連携を完了"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t verify a device in this chat. Sending is paused."
+msgstr "このチャットの端末を確認できないため、送信を一時停止しています。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Device approved. Keep your other device online until this chat is ready."
+msgstr "端末が承認されました。このチャットが使えるようになるまで、もう一方の端末をオンラインにしてください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Link this device to start messaging"
+msgstr "この端末を連携してチャットを始める"
+
+#, elixir-format
+msgid "Check identity"
+msgstr "本人確認"
+
+#, elixir-format
+msgid "Compare with %{name}"
+msgstr "%{name} さんと照合"
+
+#, elixir-format
+msgid "Choose each other in chat details. Scan their code in person or compare every group on a call you trust. Never compare inside this chat."
+msgstr "チャットの詳細でお互いを選んでください。直接会って相手のコードを読み取るか、信頼できる通話ですべての文字を照合してください。このチャット内では照合しないでください。"
+
+#, elixir-format
+msgid "Checking the current devices…"
+msgstr "現在の端末を確認しています…"
+
+#, elixir-format
+msgid "Not checked on this device"
+msgstr "この端末では未確認です"
+
+#, elixir-format
+msgid "Checked on this device"
+msgstr "この端末で確認済みです"
+
+#, elixir-format
+msgid "Sending paused. Check again before resuming queued messages."
+msgstr "送信を一時停止しました。保留中のメッセージの送信を再開する前にもう一度確認してください。"
+
+#, elixir-format
+msgid "Your comparison code"
+msgstr "あなたの照合コード"
+
+#, elixir-format
+msgid "Scan their code"
+msgstr "相手のコードを読み取る"
+
+#, elixir-format
+msgid "The codes match. Confirm to finish."
+msgstr "コードが一致しました。確認して完了してください。"
+
+#, elixir-format
+msgid "Couldn’t read that code. Try another photo."
+msgstr "コードを読み取れませんでした。別の写真でお試しください。"
+
+#, elixir-format
+msgid "Every group matches"
+msgstr "すべて一致しました"
+
+#, elixir-format
+msgid "Confirm and resume sending"
+msgstr "確認して送信を再開"
+
+#, elixir-format
+msgid "Codes differ — pause sending"
+msgstr "一致しないため送信を一時停止"
+
+#, elixir-format
+msgid "We couldn’t confirm these devices. Reopen this check when you’re both connected."
+msgstr "端末を確認できませんでした。お互いに接続してから、もう一度開いてください。"
+
+#, elixir-format
+msgid "Couldn’t save the pause. Don’t send anything until you check again."
+msgstr "一時停止を保存できませんでした。再確認するまで送信しないでください。"
+
+#, elixir-format
+msgid "Identity check needed. Sending is paused on this device. Open chat details."
+msgstr "本人確認が必要です。この端末での送信を一時停止しました。チャットの詳細を開いてください。"
+
+#, elixir-format
+msgid "This checks both of your current device lists here. Other people in the chat are checked separately."
+msgstr "この端末でお互いの現在の端末一覧を確認します。チャットの他の人は個別に確認してください。"
+
+#, elixir-format
+msgid "These codes differ. Sending is paused on this device."
+msgstr "コードが一致しません。この端末での送信を一時停止しました。"
+
+#, elixir-format
+msgid "Compare on a call"
+msgstr "通話で照合する"
+
+#, elixir-format
+msgid "Your devices or theirs have changed. Compare again to resume sending."
+msgstr "あなたか相手の端末が変わりました。送信を再開するには、もう一度照合してください。"
+
+#, elixir-format
+msgid "Open family chat"
+msgstr "家族のチャットを開く"
+
+#, elixir-format
+msgid "Open direct chat"
+msgstr "個別チャットを開く"
+
+#, elixir-format
+msgid "Waiting for another device"
+msgstr "ほかの端末の参加を待っています"
+
+#, elixir-format
+msgid "Messages will send when someone joins or you link another device."
+msgstr "誰かが参加するか、別の端末を連携すると、メッセージが送信されます。"
+
+#, elixir-format
+msgid "Select the invite link to copy it."
+msgstr "招待リンクを選択してコピーしてください。"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Jump to latest"
+msgstr "最新のメッセージへ"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "New messages. Jump to latest"
+msgstr "新着メッセージがあります。最新のメッセージへ"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Back"
+msgstr "戻る"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link this browser"
+msgstr "このブラウザを連携"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan on your other device"
+msgstr "もう一方の端末でスキャン"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Add the new browser?"
+msgstr "新しいブラウザを追加しますか？"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Return to the new browser"
+msgstr "新しいブラウザに戻る"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Can’t use your other device?"
+msgstr "もう一方の端末が使えませんか？"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+msgstr "もう一方の端末でチャット名をタップし、「別の端末を連携」を選んで読み取ってください。コードは他の人に見せないでください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Only approve a request you made yourself. The new browser will receive future messages, not your history."
+msgstr "ご自身のリクエストだけを承認してください。新しいブラウザで読めるのは、これから届くメッセージだけです。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+msgstr "新しいブラウザで承認コードを貼り付けるか読み取ってください。他の人に見せず、チャットが開くまでオンラインにしておいてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Use the request from your new browser."
+msgstr "新しいブラウザからのリクエストを使ってください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Use the approval from your original device, not the request."
+msgstr "リクエストではなく、元の端末の承認コードを使ってください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "We couldn’t link these devices. Check the code and your connection, then try again."
+msgstr "連携できませんでした。コードと接続を確認して、もう一度お試しください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Copy request"
+msgstr "リクエストをコピー"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Copy approval"
+msgstr "承認コードをコピー"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste request"
+msgstr "リクエストを貼り付ける"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste approval"
+msgstr "承認コードを貼り付ける"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve device"
+msgstr "端末を承認"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve and copy"
+msgstr "承認してコピー"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show QR code"
+msgstr "QRコードを表示"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Done"
+msgstr "完了"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Back to linking"
+msgstr "連携に戻る"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Save QR image"
+msgstr "QRコードの画像を保存"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approval copied"
+msgstr "承認コードをコピーしました"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Request copied"
+msgstr "リクエストをコピーしました"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Checking approval…"
+msgstr "承認を確認中…"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Use your browser’s copy or paste menu."
+msgstr "ブラウザのコピーまたは貼り付けメニューを使ってください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Center the QR code and move closer, or paste the code."
+msgstr "QRコードを中央に合わせて近づくか、コードを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t open this image. Choose another image or paste the code."
+msgstr "画像を開けませんでした。別の画像を選ぶか、コードを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Reading image…"
+msgstr "画像を読み取り中…"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Scan QR code"
+msgstr "QRコードを読み取る"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Center the code on the other screen in the frame."
+msgstr "もう一方の画面のQRコードを枠の中央に合わせてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
+msgstr "このスマホの別のブラウザでチャット中なら、リクエストをコピーしてそちらに切り替えてください。画面が2つある場合はQRコードを表示します。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then paste or scan the approval here."
+msgstr "いつものブラウザでチャット名をタップし、「別の端末を連携」から承認します。ここに承認コードを貼り付けるか、読み取ってください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
+msgstr "新しいブラウザで「QRコードを表示」または「リクエストをコピー」を選び、こちらで読み取ってください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
+msgstr "ホーム画面に追加した場合は、以前使っていたブラウザを開いてください。チャットできるブラウザが残っていない場合、今はこのブラウザを承認できません。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Camera unavailable. Choose an image or paste the code."
+msgstr "カメラを使えません。画像を選ぶか、コードを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Continue after approval"
+msgstr "承認後に進む"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Choose a QR image"
+msgstr "QRコードの画像を選択"

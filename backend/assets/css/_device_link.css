@@ -1,0 +1,384 @@
+/* The dialog inherits the conversation palette and its measured keyboard
+   viewport. Only the body scrolls, so Back and Close stay reachable. */
+#device-link {
+  --link-paper: var(--surface-primary);
+  --link-ink: var(--text-base);
+  --link-wash: color-mix(in srgb, var(--text-base) 7%, transparent);
+  --link-button: var(--text-base);
+  --link-label: var(--surface-primary);
+  --link-heart: url("/images/heart-homelab.svg");
+
+  position: fixed;
+  inset: var(--chat-top, 0) 0 auto;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: var(--chat-height, 100dvh);
+  max-block-size: none;
+  background: var(--canvas-base);
+  color: var(--text-base);
+  overflow: hidden;
+  padding: 0;
+
+  &[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  &::backdrop {
+    background: var(--canvas-base);
+  }
+
+  & [hidden] {
+    display: none;
+  }
+
+  & .link-shell {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    inline-size: min(100%, 28rem);
+    block-size: min(100%, 40rem);
+    background: var(--link-paper);
+    border-radius: var(--plate);
+    box-shadow: var(--relief, none);
+    overflow: hidden;
+    isolation: isolate;
+    container: linking / size;
+  }
+
+  & header {
+    display: grid;
+    align-items: center;
+    grid-template-columns: var(--ac-control-size) 1fr var(--ac-control-size);
+    padding: var(--space-1xs);
+    padding-block-start: max(var(--space-1xs), env(safe-area-inset-top));
+    text-align: center;
+    gap: var(--space-1xs);
+  }
+
+  & bdi {
+    grid-column: 2;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  & [data-link-close] {
+    grid-column: 3;
+  }
+
+  & .link-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: var(--space-md);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-1xs) var(--space-md);
+    padding-block-end: max(var(--space-md), env(safe-area-inset-bottom));
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  & .link-body > * {
+    flex: none;
+    max-inline-size: 100%;
+  }
+
+  & .link-copy {
+    display: grid;
+    gap: var(--space-1xs);
+    inline-size: min(100%, 21rem);
+    outline: none;
+  }
+
+  & #link-title {
+    line-height: 1.16;
+    font-weight: 720;
+    text-wrap: balance;
+  }
+
+  & #link-guide {
+    line-height: 1.48;
+    text-wrap: pretty;
+  }
+
+  & .link-actions,
+  & [data-manual] {
+    display: grid;
+    inline-size: min(100%, 20rem);
+    gap: var(--space-2xs);
+  }
+
+  & button {
+    cursor: pointer;
+    min-block-size: var(--ac-control-size);
+    font-weight: 600;
+    border-radius: var(--plate);
+  }
+
+  & .link-actions button,
+  & [data-use-code] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1xs);
+    padding: var(--space-2xs) var(--space-1xs);
+    line-height: 1.3;
+  }
+
+  & .ac-icon {
+    inline-size: 1.2rem;
+    block-size: 1.2rem;
+    flex: none;
+  }
+
+  &[data-stage="qr"] [data-have-approval],
+  &:has([data-link-output]:not([hidden])) [data-done],
+  & .link-primary,
+  & [data-use-code] {
+    color: var(--link-label);
+    background: var(--link-button);
+    min-block-size: 3rem;
+    box-shadow: var(--relief, none);
+  }
+
+  & :is([data-show-qr], [data-camera]) {
+    background: var(--link-wash);
+  }
+
+  & [data-help] {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  & button:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+
+  & video {
+    inline-size: min(100%, 20rem, 55cqb);
+    block-size: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: var(--plate);
+    background: var(--link-wash);
+  }
+
+  & [data-link-output] {
+    inline-size: min(100%, 14rem);
+  }
+
+  & canvas {
+    display: block;
+    inline-size: min(100%, 14rem);
+    image-rendering: pixelated;
+  }
+
+  & textarea {
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: var(--space-1xs);
+    border: thin solid currentcolor;
+    border-radius: 0.5rem;
+    font-size: 1rem;
+  }
+
+  & :is([role="alert"], [role="status"]):not(:has(> :not([hidden]))) {
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+  }
+
+  & [role="alert"] {
+    font-weight: 600;
+  }
+
+  & [role="status"] {
+    color: var(--text-muted);
+  }
+
+  & .link-art {
+    position: relative;
+    inline-size: 12em;
+    block-size: 7em;
+    font-size: min(1.12rem, 5cqi, 2.8cqb);
+    color: var(--link-ink);
+    pointer-events: none;
+  }
+
+  & :is(.link-laptop, .link-phone) {
+    position: absolute;
+    border-radius: 0.65em;
+    background: var(--link-ink);
+    border: 0.16em solid currentcolor;
+    padding: 0.19em;
+    box-shadow: 0 0.5em 0.8em #0002;
+  }
+
+  & .link-laptop {
+    inset: 1em auto auto 1em;
+    inline-size: 8.8em;
+    block-size: 5.5em;
+    rotate: -5deg;
+  }
+
+  & .link-laptop::after {
+    content: "";
+    position: absolute;
+    inset: auto -0.75em -0.34em;
+    block-size: 0.42em;
+    border-radius: 0 0 1em 1em;
+    background: currentcolor;
+  }
+
+  & .link-phone {
+    inset: auto 0.7em 0;
+    inline-size: 2.85em;
+    block-size: 5em;
+    inset-inline-start: auto;
+    rotate: 8deg;
+    z-index: 1;
+    box-shadow: 0 0 0 0.14em var(--link-paper);
+  }
+
+  & .link-phone::after {
+    content: "";
+    position: absolute;
+    inset: 0.12em 0.76em auto;
+    block-size: 0.3em;
+    background: currentcolor;
+    border-radius: 1em;
+  }
+
+  & i {
+    display: block;
+    block-size: 100%;
+    border-radius: 0.32em;
+    background: var(--link-screen, var(--canvas-base));
+  }
+
+  & .link-heart {
+    position: absolute;
+    inset: 1.9em auto auto 3.7em;
+    inline-size: 3.45em;
+    aspect-ratio: 1;
+    background: var(--link-heart) center / contain no-repeat;
+  }
+}
+
+[data-appearance="meadow"] #device-link {
+  --link-ink: #816343;
+  --link-screen: var(--weave), var(--cloth);
+  --link-heart: url("/images/link-meadow.svg");
+  --link-button: var(--ac-accent);
+  --link-label: #fff;
+
+  & .link-heart {
+    inset: 1.6em auto auto 2.6em;
+    inline-size: 5.5em;
+    aspect-ratio: 4 / 3;
+  }
+
+  & i {
+    background-size: 1em 1em;
+  }
+
+  & .link-primary {
+    border-radius: 4rem;
+    box-shadow: 0 0.2rem #103e2b;
+  }
+}
+
+[data-appearance="homelab"] #device-link {
+  --link-ink: #9adcff;
+  --link-screen: linear-gradient(145deg, #10bfff, #154ab0 60%, #001946);
+  --link-button: var(--glass);
+  --link-label: #fff;
+
+  & .link-primary {
+    border-radius: 3rem;
+    box-shadow:
+      inset 0 0 0 0.08rem #76deff,
+      inset 0 0.28rem 0.5rem #fff3;
+  }
+
+  & .link-laptop,
+  & .link-phone {
+    background: linear-gradient(#fff, #4787da 62%, #dfedff);
+  }
+}
+
+[data-appearance="cutout"] #device-link {
+  --link-ink: #fff;
+  --link-screen: var(--banner);
+  --link-button: var(--banner);
+  --link-label: white;
+  --link-heart: url("/images/heart-cutout.svg");
+
+  & .link-laptop,
+  & .link-phone,
+  & i {
+    border-radius: 0;
+  }
+
+  & .link-primary {
+    transform: skew(-5deg);
+    box-shadow: 0.16rem 0.12rem var(--text-base);
+  }
+}
+
+@media (width <= 30rem) {
+  #device-link .link-shell {
+    block-size: 100%;
+    inline-size: 100%;
+    border-radius: 0;
+  }
+}
+
+@container linking (height < 32rem) {
+  #device-link .link-art {
+    display: none;
+  }
+
+  #device-link .link-body {
+    gap: var(--space-1xs);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-pointer-input] #device-link {
+    & button {
+      transition: scale var(--press-time) var(--settle);
+
+      &:active {
+        scale: 0.97;
+      }
+    }
+
+    & #link-title > :not([hidden]),
+    & #link-guide > :not([hidden]) {
+      display: block;
+      animation: link-step-in var(--picker-time) var(--enter);
+    }
+  }
+}
+
+@keyframes link-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.3rem);
+  }
+}
+
+/* The pending browser cannot publish anything yet. Keep the draft mounted. */
+.ac-chat:has(:is(#link-needed, #link-waiting):not([hidden])) #message-form {
+  display: none;
+}
+
+[dir="rtl"] #device-link [data-link-back] .ac-icon {
+  scale: -1 1;
+}

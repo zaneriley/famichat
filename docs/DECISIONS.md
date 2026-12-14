@@ -10,7 +10,7 @@ Resolved decisions and explicitly rejected items. Reference document — answers
 
 - [x] Decide: commit to local-first persistent storage as SPA default before scaffold — DECIDED: persistent IndexedDB with encryption-at-rest; ephemeral makes search/previews/offline impossible → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | P0-dogfood | agent:consensus
 - [x] Decide: should self_service_enabled default to true for dogfood? — RESOLVED: yes; rate limit raised to 10/IP/hr; button demoted to text link → .tmp/2026-03-10-ideation/consensus.md | agent:consensus
-- [x] Decide: rate limit threshold behind NAT (3/hr may collide for same-household devices) — RESOLVED: raise to 10/IP/hr → .tmp/2026-03-10-ideation/consensus.md | agent:consensus
+- [x] Decide: rate limit threshold behind NAT (3/hr may collide for devices in one family) — RESOLVED: raise to 10/IP/hr → .tmp/2026-03-10-ideation/consensus.md | agent:consensus
 - [x] Decide: accept double-biometric (register then sign-in) or auto-authenticate? — RESOLVED: auto-authenticate; 5/8 consensus angles agreed, user confirmed → .tmp/2026-03-09-mlp-ux/consensus.md | agent:consensus
 - [x] Decide: Japanese translations for new gettext strings — RESOLVED: P0 blocking; user decision: must-have for Japanese-speaking spouse → .tmp/2026-03-09-mlp-ux/consensus.md | agent:consensus
 - [x] Decide: clean up 66 pre-existing test failures as prerequisite or separate workstream? — RESOLVED: separate workstream; 3 mechanical root causes, zero hidden bugs → .tmp/2026-03-10-ideation/consensus.md | agent:consensus
@@ -30,7 +30,7 @@ Resolved decisions and explicitly rejected items. Reference document — answers
   - **Note (2026-12-03):** [ADR 014](decisions/014-server-holds-as-little-as-possible.md) decides retention: the server deletes each entry when all member devices have it, and at a 30-day cap.
 - [x] Decide: recovery phrase model — DECIDED: 12-word phrase for L3; social recovery (1-2 family members) as wishlist for L4+ → .tmp/2026-03-19-local-first-storage/round-1/consensus.md | agent:consensus
   - **Note (2026-11-29):** Version 1 has no recovery phrase. The recovery phrase and a per-person key are deferred in ADR 013.
-- [x] Decide: move `Famichat.Chat.Family` schema to `Famichat.Accounts`? — RESOLVED: no; Family stays in Chat for L1; adding Accounts→Chat dep creates a cycle; FamilyContext cross-boundary reach is documented and accepted → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
+- [x] Decide: move `Famichat.Chat.Family` schema to `Famichat.Accounts`? — RESOLVED: no; Family stays in Chat for L1; adding a dependency from the schema context to Chat creates a cycle; FamilyContext cross-boundary reach is documented and accepted → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
 - [x] Decide: enforce `Famichat.Auth` facade or accept direct sub-module access? — RESOLVED: accept direct sub-module access; facade has zero callers; 8 Auth sub-boundaries work as independent top-level boundaries → .tmp/2026-03-20-boundary-enforcement/round-1/consensus.md | agent:boundary-consensus
 - [x] Decide: Capacitor 7 or 8 — RESOLVED: Capacitor 7 per ADR 012; SPM plugin support confirmed → .tmp/2026-03-20-spa-readiness/round-1/consensus.md | agent:spa-readiness
 - [x] Decide: wasm-pack #1490 workaround — RESOLVED per BACKLOG-ARCHIVE.md; bypass wasm-pack or shared release profile → .tmp/2026-03-20-spa-readiness/round-1/consensus.md | agent:spa-readiness
@@ -45,7 +45,6 @@ Resolved decisions and explicitly rejected items. Reference document — answers
 - [-] QR pairing UI — invite link sufficient for L1 | spec-review
 - [-] "Thinking of you" one-tap message button — user decision: that's just a poke/like; clutters minimal interface | agent:consensus
 - [-] Static /help page — user decision: the operator IS the help desk; no self-service recovery page needed at L1 | agent:consensus
-- [-] Letters at L1 — consensus: defer entirely; validate daily text use first; revisit at L2+ | agent:consensus
+- [-] Long-form messages at L1 — consensus: defer entirely; validate daily text use first; revisit at L2+ | agent:consensus
 - [-] Move `Chat.create_user/1` out of chat.ex — zero runtime callers; SPA will replace LiveView call sites; cost exceeds value | agent:boundary-consensus
 - [-] Replace `Auth.Onboarding`→`Chat.create_direct_conversation/2` with PubSub — already covered by "Bounded context refactor" cut above; SPA will replace call site | agent:boundary-consensus
-

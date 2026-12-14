@@ -185,22 +185,26 @@ defmodule FamichatWeb.CanonicalMessagingFlowTest do
 
     total_ms = t4 - t0
 
-    timing_json =
-      Jason.encode!(%{
+    dir = System.get_env("TIMING_OUTPUT_DIR")
+
+    if dir not in [nil, ""] do
+      result = %{
+        run_id: System.fetch_env!("QA_RUN_ID"),
+        revision: System.fetch_env!("QA_REVISION"),
+        attempt: Path.basename(dir),
+        scenario: "canonical_messaging_flow",
         auth_to_subscribe_ms: auth_to_subscribe_ms,
         subscribe_to_send_ms: subscribe_to_send_ms,
         send_to_receive_ms: send_to_receive_ms,
         total_ms: total_ms
-      })
+      }
 
-    timing_path =
-      Path.join([
-        System.get_env("TIMING_OUTPUT_DIR", "/app/.tmp"),
-        "canonical_flow_timing_detail.json"
-      ])
-
-    File.mkdir_p!(Path.dirname(timing_path))
-    File.write!(timing_path, timing_json)
+      File.write!(
+        Path.join(dir, "canonical_flow_timing_detail.json"),
+        Jason.encode!(result),
+        [:exclusive]
+      )
+    end
   end
 
   test "missing bearer token returns 401 and emits no message", %{

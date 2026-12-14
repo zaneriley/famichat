@@ -1,0 +1,21 @@
+[package]
+name = "famichat_qr"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Read QR text from a bounded RGBA frame on the device"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rxing = { version = "=0.9.4", default-features = false, features = ["decoders", "qrcode", "encoding_rs"] }
+thiserror = "2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+rxing = { version = "=0.9.4", default-features = false, features = ["wasm_support"] }
+
+[lints]
+workspace = true

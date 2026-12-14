@@ -107,6 +107,7 @@ defmodule Famichat.Chat.ConversationLog do
           security_epoch: pos_integer() | nil,
           roster_version: pos_integer(),
           roster: [Roster.entry()],
+          device_keys: %{String.t() => map()},
           group_orphaned: boolean(),
           latest_message_seq: non_neg_integer()
         }
@@ -563,6 +564,7 @@ defmodule Famichat.Chat.ConversationLog do
           security_epoch: conversation.security_epoch,
           roster_version: conversation.roster_version,
           roster: Roster.devices(conversation),
+          device_keys: Roster.proofs(conversation),
           group_orphaned:
             orphaned?(conversation, conversation.mls_public_group),
           latest_message_seq:
