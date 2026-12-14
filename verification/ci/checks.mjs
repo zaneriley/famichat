@@ -21,6 +21,13 @@ export function requiredJobs(paths) {
   return jobs;
 }
 
+export function verifyMerge(pr, head, onMain) {
+  if (pr.state !== "MERGED" || pr.baseRefName !== "main" || pr.headRefOid !== head ||
+      !/^[a-f0-9]{40}$/.test(pr.mergeCommit?.oid))
+    throw new Error("Expected the checked revision to be merged into main");
+  if (!onMain(pr.mergeCommit.oid)) throw new Error("Merge commit missing from origin/main");
+}
+
 export function evaluate(head, checks, paths) {
   if (!/^[a-f0-9]{40}$/.test(head)) throw new Error("Missing commit");
   const missing = new Set(requiredJobs(paths));

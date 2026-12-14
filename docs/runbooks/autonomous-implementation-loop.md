@@ -27,6 +27,8 @@ Keep the same application paths for manual and automated verification.
     Update the register and tagged tests when coverage changes.
 11. Push each verified commit to the draft pull request. Check the
     current revision with `node verification/ci/status.mjs`.
+12. Keep the issue In Progress until the change reaches `main`. Follow the
+    [merge check](../../AGENTS.md#continuous-verification) before marking Done.
 
 ## Evidence
 
