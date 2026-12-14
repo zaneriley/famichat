@@ -125,6 +125,16 @@ defmodule FamichatWeb.ChatComponents do
         <Heroicons.check class="ac-icon" />
       </button>
       <button
+        id="chat-mark-read"
+        type="button"
+        hidden
+        phx-mounted={JS.ignore_attributes("hidden")}
+      >
+        <.typography tag="span" size="1xs" color="main">
+          {gettext("Mark as read")}
+        </.typography>
+      </button>
+      <button
         id="link-device"
         type="button"
         aria-haspopup="dialog"

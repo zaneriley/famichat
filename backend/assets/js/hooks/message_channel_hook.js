@@ -9,6 +9,7 @@ import {
   updateCaption,
 } from "../attachments";
 import { chatDraft } from "../chat_draft";
+import { chatProgress } from "../chat_progress";
 import { contactDialog } from "../contact_check";
 import { deviceLink } from "../device_link";
 import { dictation } from "../dictation";
@@ -194,6 +195,7 @@ const MessageChannelHook = {
           for (const row of change.removedNodes) {
             const slot = row.querySelector?.("[data-encrypted-seq]");
             if (!slot || list.contains(slot)) continue;
+            this.progress?.forget(slot);
             this.runs?.delete(slot);
             const seq = Number(slot.dataset.encryptedSeq);
             // One scan even if a history page is removed in a single patch.
@@ -241,6 +243,7 @@ const MessageChannelHook = {
   // The client core of this device for this conversation. If it cannot start,
   // nothing is sent: the text stays in the outbox. There is no plain fallback.
   startEncryption() {
+    this.progress?.destroy();
     if (!this.conversationId || !this.deviceId) return;
     const conversationId = this.conversationId;
     this.onlyDevice = false;
@@ -271,7 +274,12 @@ const MessageChannelHook = {
           );
         }),
       fill: (seq, text) => {
-        if (this.secure === secure) this.fillText(seq, text);
+        if (this.secure !== secure) return;
+        this.progress?.refresh();
+        this.fillText(seq, text);
+      },
+      saved: () => {
+        if (this.secure === secure) this.progress?.refresh();
       },
       sent: (cid) => {
         if (this.secure === secure) this.dispatch({ type: "ack", cid });
@@ -284,6 +292,9 @@ const MessageChannelHook = {
         this.tell("socket_error", { reason: `core_${report}` }),
     });
     this.secure = secure;
+    this.progress = chatProgress(this.el, async (seqs) =>
+      (await secure).evidence(seqs),
+    );
     secure.then(
       () => {
         if (this.secure === secure) this.fillAll();
@@ -339,6 +350,7 @@ const MessageChannelHook = {
       slot.textContent = message.text;
     }
     if (!first) return;
+    this.progress?.watch(slot);
     this.messageVisible(slot, live);
     if (this.outbox?.entries.length) this.settleShown();
   },
@@ -352,6 +364,8 @@ const MessageChannelHook = {
       return;
     this.messages ??= new MessageView();
     this.messages.erase(seq);
+    if (slot) this.progress?.forget(slot);
+    this.progress?.refresh();
     this.pendingArrivals?.delete(seq);
     if (slot) {
       this.runs?.delete(slot);
@@ -940,6 +954,7 @@ const MessageChannelHook = {
         .receive("ok", () => {
           if (this.channel !== channel) return;
           this.connected = true;
+          this.progress?.connect(channel);
 
           this.tell("channel_joined", { topic });
           this.dispatch({ type: "online" });
@@ -950,6 +965,10 @@ const MessageChannelHook = {
             reason: response.reason || "unknown_error",
           });
         });
+
+      channel.on("progress_changed", () => {
+        if (this.channel === channel) this.progress?.refresh();
+      });
 
       channel.on("new_msg", (payload) => {
         if (this.channel === channel) this.receiveMessage(payload);
@@ -976,6 +995,7 @@ const MessageChannelHook = {
   // The connection dropped. Phoenix reconnects by itself. Queue what was in
   // flight and get a fresh token for the reconnect.
   connectionLost() {
+    this.progress?.connect(null);
     present(() => this.motion?.reset());
     if (this.connected) {
       this.connected = false;
@@ -1038,6 +1058,7 @@ const MessageChannelHook = {
 
   // Drop the connection without a word to the LiveView.
   teardown() {
+    this.progress?.connect(null);
     const { channel, socket } = this;
     this.channel = null;
     this.socket = null;
@@ -1097,6 +1118,8 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.progress?.destroy();
+    this.progress = null;
     this.messages = undefined;
     this.secure = null;
     this.voice?.destroy();

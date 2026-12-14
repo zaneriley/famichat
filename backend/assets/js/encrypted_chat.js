@@ -83,6 +83,41 @@ export function openStore(indexedDB = globalThis.indexedDB) {
           }),
         put: (key, value, writes) =>
           run(SAVES, "readwrite", (s) => s.put(value, key), writes),
+        // Inspect one consistent snapshot. getKey checks the verified
+        // original without copying large files into the render path.
+        evidence: (device, chat, seqs) =>
+          new Promise((done, fail) => {
+            const tx = db.transaction([TEXTS, FILES], "readonly");
+            const texts = tx.objectStore(TEXTS);
+            const files = tx.objectStore(FILES);
+            const facts = new Map();
+            tx.onabort = () => fail(tx.error);
+            tx.oncomplete = () => done(facts);
+            for (const seq of seqs) {
+              const proof = texts.getKey(proofKey(device, chat, seq));
+              const opened = texts.get(seqKey(chat, seq));
+              opened.onsuccess = () => {
+                const value = opened.result;
+                if (value == null) return;
+                const fact = {
+                  hidden: value.hidden === true,
+                  recoverable: false,
+                };
+                facts.set(seq, fact);
+                if (proof.result === undefined) return;
+                if (!value.attachment) {
+                  fact.recoverable = true;
+                  return;
+                }
+                const blob = value.attachment.blob;
+                if (!blob) return;
+                const original = files.getKey(blob);
+                original.onsuccess = () => {
+                  fact.recoverable = original.result !== undefined;
+                };
+              };
+            }
+          }),
         getText: (key) =>
           run(TEXTS, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         putText: (key, value) =>
@@ -158,6 +193,9 @@ export function deviceApi(
 }
 
 const seqKey = (conversationId, seq) => `${conversationId}:seq:${seq}`;
+// Same transaction as this device's MLS state and the opened row.
+// Older unscoped history alone cannot certify a different device.
+const proofKey = (device, chat, seq) => `${device}:saved:${chat}:${seq}`;
 const ownKey = (conversationId, cid) => `${conversationId}:own:${cid}`;
 // A message whose file follows, by its client message id: `{ seq, sender }`.
 const waitKey = (conversationId, cid) => `${conversationId}:waits:${cid}`;
@@ -303,6 +341,7 @@ export async function startEncryptedChat(page) {
     }
     if (message.type === "admitted") page.admitted?.();
     if (message.type === "unverified") page.unverified?.();
+    if (message.type === "original_saved") page.saved?.();
     if (message.type === "fill") page.fill(message.seq, message.text);
     if (message.type === "sent") page.sent(cid);
     if (message.type === "sent" || message.type === "accepted")
@@ -371,14 +410,16 @@ export async function startEncryptedChat(page) {
             const text = own ? value : value?.text;
             if (typeof text === "string") putText(seq, text);
           }
+          if (writes.has(seqKey(conversationId, seq)))
+            writes.set(proofKey(page.deviceId, conversationId, seq), true);
           // Broadcast and start downloads only after the transaction commits.
           return () => {
             for (const fill of fills) {
               tell(fill);
               if (fill.text.attachment && (!own || fill.seq !== seq))
-                fetchAll(api, core, store, fill.text.attachment).catch(
-                  (error) => console.error("[core] file", error),
-                );
+                fetchAll(api, core, store, fill.text.attachment)
+                  .then(() => tell({ type: "original_saved", conversationId }))
+                  .catch((error) => console.error("[core] file", error));
             }
             if (own)
               tell({ type: "sent", conversationId, clientMessageId: cid });
@@ -866,11 +907,17 @@ export async function startEncryptedChat(page) {
      * `{ text, attachment }` for a file, or null.
      */
     text: (seq) => store.getText(seqKey(id, seq)),
+    evidence: (seqs) =>
+      store.volatile ? new Map() : store.evidence(page.deviceId, id, seqs),
     /**
      * The bytes of a file or a display copy (`{ blob, key, sha256, size }`):
      * from this device, or downloaded and opened.
      */
-    file: async (ref) => fetchFile(tabApi(), await loadCore(), store, ref),
+    file: async (ref) => {
+      const bytes = await fetchFile(tabApi(), await loadCore(), store, ref);
+      page.saved?.();
+      return bytes;
+    },
     /**
      * The URL a <video> plays the movie `ref` from while it downloads
      * (video loop V4), or null when this browser cannot.

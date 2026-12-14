@@ -342,20 +342,20 @@ requirements:
     area: "Receipts and signals"
     title: "Delivered position per device (required by RET-01)"
     status: partial
-    now: "Device positions are stored separately. The server checks contiguous application entries and active membership. Delivery never authorizes deletion in this build."
+    now: "The browser checks device-specific IndexedDB saves and the original file before reporting an ordered prefix. Earlier history without a save record blocks delivery. No deletion is enabled."
     api: "Channel progress with delivered positions"
     must_hold: "Advance per device only through durable, recoverable data, never beyond the latest seq or across a gap. A preview alone cannot authorize deleting the file."
     who: metadata
-    proof: [example, property, tla]
+    proof: [example, property, database, tla, browser]
   - id: SIG-03
     area: "Receipts and signals"
     title: "Read position per person"
     status: partial
-    now: "Arrival only records telemetry. The channel accepts a presented prefix or an explicit mark and signals this person’s other sessions."
+    now: "The focused chat reports visible messages in order. Mark as read can cross gaps. Other sessions refresh private progress without moving the reader."
     api: "Channel progress with read positions or an explicit mark"
     must_hold: "Advance private progress across devices only through presented messages or explicit mark-as-read. Never move backward or past the latest seq. Arrival and sending cannot clear earlier unread messages."
     who: metadata
-    proof: [example, property, database, tla]
+    proof: [example, property, database, tla, browser]
   - id: SIG-04
     area: "Receipts and signals"
     title: "See who has read up to where"

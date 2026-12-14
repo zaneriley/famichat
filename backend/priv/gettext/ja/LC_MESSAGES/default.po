@@ -1812,3 +1812,6 @@ msgstr "新しいブラウザのリクエストを貼り付けてください。
 #, elixir-autogen, elixir-format
 msgid "Paste the approval from your other browser."
 msgstr "もう一方のブラウザの承認コードを貼り付けてください。"
+
+msgid "Mark as read"
+msgstr "既読にする"

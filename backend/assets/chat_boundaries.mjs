@@ -8,6 +8,7 @@ export const chatBoundaries = {
       if (errors.length) return;
       for (const file of [
         "js/chat_draft.js",
+        "js/chat_progress.js",
         "js/dictation.js",
         "js/message_motion.js",
         "js/photo_stack.js",
