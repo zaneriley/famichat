@@ -370,9 +370,9 @@ requirements:
     title: "Unread count per conversation and in total"
     status: partial
     now: "Per conversation in list; no total. My own messages count as unread (known_failure test in chat_read_controller_test.exs)."
-    api: "GET /me/unread"
+    api: "Device count after opening events. Server entry counts are estimates."
     must_hold: "Count each visible incoming message after the read position once. Exclude own and erased messages, edits, reactions and file parts."
-    who: metadata
+    who: client
     proof: [example, property]
   - id: SIG-06
     area: "Receipts and signals"
@@ -522,7 +522,7 @@ requirements:
     area: "Notifications"
     title: "Push when a message arrives"
     status: partial
-    now: "Rust distinguishes new messages from revisions on the device. The channel updates the chat without prompting or raising an OS banner. Elixir rechecks a claim under lock. Only tests supply pending work. No queue, subscriptions or provider delivery yet."
+    now: "Rust distinguishes new messages from revisions on the device. The channel updates the chat without prompting or raising an OS banner. Elixir rechecks a claim under lock. Only tests supply pending work. Eligibility for encrypted events is unresolved (ADR 016). No queue, subscriptions or provider delivery yet."
     api: "Web Push, no content"
     must_hold: "At most one generic alert per eligible incoming message per device. No content, own sends, devices online in that conversation, replays, file parts, edits or reactions. Recheck access and destination on open."
     who: metadata
@@ -541,9 +541,9 @@ requirements:
     title: "Badge count"
     status: missing
     now: "No code"
-    api: "In push payload"
+    api: "Device-visible total. Closed-app updates remain undecided."
     must_hold: "Equals SIG-05 total."
-    who: metadata
+    who: client
     proof: [example]
   - id: SRC-01
     area: "Search"
@@ -594,9 +594,9 @@ requirements:
     area: "Retention"
     title: "Delete a log entry once every member device has it"
     status: missing
-    now: "Rows kept forever"
+    now: "Rows retained. Resolve how current membership in ADR 014 applies to devices added or removed after append before enabling deletion."
     api: "Server job after delivered receipts (SIG-02)"
-    must_hold: "Bytes deleted when all devices that were members at that seq confirmed. A device added later is not waited for. Tombstone keeps seq only."
+    must_hold: "Delete bytes once every current member device confirms delivery (ADR 014). Keep seq and the random client message ID for retry deduplication. Keep no content, size or sender."
     who: server
     proof: [tla, property, database]
   - id: RET-02

@@ -47,7 +47,7 @@ Crossings: a family member change changes conversation members in the same trans
 | Family | At least one family admin. A family member leaving removes their conversation members in the same transaction (CNV-03, MEM-08). |
 | Conversation (conversation + members + roles + roster_version) | Type never changes. Direct: 2 members, one per pair. Self: 1. Family: members equal family members. A group with members has an admin. Members share the family. Closed: no new entries. Every member change raises `roster_version`. Every member change to a group writes one system event (CNV-01..04, 07, 11; MEM-01..07). |
 | Conversation log | Seq unique, no gaps. Same client id gives the same entry. Only members append. Epoch rule (`stale`). A member reads only entries from their join seq. Erased entries keep seq and lose bytes. Bytes erased when all devices delivered, or at 30 days (MSG-01..05, 09; MEM-06; RET-01..03). |
-| Positions | Only go up. Never past the latest seq. Sending marks your own entry read (SIG-02, 03, 05). |
+| Positions | Positions only advance through the latest seq. A device confirms recoverable delivery without gaps. A person catches up by reading or marking read. Arrival and sending leave earlier unread messages alone. The device counts visible incoming messages ([ADR 016](decisions/016-recipient-controls-attention.md), SIG-02, 03, 05). |
 | Person settings | Per person. Mute ends at its time. A new message unarchives unless muted. Privacy settings filter what others see (CNV-08..10, 12; SIG-08). |
 | Device | Removed is final: tokens stop, sockets close, rosters drop it, its push subscription goes (DEV-01..05, NTF-01). |
 | Blob (the bytes of an attachment) | Tied once, to an application message of the device that made it, when complete. Read only by a person whose read of the log holds that entry; nobody reads it before the tie. Erased in the same transaction as its entry; untied blobs go after 24 hours. Family limit holds. Rules in the database (migration 20261214100000), model `verification/blobs/tla` (ATT-01..04, RET-03). |
@@ -63,7 +63,7 @@ backend/lib/famichat/chat/
   conversations/   conversation, close, family conversation
   membership/      conversation member (row + role), add, remove, leave
   log/             log entry, append, catch up, erase, retention
-  positions/       read and delivered positions, unread count
+  positions/       read and delivered positions
   settings/        archive, mute, pin, unread flag, privacy settings
   mls/             key packages, roster, validator, header
   attachments/     blob, upload, download
