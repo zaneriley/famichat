@@ -20,6 +20,55 @@ async function open(browser, credential) {
   return { page, credentials: () => cdp.send("WebAuthn.getCredentials", { authenticatorId }) };
 }
 
+// A valid code can occupy only part of a phone photo. Exercise the actual
+// signed payload with surrounding pixels, rotation and JPEG compression.
+async function photograph(from, to) {
+  const jpg = await from.locator("#device-link canvas").evaluate(async code => {
+    const photo = document.createElement("canvas");
+    photo.width = 3024;
+    photo.height = 4032;
+    const ctx = photo.getContext("2d");
+    ctx.fillStyle = "#283940";
+    ctx.fillRect(0, 0, photo.width, photo.height);
+    ctx.translate(1580, 1900);
+    ctx.rotate(0.12);
+    ctx.drawImage(code, -225, -225, 450, 450);
+    const blob = await new Promise(resolve => photo.toBlob(resolve, "image/jpeg", 0.84));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await to.locator("#device-link input").setInputFiles({
+    name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpg),
+  });
+  await to.waitForFunction(() => {
+    const dialog = document.querySelector("#device-link");
+    return !dialog?.open || dialog.dataset.stage === "review" ||
+      dialog.querySelector("[data-problem]:not([hidden])");
+  });
+  assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0, "read the photographed code");
+  console.log("ok   read a rotated phone-sized JPEG");
+}
+
+async function returnApproval(first, next, clipboard) {
+  if (clipboard) {
+    await first.waitForSelector('[data-feedback="copied"]:visible');
+    await transfer(first, next);
+    await next.click("[data-link-paste]");
+  } else {
+    await next.click("[data-have-approval]");
+    await photograph(first, next);
+  }
+}
+
+async function checkPhotoRetry(page) {
+  const input = page.locator("#device-link input");
+  await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("unreadable") });
+  await page.waitForSelector('[data-problem="image"]:visible');
+  const blank = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await input.setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: Buffer.from(blank, "base64") });
+  await page.waitForSelector('[data-problem="photo"]:visible');
+  assert.equal(await page.locator("[data-link-submit]").isVisible(), false);
+}
+
 async function scan(from, to) {
   const download = from.waitForEvent("download");
   await from.click("[data-save-qr]");
@@ -213,24 +262,22 @@ async function check(browser) {
     await pasteRequest(next, first);
   } else {
     await next.click("[data-show-qr]");
+    await checkPhotoRetry(first);
     await scan(next, first);
+    await first.waitForSelector('#device-link[data-stage="review"]');
+    await first.click("[data-link-back]");
+    await photograph(next, first);
   }
   // Neither input method can approve a device until its owner confirms.
   await first.waitForSelector('#device-link[data-stage="review"]');
   assert.equal(await first.locator("[data-link-output]").isVisible(), false);
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
-  const accepted = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201);
-  if (clipboard) {
-    await first.waitForSelector('[data-feedback="copied"]:visible');
-    await transfer(first, next);
-    await next.click("[data-link-paste]");
-  } else {
-    await next.click("[data-have-approval]");
-    await scan(first, next);
-  }
+  await Promise.all([
+    next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
+    returnApproval(first, next, clipboard),
+  ]);
   await first.click("[data-link-close]");
-  await accepted;
   await next.waitForSelector("#device-link[open]", { state: "detached" });
   console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
   // Approval authorizes the next group commit. The new browser's first

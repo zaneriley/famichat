@@ -314,7 +314,10 @@ defmodule FamichatWeb.ChatComponents do
           </div>
           <div role="alert">
             <span data-problem="photo" hidden>{gettext(
-              "No QR code found. Try a clearer photo or paste the code."
+              "Center the QR code and move closer, or paste the code."
+            )}</span>
+            <span data-problem="image" hidden>{gettext(
+              "Couldn’t open this image. Choose another image or paste the code."
             )}</span>
             <span data-problem="request" hidden>{gettext(
               "Use the request from your new browser."
@@ -385,6 +388,7 @@ defmodule FamichatWeb.ChatComponents do
           <div role="status" aria-live="polite">
             <span data-feedback="copied" hidden>{gettext("Approval copied")}</span>
             <span data-feedback="request" hidden>{gettext("Request copied")}</span>
+            <span data-feedback="reading" hidden>{gettext("Reading image…")}</span>
             <span data-feedback="busy" hidden>{gettext("Checking approval…")}</span>
             <span data-feedback="manual" hidden>{gettext(
               "Use your browser’s copy or paste menu."

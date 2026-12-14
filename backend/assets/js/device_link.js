@@ -242,27 +242,27 @@ export function deviceLink(root, approve) {
     }
   };
   find("[data-read-qr]").onclick = () => file.click();
-  file.onchange = async () => {
+  file.onchange = () => {
     const photo = file.files[0];
-    if (!photo) return;
+    if (!photo || sending) return;
     clearInput();
     const current = version;
+    feedback("reading");
+    function finish(data) {
+      if (current !== version || !dialog.open) return;
+      worker?.terminate();
+      worker = null;
+      feedback();
+      if (data) receive(data, true);
+      else problem(data === "" ? "photo" : "image");
+    }
     try {
-      const image = await createImageBitmap(photo, { resizeWidth: 1024 });
-      if (!dialog.open || current !== version) return image.close();
       worker = new Worker("/js/qr_worker.js");
-      worker.onmessage = ({ data }) => {
-        if (current !== version) return;
-        worker.terminate();
-        if (data) receive(data, true);
-        else problem("photo");
-      };
-      worker.onerror = () => {
-        if (current === version) problem("photo");
-      };
-      worker.postMessage(image, [image]);
+      worker.onmessage = ({ data }) => finish(data);
+      worker.onerror = () => finish(null);
+      worker.postMessage(photo);
     } catch {
-      if (current === version) problem("photo");
+      finish(null);
     }
   };
 

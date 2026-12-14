@@ -90,7 +90,7 @@ export function contactDialog(root, chat) {
       }
     }
   }
-  file.onchange = async () => {
+  file.onchange = () => {
     const s = session;
     const photo = file.files[0];
     if (!photo || !current(s)) return;
@@ -105,8 +105,6 @@ export function contactDialog(root, chat) {
       busy(false);
     };
     try {
-      const image = await createImageBitmap(photo, { resizeWidth: 1024 });
-      if (!current(s)) return image.close();
       worker = new Worker("/js/qr_worker.js");
       worker.onerror = failed;
       worker.onmessage = ({ data }) => {
@@ -121,7 +119,7 @@ export function contactDialog(root, chat) {
         busy(false);
         match.focus();
       };
-      worker.postMessage(image, [image]);
+      worker.postMessage(photo);
     } catch {
       failed();
     }

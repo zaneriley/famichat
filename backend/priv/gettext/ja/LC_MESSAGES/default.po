@@ -1595,11 +1595,6 @@ msgstr "この端末でもう一つのブラウザをお使いなら、そちら
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "No QR code found. Try a clearer photo or paste the code."
-msgstr "QRコードが見つかりません。鮮明な写真を選ぶか、コードを貼り付けてください。"
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
 msgid "Use the request from your new browser."
 msgstr "新しいブラウザからのリクエストを使ってください。"
 
@@ -1692,3 +1687,18 @@ msgstr "承認を確認中…"
 #, elixir-autogen, elixir-format
 msgid "Use your browser’s copy or paste menu."
 msgstr "ブラウザのコピーまたは貼り付けメニューを使ってください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Center the QR code and move closer, or paste the code."
+msgstr "QRコードを中央に合わせて近づくか、コードを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t open this image. Choose another image or paste the code."
+msgstr "画像を開けませんでした。別の画像を選ぶか、コードを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Reading image…"
+msgstr "画像を読み取り中…"

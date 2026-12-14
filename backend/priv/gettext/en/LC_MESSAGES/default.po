@@ -1586,11 +1586,6 @@ msgstr "Try another browser where you can still chat, even on this phone. A pass
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "No QR code found. Try a clearer photo or paste the code."
-msgstr "No QR code found. Try a clearer photo or paste the code."
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
 msgid "Use the request from your new browser."
 msgstr "Use the request from your new browser."
 
@@ -1683,3 +1678,18 @@ msgstr "Checking approval…"
 #, elixir-autogen, elixir-format
 msgid "Use your browser’s copy or paste menu."
 msgstr "Use your browser’s copy or paste menu."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Center the QR code and move closer, or paste the code."
+msgstr "Center the QR code and move closer, or paste the code."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t open this image. Choose another image or paste the code."
+msgstr "Couldn’t open this image. Choose another image or paste the code."
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Reading image…"
+msgstr "Reading image…"
