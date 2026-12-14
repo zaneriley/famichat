@@ -140,16 +140,18 @@
     }
   }
 
-  :where([data-theme="dark"]) .ac-chat[data-appearance="meadow"] {
-    --paper-shadow: #07191354;
-    --mint: #1b6959;
-    --mint-ink: #f4fff5;
-    --seam: #e9d19349;
-    --label: #e6bf72;
-    --cloth: #236656;
-    --weave:
-      linear-gradient(90deg, #fff1 50%, transparent 50%),
-      linear-gradient(#fff1 50%, transparent 50%);
+  @media (prefers-color-scheme: dark) {
+    .ac-chat[data-appearance="meadow"] {
+      --paper-shadow: #07191354;
+      --mint: #1b6959;
+      --mint-ink: #f4fff5;
+      --seam: #e9d19349;
+      --label: #e6bf72;
+      --cloth: #236656;
+      --weave:
+        linear-gradient(90deg, #fff1 50%, transparent 50%),
+        linear-gradient(#fff1 50%, transparent 50%);
+    }
   }
 
   /* The title is a fabric label. The trim ends above the scrollport. */
@@ -224,11 +226,17 @@
 
   /* Cutout: keep the edge behind the type so long messages stay upright. */
   .ac-chat[data-appearance="cutout"] {
-    --seam: #474348;
+    --seam: color-mix(in srgb, var(--text-base) 24%, transparent);
     --turn-gap: 0.125rem;
+    --paper: var(--text-base);
 
     & .ac-chat-scroll {
       background: url("/images/ink.svg") 0 0 / min(100%, 32rem) auto no-repeat;
+
+      @media (prefers-color-scheme: light) {
+        background-color: var(--canvas-base);
+        background-blend-mode: difference;
+      }
     }
 
     & :is(.ac-chat-name, .ac-chat-day) {
@@ -242,9 +250,9 @@
     }
 
     & .ac-chat-day {
-      --text-muted: #100e11;
+      --text-muted: var(--surface-primary);
 
-      background: #fffaf0;
+      background: var(--text-base);
       box-shadow: 0.2rem 0.16rem #ed1831;
       rotate: -3deg;
     }
@@ -259,8 +267,7 @@
     }
 
     & .ac-chat-bubble-incoming {
-      --paper: #fffaf0;
-      --text-base: #151419;
+      --text-base: var(--surface-primary);
     }
 
     & .ac-chat-bubble-outgoing {

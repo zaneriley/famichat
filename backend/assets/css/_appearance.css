@@ -12,11 +12,26 @@
   --scene: none;
   --canvas-base: #fff;
   --surface-primary: #eef1f4;
+  --well: #dce1e4;
   --text-base: #132332;
   --text-muted: #394b5a;
   --ac-accent: #193751;
 
+  /* The site shell defaults to dark. The conversation and its native
+     controls follow the device, independently of the shared style. */
+  color-scheme: light dark;
   container: chat / size;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ac-chat[data-appearance="plain"] {
+    --canvas-base: #11151a;
+    --surface-primary: #27313c;
+    --well: #333d48;
+    --text-base: #fff;
+    --text-muted: #cdd6df;
+    --ac-accent: #24528e;
+  }
 }
 
 /* Meadow uses the same woven check in the menu and its swatch. */
@@ -31,26 +46,46 @@
 .ac-chat[data-appearance="meadow"] {
   --canvas-base: #f8f2dc;
   --surface-primary: #fffcf0;
+  --well: #ffebad;
   --text-base: #382e20;
   --text-muted: #756142;
   --ac-accent: #176d5a;
   --plate: 1.6rem 2rem 1.7rem 1.35rem;
   --relief: 0 0.14rem #795c282e;
+
+  @media (prefers-color-scheme: dark) {
+    --canvas-base: #1b302b;
+    --surface-primary: #30463d;
+    --well: #223b33;
+    --text-base: #fffcec;
+    --text-muted: #d5ddbc;
+    --ac-accent: #176547;
+  }
 }
 
 .ac-chat[data-appearance="cutout"] {
   --scene: url("/images/cutout.svg");
   --banner: #ed1831;
-  --badge-shadow: 0.24rem 0.18rem #fffaf0, 0.4rem 0.32rem #100f12;
-  --canvas-base: #1b1a1f;
-  --surface-primary: #100f12;
-  --text-base: #fffdf4;
-  --text-muted: #c3bcc1;
+  --badge-shadow: 0.24rem 0.18rem #100f12, 0.4rem 0.32rem #fffaf0;
+  --canvas-base: #f5f2eb;
+  --surface-primary: #fffdf4;
+  --well: #e9e5df;
+  --text-base: #100f12;
+  --text-muted: #514d56;
   --ac-accent: #c10e28;
   --plate: 0.2rem;
   --ac-bubble-radius: 0.2rem;
   --ac-bubble-tail-radius: 0.2rem;
   --relief: 0.18rem 0.18rem #000;
+
+  @media (prefers-color-scheme: dark) {
+    --badge-shadow: 0.24rem 0.18rem #fffaf0, 0.4rem 0.32rem #100f12;
+    --canvas-base: #1b1a1f;
+    --surface-primary: #100f12;
+    --well: #25242a;
+    --text-base: #fffdf4;
+    --text-muted: #c3bcc1;
+  }
 }
 
 .ac-chat[data-appearance="homelab"] {
@@ -59,35 +94,21 @@
   --badge-shadow: 0 0 0 0.08rem #c7faff, inset 0 0.12rem 0.25rem #55cdff55;
   --canvas-base: #edf4fa;
   --surface-primary: white;
+  --well: #dceaf7;
   --text-base: #132846;
   --text-muted: #475f7c;
   --ac-accent: #004eb4;
   --glass: linear-gradient(#0065c3, #003b9d 68%, #005cbe);
   --plate: 1.6rem 0.9rem;
   --relief: 0 0.15rem 0.4rem #0048920c;
-}
 
-[data-theme="dark"] .ac-chat[data-appearance="plain"] {
-  --canvas-base: #11151a;
-  --surface-primary: #27313c;
-  --text-base: #fff;
-  --text-muted: #cdd6df;
-  --ac-accent: #24528e;
-}
-
-[data-theme="dark"] .ac-chat[data-appearance="meadow"] {
-  --canvas-base: #1b302b;
-  --surface-primary: #30463d;
-  --text-base: #fffcec;
-  --text-muted: #d5ddbc;
-  --ac-accent: #176547;
-}
-
-[data-theme="dark"] .ac-chat[data-appearance="homelab"] {
-  --canvas-base: #101928;
-  --surface-primary: #1c3049;
-  --text-base: #f1fbff;
-  --text-muted: #acc6dd;
+  @media (prefers-color-scheme: dark) {
+    --canvas-base: #101928;
+    --surface-primary: #1c3049;
+    --well: #091e37;
+    --text-base: #f1fbff;
+    --text-muted: #acc6dd;
+  }
 }
 
 .ac-chat-header {
@@ -307,7 +328,6 @@
 #appearance-picker {
   --selection-surface: var(--ac-accent);
   --selection-text: white;
-  --well: color-mix(in srgb, var(--text-base) 7%, var(--surface-primary));
   --edge: color-mix(in srgb, var(--text-base) 35%, var(--surface-primary));
   --limit: min(92dvh, var(--chat-height, 100dvh));
 
@@ -578,11 +598,9 @@
   }
 
   [data-appearance="cutout"] #appearance-picker {
-    --selection-text: #140f15;
-    --selection-surface: #fffdf4;
-    --well: #08080b;
+    --selection-text: var(--surface-primary);
+    --selection-surface: var(--text-base);
 
-    color-scheme: dark;
     border-block-start: 0.3rem solid var(--banner);
 
     & .appearance-options label:has(:checked) {
@@ -627,10 +645,6 @@
       box-shadow: var(--relief);
     }
 
-    & .appearance-options {
-      background: color-mix(in srgb, #ffd34a 12%, var(--surface-primary));
-    }
-
     & .appearance-options label:has(:checked) {
       --text-base: inherit;
 
@@ -669,8 +683,9 @@
 
     & .appearance-options,
     & .appearance-target-label {
-      background: color-mix(in srgb, var(--surface-primary) 76%, #00244f);
-      box-shadow: inset 0 0.12rem 0.3rem #00143440;
+      box-shadow:
+        inset 0 0.12rem 0.3rem #00143440,
+        inset 0 -0.06rem #93dfff59;
     }
 
     & .appearance-options label:has(:checked),
