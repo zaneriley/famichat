@@ -28,7 +28,7 @@ self.onmessage = async ({ data }) => {
     const { width, height } = image;
     let code = read(image, width, height, 1280);
     // Shrinking an entire photo can merge adjacent squares in a dense
-    // approval code. Retry the middle from the source, not the thumbnail.
+    // approval code. Read the center again at higher resolution.
     const side = Math.min(width, height, 1400);
     if (!code && Math.max(width, height) > 1280) {
       code = read(image, side, side, 1024);

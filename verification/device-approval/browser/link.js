@@ -69,6 +69,78 @@ async function checkPhotoRetry(page) {
   assert.equal(await page.locator("[data-link-submit]").isVisible(), false);
 }
 
+// Use the real video element and worker without granting the test runner
+// access to a physical camera. Only the synthetic request crosses contexts.
+async function scanLive(from, to) {
+  const button = to.locator("#device-link [data-camera]");
+  await to.evaluate(() => {
+    // WebKit can replace the native wrapper between interactions.
+    Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); };
+  });
+  await button.click();
+  await to.waitForSelector('[data-problem="camera"]:visible');
+  assert.ok(await to.locator("[data-link-paste]").isVisible());
+  assert.ok(await to.locator("[data-read-qr]").isVisible());
+
+  await to.evaluate(() => {
+    const camera = document.createElement("canvas");
+    camera.width = 960;
+    camera.height = 720;
+    const ctx = camera.getContext("2d");
+    navigator.mediaDevices.getUserMedia = async ({audio, video}) => {
+      if (audio || !video) throw new Error("expected video only");
+      window.testStream = camera.captureStream(10);
+      ctx.fillStyle = "#344";
+      ctx.fillRect(0, 0, 960, 720);
+      return window.testStream;
+    };
+    window.showCode = async src => {
+      const photo = new Image();
+      photo.src = src;
+      await photo.decode();
+      const stream = window.testStream;
+      // Paint each new frame until the scanner releases the track.
+      function paint() {
+        if (!stream.active) return;
+        ctx.drawImage(photo, 250, 130, 460, 460);
+        requestAnimationFrame(paint);
+      }
+      paint();
+    };
+  });
+  const preview = to.locator("#device-link video");
+  async function start() {
+    await button.click();
+    await to.waitForFunction(() => document.querySelector("#device-link video")?.readyState >= 2);
+  }
+  async function stopped() {
+    await to.waitForFunction(() => window.testStream.getVideoTracks()[0].readyState === "ended");
+    assert.equal(await preview.evaluate(v => v.srcObject), null);
+  }
+  await start();
+  await to.click("[data-link-back]");
+  await stopped();
+  await start();
+  await to.evaluate(() => {
+    Object.defineProperty(document, "hidden", {value: true, configurable: true});
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  });
+  await stopped();
+  await start();
+  await to.click("[data-link-close]");
+  await stopped();
+  await to.click(".ac-chat-details-trigger");
+  await to.click("#link-device");
+  await start();
+  const src = await from.locator("#device-link canvas").evaluate(el => el.toDataURL());
+  await to.evaluate(code => window.showCode(code), src);
+  await to.waitForSelector('#device-link[data-stage="review"]');
+  await stopped();
+  console.log("ok   camera denial, back, close and scan to explicit review");
+}
+
 async function scan(from, to) {
   const download = from.waitForEvent("download");
   await from.click("[data-save-qr]");
@@ -267,6 +339,8 @@ async function check(browser) {
     await first.waitForSelector('#device-link[data-stage="review"]');
     await first.click("[data-link-back]");
     await photograph(next, first);
+    await first.click("[data-link-back]");
+    await scanLive(next, first);
   }
   // Neither input method can approve a device until its owner confirms.
   await first.waitForSelector('#device-link[data-stage="review"]');

@@ -1,4 +1,5 @@
 import { encode } from "uqr";
+import { scanCamera } from "./qr_camera";
 
 export function draw(canvas, value) {
   const { size, data } = encode(value);
@@ -44,6 +45,7 @@ export function deviceLink(root, approve) {
   let pending;
   let step;
   let worker;
+  let stopCamera;
   let version = 0;
   let request;
   let response;
@@ -64,6 +66,8 @@ export function deviceLink(root, approve) {
 
   function clearInput() {
     version++;
+    stopCamera?.();
+    stopCamera = null;
     worker?.terminate();
     worker = null;
     field.value = "";
@@ -82,7 +86,9 @@ export function deviceLink(root, approve) {
     select("link-step", step);
     find("[data-link-output]").hidden = !qr;
     find("[data-save-qr]").hidden = !qr;
-    find(".link-art").hidden = qr;
+    find(".link-art").hidden = qr || step === "scan";
+    if (!navigator.mediaDevices?.getUserMedia || !globalThis.createImageBitmap)
+      find("[data-camera]").hidden = true;
     find("[data-have-approval]").hidden = step !== "qr";
     if (qr) {
       draw(canvas, output());
@@ -94,8 +100,8 @@ export function deviceLink(root, approve) {
       find("[data-sign-copy]").hidden = !canCopy;
       find("[data-sign]").hidden = canCopy;
     }
-    back.hidden = !qr && !["help", "return", "review"].includes(step);
-    if (pending) returnStep(progress, step === "return");
+    back.hidden = !qr && !["help", "return", "review", "scan"].includes(step);
+    if (pending && step !== "scan") returnStep(progress, step === "return");
     if (!dialog.open) dialog.showModal();
     find(".link-body").scrollTop = 0;
     find(".link-copy").focus({ preventScroll: true });
@@ -125,7 +131,8 @@ export function deviceLink(root, approve) {
   find("[data-have-approval]").onclick = () => show("return");
   find("[data-show-qr]").onclick = () => show(step, true);
   back.onclick = () => {
-    if (!find("[data-link-output]").hidden)
+    if (step === "scan") show(pending ? "return" : "approve");
+    else if (!find("[data-link-output]").hidden)
       show(pending ? "request" : "response");
     else show(step === "review" ? "approve" : "request");
   };
@@ -240,6 +247,17 @@ export function deviceLink(root, approve) {
       event.preventDefault();
       receive(text);
     }
+  };
+  find("[data-camera]").onclick = () => {
+    const origin = step;
+    show("scan");
+    const current = version;
+    stopCamera = scanCamera(find("video"), (value) => {
+      if (current !== version || !dialog.open) return;
+      show(origin);
+      if (value) receive(value, true);
+      else if (value === null) problem("camera");
+    });
   };
   find("[data-read-qr]").onclick = () => file.click();
   file.onchange = () => {

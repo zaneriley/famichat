@@ -38,9 +38,16 @@ preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-11
 
 ## Device approval
 
+A new family member opens an invitation, chooses a name and sets up a
+passkey. The invitation opens the shared conversation.
+Use **Link another device** only to add a browser for yourself.
+
 Sign-in establishes a session. When an active device is already enrolled,
 it must approve the new browser before that browser can publish its first
 KeyPackage. Keep the request and approval private.
+
+**On one phone** you can switch between the Home Screen app and the
+browser where you already chat. Use the phone clipboard directly.
 
 1. In the new browser choose **Copy request**.
 2. In the browser you already use, tap the chat name, choose **Link another
@@ -48,10 +55,21 @@ KeyPackage. Keep the request and approval private.
 3. Return to the new browser and choose **Paste approval**. Keep the
    original device online until the chat opens.
 
-Copy and paste require a way to transfer text between the two browsers.
-If automatic clipboard access fails, use the browser's copy or paste
-menu. Alternatively, use **Show QR code**. Each browser can scan the
-other screen or open a QR image transferred directly between your devices.
+If clipboard access fails, use the browser’s copy or paste menu.
+
+**On two screens** keep both browsers open.
+
+1. In the new browser choose **Show QR code**.
+2. Where you already chat, tap the chat name, **Link another device**,
+   then **Scan QR code**. Point the camera at the new screen. Review the
+   request and choose **Approve device**.
+3. The original browser now displays the approval. In the new browser
+   choose **Continue after approval**, then **Scan QR code**. Aim at the
+   original screen.
+
+**Choose a QR image** also accepts a photo or saved image. Keep the code
+centered and close. If you have no browser that can approve the request,
+keep any existing app data intact. The recovery flow is still open.
 
 The existing device signs the
 person's ID, both device IDs and both signing keys. Linking provides access
@@ -72,8 +90,8 @@ pins still reject an unsigned replacement. Clearing site data loses local
 comparisons. There is no automatic trust reset or history transfer.
 
 The [three-browser test](../verification/device-approval/browser/link.js)
-uses virtual passkeys in Chromium. It runs once with saved QR images and
-again with clipboard transfer, cancellation and a reload. The independent
+uses virtual passkeys in Chromium. It checks a saved image, rotated JPEGs,
+a simulated camera stream and clipboard transfer after reload. The independent
 hardware check remains open.
 
 ## Scope of the alpha

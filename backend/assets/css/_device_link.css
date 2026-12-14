@@ -144,7 +144,7 @@
     box-shadow: var(--relief, none);
   }
 
-  & :is([data-show-qr], [data-read-qr]) {
+  & :is([data-show-qr], [data-camera]) {
     background: var(--link-wash);
   }
 
@@ -156,6 +156,15 @@
   & button:disabled {
     opacity: 0.65;
     cursor: default;
+  }
+
+  & video {
+    inline-size: min(100%, 20rem, 55cqb);
+    block-size: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: var(--plate);
+    background: var(--link-wash);
   }
 
   & [data-link-output] {
