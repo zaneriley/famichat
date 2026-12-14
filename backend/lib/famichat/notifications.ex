@@ -28,7 +28,8 @@ defmodule Famichat.Notifications do
 
   The internal store callback must atomically take the unique pending row
   for an original eligible append and read the current subscription and
-  activity. It returns nil if another worker won. It must never send.
+  activity. Hold both stable until commit. Return nil if another worker
+  won. The callback must never send.
   A suppression consumes the row too. Rollback leaves it available.
 
   Only a committed handoff permits a provider attempt. A crash after
@@ -47,8 +48,10 @@ defmodule Famichat.Notifications do
   defp decide(%{opted_in: true, online_here: false} = target) do
     %{person: person, device: device, chat: chat, seq: seq} = target
 
-    if Sessions.lock_active_device?(person, device) and
-         Membership.alertable?(chat, person, seq) and
+    # A locked mute can only lapse. Check it first, then check trust
+    # and expiry after any wait for the chat or device locks.
+    if Membership.alertable?(chat, person, seq) and
+         Sessions.lock_active_device?(person, device) and
          DateTime.after?(target.expires_at, DateTime.utc_now()) do
       {:handoff, device}
     else

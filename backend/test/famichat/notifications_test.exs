@@ -155,6 +155,53 @@ defmodule Famichat.NotificationsTest do
     assert :silent = claim(t)
   end
 
+  test "trust expires while a pending alert waits for an unmute", %{target: t} do
+    assert {:ok, _} = settings(t, DateTime.add(DateTime.utc_now(), 600))
+
+    {:ok, worker} =
+      outside(fn ->
+        until = DateTime.add(DateTime.utc_now(), 1)
+
+        {1, _} =
+          Repo.update_all(
+            from(d in UserDevice, where: d.device_id == ^t.device),
+            set: [trusted_until: until]
+          )
+
+        Repo.transaction(fn ->
+          assert {:ok, _} =
+                   Membership.update_settings(t.person, t.chat, %{
+                     muted_until: nil
+                   })
+
+          worker = Task.async(fn -> claim(t) end)
+          wait_for_claim_lock(until)
+          delay = DateTime.diff(until, DateTime.utc_now(), :millisecond)
+          assert delay > 0
+          Process.send_after(self(), :expired, delay + 1)
+          assert_receive :expired, 2_000
+          worker
+        end)
+      end)
+
+    assert :silent = Task.await(worker)
+    assert :silent = claim(t)
+  end
+
+  defp wait_for_claim_lock(until) do
+    sql = """
+    SELECT EXISTS (
+      SELECT FROM pg_stat_activity
+      WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+    )
+    """
+
+    if Repo.query!(sql).rows == [[false]] do
+      assert DateTime.before?(DateTime.utc_now(), until)
+      wait_for_claim_lock(until)
+    end
+  end
+
   test "unsend before dispatch cancels the pending alert", %{
     target: t,
     admin: admin
