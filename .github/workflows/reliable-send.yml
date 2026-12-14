@@ -280,6 +280,12 @@ jobs:
             node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
           done
 
+      - name: Repeat device approval with the Rust QR reader
+        run: |
+          (cd backend/assets && FAMICHAT_QR_READER=rust NODE_ENV=production node esbuild.config.mjs)
+          "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101
+
       - name: Upload histories
         if: always()
         uses: actions/upload-artifact@v7

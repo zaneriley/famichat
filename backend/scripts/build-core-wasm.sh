@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds the client core (infra/famichat_mls_core) as WebAssembly for the
+# Builds the MLS core or the QR reader as WebAssembly for the
 # browser, with its JavaScript binding (wasm-bindgen, --target web).
 #
 #   scripts/build-core-wasm.sh           build, then write assets/wasm/core/
 #   scripts/build-core-wasm.sh --check   build, then fail if assets/wasm/core/ differs
 #
+# Pass --qr before --check to select the QR reader instead.
 # The files are in the repository so that the asset build needs only Node.
 # CI runs --check. Use the same Rust host as CI for checked-in files.
 # With the pinned toolchain, ARM and x86 Linux can emit different code
@@ -12,7 +13,18 @@
 set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-target_dir="${backend_dir}/assets/wasm/core"
+module=core
+package=famichat_mls_core
+if [[ "${1:-}" == --qr ]]; then
+  module=qr
+  package=famichat_qr
+  shift
+fi
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --check ) ]]; then
+  echo "Usage: $0 [--qr] [--check]" >&2
+  exit 2
+fi
+target_dir="${backend_dir}/assets/wasm/${module}"
 cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
 
 cd "${backend_dir}/infra"
@@ -31,9 +43,9 @@ if [ "${have}" != "${want}" ]; then
 fi
 
 RUSTFLAGS="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${backend_dir}=/famichat" \
-  cargo build --locked --release --target wasm32-unknown-unknown --package famichat_mls_core
+  cargo build --locked --release --target wasm32-unknown-unknown --package "${package}"
 
-built="${CARGO_TARGET_DIR:-${backend_dir}/infra/target}/wasm32-unknown-unknown/release/famichat_mls_core.wasm"
+built="${CARGO_TARGET_DIR:-${backend_dir}/infra/target}/wasm32-unknown-unknown/release/${package}.wasm"
 out="$(mktemp -d)"
 trap 'rm -rf "${out}"' EXIT
 wasm-bindgen --target web --no-typescript --out-dir "${out}" "${built}"
@@ -41,7 +53,7 @@ wasm-bindgen --target web --no-typescript --out-dir "${out}" "${built}"
 # The "producers" section names the wasm-bindgen build: a release binary
 # says "0.2.130 (<commit>)", one from cargo install says "0.2.130". It has
 # no effect on the code, so it is removed and both builds give the same file.
-python3 -I - "${out}/famichat_mls_core_bg.wasm" <<'PY'
+python3 -I - "${out}/${package}_bg.wasm" <<'PY'
 import sys
 
 path = sys.argv[1]
@@ -78,24 +90,24 @@ PY
 
 if [ "${1:-}" = "--check" ]; then
   if ! diff -r "${out}" "${target_dir}" >/dev/null 2>&1; then
-    echo "assets/wasm/core/ does not match infra/famichat_mls_core." >&2
+    echo "assets/wasm/${module}/ does not match ${package}." >&2
     diff -rq "${out}" "${target_dir}" >&2 || true
-    python3 -I - "${out}" "${target_dir}" <<'PY' >&2
+    python3 -I - "${out}" "${target_dir}" "${package}" <<'PY' >&2
 from hashlib import sha256
 from pathlib import Path
 import sys
 
 for label, directory in zip(("built", "repository"), sys.argv[1:]):
-    path = Path(directory) / "famichat_mls_core_bg.wasm"
+    path = Path(directory) / f"{sys.argv[3]}_bg.wasm"
     print(label, sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing")
 PY
-    echo "Rebuild with scripts/build-core-wasm.sh on x86_64-unknown-linux-gnu and commit the files." >&2
+    echo "Rebuild with ./run ${module}:wasm:build on x86_64-unknown-linux-gnu and commit the files." >&2
     exit 1
   fi
-  echo "assets/wasm/core/ matches the source ($(wc -c <"${out}/famichat_mls_core_bg.wasm" | tr -d ' ') bytes of wasm)"
+  echo "assets/wasm/${module}/ matches the source ($(wc -c <"${out}/${package}_bg.wasm" | tr -d ' ') bytes of wasm)"
 else
   rm -rf "${target_dir}"
   mkdir -p "${target_dir}"
   cp "${out}"/* "${target_dir}/"
-  echo "wrote assets/wasm/core/ ($(wc -c <"${target_dir}/famichat_mls_core_bg.wasm" | tr -d ' ') bytes of wasm)"
+  echo "wrote assets/wasm/${module}/ ($(wc -c <"${target_dir}/${package}_bg.wasm" | tr -d ' ') bytes of wasm)"
 fi

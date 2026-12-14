@@ -1,6 +1,15 @@
-// Read camera frames and photos locally. Keep the code at its original
-// resolution when possible, but never pass a full phone sensor to jsQR.
-import jsQR from "jsqr";
+// esbuild drops the unselected branch, including its imports. Initialize
+// once per worker and reuse the decoder for each frame and center retry.
+let decode;
+if (FAMICHAT_RUST_QR) {
+  const qr = require("../../wasm/qr/famichat_qr.js");
+  const bytes = require("../../wasm/qr/famichat_qr_bg.wasm");
+  qr.initSync({ module: bytes });
+  decode = qr.decode_rgba;
+} else {
+  const jsQR = require("jsqr");
+  decode = (pixels, width, height) => jsQR(pixels, width, height)?.data;
+}
 
 function read(image, width, height, limit) {
   const scale = Math.min(1, limit / Math.max(width, height));
@@ -18,7 +27,7 @@ function read(image, width, height, limit) {
     w,
     h,
   );
-  return jsQR(ctx.getImageData(0, 0, w, h).data, w, h)?.data ?? "";
+  return decode(ctx.getImageData(0, 0, w, h).data, w, h) ?? "";
 }
 
 self.onmessage = async ({ data }) => {

@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!css/_typography.css", "!wasm/core"]
+    "includes": ["**", "!css/_typography.css", "!wasm/core", "!wasm/qr"]
   },
   "formatter": {
     "enabled": true,

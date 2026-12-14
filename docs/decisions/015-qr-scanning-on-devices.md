@@ -2,7 +2,8 @@
 
 **Proposed technical design · 14 December 2026**
 
-The browser ships jsQR. Rust has run only in an isolated trial.
+The default browser build uses jsQR. A test build uses the shared Rust
+reader. The choice of default remains open pending physical camera tests.
 
 A person can point a camera at another screen or choose a photo. **The reader
 returns text. The screen the person opened determines what that text can mean.**
@@ -53,21 +54,17 @@ backend/
     src/lib.rs           pixels to text, with unit tests
 ```
 
-Today [contact checking](../../backend/assets/js/contact_check.js) imports
-drawing from [device linking](../../backend/assets/js/device_link.js). Both
-screens and [camera capture](../../backend/assets/js/qr_camera.js) each start
-the [same worker](../../backend/assets/js/qr_worker.js).
+[Contact checking](../../backend/assets/js/contact_check.js) and
+[device linking](../../backend/assets/js/device_link.js) import only
+[`./qr`](../../backend/assets/js/qr/index.js) for QR operations. It owns
+drawing and the single worker constructor. Only device linking currently
+uses [live capture](../../backend/assets/js/qr/camera.js). Both screens
+send photos to the [same worker](../../backend/assets/js/qr/worker.js).
 
-Move `draw` and its existing encoder into `qr/index.js`. Move the two loose
-`qr_*.js` files into `qr/` as shown. Remove both screens' worker setup and
-keep one constructor in `index.js`. That leaves **one fewer entry in
-`assets/js/`**. Both screens import only `./qr` for QR operations. Only device
-linking currently needs live capture. Leave [trust decisions](../../backend/assets/js/device_trust.js)
-where they are.
-
-Enforce the direction in the existing asset tests. Fail if a screen imports
-QR internals, if a second worker constructor appears, or if QR imports a
-screen or trust code.
+The [asset tests](../../backend/assets/tests/js/qr.test.js) check that
+screens use the entry point, that the reader stays independent of
+[trust decisions](../../backend/assets/js/device_trust.js) and that
+cancelling a scan releases resources even when permission arrives late.
 
 Keep the crate independent of Phoenix, MLS, storage and the UI. Keep the
 decoder dependency private. Add native camera code in the app that first
@@ -103,8 +100,8 @@ fn decode_rgba(pixels: &[u8], width: u32, height: u32)
 Check each dimension is in `1..=1280` and the length equals
 `width × height × 4` with checked arithmetic before conversion to luminance.
 Return the text unchanged. Reserve `Ok(None)` for a miss. Invalid frames and
-decoder failures must stop the retry loop. The trial collapsed these outcomes
-into an empty string. Production needs the distinction.
+decoder failures must stop the retry loop. The [Rust reader](../../backend/infra/qr/src/lib.rs)
+uses both QR detection passes. The single pass missed 20 of 48 small codes.
 
 ## Why trial Rust?
 
@@ -123,30 +120,40 @@ read 240/240 generated images and rejected 48/48 blanks. An isolated Phoenix
 run completed signed linking with simulated video, a JPEG and delivery after
 reload. Real camera reliability remains open.
 
-## How to ship and verify it
+## How to compare the builds
 
-1. **Consolidate with jsQR first.** Keep `/js/qr_worker.js` and its
-   reply format compatible with open tabs. Map text, empty string and
-   `null` to success, miss and failure inside `qr/index.js`.
-   In `assets/tests/js/qr.test.js`, cancel during permission and during
-   decoding. Assert no stale result, live track or queued frame remains.
-2. **Replace only the reader.** Build QR-only Rust with the existing
-   [locked build process](../../backend/scripts/build-core-wasm.sh). Share
-   those steps with the core build and compare both outputs in CI. Keep
-   generated bindings and bytes in `assets/wasm/qr/`. Point the existing
-   [worker entry](../../backend/assets/esbuild.config.mjs) at `qr/worker.js`.
-   Bundling the bytes there costs 332,284 gzip bytes versus 272,796 split.
-   Bundle only if saving a request improves cold scan time. Verify zero
-   decoder bytes on chat open and QR display. Ship one decoder per build.
-3. **Exercise the decisions.** Extend the [browser test](../../verification/device-approval/browser/link.js)
-   with a wrong-purpose scan and an approval for a different pending key.
-   Verify neither enrolls a device. Check contact mismatches and stale
-   confirmation in [trust tests](../../backend/assets/tests/js/core_client.test.js).
-   The [approval model](../../verification/device-approval/tla/DeviceApproval.tla)
-   covers trust transitions. Camera behavior needs executable tests.
-4. **Compare on physical devices before switching.** Test iPhone Safari,
-   Home Screen and Linux desktop cameras against jsQR on the same screens.
-   Record tap to first correct read, retries and failures under glare, motion
-   and low light. Require zero wrong reads in the test set, improved small-code
-   success and no regression in median cold scan time. Otherwise keep jsQR
-   behind the same entry point.
+From `backend/assets`, build one version at a time. Each command replaces
+the local browser bundle. Run the first command to restore the default.
+
+```sh
+NODE_ENV=production node esbuild.config.mjs
+FAMICHAT_QR_READER=rust NODE_ENV=production node esbuild.config.mjs
+```
+
+The [asset build](../../backend/assets/esbuild.config.mjs) checks that
+only the worker includes the selected decoder. The bundled Rust worker
+measured 335,563 gzip bytes against 47,187 for jsQR. The main chat bundle
+was byte-identical. The table above measured separate trial assets.
+Compare cold scans against split delivery before deciding how to ship Rust.
+
+After a Rust edit, run `./run qr:wasm:build` from `backend` on the same
+x86-64 Linux toolchain as CI. The [locked build](../../backend/scripts/build-core-wasm.sh)
+writes the bindings and bytes in `assets/wasm/qr/`. CI checks both the QR
+and MLS outputs against source. Keep `/js/qr_worker.js` and its replies
+compatible with open tabs. Text means success, an empty string means a
+miss and `null` means failure.
+
+The [browser test](../../verification/device-approval/browser/link.js)
+runs with both readers. It checks that a contact code cannot start device
+review and that a signed approval for a different pending key fails before
+enrollment. [Trust tests](../../backend/assets/tests/js/core_client.test.js)
+cover contact mismatches and stale confirmation. The [approval model](../../verification/device-approval/tla/DeviceApproval.tla)
+covers trust transitions. Camera behavior needs executable tests.
+
+## Before changing the default
+
+Compare iPhone Safari, Home Screen and Linux desktop cameras against jsQR
+on the same screens. Record tap to first correct read, retries and failures
+under glare, motion and low light. Require zero wrong reads in the test set,
+improved small-code success and no regression in median cold scan time.
+Otherwise keep jsQR behind the same entry point.

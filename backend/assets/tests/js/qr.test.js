@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { encode } from "uqr";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readPhoto, scanCamera } from "../../js/qr";
+import { decode_rgba, initSync } from "../../wasm/qr/famichat_qr.js";
+import bytes from "../../wasm/qr/famichat_qr_bg.wasm";
 
 const workers = [];
 const video = { videoWidth: 960, videoHeight: 720, play: vi.fn() };
@@ -123,4 +126,29 @@ it("keeps worker creation and internal imports behind the QR entry point", () =>
     }
   }
   expect(owners).toEqual(["qr/index.js"]);
+});
+
+// The single-detector implementation missed this frame. Generate it from
+// text so the test never needs a saved photo or a real device request.
+it("reads a tilted 117-pixel code in a 640-pixel frame with the Rust reader", () => {
+  initSync({ module: bytes });
+  const text = "  " + "test frame ".repeat(26);
+  const { size, data } = encode(text);
+  const frame = new Uint8Array(640 * 640 * 4).fill(50);
+  expect(decode_rgba(frame, 640, 640)).toBeUndefined();
+  expect(() => decode_rgba(frame, 640, 639)).toThrow();
+  // Inverse rotation and the same four-module quiet zone used by draw().
+  const scale = (size + 8) / 117;
+  const c = Math.cos(0.18) * scale;
+  const s = Math.sin(0.18) * scale;
+  for (let y = -70; y <= 70; y++) {
+    for (let x = -70; x <= 70; x++) {
+      const row = Math.floor(y * c - x * s + size / 2);
+      const col = Math.floor(x * c + y * s + size / 2);
+      const start = 4 * ((320 + y) * 640 + 320 + x);
+      frame.fill(data[row]?.[col] ? 0 : 255, start, start + 3);
+      frame[start + 3] = 255;
+    }
+  }
+  expect(decode_rgba(frame, 640, 640)).toBe(text);
 });
