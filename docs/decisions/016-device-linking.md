@@ -39,8 +39,8 @@ and whether a second browser can claim the same handoff. If it only
 opens an app or shares sign-in state, stop that path.
 
 **Compare and approve.** Each app derives an ordered sequence locally.
-For example, the phone shows *Moon · Leaf · Bell* and the laptop shows
-*Moon · Leaf · Bird*. Choose **Something differs** and stop. If every
+For example, the phone shows *Key · Fish · Boot · Bell* and the laptop
+shows *Key · Boot · Fish · Bell*. Choose **Something differs** and stop. If every
 position matches, the trusted side can offer **They match — approve**.
 The example illustrates the interaction. The protocol review must determine
 the sequence length, retry budget and probability of a false match.
@@ -68,6 +68,65 @@ assumes a private, authentic scan of a fresh request secret. Only after
 approval would a sealed reply travel via a separate routing ID. Keep this
 secret out of downloads, links and clipboard flows. An exposed secret
 invalidates the assumption.
+
+## Which visual language should we test?
+
+**Start with four numbered, named objects in a square and six digits in
+two groups of three.** Test the same pair in the other formats during
+design critique. In a measured trial, use fresh pairs and counterbalance
+the formats so an earlier answer cannot give away a later one.
+
+| Study format | What varies | What to watch for |
+| --- | --- | --- |
+| Four objects | Four positions, 32 silhouettes | Does someone recognize the set and miss a swap? |
+| Six objects | Six positions, ten silhouettes | Does a smaller vocabulary offset a longer sequence? |
+| Words | Same four names without the drawings | Can people read the names aloud across languages? |
+| Digits | Six digits including leading zeros | Does anyone check only the first or last group? |
+| Illustrated print | Hang the same four objects in a landscape | Does the familiar scene hide a changed object? |
+| Generated quilt | Draw one patch per object from its five bits | Can people find a single changed detail or describe it aloud? |
+
+Four independent draws from 32 with repeats allow 1,048,576 sequences.
+Six from ten and six digits each allow 1,000,000. About 18% of uniform
+four-object draws contain a repeat. Never redraw one to improve the
+composition. These counts describe display capacity. A person checking only
+two of the four objects distinguishes at most 1,024 ordered pairs.
+
+[Matrix's Rust implementation](https://github.com/matrix-org/matrix-rust-sdk/blob/2eebe29c5765827b1d02c15ec23d16c3aba10d4a/crates/matrix-sdk-crypto/src/verification/sas/helpers.rs#L366-L408)
+uses seven symbols from 64. Keep the full length of whichever protocol
+passes review. If people cannot compare that many reliably, revisit the
+method. Never shorten a protocol to fit a mockup.
+
+### What may a theme change?
+
+Meadow can use woven cloth around the comparison, Cutout a torn edge
+and Homelab a chrome rim. Inside, reserve one quiet surface for the
+evidence. A new theme inherits it automatically. Keep header motifs,
+conversation art, generated decoration and animation out of this area.
+The evidence remains visible even when a short viewport hides the linking
+illustration. Honor contrast preferences.
+
+Use one versioned table of object IDs, authored silhouettes and localized
+names across clients. Index by position so duplicates survive. Preserve
+numbered order through right-to-left layout, zoom, theme changes and
+resume. Allow a vertical list and a shared reading language. Announce
+each position and name once. Read zeros individually. A version mismatch
+or missing evidence blocks approval. Never substitute a local emoji or
+show a second, shorter code.
+
+### What would rule an option out?
+
+People missed fine details in a [study of visual fingerprints](https://joshktan.com/papers/chi17.pdf).
+[Longer numeric comparisons](https://arxiv.org/abs/2306.04574) and
+[switching between apps](https://arxiv.org/abs/1707.05285) also warrant
+separate tests. These studies cannot predict FamiChat's error rate.
+
+Treat the two art formats as stress tests. Reserve celebratory art for
+after verified completion. Before testing, check for ambiguous pairs such
+as boot and sock in each language. Exercise every position, adjacent and
+cross-row swaps, and repeated items. Give equal weight to stopping and
+confirming. Allow uncertainty without a guess. Never preselect approval.
+If the new app cannot authenticate the approving device, even a perfectly
+read sequence cannot finish linking.
 
 ## What the experiments establish
 
