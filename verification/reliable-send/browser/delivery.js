@@ -160,22 +160,28 @@ async function checkTurns(page) {
       const shadow = style(last).filter;
       chat.dataset.appearance = "cutout";
       const cuts = [first, middle, last].map(el => style(el, "::before").clipPath);
+      const mirrored = parseFloat(style(last, "::before").scale) < 0;
       chat.dataset.appearance = "homelab";
-      const side = first.closest("[data-side]").dataset.side === "outgoing" ? "End" : "Start";
+      const outgoing = first.closest("[data-side]").dataset.side === "outgoing";
+      const side = outgoing ? "End" : "Start";
       const corners = [first, middle, last].map(el =>
         ["Start", "End"].map(edge => parseFloat(style(el)["border" + edge + side + "Radius"])));
-      results.push({ tails, fileShadow, shadow, cuts, corners });
+      results.push({ tails, fileShadow, shadow, cuts, mirrored, outgoing, direction, corners });
     }
     chat.dataset.appearance = appearance;
     if (dir) chat.dir = dir;
     else chat.removeAttribute("dir");
     return results;
   });
-  for (const { tails, fileShadow, shadow, cuts, corners } of results) {
+  for (const { tails, fileShadow, shadow, cuts, mirrored, outgoing, direction, corners } of results) {
     assert.deepEqual(tails, [true, false, false, true], "only a turn ending gets a wisp");
     assert.equal(fileShadow, "none");
     assert.match(shadow, /drop-shadow/);
     assert.equal(new Set(cuts).size, 3, "each position has a distinct cut");
+    const points = cuts.map(cut => cut.split(","));
+    assert.deepEqual(points.map(p => p.length), [4, 4, 6], "only the last cut has a notch");
+    assert.equal(parseFloat(points[2].at(-2)), 0, "the notch starts on the left before mirroring");
+    assert.equal(mirrored, direction === "ltr" ? outgoing : !outgoing, "the notch faces the sender");
     const [[top, join], [above, below], [end, bottom]] = corners;
     assert.ok(top > join && join === above && above === below && below === end && end < bottom,
       "the inner corners meet on the sender side");
