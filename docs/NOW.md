@@ -94,6 +94,8 @@ uses virtual passkeys in Chromium. It checks a saved image, rotated JPEGs,
 a simulated camera stream and clipboard transfer after reload. The independent
 hardware check remains open.
 
+See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for the browser and native apps.
+
 ## Scope of the alpha
 
 [ADR 013](decisions/013-server-is-an-mls-delivery-service.md) puts removal
