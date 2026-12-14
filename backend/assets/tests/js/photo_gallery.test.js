@@ -9,17 +9,19 @@ function chat(...types) {
   for (const type of types) {
     const row = document.createElement("div");
     row.className = "ac-chat-item";
-    if (type === "sender" || type === "boundary") row.dataset.groupStart = "";
+    if (type === "sender" || type === "boundary" || type === "day")
+      row.dataset.groupStart = "";
     if (type === "follow" || type === "boundary") row.hidden = true;
     const slot = document.createElement("span");
     slot.dataset.filled = "1";
     if (!["follow", "boundary", "text"].includes(type)) {
-      slot.innerHTML = '<img class="ac-attachment-picture" alt="Photo">';
+      slot.innerHTML =
+        '<img data-attachment-picture class="ac-attachment-picture" alt="Photo">';
       if (type === "movie") slot.firstElementChild.dataset.movie = "";
       if (type === "caption")
         slot.insertAdjacentHTML(
           "beforeend",
-          '<span class="ac-attachment-caption">Words</span>',
+          '<span data-attachment-caption class="ac-attachment-caption">Words</span>',
         );
       if (type === "day")
         row.innerHTML = '<span class="ac-chat-day">Today</span>';
@@ -31,6 +33,22 @@ function chat(...types) {
 }
 
 describe("conversation photos", () => {
+  it("preserves media boundaries without presentation classes", () => {
+    const { list } = chat(
+      "photo",
+      "photo",
+      "caption",
+      "photo",
+      "day",
+      "photo",
+      "movie",
+      "photo",
+    );
+    for (const element of list.querySelectorAll("[class]"))
+      element.removeAttribute("class");
+    expect(photoRuns(list).map((run) => run.length)).toEqual([2, 2, 2, 1]);
+  });
+
   it("ignores hidden delivery parts within a sender group", () => {
     const { list } = chat("caption", "follow", "photo", "photo");
     expect(photoRuns(list).map((run) => run.length)).toEqual([3]);

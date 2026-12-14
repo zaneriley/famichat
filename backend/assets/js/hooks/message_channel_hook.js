@@ -304,7 +304,7 @@ const MessageChannelHook = {
     }
     // A `follow` event: what it brought went on its message.
     if (value.hidden) {
-      const item = slot.closest(".ac-chat-item");
+      const item = slot.closest("#messages-list > *");
       if (item) item.hidden = true;
       return;
     }
@@ -336,7 +336,7 @@ const MessageChannelHook = {
       const as =
         copy === "inline" ? { ...attachment, display: INLINE } : attachment;
       render(slot, as, bytes, this.objectUrl, original);
-      const img = slot.querySelector("img.ac-attachment-picture");
+      const img = slot.querySelector("img[data-attachment-picture]");
       if (img) img.dataset.copy = copy;
       return true;
     };
