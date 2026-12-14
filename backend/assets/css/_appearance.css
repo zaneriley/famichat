@@ -657,7 +657,12 @@
 
   [data-appearance="homelab"] #appearance-picker {
     --selection-surface: linear-gradient(
-      #6edaff, #016ccd 14%, #004991 49%, #003c85 51%, #0050a2 88%, #1282d4
+      #6edaff,
+      #016ccd 14%,
+      #004991 49%,
+      #003c85 51%,
+      #0050a2 88%,
+      #1282d4
     );
 
     border-block-start: 0.18rem solid #72d5ff;
