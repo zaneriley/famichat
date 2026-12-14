@@ -346,10 +346,13 @@ const MessageChannelHook = {
   eraseMessage(payload) {
     const seq = payload.message_seq;
     if (!Number.isSafeInteger(seq) || seq < 1) return;
+    const slot = this.el.querySelector(`[data-encrypted-seq="${seq}"]`);
+    const id = slot?.closest("[data-client-id]")?.dataset.clientId;
+    if (id && payload.client_message_id && id !== payload.client_message_id)
+      return;
     this.messages ??= new MessageView();
     this.messages.erase(seq);
     this.pendingArrivals?.delete(seq);
-    const slot = this.el.querySelector(`[data-encrypted-seq="${seq}"]`);
     if (slot) {
       this.runs?.delete(slot);
       slot.replaceChildren();
@@ -958,6 +961,7 @@ const MessageChannelHook = {
       });
 
       channel.on("security_state", (payload) => {
+        if (this.channel !== channel) return;
         this.tell("security_state_update", {
           reason: payload.reason || "unknown",
           action: payload.action || null,
@@ -978,8 +982,10 @@ const MessageChannelHook = {
       this.dispatch({ type: "offline" });
       this.tell("channel_left", {});
     }
+    const socket = this.socket;
     this.tell("channel-token", {}, (reply) => {
-      if (reply?.channel_token) this.channelToken = reply.channel_token;
+      if (this.socket === socket && reply?.channel_token)
+        this.channelToken = reply.channel_token;
     });
   },
 
@@ -1065,6 +1071,10 @@ const MessageChannelHook = {
 
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
+      // A joining or reconnecting channel can still deliver callbacks.
+      const reconnect = this.connected || this.channel || this.socket;
+      if (reconnect) this.disconnect();
+      this.seenMessageIds.clear();
       this.voice?.destroy();
       this.draft?.leave();
       this.draft = chatDraft(this.el);
@@ -1082,13 +1092,7 @@ const MessageChannelHook = {
       this.secure = null;
       this.startEncryption();
       this.restoreOutbox?.();
-    }
-
-    // The conversation changed: leave, and ask the LiveView for a new token.
-    if (this.connected && nextTopic !== previousTopic) {
-      this.disconnect();
-      this.seenMessageIds.clear();
-      this.tell("connect-channel", {});
+      if (reconnect) this.tell("connect-channel", {});
     }
   },
 
