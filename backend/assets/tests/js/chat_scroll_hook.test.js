@@ -101,6 +101,38 @@ describe("ChatScrollHook", () => {
     }
   });
 
+  it("keeps the same message offset through fractional theme changes", () => {
+    const row = document.createElement("div");
+    row.id = "reading";
+    hook.list = hook.el.appendChild(document.createElement("div"));
+    hook.list.append(row);
+    let position = 400;
+    let layout = 412;
+    // WebKit can truncate a requested offset before sending the scroll event.
+    Object.defineProperty(hook.el, "scrollTop", {
+      get: () => position,
+      set: (value) => {
+        position = Math.trunc(value);
+      },
+    });
+    row.getBoundingClientRect = () => ({ top: layout - position });
+    hook.visibleRow = () => ({ id: row.id, offset: layout - position });
+    const scroll = () => hook.el.dispatchEvent(new Event("scroll"));
+    scroll();
+    for (const top of [402.85, 398.1, 415.8, 412]) {
+      layout = top;
+      hook.reflow();
+      scroll();
+      expect(Math.abs(layout - position - 12)).toBeLessThan(1);
+    }
+    expect(position).toBe(400);
+    position = 350;
+    scroll();
+    layout += 20;
+    hook.reflow();
+    expect(position).toBe(370);
+  });
+
   it("stops when the page goes away", async () => {
     hook.destroyed();
     hook.el.scrollTop = 0;
