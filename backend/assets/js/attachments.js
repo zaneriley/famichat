@@ -1251,6 +1251,14 @@ function fileText(attachment) {
   return attachment.size > 0 ? `${name} (${sizeText(attachment.size)})` : name;
 }
 
+// Keep the file control, playback and keyboard focus during a revision.
+export function updateCaption(slot, text) {
+  const caption = slot.querySelector("[data-attachment-caption]");
+  if (!text) caption?.remove();
+  else if (caption) caption.textContent = text;
+  else appendCaption(slot.ownerDocument, slot, { caption: text });
+}
+
 function appendCaption(doc, slot, attachment) {
   if (!attachment.caption) return;
   const caption = doc.createElement("span");

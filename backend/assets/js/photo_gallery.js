@@ -104,6 +104,7 @@ export class PhotoGallery {
         !records.some(
           (r) =>
             (r.type === "attributes" && r.target.matches(rowSelector)) ||
+            r.target.matches?.("[data-attachment-caption]") ||
             (r.target === this.list &&
               (r.removedNodes.length || r.nextSibling)) ||
             [...r.addedNodes, ...r.removedNodes].some(
@@ -111,7 +112,7 @@ export class PhotoGallery {
                 n.nodeType === 1 &&
                 (n.matches(picture) ||
                   n.querySelector(picture) ||
-                  n.matches("[data-buried]")),
+                  n.matches("[data-buried], [data-attachment-caption]")),
             ),
         )
       )

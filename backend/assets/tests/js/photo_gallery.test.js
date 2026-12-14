@@ -63,6 +63,27 @@ describe("conversation photos", () => {
     },
   );
 
+  it("splits and rejoins a photo stack as a caption changes", async () => {
+    const { root, list } = chat("photo", "photo");
+    document.body.append(root);
+    const gallery = new PhotoGallery(root);
+    try {
+      const slot = list.lastElementChild.querySelector("[data-filled]");
+      const caption = document.createElement("span");
+      caption.dataset.attachmentCaption = "";
+      caption.textContent = "Beach";
+      slot.append(caption);
+      await Promise.resolve();
+      expect(root.querySelector(".ac-stack")).toBeNull();
+      caption.remove();
+      await Promise.resolve();
+      expect(root.querySelectorAll(".ac-slide")).toHaveLength(2);
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+  });
+
   it("restores individual photos after a removal, even across a late follow", async () => {
     const { root, list } = chat("photo", "text", "photo");
     document.body.append(root);

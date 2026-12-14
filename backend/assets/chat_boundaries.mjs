@@ -1,4 +1,4 @@
-// These four modules only need their arguments and browser APIs. Keep the
+// These modules only need their arguments and browser APIs. Keep the
 // coordination in the channel hook. A helper import could hide a dependency
 // on the outbox or another feature, so check the first edge after resolution.
 export const chatBoundaries = {
@@ -11,6 +11,7 @@ export const chatBoundaries = {
         "js/dictation.js",
         "js/message_motion.js",
         "js/photo_stack.js",
+        "js/message_view.js",
       ]) {
         const input = metafile.inputs[file];
         if (!input) throw new Error(`Missing chat boundary for ${file}`);

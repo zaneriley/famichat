@@ -9,6 +9,7 @@ const entryPoints = [
   "js/dictation.js",
   "js/message_motion.js",
   "js/photo_stack.js",
+  "js/message_view.js",
 ];
 
 function bundle(plugins = [], entries = entryPoints) {
@@ -34,6 +35,7 @@ it("requires the check to follow a renamed or removed module", async () => {
 });
 
 it.each([
+  ["message_view", 'import "./message_motion";', "js/message_motion.js"],
   ["message_motion", 'import "./safe_storage.js";', "js/safe_storage.js"],
   ["photo_stack", 'require("./chat_draft");', "js/chat_draft.js"],
   ["dictation", 'import("./bridge");', "fixture:bridge"],

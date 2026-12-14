@@ -26,6 +26,20 @@ function faults() {
   const send = window.fetch.bind(window);
   window.fetch = async (url, options) => {
     if (options?.method === "POST" && typeof url === "string") {
+      if (window.testUnsend && url.endsWith("/messages") &&
+          JSON.parse(options.body).kind === "application") {
+        window.testUnsend = false;
+        const response = await send(url, options);
+        const { message_seq } = (await response.clone().json()).data.payload;
+        window.unsendTestMessage = async () => {
+          delete window.unsendTestMessage;
+          const removed = await send(url + "/" + message_seq, {
+            method: "DELETE", headers: options.headers, credentials: "omit",
+          });
+          return removed.status;
+        };
+        return response;
+      }
       if (window.pauseText && url.endsWith("/messages") &&
           JSON.parse(options.body).kind === "application") {
         window.pauseText = false;
@@ -432,6 +446,7 @@ async function checkDictation(a, b) {
   // well as the fault, so a missing renderer cannot make this test pass.
   await a.evaluate(() => {
     const template = document.querySelector("#outbox-entry-template").content.firstElementChild;
+    window.testUnsend = true;
     window.failedPendingBubble = false;
     template.cloneNode = () => {
       delete template.cloneNode;
@@ -507,6 +522,22 @@ async function run(a, b, sql, checkDelivery) {
   console.log("ok   text turns on each side of a file, LTR and RTL");
   await checkFlow(a, b);
   await checkDictation(a, b);
+
+  // MSG-09. Check the original node too: replacing the Phoenix row alone
+  // can hide stale text while a pending read still holds the old slot.
+  const last = b.locator("#messages-list [data-encrypted-seq]").filter({ hasText: "Meet at ten tomorrow" });
+  const original = await last.elementHandle();
+  await a.waitForFunction(() => !!window.unsendTestMessage);
+  assert.equal(await a.evaluate(() => window.unsendTestMessage()), 200);
+  for (const page of [a, b]) {
+    await page.locator("#messages-list").getByText("Message removed", { exact: true }).waitFor();
+    assert.equal(await page.locator("#messages-list").getByText("Meet at ten tomorrow").count(), 0);
+  }
+  assert.equal(await original.textContent(), "");
+  await b.reload({ waitUntil: "networkidle" });
+  await b.locator("#messages-list").getByText("Message removed", { exact: true }).waitFor();
+  assert.equal(await last.count(), 0);
+  console.log("ok   unsend clears the original slot and survives reload");
 }
 
 module.exports = { run, faults };

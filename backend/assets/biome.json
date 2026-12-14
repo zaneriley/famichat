@@ -42,7 +42,11 @@
   },
   "overrides": [
     {
-      "includes": ["js/message_motion.js", "js/photo_stack.js"],
+      "includes": [
+        "js/message_motion.js",
+        "js/photo_stack.js",
+        "js/message_view.js"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -50,12 +54,12 @@
               "level": "error",
               "options": {
                 "deniedGlobals": {
-                  "localStorage": "Keep network and storage access outside motion code.",
-                  "sessionStorage": "Keep network and storage access outside motion code.",
-                  "indexedDB": "Keep network and storage access outside motion code.",
-                  "fetch": "Keep network and storage access outside motion code.",
-                  "navigator": "Keep network and storage access outside motion code.",
-                  "WebSocket": "Keep network and storage access outside motion code."
+                  "localStorage": "Keep network and storage access outside presentation code.",
+                  "sessionStorage": "Keep network and storage access outside presentation code.",
+                  "indexedDB": "Keep network and storage access outside presentation code.",
+                  "fetch": "Keep network and storage access outside presentation code.",
+                  "navigator": "Keep network and storage access outside presentation code.",
+                  "WebSocket": "Keep network and storage access outside presentation code."
                 }
               }
             }
