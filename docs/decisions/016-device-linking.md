@@ -14,18 +14,86 @@ code transfer, other messenger, notification permission or refresh.
 
 ## What happens on my phone?
 
-| Moment | New app | Where you already chat |
-| --- | --- | --- |
-| Sign in | **Open FamiChat where you already chat.** Keep this request available when I switch apps. | Show a quiet **Review device** action in the chat. Leave my draft alone. |
-| Review | Keep my place. Show comparison details only on the comparison path. | Identify the request. Ask **Did you start this?** Let me approve, reject or close. Never replace the request under my finger. |
-| Return | On foreground, check the result automatically. Open the chat when it can receive messages. | Confirm the decision. If the other app still needs to finish, say so. |
-| Interrupted | Preserve a valid attempt across a switch. Show **Waiting for connection** offline. Offer **Start again** if it expired or local state was lost. | Closing defers the decision. Rejecting ends this request. A later request needs its own review. |
+**Proposed number comparison.** The new app is the place you want to
+use. The trusted app is where you already chat. Either could be Safari,
+an installed app or a desktop browser. Two windows with the same working
+local identity are one device for this decision.
 
-If this browser already has its trusted keys, go straight to chat. A first
-family invitation follows onboarding. With no trusted browser available,
-explain the recovery limit and preserve existing data. Never silently reset
-trust. Linking brings future messages only. Keep contact checks and pauses
-for changed device lists. Device enrollment alone cannot admit a device to a chat.
+**Today** the [direct exchange](../NOW.md#device-approval) transfers a
+request and a signed approval by QR or paste. The [browser](../../backend/assets/js/core_client.js)
+asks for approval when enrollment returns `approval_required`. After it
+accepts the approval, the [linking dialog](../../backend/assets/js/device_link.js)
+closes and the page waits for admission to the conversation. The study
+simulates switching apps. It cannot approve a browser.
+
+### Does this person need linking?
+
+| Situation | New app | Trusted app |
+| --- | --- | --- |
+| Already trusted here | Resume the intended chat after local checks. | No request. |
+| First family invitation | Continue onboarding. | No device approval from the inviter. |
+| Same person, new local identity | Start one request after sign-in. Offer cancel or another method. | Keep chat available while a request waits. |
+| Trusted app opened first | When opened, start or resume the request. | Explain where to start. With no request, show no number or approval action. |
+| Trusted browser exists but is inaccessible | Help find the previous browser. Preserve its data. | No substitute approval by a family member. |
+| No active devices remain | Handle first enrollment or recovery separately. Existing contact checks still apply. | No trusted device to ask. |
+
+### One request across two apps
+
+Read each row as a possible pair of local views. The apps may reach the
+next row at different times. Show only what each app has verified locally.
+
+| Moment | New app | Trusted app |
+| --- | --- | --- |
+| 1. Request starts | Keep the intended chat and pending request. Tell me where to open FamiChat. | Show **Review device** when a request arrives. Preserve my draft and scroll position. |
+| 2. Review starts | Keep this request open while I switch. Show no placeholder digits. | Ask whether I started it. Allow **Not me** before comparison. Keep the exact request fixed. |
+| 3. Numbers are ready | Show this app’s number. No entry field or approval button. | Show this app’s number. Compare every digit. Explain that approval allows future messages only. |
+| 4. Optional recheck | Return to the same number while the request remains valid. | **I’m not sure** leaves the decision open. Restore the same review when I return. |
+| 5. I confirm a match | Keep waiting until the signed reply arrives. | **Match and approve** acts once. Disable repeat taps. Show **Approved** only after signing succeeds. |
+| 6. Approval arrives | Verify the signer, target and attempt. Save the accepted result. Reconcile any uncertain enrollment. | Return to chat. Do not claim the new app has joined. |
+| 7. Joining the chat | Show **Joining chat** only if there is a visible wait. Keep sending unavailable until the intended conversation is ready. | Stay available if the new app needs help joining. No second approval. |
+| 8. Chat opens | Open the intended conversation automatically. Respect any separate contact check before sending. | Dismiss the pending request. Report completion only with evidence of it. |
+
+**The one-phone constraint.** One app can be suspended while the other
+is open. If the new app already has its number, the shortest comparison
+is new → trusted → new. If review must happen before the number exists,
+the path may be new → trusted → new → trusted → new. Never ask someone
+to approve a number they have not seen on the other side. Count these
+switches on hardware. Check whether both apps can make progress without
+being awake together, including after approval. If progress needs the
+other app, name it. A spinner or a silent wait leaves the person stranded.
+
+On two screens, show one number per screen. Keep the same grouping,
+position and reading order across themes. During an app switch, recheck
+validity before enabling a decision. Never rotate the digits on resume.
+The study’s **Show trusted app** control simulates a switch. It does not
+establish that one installed app can open another.
+
+### Decisions, interruptions and competing requests
+
+| Case | New app | Trusted app |
+| --- | --- | --- |
+| No request appears | Confirm the request is still live. If needed, offer another method or a fresh start. Silence alone cannot tell me who declined. | Check for pending requests when chat opens or reconnects. Never require push permission. |
+| No camera or clipboard | The proposed number path needs neither. For the current flow, offer manual transfer if practical or let me stop. | Keep the same review safeguards regardless of how the request arrived. |
+| Close or background | Preserve the pending attempt if possible. | Closing the review defers it. Return focus to chat. |
+| Digits differ or the request is unexpected | Stop when rejection is known. No access. A retry starts fresh. | **Different** or **Not me** ends this review without signing. Do not direct someone to approve by another method. |
+| Cancel or expire before signing | Retire this attempt. Remove the number. Offer a fresh start. | Disable a stale review as soon as closure is known. Reject a late tap. |
+| Offline or signed out | Reconnect or sign in again. Resume only the same valid person, keys and attempt. | Keep the draft. Recheck authorization and freshness before signing. |
+| Lost keys, wrong person, unsupported version or changed trust | Stop. Never reuse old digits or silently reset trust. | Withhold approval. Explain the next available action without exposing another person’s details. |
+| Two new requests or a second tab | Each distinct attempt can accept only its own reply. | Never replace the reviewed request with the newest one. If intent is unclear, stop and start fresh. |
+| Multiple trusted apps respond | Accept at most one valid result for this attempt. Reconcile conflicting results before continuing. | Retire other reviews once resolved. Test simultaneous decisions, including approval racing rejection. |
+| Connection lost during approval | Check whether approval or enrollment already succeeded before retrying. | If the outcome is unknown, check it. Never present cancellation as revoking an issued signature. |
+| Approval arrives late, twice or after restart | Ignore duplicates and reject replies for a closed or replaced attempt. Preserve an existing enrollment. | No duplicate confirmation. Removing an enrolled device is a separate action. |
+| Approval accepted but chat is unavailable | Retry a temporary failure. If access to this chat ended, return to available chats. Keep a contact recheck separate. | Help finish admission if possible. Do not ask for approval again. |
+| First reply fails | Keep the draft or pending message. Retry delivery without restarting linking. | Keep normal chat available. Do not reopen device review. |
+
+**End-to-end check.** Send a reply from the new app. Confirm it arrives
+once for the recipient, including after reconnect and reload. A failure
+here belongs to message delivery unless there is evidence of lost trust.
+
+**Open decision.** One explicit approval is conditional on independently
+authenticating the trusted app to the new app. If mutual confirmation is
+required, insert a confirmation on the new app before acceptance and
+count it. Until that review passes, retain the direct exchange.
 
 ## How do we know which browser it is?
 
@@ -39,10 +107,9 @@ and whether a second browser can claim the same handoff. If it only
 opens an app or shares sign-in state, stop that path.
 
 **Compare and approve.** Each app derives an ordered sequence locally.
-For example, the phone shows *Key · Fish · Boot · Bell* and the laptop
-shows *Key · Boot · Fish · Bell*. Choose **Something differs** and stop. If every
-position matches, the trusted side can offer **They match — approve**.
-The example illustrates the interaction. The protocol review must determine
+A single changed digit or a swap means **Different**. Only a full
+match permits **Match and approve** on the trusted side.
+The protocol review must determine
 the sequence length, retry budget and probability of a false match.
 
 This adds a human check. Test a reviewed short authentication string
@@ -71,9 +138,9 @@ invalidates the assumption.
 
 ## Which visual language should we test?
 
-**Start with four numbered, named objects in a square and six digits in
-two groups of three.** Test the same pair in the other formats during
-design critique. In a measured trial, use fresh pairs and counterbalance
+**Start with six digits in two groups of three.** The initial reviewer
+found numbers easiest. Compare them with four named objects in a square.
+Test the same pair in the other formats during design critique. In a measured trial, use fresh pairs and counterbalance
 the formats so an earlier answer cannot give away a later one.
 
 | Study format | What varies | What to watch for |
