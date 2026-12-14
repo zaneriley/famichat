@@ -463,6 +463,7 @@ async function checkDictation(a, b) {
 }
 
 async function run(a, b, sql, checkDelivery) {
+  const verifyAlerts = require("../../notifications/browser").observe(a, b);
   await a.addInitScript(faults);
   await a.reload({ waitUntil: "networkidle" });
   for (const page of [a, b]) {
@@ -498,6 +499,7 @@ async function run(a, b, sql, checkDelivery) {
   console.log("ok   recovered the interrupted receive");
 
   await checkDelivery(a, b);
+  await verifyAlerts({ retry: true });
   const texts = ["hi from ann", "hi from ben", "one reply", "across a restart",
     "the file first", "then this text", "small text after refusal"];
   const stored = JSON.parse(sql("select json_agg(json_build_object('seq',message_seq,'id',client_message_id) order by message_seq) from messages where kind='application'"));

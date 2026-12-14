@@ -25,6 +25,9 @@ jobs:
         with:
           node-version: "26"
 
+      - name: Compare notification decisions without sending push
+        run: node --test verification/notifications/decision.test.js
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
