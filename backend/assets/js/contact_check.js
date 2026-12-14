@@ -1,4 +1,4 @@
-import { draw } from "./device_link";
+import { draw, readPhoto } from "./qr";
 
 // The decision stays here. Neither a LiveView event nor a message from a
 // different tab can confirm the comparison.
@@ -14,7 +14,7 @@ export function contactDialog(root, chat) {
   const match = find("[data-match]");
   const different = find("[data-differ]");
   const content = find("[data-compare]");
-  let worker, session;
+  let session;
   const current = (s) => s && s === session && dialog.open;
   function result(name) {
     for (const el of dialog.querySelectorAll("[data-result]"))
@@ -30,7 +30,7 @@ export function contactDialog(root, chat) {
     match.disabled = different.disabled = file.disabled = value;
   }
   function clear() {
-    worker?.terminate();
+    session?.scan.abort();
     session = null;
     canvas.width = 0;
     call.open = false;
@@ -42,7 +42,7 @@ export function contactDialog(root, chat) {
   async function launch(event) {
     const button = event.target.closest("[data-check-person]");
     if (!button || !details.contains(button)) return;
-    const s = { button };
+    const s = { button, scan: new AbortController() };
     session = s;
     find("[data-person]").textContent = button.dataset.name;
     result("loading");
@@ -90,7 +90,7 @@ export function contactDialog(root, chat) {
       }
     }
   }
-  file.onchange = () => {
+  file.onchange = async () => {
     const s = session;
     const photo = file.files[0];
     if (!photo || !current(s)) return;
@@ -98,30 +98,24 @@ export function contactDialog(root, chat) {
     s.matched = false;
     match.hidden = !call.open;
     busy(true);
-    const failed = () => {
-      if (!current(s)) return;
-      worker?.terminate();
-      result("unreadable");
-      busy(false);
-    };
+    let text;
     try {
-      worker = new Worker("/js/qr_worker.js");
-      worker.onerror = failed;
-      worker.onmessage = ({ data }) => {
-        if (!current(s)) return;
-        worker.terminate();
-        const verdict = s.check.scan(data);
-        if (verdict === "different") return decide(s, false);
-        if (verdict !== "matched") return failed();
-        s.matched = true;
-        match.hidden = false;
-        result("matched");
-        busy(false);
-        match.focus();
-      };
-      worker.postMessage(photo);
-    } catch {
-      failed();
+      text = await readPhoto(photo, s.scan.signal);
+    } catch (error) {
+      if (error.name === "AbortError") {
+        if (current(s)) busy(false);
+        return;
+      }
+    }
+    if (!current(s)) return;
+    const verdict = s.check.scan(text);
+    if (verdict === "different") return decide(s, false);
+    s.matched = verdict === "matched";
+    result(s.matched ? "matched" : "unreadable");
+    busy(false);
+    if (s.matched) {
+      match.hidden = false;
+      match.focus();
     }
   };
   details.addEventListener("click", launch);

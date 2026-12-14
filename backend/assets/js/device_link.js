@@ -1,19 +1,4 @@
-import { encode } from "uqr";
-import { scanCamera } from "./qr_camera";
-
-export function draw(canvas, value) {
-  const { size, data } = encode(value);
-  canvas.width = canvas.height = (size + 8) * 6;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "black";
-  data.forEach((row, y) => {
-    row.forEach((bit, x) => {
-      if (bit) ctx.fillRect((x + 4) * 6, (y + 4) * 6, 6, 6);
-    });
-  });
-}
+import { draw, readPhoto, scanCamera } from "./qr";
 
 // Only the return screen can survive a reload. Rebuild the actual request from
 // the enrolled local identity. Never save clipboard contents or grant access
@@ -44,8 +29,7 @@ export function deviceLink(root, approve) {
   const progress = `link-step:${root.dataset.deviceId}`;
   let pending;
   let step;
-  let worker;
-  let stopCamera;
+  let scan;
   let version = 0;
   let request;
   let response;
@@ -66,10 +50,8 @@ export function deviceLink(root, approve) {
 
   function clearInput() {
     version++;
-    stopCamera?.();
-    stopCamera = null;
-    worker?.terminate();
-    worker = null;
+    scan?.abort();
+    scan = null;
     field.value = "";
     file.value = "";
     canvas.width = 0;
@@ -170,7 +152,7 @@ export function deviceLink(root, approve) {
 
   // Parsing only routes the UI. The core checks both identities and the
   // signature. A scan or a paste on the trusted browser never signs anything.
-  async function receive(text, fromPhoto = false) {
+  async function receive(text, fromScan = false) {
     const value = text.trim();
     let data;
     try {
@@ -189,7 +171,7 @@ export function deviceLink(root, approve) {
       )
         return problem("request");
       request = value;
-      scanned = fromPhoto;
+      scanned = fromScan;
       show("review");
     } else if (step === "return" && pending && !sending) {
       if (!data?.signer || !data.signature) return problem("return");
@@ -248,40 +230,35 @@ export function deviceLink(root, approve) {
       receive(text);
     }
   };
-  find("[data-camera]").onclick = () => {
+  async function read(photo) {
     const origin = step;
-    show("scan");
-    const current = version;
-    stopCamera = scanCamera(find("video"), (value) => {
-      if (current !== version || !dialog.open) return;
+    if (photo) {
+      clearInput();
+      feedback("reading");
+    } else show("scan");
+    scan = new AbortController();
+    const { signal } = scan;
+    let value;
+    try {
+      value = photo
+        ? await readPhoto(photo, signal)
+        : await scanCamera(find("video"), signal);
+    } catch (error) {
+      if (signal.aborted || !dialog.open) return;
       show(origin);
-      if (value) receive(value, true);
-      else if (value === null) problem("camera");
-    });
-  };
+      if (error.name !== "AbortError") problem(photo ? "image" : "camera");
+      return;
+    }
+    if (signal.aborted || !dialog.open) return;
+    show(origin);
+    if (value === null) problem("photo");
+    else await receive(value, true);
+  }
+  find("[data-camera]").onclick = () => read();
   find("[data-read-qr]").onclick = () => file.click();
   file.onchange = () => {
     const photo = file.files[0];
-    if (!photo || sending) return;
-    clearInput();
-    const current = version;
-    feedback("reading");
-    function finish(data) {
-      if (current !== version || !dialog.open) return;
-      worker?.terminate();
-      worker = null;
-      feedback();
-      if (data) receive(data, true);
-      else problem(data === "" ? "photo" : "image");
-    }
-    try {
-      worker = new Worker("/js/qr_worker.js");
-      worker.onmessage = ({ data }) => finish(data);
-      worker.onerror = () => finish(null);
-      worker.postMessage(photo);
-    } catch {
-      finish(null);
-    }
+    if (photo && !sending) return read(photo);
   };
 
   find("[data-link-submit]").onclick = async () => {

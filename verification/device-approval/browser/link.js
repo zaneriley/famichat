@@ -59,6 +59,42 @@ async function returnApproval(first, next, clipboard) {
   }
 }
 
+// A contact QR has no authority on the device request screen.
+async function rejectContact(peer, first) {
+  await compare(peer);
+  const png = await peer.locator("#contact-check canvas").evaluate(canvas => canvas.toDataURL());
+  await finish(peer);
+  await first.locator("#device-link input").setInputFiles({
+    name: "contact.png", mimeType: "image/png", buffer: Buffer.from(png.split(",")[1], "base64"),
+  });
+  await first.waitForSelector('[data-problem="request"]:visible');
+  assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "approve");
+  assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
+}
+
+// The same passkey can start another session. A valid approval still belongs
+// only to the browser whose pending key the trusted device signed.
+async function rejectOtherApproval(browser, credential, first) {
+  const { page } = await open(browser, credential);
+  try {
+    await page.goto(base + "/en/login", { waitUntil: "networkidle" });
+    await page.click("#passkey-login-btn");
+    await page.click("[data-show-qr]");
+    await page.click("[data-have-approval]");
+    const enrollments = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url().endsWith("/me/key_packages"))
+        enrollments.push(request.method());
+    });
+    await scan(first, page);
+    await page.waitForSelector('[data-problem="invalid"]:visible');
+    assert.equal(enrollments.length, 0, "rejected before enrollment");
+    console.log("ok   an approval for another pending key stays local and fails");
+  } finally {
+    await page.context().close();
+  }
+}
+
 async function checkPhotoRetry(page) {
   const input = page.locator("#device-link input");
   await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("unreadable") });
@@ -320,7 +356,11 @@ async function check(browser) {
   await peer.waitForSelector('#chat-times[aria-pressed=false]', {state:"attached",timeout:5000});
   await peer.keyboard.press("Escape");
   console.log("ok   message time and chat details toggle the same setting");
-  const { page: next } = await open(browser, (await credentials()).credentials[0]);
+  const { page: next, credentials: nextCredentials } = await open(browser, (await credentials()).credentials[0]);
+  const decoderRequests = [];
+  next.on("request", request => {
+    if (/\/js\/qr(?:_worker\.js|\/)/.test(request.url())) decoderRequests.push(request.url());
+  });
   await next.goto(base + "/en/login", { waitUntil: "networkidle" });
   const refusal = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
   await next.click("#passkey-login-btn");
@@ -334,6 +374,8 @@ async function check(browser) {
     await pasteRequest(next, first);
   } else {
     await next.click("[data-show-qr]");
+    assert.equal(decoderRequests.length, 0, "displaying a request loads no decoder");
+    await rejectContact(peer, first);
     await checkPhotoRetry(first);
     await scan(next, first);
     await first.waitForSelector('#device-link[data-stage="review"]');
@@ -347,6 +389,7 @@ async function check(browser) {
   assert.equal(await first.locator("[data-link-output]").isVisible(), false);
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
+  if (!clipboard) await rejectOtherApproval(browser, (await nextCredentials()).credentials[0], first);
   await Promise.all([
     next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
     returnApproval(first, next, clipboard),
