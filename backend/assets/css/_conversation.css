@@ -23,6 +23,8 @@
   /* Meadow: a soft cotton print, rounded type and a pressed seam. */
   .ac-chat[data-appearance="meadow"] {
     --seam: #96724942;
+    --turn-gap: 0.24rem;
+    --paper-shadow: #784d2324;
     --mint: #afe8ce;
     --mint-ink: #174838;
     --label: #f8da8a;
@@ -37,7 +39,7 @@
       font-family:
         ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold",
         system-ui, sans-serif;
-      font-weight: 550;
+      font-weight: 650;
     }
 
     & .ac-chat-title .ac-chat-name {
@@ -55,16 +57,26 @@
 
     & .ac-chat-bubble:not(.ac-chat-bubble-system) {
       position: relative;
-      border-radius:
-        1.65rem 1.3rem 1.8rem 1.35rem / 1.5rem 1.8rem 1.35rem 1.6rem;
-      padding-inline: var(--space-md);
-      box-shadow:
-        inset 0 -0.14rem #764b1e0b,
-        0 0.14rem #764b1e14;
+      isolation: isolate;
+      padding-inline: calc(var(--space-md) + var(--space-3xs));
+      background: none;
+      box-shadow: none;
+      padding-block: calc(var(--space-2xs) + 0.06rem);
+      min-inline-size: min(4rem, 100%);
+    }
+
+    /* One hard shadow follows the outline and its wisp together. */
+    &
+      :where(
+        [data-message-body]:not(:has([data-parts])),
+        .ac-attachment-caption
+      ).ac-chat-bubble:not(.ac-chat-bubble-system) {
+      filter: drop-shadow(0 0.14rem 0 var(--paper-shadow));
     }
 
     & .ac-chat-bubble-outgoing {
-      background: var(--mint);
+      --paper: var(--mint);
+
       color: var(--mint-ink);
     }
 
@@ -75,23 +87,49 @@
     & .ac-chat-bubble:not(.ac-chat-bubble-system)::before {
       content: "";
       position: absolute;
-      inset-block-end: 0.32rem;
-      inline-size: 0.85rem;
+      z-index: -1;
+      inset: 0;
+      background: var(--paper, var(--surface-primary));
+      scale: var(--turn-flip, 1 1);
+      border-radius: var(
+        --contour,
+        1.8rem 2.45rem 1.9rem 2.2rem /
+        1.65rem 1.8rem 1.48rem 1.6rem
+      );
+    }
+
+    &
+      .ac-chat-bubble:not(
+        .ac-chat-bubble-system,
+        :has(.ac-photo-trigger)
+      )::after {
+      content: var(--tail, "");
+      position: absolute;
+      z-index: -1;
+      inset-inline-start: 1.25rem;
+      inset-block-end: -0.43rem;
+      inline-size: 1.12rem;
       block-size: 0.95rem;
-      background: inherit;
-      pointer-events: none;
+      background: var(--paper, var(--surface-primary));
+      border-radius: 0 0 100%;
+      clip-path: shape(
+        from 12% 0,
+        line to 100% 0,
+        curve to 3% 91% with 95% 63% /
+        53% 95%,
+        curve to 12% 0 with 30% 55% /
+        19% 31%,
+        close
+      );
     }
 
-    & .ac-chat-bubble-incoming::before {
-      inset-inline-start: 0;
-      border-end-end-radius: 100%;
-      border-start-start-radius: 100%;
+    & .ac-chat-bubble-outgoing:not(.ac-chat-bubble-system)::after {
+      inset-inline: auto 1.25rem;
     }
 
-    & .ac-chat-bubble-outgoing::before {
-      inset-inline-end: 0;
-      border-end-start-radius: 100%;
-      border-start-end-radius: 100%;
+    & .ac-chat-bubble-outgoing:dir(ltr)::after,
+    & .ac-chat-bubble-incoming:dir(rtl)::after {
+      scale: -1 1;
     }
 
     & .ac-send-button {
@@ -103,6 +141,7 @@
   }
 
   :where([data-theme="dark"]) .ac-chat[data-appearance="meadow"] {
+    --paper-shadow: #07191354;
     --mint: #1b6959;
     --mint-ink: #f4fff5;
     --seam: #e9d19349;
@@ -186,6 +225,7 @@
   /* Cutout: keep the edge behind the type so long messages stay upright. */
   .ac-chat[data-appearance="cutout"] {
     --seam: #474348;
+    --turn-gap: 0.125rem;
 
     & .ac-chat-scroll {
       background: url("/images/ink.svg") 0 0 / min(100%, 32rem) auto no-repeat;
@@ -221,22 +261,15 @@
     & .ac-chat-bubble-incoming {
       --paper: #fffaf0;
       --text-base: #151419;
-      --shape: polygon(
-        0.48rem 0,
-        100% 0.1rem,
-        calc(100% - 0.3rem) 100%,
-        0 100%
-      );
     }
 
     & .ac-chat-bubble-outgoing {
       --paper: #c60930;
-      --shape: polygon(
-        0 0.12rem,
-        calc(100% - 0.48rem) 0,
-        100% 100%,
-        0.3rem 100%
-      );
+    }
+
+    & :dir(ltr).ac-chat-bubble-outgoing::before,
+    & :dir(rtl).ac-chat-bubble-incoming::before {
+      --flip: -1;
     }
 
     & .ac-chat-bubble:not(.ac-chat-bubble-system)::before {
@@ -244,7 +277,16 @@
       position: absolute;
       z-index: -1;
       inset: 0;
-      clip-path: var(--shape);
+      scale: var(--flip, 1) 1;
+      clip-path: var(
+        --cut,
+        polygon(
+          0.6rem 0,
+          100% 0.14rem,
+          calc(100% - 0.5rem) 100%,
+          0 calc(100% - 0.16rem)
+        )
+      );
       background: var(--paper);
     }
 
@@ -257,6 +299,9 @@
   /* Homelab: confine the glass highlight to the controls and sent text. */
   .ac-chat[data-appearance="homelab"] {
     --seam: #648ebc55;
+    --turn-gap: 0.065rem;
+    --join: 0.22rem;
+    --curve: 0.75rem;
     --ac-bubble-radius: 1.1rem;
     --ac-bubble-tail-radius: 0.65rem;
     --glass: linear-gradient(#1765ce, #064dab);
@@ -278,12 +323,96 @@
         0 0.12rem 0.28rem #23467714;
     }
 
+    & [data-message-body]:has([data-filled]:not([data-parts])) {
+      &.ac-chat-bubble-incoming {
+        border-start-start-radius: var(--near-top, var(--ac-bubble-radius));
+        border-end-start-radius: var(
+          --near-bottom,
+          var(--ac-bubble-tail-radius)
+        );
+        border-start-end-radius: var(--far-top, var(--ac-bubble-radius));
+        border-end-end-radius: var(--far-bottom, var(--ac-bubble-radius));
+      }
+
+      &.ac-chat-bubble-outgoing {
+        border-start-end-radius: var(--near-top, var(--ac-bubble-radius));
+        border-end-end-radius: var(--near-bottom, var(--ac-bubble-tail-radius));
+        border-start-start-radius: var(--far-top, var(--ac-bubble-radius));
+        border-end-start-radius: var(--far-bottom, var(--ac-bubble-radius));
+      }
+    }
+
     & .ac-send-button {
       border-radius: 0.9rem;
       background: linear-gradient(#2f91d7, #0452b4 52%, #0646aa 55%, #0073c5);
       box-shadow:
         inset 0 0.12rem 0.18rem #b0ffff99,
         0 0.12rem 0.22rem #07386b30;
+    }
+  }
+
+  /* A new speaker or a pause starts a fresh turn. Only combine adjacent
+     revealed texts. The next row may be a file or a hidden follow. */
+  .ac-chat[data-appearance]:not(
+    [data-appearance="plain"],
+    :has(#chat-times[aria-pressed="true"])
+  ) {
+    & #messages-list {
+      gap: var(--turn-gap);
+    }
+
+    & .ac-chat-item:not([hidden]):has([data-filled]:not([data-parts])) {
+      &
+        + .ac-chat-item:not([data-group-start]):has(
+          [data-filled]:not([data-parts])
+        ) {
+        --turn-flip: 1 -1;
+        --near-top: var(--join);
+        --far-top: var(--curve);
+        --contour:
+          2.1rem 1.75rem 2.45rem 1.95rem / 1.55rem 1.6rem 1.45rem 1.8rem;
+        --cut: polygon(
+          0.26rem 0.16rem,
+          100% 0,
+          calc(100% - 0.5rem) calc(100% - 0.23rem),
+          0.57rem 100%,
+          0 60%,
+          0.24rem 66%
+        );
+      }
+
+      &:has(
+          + .ac-chat-item:not([hidden], [data-group-start])
+            [data-filled]:not([data-parts])
+        ) {
+        --turn-flip: -1 1;
+        --near-bottom: var(--join);
+        --far-bottom: var(--curve);
+        --tail: none;
+        --contour:
+          1.65rem 2.45rem 2.15rem 1.8rem / 1.5rem 1.8rem 1.68rem 1.35rem;
+        --cut: polygon(
+          0.65rem 0,
+          100% 0.1rem,
+          calc(100% - 0.34rem) 100%,
+          0 calc(100% - 0.18rem)
+        );
+
+        .ac-chat-item:not([hidden]):has([data-filled]:not([data-parts]))
+          + &:not([data-group-start]) {
+          --turn-flip: -1 -1;
+          --contour:
+            2.34rem 1.83rem 1.82rem 2.2rem / 1.85rem 1.43rem 1.72rem 1.54rem;
+          --cut: polygon(
+            0 0.2rem,
+            calc(100% - 0.67rem) 0,
+            100% 54%,
+            calc(100% - 0.4rem) 48%,
+            100% calc(100% - 0.2rem),
+            0.5rem 100%
+          );
+        }
+      }
     }
   }
 }

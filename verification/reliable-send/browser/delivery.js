@@ -142,6 +142,46 @@ async function checkComposer(page) {
   await page.setViewportSize(original);
 }
 
+// UX-23. A file interrupts the turn, even when all rows share a sender.
+// Check actual painted styles on both sides, including logical corners.
+async function checkTurns(page) {
+  const results = await page.locator(".ac-chat").evaluate(chat => {
+    const { appearance } = chat.dataset;
+    const dir = chat.dir;
+    const rows = [...chat.querySelectorAll("#messages-list [data-message-body]")];
+    const [before, file, first, middle, last] = rows.slice(-5);
+    const style = (el, pseudo) => getComputedStyle(el, pseudo);
+    const results = [];
+    for (const direction of ["ltr", "rtl"]) {
+      chat.dir = direction;
+      chat.dataset.appearance = "meadow";
+      const tails = [before, first, middle, last].map(el => style(el, "::after").content !== "none");
+      const fileShadow = style(file).filter;
+      const shadow = style(last).filter;
+      chat.dataset.appearance = "cutout";
+      const cuts = [first, middle, last].map(el => style(el, "::before").clipPath);
+      chat.dataset.appearance = "homelab";
+      const side = first.closest("[data-side]").dataset.side === "outgoing" ? "End" : "Start";
+      const corners = [first, middle, last].map(el =>
+        ["Start", "End"].map(edge => parseFloat(style(el)["border" + edge + side + "Radius"])));
+      results.push({ tails, fileShadow, shadow, cuts, corners });
+    }
+    chat.dataset.appearance = appearance;
+    if (dir) chat.dir = dir;
+    else chat.removeAttribute("dir");
+    return results;
+  });
+  for (const { tails, fileShadow, shadow, cuts, corners } of results) {
+    assert.deepEqual(tails, [true, false, false, true], "only a turn ending gets a wisp");
+    assert.equal(fileShadow, "none");
+    assert.match(shadow, /drop-shadow/);
+    assert.equal(new Set(cuts).size, 3, "each position has a distinct cut");
+    const [[top, join], [above, below], [end, bottom]] = corners;
+    assert.ok(top > join && join === above && above === below && below === end && end < bottom,
+      "the inner corners meet on the sender side");
+  }
+}
+
 // Inspect the handoff while it is happening. A final history comparison
 // alone cannot detect a missing frame or a second, briefly visible copy.
 async function checkFlow(a, b) {
@@ -330,6 +370,10 @@ async function run(a, b, sql, checkDelivery) {
     assert.equal(await page.locator("#outbox [data-client-id]").count(), 0);
   }
   console.log("ok   both reloaded histories match all seven stored rows");
+  await send(a, "third in a row", b);
+  await a.locator("#messages-list").getByText("third in a row", { exact: true }).waitFor();
+  for (const page of [a, b]) await checkTurns(page);
+  console.log("ok   text turns on each side of a file, LTR and RTL");
   await checkFlow(a, b);
 }
 
