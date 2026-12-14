@@ -428,9 +428,13 @@ These are either things we tried and rejected, known security anti-patterns in M
 
 ### Unread / Ack Model
 
-- Ack model is per-user watermark: "If you read it anywhere, it's read everywhere." Read positions are keyed on `(user_id, conversation_id)`, not per-device.
-- Read positions are persisted to DB (not ETS or process state) so acks survive reconnect.
-- Ack cursor must only advance forward: use `GREATEST(stored_seq, incoming_seq)` in the upsert SQL.
+[ADR 016](decisions/016-recipient-controls-attention.md) defines the
+accepted rules for delivery, unread messages, alerts and access changes.
+
+- Record delivery per device. Acknowledging arrival cannot advance a person's read position.
+- Persist private catch-up progress per person and conversation across devices. Each device keeps its own reading location.
+- Advance the position only through eligible messages or an explicit mark-as-read action. Preserve gaps and use `GREATEST(stored_seq, incoming_seq)` in the database, bounded by the latest sequence.
+- Share a read receipt only with mutual consent. Device delivery records remain independent of that choice.
 
 ### WebAuthn (Passkeys)
 
