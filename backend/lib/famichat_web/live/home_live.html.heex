@@ -563,7 +563,10 @@
               <:problem name="no-speech" icon={:mic_off}>
                 {gettext("No speech detected")}
               </:problem>
-              <:problem name="interrupted" icon={:pause}>
+              <:problem name="review" icon={:mic_off}>
+                {gettext("Dictation stopped. Keep these words?")}
+              </:problem>
+              <:problem name="interrupted" icon={:mic_off}>
                 {gettext("Dictation stopped")}
               </:problem>
               <:action>
@@ -634,7 +637,12 @@
                 >
                   <Heroicons.x_mark class="ac-icon" />
                 </button>
-                <div class="ac-composer-input" dir="auto" data-preview>
+                <div
+                  class="ac-composer-input"
+                  dir="auto"
+                  id="dictation-preview"
+                  data-preview
+                >
                   <.typography tag="span" size="md" color="main">
                     <span role="status" data-prompt>{gettext("Listening…")}</span><span data-stable></span><span data-partial></span><span data-suffix></span>
                   </.typography>
@@ -643,6 +651,8 @@
                   type="button"
                   class="ac-send-button"
                   data-finish
+                  data-keep-label={gettext("Keep these words")}
+                  aria-describedby="dictation-preview"
                   aria-label={gettext("Finish dictation and edit")}
                 >
                   <Heroicons.check class="ac-icon" />

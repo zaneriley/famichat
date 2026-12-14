@@ -24,12 +24,18 @@ export function deviceLink(root, approve) {
   const field = find("[data-link-code]");
   const file = find("input");
   const manual = find("[data-manual]");
+  const methods = find(".link-actions");
+  const notice = find("#link-problem");
+  const paste = find("[data-link-paste]");
+  const camera = find("[data-camera]");
+  const image = find("[data-read-qr]");
   const back = find("[data-link-back]");
   const canvas = find("canvas");
   const progress = `link-step:${root.dataset.deviceId}`;
   let pending;
   let step;
   let scan;
+  let cameraIssue;
   let version = 0;
   let request;
   let response;
@@ -45,17 +51,39 @@ export function deviceLink(root, approve) {
     }
   }
   const feedback = (value) => select("feedback", value);
-  function problem(value) {
+  // A failed attempt belongs to its control. Camera availability lasts
+  // through other attempts until we close the dialog or retry the camera.
+  function problem(value, owner = paste) {
+    const invalid = !!value && owner === field;
+    if (invalid) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", "link-problem");
+    } else if (field.hasAttribute("aria-invalid")) {
+      field.removeAttribute("aria-invalid");
+      field.setAttribute("aria-describedby", "link-guide");
+    }
+    const retry = !!value && owner === image && value !== "missing";
+    find("[data-image-label]").hidden = retry;
+    find("[data-image-retry]").hidden = !retry;
+    if (value && owner.nextElementSibling !== notice) owner.after(notice);
     select("problem", value);
-    const retry = value === "camera" || value === "permission";
-    const camera = find("[data-camera]");
-    const image = find("[data-read-qr]");
-    find("[data-scan-label]")?.toggleAttribute("hidden", retry);
-    find("[data-retry-label]")?.toggleAttribute("hidden", !retry);
-    if (value === "missing") camera.hidden = true;
-    // Keep keyboard order in sync with the available alternatives.
-    if (retry && camera.nextElementSibling === image) image.after(camera);
-    if (!retry && image.nextElementSibling === camera) camera.after(image);
+    if (invalid) {
+      field.focus();
+      field.select();
+    }
+  }
+
+  function showMethods() {
+    const retry = !!cameraIssue && cameraIssue !== "missing";
+    camera.hidden =
+      cameraIssue === "missing" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      !globalThis.createImageBitmap;
+    find("[data-scan-label]").hidden = retry;
+    find("[data-retry-label]").hidden = !retry;
+    if (retry) image.after(camera);
+    else image.before(camera);
+    if (cameraIssue) problem(cameraIssue, camera.hidden ? image : camera);
   }
 
   function clearInput() {
@@ -66,11 +94,14 @@ export function deviceLink(root, approve) {
     file.value = "";
     canvas.width = 0;
     manual.hidden = true;
+    find("[data-instructions]").hidden = false;
+    select("manual-guide");
+    methods.hidden = false;
     feedback();
     problem();
   }
 
-  function show(next, qr = false) {
+  function show(next, qr = false, target) {
     if (gone) return;
     clearInput();
     step = qr && next === "request" ? "qr" : next;
@@ -79,8 +110,7 @@ export function deviceLink(root, approve) {
     find("[data-link-output]").hidden = !qr;
     find("[data-save-qr]").hidden = !qr;
     find(".link-art").hidden = qr || step === "scan";
-    if (!navigator.mediaDevices?.getUserMedia || !globalThis.createImageBitmap)
-      find("[data-camera]").hidden = true;
+    if (step === "approve" || step === "return") showMethods();
     find("[data-have-approval]").hidden = step !== "qr";
     if (qr) {
       draw(canvas, output());
@@ -96,6 +126,10 @@ export function deviceLink(root, approve) {
     back.hidden = !qr && !["help", "return", "review", "scan"].includes(step);
     if (pending && step !== "scan") returnStep(progress, step === "return");
     if (!dialog.open) dialog.showModal();
+    if (target) {
+      (target.hidden ? image : target).focus();
+      return;
+    }
     find(".link-body").scrollTop = 0;
     find(".link-copy").focus({ preventScroll: true });
   }
@@ -124,21 +158,34 @@ export function deviceLink(root, approve) {
   find("[data-have-approval]").onclick = () => show("return");
   find("[data-show-qr]").onclick = () => show(step, true);
   back.onclick = () => {
-    if (step === "scan") show(pending ? "return" : "approve");
+    if (step === "scan") show(pending ? "return" : "approve", false, camera);
     else if (!find("[data-link-output]").hidden)
       show(pending ? "request" : "response");
     else show(step === "review" ? "approve" : "request");
   };
 
+  find("[data-other-methods]").onclick = () => show(step, false, paste);
+
   function fallback(readOnly) {
-    problem();
+    clearInput();
     manual.hidden = false;
-    find(".link-art").hidden = true;
+    methods.hidden = !readOnly;
+    find("[data-other-methods]").hidden = readOnly;
+    find("[data-link-copy]").hidden = true;
+    if (readOnly) find(".link-art").hidden = true;
     field.readOnly = readOnly;
+    find("#link-hint").hidden = !readOnly;
+    field.setAttribute(
+      "aria-describedby",
+      readOnly ? "link-hint" : "link-guide",
+    );
+    if (!readOnly) {
+      find("[data-instructions]").hidden = true;
+      select("manual-guide", step);
+    }
     field.value = readOnly ? output() : "";
     find("[data-use-code]").hidden = readOnly;
     find("[data-use-code]").disabled = true;
-    feedback("manual");
     field.focus();
     if (readOnly) {
       field.select();
@@ -163,7 +210,9 @@ export function deviceLink(root, approve) {
 
   // Parsing only routes the UI. The core checks both identities and the
   // signature. A scan or a paste on the trusted browser never signs anything.
-  async function receive(text, { fromQR = false } = {}) {
+  async function receive(text, owner = paste) {
+    const fromQR = owner === image || owner === camera;
+    const current = ++version;
     scan?.abort();
     const value = text.trim();
     let data;
@@ -181,11 +230,11 @@ export function deviceLink(root, approve) {
         !data.signature_key ||
         data.user_id !== root.dataset.userId
       )
-        return problem("request");
+        return problem("request", owner);
       request = { text: value, fromQR };
       show("review");
     } else if (step === "return" && pending && !sending) {
-      if (!data?.signer || !data.signature) return problem("return");
+      if (!data?.signer || !data.signature) return problem("return", owner);
       const pair = pending;
       busy(true);
       try {
@@ -198,7 +247,8 @@ export function deviceLink(root, approve) {
         needed.hidden = true;
         dialog.close();
       } catch {
-        if (pending === pair && dialog.open) problem("invalid");
+        if (pending === pair && current === version && dialog.open)
+          problem("invalid", owner);
       } finally {
         busy(false);
       }
@@ -207,6 +257,7 @@ export function deviceLink(root, approve) {
 
   function busy(state) {
     sending = state;
+    if (methods.hidden) field.readOnly = state;
     for (const control of dialog.querySelectorAll(
       "button:not([data-link-close])",
     )) {
@@ -216,7 +267,7 @@ export function deviceLink(root, approve) {
     else find('[data-feedback="busy"]').hidden = true;
   }
 
-  find("[data-link-paste]").onclick = async () => {
+  paste.onclick = async () => {
     const current = version;
     try {
       const text = await navigator.clipboard.readText();
@@ -230,11 +281,12 @@ export function deviceLink(root, approve) {
   };
   field.oninput = () => {
     find("[data-use-code]").disabled = !field.value.trim();
-    problem();
+    if (field.hasAttribute("aria-invalid")) problem();
   };
-  find("[data-use-code]").onclick = () => receive(field.value);
+  find("[data-use-code]").onclick = () => receive(field.value, field);
   dialog.onpaste = (event) => {
-    if (!["return", "approve"].includes(step) || sending) return;
+    if (!manual.hidden || !["return", "approve"].includes(step) || sending)
+      return;
     const text = event.clipboardData?.getData("text/plain");
     if (text) {
       event.preventDefault();
@@ -246,27 +298,41 @@ export function deviceLink(root, approve) {
     if (photo) {
       clearInput();
       feedback("reading");
-    } else show("scan");
+    } else {
+      cameraIssue = null;
+      show("scan");
+    }
     scan = new AbortController();
     const { signal } = scan;
     const result = photo
       ? await readPhoto(photo, signal)
       : await scanCamera(find("video"), signal);
     if (signal.aborted || !dialog.open) return;
-    show(origin);
+    const owner = photo ? image : camera;
+    if (photo) {
+      feedback();
+      image.focus();
+    } else {
+      cameraIssue =
+        result.kind === "failed" && result.reason !== "reader"
+          ? result.reason
+          : null;
+      show(origin, false, camera);
+      if (cameraIssue) return;
+    }
     switch (result.kind) {
       case "decoded":
-        return receive(result.text, { fromQR: true });
+        return receive(result.text, owner);
       case "unreadable":
-        return problem("photo");
+        return problem("photo", owner);
       case "failed":
-        return problem(result.reason);
+        return problem(result.reason, owner);
       case "cancelled":
         return;
     }
   }
-  find("[data-camera]").onclick = () => read();
-  find("[data-read-qr]").onclick = () => file.click();
+  camera.onclick = () => read();
+  image.onclick = () => file.click();
   file.onchange = () => {
     const photo = file.files[0];
     if (photo && !sending) return read(photo);
@@ -295,7 +361,7 @@ export function deviceLink(root, approve) {
   dialog.onclose = () => {
     if (dialog.open) return;
     clearInput();
-    request = response = null;
+    cameraIssue = request = response = null;
     if (gone) return;
     if (needed.hidden)
       root

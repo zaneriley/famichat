@@ -81,6 +81,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* Leave room below the methods for feedback. Keep the source in place. */
+  &:is([data-stage="approve"], [data-stage="return"]) .link-body {
+    justify-content: flex-start;
+    padding-block-start: max(var(--space-1xs), calc(50cqb - 16rem));
+  }
+
   & .link-body > * {
     flex: none;
     max-inline-size: 100%;
@@ -193,6 +199,7 @@
     color: var(--text-muted);
   }
 
+  & #link-problem:not(:has([data-problem]:not([hidden]))),
   & .link-body > [role="status"]:not(:has(> :not([hidden]))) {
     position: absolute;
     inline-size: 0;
@@ -200,8 +207,8 @@
     overflow: hidden;
   }
 
-  & #link-guide:has([data-problem]:not([hidden])) > p {
-    display: none;
+  & [data-other-methods] {
+    font-weight: 400;
   }
 
   & .link-art {
@@ -345,6 +352,10 @@
 @container linking (height < 32rem) {
   #device-link .link-art {
     display: none;
+  }
+
+  #device-link [data-link-code] {
+    block-size: var(--ac-control-size);
   }
 
   #device-link .link-body {

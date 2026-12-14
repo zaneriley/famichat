@@ -18,6 +18,7 @@ export function dictation(root) {
   const mic = find("[data-mic]");
   const undo = find("[data-undo]");
   const finish = find("[data-finish]");
+  const finishLabel = finish.getAttribute("aria-label");
   const tray = find("[data-listening]");
   const prompt = find("[data-prompt]");
   const fixed = find("[data-stable]");
@@ -50,10 +51,9 @@ export function dictation(root) {
     }
   }
   function status(reason) {
-    if (!reason && notice.querySelector("button").hidden) return;
     for (const el of notice.querySelectorAll("[data-problem]"))
       el.hidden = el.dataset.problem !== reason;
-    notice.querySelector("button").hidden = !reason;
+    notice.querySelector("button").hidden = !reason || reason === "review";
   }
   function clearReview() {
     previous = null;
@@ -74,7 +74,8 @@ export function dictation(root) {
     active = null;
     clearTimeout(s.timer);
     cancelAnimationFrame(s.frame);
-    s.engine.abort();
+    if (!s.review) s.engine.abort();
+    finish.setAttribute("aria-label", finishLabel);
     tray.hidden = true;
     tray.removeAttribute("data-live");
     fixed.textContent = partial.textContent = suffix.textContent = "";
@@ -106,7 +107,7 @@ export function dictation(root) {
     return `${a} ${b}`;
   }
   function preview(s, results) {
-    if (active !== s) return;
+    if (active !== s || s.review) return;
     let stable = "",
       pending = "";
     for (const result of Array.from(results)) {
@@ -114,6 +115,11 @@ export function dictation(root) {
       if (result.isFinal) stable = join(stable, words);
       else pending = join(pending, words);
     }
+    s.stable = stable;
+    render(s, stable, pending);
+  }
+
+  function render(s, stable, pending) {
     prompt.hidden = !!(stable || pending);
     const prefix = join(s.original.slice(0, s.start), stable);
     const spoken = join(prefix, pending);
@@ -128,6 +134,20 @@ export function dictation(root) {
       const box = find("[data-preview]");
       box.scrollTop = partial.offsetTop - box.clientHeight / 2;
     });
+  }
+
+  // Keep only confirmed speech for this interaction. Abort may itself
+  // trigger error and end events, so freeze the preview before stopping.
+  function interrupt(s, reason) {
+    if (active !== s || s.review) return;
+    if (!s.stable) return close(s, false, reason);
+    s.review = true;
+    clearTimeout(s.timer);
+    s.engine.abort();
+    tray.removeAttribute("data-live");
+    render(s, s.stable, "");
+    finish.setAttribute("aria-label", finish.dataset.keepLabel);
+    status("review");
   }
 
   function start() {
@@ -153,7 +173,7 @@ export function dictation(root) {
       fixed.textContent = s.original;
       finish.focus({ preventScroll: true });
       engine.onstart = () => {
-        if (active !== s) return;
+        if (active !== s || s.review) return;
         tray.setAttribute("data-live", "");
         fixed.textContent = "";
         prompt.hidden = false;
@@ -165,9 +185,11 @@ export function dictation(root) {
           : ["audio-capture", "no-speech"].includes(error)
             ? error
             : "interrupted";
-        close(s, false, reason);
+        interrupt(s, reason);
       };
-      engine.onend = () => close(s, true, s.text ? undefined : "no-speech");
+      engine.onend = () => {
+        if (!s.review) close(s, true, s.text ? undefined : "no-speech");
+      };
       engine.start();
     } catch {
       if (active) close(active, false, "interrupted");
@@ -187,15 +209,14 @@ export function dictation(root) {
     "click",
     () => {
       const s = active;
-      if (!s || s.timer) return;
-      s.timer = setTimeout(
-        () => close(s, true, s.text ? undefined : "no-speech"),
-        1500,
-      );
+      if (!s) return;
+      if (s.review) return close(s, true);
+      if (s.timer) return;
+      s.timer = setTimeout(() => interrupt(s, "interrupted"), 1500);
       try {
         s.engine.stop();
       } catch {
-        close(s, false, "interrupted");
+        interrupt(s, "interrupted");
       }
     },
     { signal },

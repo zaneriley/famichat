@@ -26,6 +26,7 @@ beforeEach(() => {
       <span data-problem="permission" hidden></span>
       <span data-problem="audio-capture" hidden></span>
       <span data-problem="no-speech" hidden></span>
+      <span data-problem="review" hidden></span>
       <span data-problem="interrupted" hidden></span>
     </div>
     <div id="dictation">
@@ -33,7 +34,7 @@ beforeEach(() => {
       <div data-listening hidden>
         <span data-preview><span data-prompt></span><span data-stable></span>
           <span data-partial></span><span data-suffix></span></span>
-        <button data-cancel></button><button data-finish></button>
+        <button data-cancel></button><button data-finish data-keep-label="Keep" aria-label="Finish"></button>
       </div>
     </div>`;
   input = root.querySelector("textarea");
@@ -72,12 +73,7 @@ it("never opens the mic on load or falls back to remote recognition", async () =
   });
   expect(session).toBeNull();
   expect(find("mic").hidden).toBe(true);
-  vi.stubGlobal(
-    "SpeechRecognition",
-    class Remote {
-      static available = vi.fn();
-    },
-  );
+  vi.stubGlobal("SpeechRecognition", { available: vi.fn(), prototype: {} });
   expect(dictation(root)).toBeUndefined();
 });
 
@@ -169,4 +165,57 @@ it("stops the mic when another dialog takes focus", async () => {
   expect(session.abort).toHaveBeenCalledOnce();
   expect(input.value).toBe("Meet at noon");
   expect(find("listening").hidden).toBe(true);
+});
+
+it.each(["keep", "cancel", "hide", "destroy"])(
+  "offers only confirmed words after an interruption until %s",
+  async (choice) => {
+    await mount();
+    click("mic");
+    session.onresult({
+      results: [phrase("the park"), phrase("tomorrow", false)],
+    });
+    session.onerror({ error: "audio-capture" });
+    session.onresult({ results: [phrase("late words")] });
+    session.onend();
+    expect(input.value).toBe("Meet at noon");
+    expect(view.blocksSubmit()).toBe(true);
+    expect(find("stable").textContent).toBe("Meet at the park");
+    expect(find("partial").textContent).toBe("");
+    expect(find("listening").hasAttribute("data-live")).toBe(false);
+    expect(find("finish").getAttribute("aria-label")).toBe("Keep");
+    const review = root.querySelector('[data-problem="review"]');
+    expect(review.hidden).toBe(false);
+    if (choice === "keep") {
+      click("finish");
+      expect(input.value).toBe("Meet at the park");
+      click("undo");
+    } else if (choice === "cancel") click("cancel");
+    else if (choice === "hide") window.dispatchEvent(new Event("pagehide"));
+    else view.destroy();
+    session.onend();
+    expect(session.abort).toHaveBeenCalledOnce();
+    expect(find("finish").getAttribute("aria-label")).toBe("Finish");
+    expect(review.hidden).toBe(true);
+    expect(find("stable").textContent).toBe("");
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual([
+      "Meet at noon",
+      8,
+      12,
+    ]);
+  },
+);
+
+it("leaves confirmed words for review if the engine never finishes stopping", async () => {
+  await mount();
+  click("mic");
+  session.stop = vi.fn();
+  session.onresult({ results: [phrase("ten"), phrase("thirty", false)] });
+  click("finish");
+  vi.advanceTimersByTime(1600);
+  session.onend();
+  expect(input.value).toBe("Meet at noon");
+  expect(view.blocksSubmit()).toBe(true);
+  click("finish");
+  expect(input.value).toBe("Meet at ten");
 });

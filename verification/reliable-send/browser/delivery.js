@@ -368,6 +368,25 @@ async function checkDictation(a, b) {
   await input.evaluate(el => el.setSelectionRange(8, 12));
   await a.click("[data-mic]");
   await a.evaluate(() => {
+    window.speechTest.onresult({ results: [
+      { 0: { transcript: "the park" }, isFinal: true },
+      { 0: { transcript: "tomorrow" }, isFinal: false },
+    ] });
+    window.speechTest.onerror({ error: "aborted" });
+    window.speechTest.onend();
+    document.querySelector("#message-form").requestSubmit();
+  });
+  assert.ok(await a.locator('#dictation-status [data-problem="review"]').isVisible());
+  assert.equal(await input.inputValue(), "Meet at noon");
+  assert.equal(await a.locator("#dictation [data-stable]").textContent(), "Meet at the park");
+  assert.equal(await a.locator("#dictation [data-partial]").textContent(), "");
+  assert.ok(await a.locator("#send-message-button").isHidden());
+  await a.click("#dictation [data-finish]");
+  assert.equal(await input.inputValue(), "Meet at the park");
+  await a.click("#dictation [data-undo]");
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await a.click("[data-mic]");
+  await a.evaluate(() => {
     window.speechTest.onresult({ results: [{ 0: { transcript: "ten" }, isFinal: true }] });
     document.querySelector("#message-form").requestSubmit();
   });
