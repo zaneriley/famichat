@@ -93,13 +93,16 @@ AddToRoster(d) ==
   /\ roster' = roster \cup {d}
   /\ UNCHANGED <<now, live, approvals, trusted, records, seen, vetoed, taken>>
 
-\* The Victim approves, on a device that trusts itself, a device they hold.
-Approve(a, d) ==
+\* A trusted signer explicitly approves a target identified by the ceremony.
+ApproveFrom(a, d, candidates) ==
   /\ a \in live \cap Held \cap Clients
   /\ a \in trusted[a]
-  /\ d \in Held \ {a}
+  /\ d \in candidates \ {a}
   /\ approvals' = approvals \cup {<<a, d>>}
   /\ UNCHANGED <<now, live, roster, trusted, records, seen, vetoed, taken>>
+
+\* Private scan of a device in the person's possession.
+Approve(a, d) == ApproveFrom(a, d, Held)
 
 \* An attacker device signs an approval. (Of itself: that is all the
 \* attack needs, and it keeps the model small.)

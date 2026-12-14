@@ -223,6 +223,9 @@ jobs:
           NODE_ENV=production node esbuild.config.mjs
           npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
 
+      - name: Check what a shared passkey proves across separate browser stores
+        run: node verification/device-approval/browser/passkey.js
+
       - name: Link a second browser with approval from the first
         run: |
           mkdir -p browser-history

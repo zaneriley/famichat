@@ -22,6 +22,7 @@ ApprovalReturn|bug_return_scan|Invariant Authorized is violated|
 MC|fixed|PASS|
 MC|fixed_longer|PASS|
 MC|fixed_no_recovery|PASS|
+MC|bug_shared_passkey|Invariant NoHiddenDevice is violated|
 MC|bug_roster_only|Invariant NoHiddenDevice is violated|
 MC|bug_approver_by_roster|Invariant NoHiddenDevice is violated|
 MC|bug_recovery_no_notice|Invariant NoHiddenDevice is violated|

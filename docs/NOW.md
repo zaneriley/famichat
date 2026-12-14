@@ -125,6 +125,33 @@ It cannot revoke an approval already issued. It checks whether a valid
 reply can be accepted after resuming. Delivery, browser storage, real
 timeouts and the cryptography remain outside the model.
 
+### Can a shared passkey replace the first transfer?
+
+**A shared passkey alone is insufficient.** Two browsers can each prove
+they have the same passkey. If both request access, the service can hide one. Even a
+genuine tap on **Approve** can sign the wrong request. The
+[negative control](../verification/device-approval/tla/MC.tla) requires
+TLC to find this failure. It assumes both browsers can use the same
+passkey and the person approves the only request shown.
+
+The [browser experiment](../verification/device-approval/browser/passkey.js)
+uses three isolated origins with one virtual authenticator and the Rust
+client. When the [passkey extension](https://www.w3.org/TR/webauthn-3/#prf-extension)
+works, both requests pass the same shared-key check. Changing the target
+under a valid proof fails. The test also checks an unavailable extension.
+
+A test credential that records the first device's public fingerprint lets
+the joining browser recognize that signer. This assumes an authentic,
+unchanged credential and a trusted first registration. Existing credentials
+carry only the person's ID. The experiment covers neither provider sync
+nor rotation, revocation or approval from later devices. It cannot tell
+the first browser which request the person intended.
+
+Keep the two direct transfers until each browser has independent evidence
+of its peer. A trusted device must be able to distinguish two requests even
+when only one arrives. Test Safari and Home Screen on hardware with a
+test passkey, including launch with a copied session and no local keys.
+
 ## Scope of the alpha
 
 [ADR 013](decisions/013-server-is-an-mls-delivery-service.md) puts removal
