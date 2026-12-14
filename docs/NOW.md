@@ -89,10 +89,12 @@ remains, Phoenix permits a new first enrollment. Contacts with existing
 pins still reject an unsigned replacement. Clearing site data loses local
 comparisons. There is no automatic trust reset or history transfer.
 
-The [three-browser test](../verification/device-approval/browser/link.js)
+The [Phoenix browser test](../verification/device-approval/browser/link.js)
 uses virtual passkeys in Chromium. It checks a saved image, rotated JPEGs,
-a simulated camera stream and clipboard transfer after reload. The independent
-hardware check remains open.
+a simulated camera stream and clipboard transfer after reload. The trusted
+browser opens linking first. In the QR run a second request arrives between
+review and approval. Only the reviewed browser can send. The later browser
+still needs approval after reload. Hardware checks remain open.
 
 See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for the browser and native apps.
 
@@ -114,7 +116,7 @@ and the sealed reply. The new browser verifies the reply for its still-open
 attempt, then runs the existing signature and enrollment checks. A retry
 needs a fresh secret even when the device keys stay the same.
 
-Run `verification/device-approval/tla/check.sh` to check both models.
+Run `verification/device-approval/tla/check.sh` to check all approval models.
 The return model assumes trusted clients and a private, authentic first
 transfer. Exposing the secret breaks that assumption. Keep this request
 out of downloads, shared links and ordinary clipboard flows. A camera-free
@@ -128,8 +130,8 @@ timeouts and the cryptography remain outside the model.
 ### Can a shared passkey replace the first transfer?
 
 **A shared passkey alone is insufficient.** Two browsers can each prove
-they have the same passkey. If both request access, the service can hide one. Even a
-genuine tap on **Approve** can sign the wrong request. The
+they have the same passkey. If both request access, the service can hide
+one. Even a genuine tap on **Approve** can sign the wrong request. The
 [negative control](../verification/device-approval/tla/MC.tla) requires
 TLC to find this failure. It assumes both browsers can use the same
 passkey and the person approves the only request shown.
@@ -147,10 +149,30 @@ carry only the person's ID. The experiment covers neither provider sync
 nor rotation, revocation or approval from later devices. It cannot tell
 the first browser which request the person intended.
 
-Keep the two direct transfers until each browser has independent evidence
-of its peer. A trusted device must be able to distinguish two requests even
-when only one arrives. Test Safari and Home Screen on hardware with a
-test passkey, including launch with a copied session and no local keys.
+### What changes if the trusted browser starts?
+
+A fresh challenge identifies an attempt. Both browsers can answer it.
+The [trusted start model](../verification/device-approval/tla/TrustedStart.tla)
+sets the person's intended destination before the service presents either
+reply. It requires independent evidence of the exact destination for this
+attempt. The browser test supplies that evidence directly from the intended
+browser's local state. **The app has no such channel yet.**
+
+The model fixes the key at review and rejects approval after closure. It
+allows delayed or missing replies. Completion requires the device to stay
+online and the reply eventually to arrive. The current Rust signature
+covers both device identities but carries no attempt identifier. Adding a
+tag made with a shared passkey cannot make it specific to one holder.
+
+In an iOS 26.5 simulator, Safari and an installed web app each received
+their own local broadcast test messages. No message crossed between them.
+Repeat on hardware in both directions. Check a fresh install and a return
+visit, including a session with no local keys.
+
+Keep the direct exchange. Before enabling automatic linking, demonstrate
+how the trusted browser rejects a valid but unintended request when it is
+the only one shown. Then repeat the test through the first delivered reply
+after an interruption, with no camera, clipboard, push permission or reload.
 
 ## Scope of the alpha
 

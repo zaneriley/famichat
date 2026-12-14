@@ -13,6 +13,12 @@ cd "$here"
 
 # module | config | expected result | extra TLC arguments
 table='
+TrustedStart|fixed_start|PASS|
+TrustedStart|bug_start_no_delivery|Temporal property Resumes was violated|
+TrustedStart|bug_start_only|Invariant OnlyIntended is violated|
+TrustedStart|bug_start_late|Invariant OnlyReviewed is violated|
+TrustedStart|bug_start_latest|Invariant OnlyIntended is violated|
+TrustedStart|bug_start_retry|Invariant CurrentApproval is violated|
 ApprovalReturn|fixed_return|PASS|
 ApprovalReturn|bug_return_signature|Invariant Authorized is violated|
 ApprovalReturn|bug_return_closed|Invariant StillPending is violated|
