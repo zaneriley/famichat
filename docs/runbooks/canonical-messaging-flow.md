@@ -1,138 +1,54 @@
-# Canonical Messaging Flow Runbook
+# Check the messaging path
 
-**Status**: Active  
-**Purpose**: One deterministic `auth -> subscribe -> send -> receive` drill on the canonical product path.
+Run these commands from the repository root with the development stack
+running and migrations applied. Use an isolated test database. These
+tests use a fixture for the encrypted payload. They exercise Phoenix,
+its channel and the database. Browser encryption and device approval
+require [separate checks](../NOW.md#next-checks).
 
-## Why this runbook exists
-
-This is the shared proof path for humans and LLMs.
-
-It validates:
-1. Bearer-authenticated sender can call `POST /api/v1/conversations/:id/messages`.
-2. A real channel subscriber receives `new_msg`.
-3. Sent messages are persisted and visible via `GET /api/v1/conversations/:id/messages`.
-4. Non-happy paths (`401/404/409/422`) emit no channel message side effects.
-5. Revoked connected devices receive explicit `security_state` and do not receive new `new_msg` payloads.
-6. Required recovery states are explicit (`recovery_required`) and recovery/rejoin restores messaging.
-
-## Preconditions
-
-1. Containers are running.
-2. You run commands from the repo root.
-3. Environment is `dev` or `test`.
-4. No pending migrations (`cd backend && ./run qa:messaging:preflight`).
-
-## Fast verification (recommended)
-
-Run the end-to-end integration contract:
+## Send, receive and read
 
 ```bash
 cd backend && ./run elixir:test:canonical-flow
 ```
 
-This command executes:
-- auth/session issuance
-- channel subscribe
-- canonical message send (`201 Created`)
-- message receive assertion
-- message history persistence assertion
-- non-happy no-broadcast assertions
+The command enables the timing test that the ordinary test suite skips.
 
-Run recovery/rejoin characterization:
+1. Authenticate the sender and subscribe the receiver.
+2. Send an encrypted application message to
+   `POST /api/v1/conversations/:id/messages`. Expect HTTP 201.
+3. Check that the receiver gets the same payload in `new_msg`.
+4. Read the stored message with `GET /api/v1/conversations/:id/messages`.
 
-```bash
-cd backend && ./run elixir:test test/famichat_web/integration/recovery_rejoin_security_flow_test.exs
-```
+The suite also checks the per-device burst limit. A missing bearer token
+(401), an outsider (404) and an invalid payload (422) must produce no
+message broadcast.
 
-This verifies:
-- missing MLS state fails with explicit `recovery_required`
-- `recover_conversation_security_state` succeeds and is idempotent on replay
-- post-recovery send succeeds on canonical path
+## Retries, disconnection and revocation
 
-## Seed data for manual drills
-
-Get stable users/topic plus fresh access tokens as JSON:
+From the repository root, run all three files together.
 
 ```bash
-cd backend && ./run runbook:seed
+cd backend && ./run elixir:test \
+  test/famichat_web/integration/api_chat_write_controller_test.exs \
+  test/famichat_web/integration/messaging_gap_contract_test.exs \
+  test/famichat_web/integration/revoked_device_security_flow_test.exs
 ```
 
-Override defaults when needed (hyphenated flags are canonical; underscored forms are also accepted):
+- Retry the same client message ID. Only one message should be stored.
+  Invalid base64 and malformed client IDs must be rejected.
+- Join late or reconnect. Read the missed message from history, then
+  confirm that live delivery continues.
+- Revoke a subscribed device. Check for the reason `device_revoked` and
+  action `reauth_required`. The revoked device must receive no new
+  messages. A healthy subscriber must still receive them.
 
-```bash
-cd backend && ./run runbook:seed \
-  --family-name "Runbook Family" \
-  --sender-username runbook_sender \
-  --receiver-username runbook_receiver
-```
+Catching up on missed deliveries assumes the client still has its keys.
+These tests do not establish recovery after losing a device.
 
-Input validation is strict:
-1. Unknown flags fail fast.
-2. Positional arguments fail fast.
-3. `sender_username`/`receiver_username` must be non-empty and different.
+## Further checks
 
-If local compile warnings are printed before the JSON, extract only the JSON block with:
-
-```bash
-cd backend && ./run runbook:seed | sed -n '/^{/,$p'
-```
-
-Output includes:
-1. `sender.access_token`
-2. `receiver.access_token`
-3. `conversation.id`
-4. `conversation.topic`
-5. canonical payload template
-
-For live QA matrix runs (self/direct/group/family + outsider + multi-device),
-use:
-
-```bash
-cd backend && ./run runbook:seed:matrix | sed -n '/^{/,$p'
-```
-
-## Timing capture
-
-Use timing around the canonical test command:
-
-```bash
-cd backend && /usr/bin/time -f "elapsed=%e s" ./run elixir:test:canonical-flow
-```
-
-Or use the first-class runbook command (writes timing to artifacts):
-
-```bash
-cd backend && ./run qa:messaging:fast
-```
-
-`qa:messaging:fast` runs the live text-refusal probes (`S1..F2`) in addition to canonical flow timing artifacts. The revoked-device case is the ExUnit contract below.
-
-Artifacts:
-- `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_result.txt`
-- `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_timing.txt`
-- `.tmp/_qa_messaging/<RUN_ID>/gate_report.json`
-
-## Coverage snapshot capture
-
-Capture canonical-flow coverage in the deep run:
-
-```bash
-cd backend && ./run qa:messaging:deep
-```
-
-Coverage artifact:
-- `.tmp/_qa_messaging/<RUN_ID>/canonical_flow_coverage.txt`
-- `.tmp/_qa_messaging/<RUN_ID>/recovery_rejoin_contract.txt` (deep mode recovery/rejoin integration gate)
-
-## Source of truth in code
-
-1. Canonical send/recovery endpoint: `backend/lib/famichat_web/controllers/api/chat_write_controller.ex`
-2. API contract tests (`201/401/404/409/422` + no-broadcast): `backend/test/famichat_web/integration/api_chat_write_controller_test.exs`
-3. End-to-end runbook integration test: `backend/test/famichat_web/integration/canonical_messaging_flow_test.exs`
-4. Seed task: `backend/lib/mix/tasks/famichat.runbook_seed.ex`
-5. Revoked-device integration contract: `backend/test/famichat_web/integration/revoked_device_security_flow_test.exs`
-6. Recovery/rejoin integration contract: `backend/test/famichat_web/integration/recovery_rejoin_security_flow_test.exs`
-
-## Related Runbook
-
-1. Messaging red-team + RCA + solution triage loop: `docs/runbooks/messaging-redteam-rca-solution-loop.md`
+Use the [live QA runbook](messaging-qa-runbook.md) to exercise the
+HTTP and WebSocket endpoints. Use the
+[browser harness](../../verification/reliable-send/README.md) for
+interruptions, pending sends and restarts.

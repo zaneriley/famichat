@@ -24,11 +24,20 @@ PGPASSWORD="$POSTGRES_PASSWORD" psql -q -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" 
 
 cd "$backend"
 mix ecto.migrate --quiet
-nohup mix phx.server >>"$log" 2>&1 &
+server=(phx.server)
+origin="http://localhost:$PORT"
+curl_flags=(-s)
+if [[ -n "${BROWSER_TLS_DIR:-}" ]]; then
+  origin="https://localhost:$PORT"
+  export WEBAUTHN_ORIGIN="$origin" URL_SCHEME=https URL_PORT="$PORT"
+  server=(run --no-start ../verification/reliable-send/browser/https.exs)
+  curl_flags+=("--cacert" "$BROWSER_TLS_DIR/local.crt")
+fi
+nohup mix "${server[@]}" >>"$log" 2>&1 &
 echo $! >"$pidfile"
 
 for _ in $(seq 1 60); do
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/up")" = 200 ]; then
+  if [ "$(curl "${curl_flags[@]}" -o /dev/null -w '%{http_code}' "$origin/up")" = 200 ]; then
     exit 0
   fi
   sleep 1

@@ -59,4 +59,4 @@ Telemetry in Famichat is not only about tracking metrics but also about building
 - **Performance Budget Strategy:** The default performance budget is set to 200ms to ensure high responsiveness. We discourage overriding this value unless absolutely necessary, as every operation should aim to complete within 200ms.
 - **Monitoring and Alerting:** Telemetry data is used to trigger alerts and guide performance optimizations, ensuring prompt response to any deviations from expected performance.
 
-*Last Updated: March 11, 2025* 
+Original guidance from March 11, 2025.

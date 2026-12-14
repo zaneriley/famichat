@@ -14,6 +14,10 @@
 *.ttf
 *.woff
 *.woff2
+# Blank fonts for the metrics parser only.
+!/assets/tests/tailwind/fixtures/fonts/sample.ttf
+!/assets/tests/tailwind/fixtures/fonts/sample.woff
+!/assets/tests/tailwind/fixtures/fonts/tall.woff2
 *.eot
 *.otf
 *.log

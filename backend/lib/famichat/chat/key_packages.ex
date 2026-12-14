@@ -22,6 +22,7 @@ defmodule Famichat.Chat.KeyPackages do
   """
   import Ecto.Query
 
+  alias Famichat.Accounts
   alias Famichat.Accounts.UserDevice
 
   alias Famichat.Chat.{
@@ -32,6 +33,7 @@ defmodule Famichat.Chat.KeyPackages do
     Roster
   }
 
+  alias Famichat.Chat.DeviceApproval
   alias Famichat.Repo
 
   # A basic credential (RFC 9420, section 5.3).
@@ -59,6 +61,7 @@ defmodule Famichat.Chat.KeyPackages do
 
   @type publish_error ::
           {:error, :device_not_active}
+          | {:error, :approval_required | :invalid_approval}
           | {:error, :signature_key_mismatch}
           | {:error, :signature_key_in_use}
           | {:error, {:invalid, atom(), atom()}}
@@ -77,12 +80,15 @@ defmodule Famichat.Chat.KeyPackages do
   """
   @spec publish(sender(), [binary()], binary() | nil) ::
           {:ok, supply()} | publish_error()
-  def publish(sender, key_packages, last_resort \\ nil)
+  @spec publish(sender(), [binary()], binary() | nil, term()) ::
+          {:ok, supply()} | publish_error()
+  def publish(sender, key_packages, last_resort \\ nil, approval \\ nil)
 
   def publish(
         %{user_id: user_id, device_id: device_id},
         key_packages,
-        last_resort
+        last_resort,
+        approval
       )
       when is_list(key_packages) do
     metadata = %{
@@ -93,12 +99,14 @@ defmodule Famichat.Chat.KeyPackages do
     }
 
     :telemetry.span([:famichat, :key_packages, :publish], metadata, fn ->
-      result = do_publish(user_id, device_id, key_packages, last_resort)
+      result =
+        do_publish(user_id, device_id, key_packages, last_resort, approval)
+
       {result, Map.put(metadata, :result, result_name(result))}
     end)
   end
 
-  def publish(_sender, _key_packages, _last_resort),
+  def publish(_sender, _key_packages, _last_resort, _approval),
     do: {:error, {:invalid, :key_packages, :format}}
 
   @doc """
@@ -146,7 +154,7 @@ defmodule Famichat.Chat.KeyPackages do
 
   # -- Publish ----------------------------------------------------------------
 
-  defp do_publish(user_id, device_id, key_packages, last_resort) do
+  defp do_publish(user_id, device_id, key_packages, last_resort, approval) do
     with {:ok, _device} <- Roster.active_device(user_id, device_id),
          :ok <- upload_size(key_packages, last_resort),
          {:ok, read} <- read_all(key_packages, :key_packages),
@@ -156,13 +164,49 @@ defmodule Famichat.Chat.KeyPackages do
       now = DateTime.utc_now()
 
       Repo.transaction(fn ->
-        enrol_and_store(device_id, client, read, read_last_resort, now)
+        {device, approved} =
+          lock_and_authorize(user_id, device_id, client, approval)
+
+        enrol_and_store(device, approved, read, read_last_resort, now)
       end)
     end
   end
 
-  defp enrol_and_store(device_id, client, read, read_last_resort, now) do
-    case enrol(device_id, client) do
+  defp lock_and_authorize(user_id, device_id, client, approval) do
+    devices = Accounts.lock_active_devices(user_id)
+
+    device =
+      Enum.find(devices, &(&1.device_id == device_id)) ||
+        Repo.rollback(:device_not_active)
+
+    {device, authorize(device, devices, client, approval)}
+  end
+
+  defp authorize(
+         %UserDevice{mls_signature_key: nil} = device,
+         devices,
+         client,
+         approval
+       ) do
+    others = Enum.filter(devices, &Roster.enrolled?/1)
+
+    case DeviceApproval.check(device, client.signature_key, others, approval) do
+      {:ok, proof} -> Map.put(client, :approval, proof)
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  # A top-up is checked against the immutable enrolled key by enrol/2.
+  defp authorize(_device, _devices, client, _approval), do: client
+
+  defp enrol_and_store(
+         %{device_id: device_id} = device,
+         client,
+         read,
+         read_last_resort,
+         now
+       ) do
+    case enrol(device, client) do
       :ok ->
         store(device_id, read, now)
         store_last_resort(device_id, read_last_resort, now)
@@ -282,20 +326,17 @@ defmodule Famichat.Chat.KeyPackages do
   # Sets the MLS client of the device on its first upload. Afterwards the
   # signature key and the credential must stay the same. The row lock makes
   # two first uploads of one device run one after the other.
-  defp enrol(device_id, %{signature_key: signature_key, credential: credential}) do
-    device =
-      Repo.one!(
-        from d in UserDevice,
-          where: d.device_id == ^device_id,
-          lock: "FOR NO KEY UPDATE"
-      )
-
+  defp enrol(
+         device,
+         %{signature_key: signature_key, credential: credential} = client
+       ) do
     case device do
       %UserDevice{mls_signature_key: nil} ->
         device
         |> Ecto.Changeset.change(
           mls_signature_key: signature_key,
-          mls_credential: credential
+          mls_credential: credential,
+          mls_approval: client.approval
         )
         |> Ecto.Changeset.unique_constraint(:mls_signature_key,
           name: :user_devices_mls_signature_key_index

@@ -269,6 +269,7 @@ async function signIn(browser, who, invite) {
   const name = path.basename(file);
   const mime = name.endsWith(".mov") ? "video/quicktime" : "video/mp4";
   await a.locator("#attach-input").setInputFiles(file);
+  await a.locator("#send-message-button").click();
   // Full file on B: IndexedDB "files" gets a movie.
   const probe = async (sizeOnly) => {
     // --memory: `sizeOnly` is the least size of the movie on B (the

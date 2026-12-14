@@ -7,12 +7,12 @@
  *
  * `step(state, event)` returns `{ state, effects, stored }`:
  *   state    the next state: `{ entries, online }`
- *   effects  what to do now: `[{ type: "send", cid, body }]`
- *   stored   the entries to keep across a reload
+ *   effects  send text `{ type: "send", cid, body }` or upload `{ type: "upload", cid }`
+ *   stored   text entries for local storage. Files stay in IndexedDB by cid.
  *
  * The rules, the events and the entry statuses are in
- * `infra/outbox/src/lib.rs`. The model check that proves them is in
- * `infra/outbox/tests/model.rs`.
+ * `infra/outbox/src/lib.rs`. See `infra/outbox/tests/model.rs` for text and
+ * `infra/outbox/tests/mixed.rs` for mixed queues.
  */
 import wasmBytes from "../wasm/famichat_outbox.wasm";
 

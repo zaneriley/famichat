@@ -1,0 +1,396 @@
+// Real app, real HTTP responses. The first successful reply is withheld,
+// then the duplicate acknowledgement is the only one seen by the sender.
+const assert = require("node:assert/strict");
+const interruptReceive = require("./interrupt");
+
+function faults() {
+  const send = window.fetch.bind(window);
+  window.fetch = async (url, options) => {
+    if (options?.method === "POST" && typeof url === "string") {
+      if (window.pauseText && url.endsWith("/messages") &&
+          JSON.parse(options.body).kind === "application") {
+        window.pauseText = false;
+        await new Promise(resolve => { window.resumeText = resolve; });
+      }
+      if (window.holdFiles && url.endsWith("/blobs")) {
+        window.reservationPaused = true;
+        return new Promise(() => {}); // the reload drops this page
+      }
+      if (window.repeatPost && url.endsWith("/messages") &&
+          JSON.parse(options.body).kind === "application") {
+        window.repeatPost = false;
+        const first = await send(url, options);
+        const retry = await send(url, options);
+        const original = (await first.json()).data?.payload;
+        const repeated = (await retry.clone().json()).data?.payload;
+        window.replies = [first.status, retry.status,
+          original?.client_message_id === JSON.parse(options.body).client_message_id,
+          !!original?.message_id && original.message_id === repeated?.message_id];
+        return retry;
+      }
+    }
+    return send(url, options);
+  };
+}
+
+function compare(stored, visible, texts) {
+  assert.ok(texts.length > 0);
+  assert.equal(stored.length, texts.length);
+  assert.ok(stored.every(row => row.id && Number.isSafeInteger(row.seq)));
+  assert.equal(new Set(stored.map(row => row.id)).size, texts.length);
+  assert.deepEqual(visible, stored.map((row, i) => ({ ...row, text: texts[i] })));
+}
+
+// Use the same touch-capable browser for taps, mouse clicks and Tab.
+// A textarea can match :focus-visible for all three.
+async function checkFocus(page) {
+  const ring = selector => page.locator(selector).evaluate(el =>
+    getComputedStyle(el).outlineStyle !== "none");
+  const field = page.locator("#message-input");
+  const chromium = page.context().browser()?.browserType().name() === "chromium";
+  if (chromium) {
+    // WebKit can exclude links from its default Tab order.
+    await page.keyboard.press("Tab");
+    assert.ok(await page.locator('a[href="#main-content"]').evaluate(el =>
+      el === document.activeElement && getComputedStyle(el).clipPath === "none" &&
+      el.offsetWidth > 1), "the skip link stayed hidden");
+  }
+  await field.tap();
+  await page.keyboard.type("test");
+  assert.ok(!await ring("#message-input"), "typing after a tap drew a ring");
+  await field.fill("");
+  if (chromium) {
+    await page.emulateMedia({ forcedColors: "active" });
+    assert.ok(await ring("#message-input"), "forced colors lost visible focus");
+    await page.emulateMedia({ forcedColors: "none" });
+  }
+  await page.locator("#attach-input").focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await field.evaluate(el => el === document.activeElement));
+  assert.ok(await ring("#message-input"), "Tab needs a visible indicator on touch devices");
+  await field.click();
+  assert.ok(!await ring("#message-input"), "clicking the focused field kept the keyboard ring");
+
+  const trigger = page.locator('[aria-controls="appearance-picker"]');
+  await trigger.tap();
+  await page.locator("#appearance-picker[open]").waitFor();
+  assert.ok(!await ring(".appearance-target"), "opening by touch highlighted the selector");
+  await page.keyboard.press("Escape");
+  await trigger.press("Enter");
+  await page.locator("#appearance-picker[open]").waitFor();
+  assert.ok(await ring(".appearance-target"), "keyboard focus must reach the visible selector");
+  assert.ok(!await ring("#appearance-scope"), "the hidden control drew a second ring");
+  await page.keyboard.press("Escape");
+  console.log("ok   touch, keyboard and mouse focus in the composer and appearance dialog");
+}
+
+// Keep the chevron in the title layout even when the illustrated header
+// limits the space for the label. The entire title opens the same dialog.
+async function checkHeading(page) {
+  const original = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.waitForFunction(() => Math.abs(document.querySelector(".ac-chat").clientHeight - innerHeight) <= 1);
+  const gaps = await page.locator(".ac-chat").evaluate(chat => {
+    const { appearance } = chat.dataset;
+    const dir = chat.dir;
+    const gaps = [];
+    for (const theme of ["meadow", "cutout", "homelab", "plain"]) {
+      chat.dataset.appearance = theme;
+      for (const direction of ["ltr", "rtl"]) {
+        chat.dir = direction;
+        const rect = selector => chat.querySelector(selector).getBoundingClientRect();
+        const label = rect(".ac-chat-heading");
+        const icon = rect(".ac-chat-chevron");
+        gaps.push(direction === "ltr" ? icon.left - label.right : label.left - icon.right);
+      }
+    }
+    chat.dataset.appearance = appearance;
+    if (dir) chat.dir = dir;
+    else chat.removeAttribute("dir");
+    return gaps;
+  });
+  assert.ok(gaps.every(gap => gap >= 8), "the chevron touches the chat label: " + gaps);
+  await page.setViewportSize(original);
+}
+
+// UX-14. A short viewport leaves the buttons on the last line of the draft.
+// Check the mounted LiveView and the actual field sizing in both engines.
+async function checkComposer(page) {
+  const original = page.viewportSize();
+  const size = { width: 375, height: 354 };
+  const measure = () => page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const area = rect(".ac-input-area");
+    return {
+      edges: [area.left, innerWidth - area.right, innerHeight - area.bottom],
+      buttons: [rect("#attach-button").bottom, rect("#send-message-button").bottom],
+      solid: getComputedStyle(document.querySelector(".ac-input-area")).backgroundColor !== "rgba(0, 0, 0, 0)",
+    };
+  });
+  await page.setViewportSize(size);
+  await page.waitForFunction(() => Math.abs(document.querySelector(".ac-chat").clientHeight - innerHeight) <= 1);
+  await page.fill("#message-input", "One");
+  const single = await measure();
+  await page.fill("#message-input", "One\nTwo\nThree");
+  const multi = await measure();
+  for (const row of [single, multi]) {
+    assert.ok(row.solid && row.edges.every(gap => Math.abs(gap) <= 1), "composer meets the viewport edges");
+    assert.ok(row.buttons.every(bottom => bottom > 0 && bottom <= size.height), "controls stay visible");
+  }
+  assert.deepEqual(multi.buttons, single.buttons, "typing more lines must not move the controls");
+  await page.fill("#message-input", "");
+  await page.setViewportSize(original);
+}
+
+// UX-23. A file interrupts the turn, even when all rows share a sender.
+// Check actual painted styles on both sides, including logical corners.
+async function checkTurns(page) {
+  const results = await page.locator(".ac-chat").evaluate(chat => {
+    const { appearance } = chat.dataset;
+    const dir = chat.dir;
+    const rows = [...chat.querySelectorAll("#messages-list [data-message-body]")];
+    const [before, file, first, middle, last] = rows.slice(-5);
+    const style = (el, pseudo) => getComputedStyle(el, pseudo);
+    const results = [];
+    for (const direction of ["ltr", "rtl"]) {
+      chat.dir = direction;
+      chat.dataset.appearance = "meadow";
+      const tails = [before, first, middle, last].map(el => style(el, "::after").content !== "none");
+      const fileShadow = style(file).filter;
+      const shadow = style(last).filter;
+      chat.dataset.appearance = "cutout";
+      const cuts = [first, middle, last].map(el => style(el, "::before").clipPath);
+      const mirrored = parseFloat(style(last, "::before").scale) < 0;
+      chat.dataset.appearance = "homelab";
+      const outgoing = first.closest("[data-side]").dataset.side === "outgoing";
+      const side = outgoing ? "End" : "Start";
+      const corners = [first, middle, last].map(el =>
+        ["Start", "End"].map(edge => parseFloat(style(el)["border" + edge + side + "Radius"])));
+      results.push({ tails, fileShadow, shadow, cuts, mirrored, outgoing, direction, corners });
+    }
+    chat.dataset.appearance = appearance;
+    if (dir) chat.dir = dir;
+    else chat.removeAttribute("dir");
+    return results;
+  });
+  for (const { tails, fileShadow, shadow, cuts, mirrored, outgoing, direction, corners } of results) {
+    assert.deepEqual(tails, [true, false, false, true], "only a turn ending gets a wisp");
+    assert.equal(fileShadow, "none");
+    assert.match(shadow, /drop-shadow/);
+    assert.equal(new Set(cuts).size, 3, "each position has a distinct cut");
+    const points = cuts.map(cut => cut.split(","));
+    assert.deepEqual(points.map(p => p.length), [4, 4, 6], "only the last cut has a notch");
+    assert.equal(parseFloat(points[2].at(-2)), 0, "the notch starts on the left before mirroring");
+    assert.equal(mirrored, direction === "ltr" ? outgoing : !outgoing, "the notch faces the sender");
+    const [[top, join], [above, below], [end, bottom]] = corners;
+    assert.ok(top > join && join === above && above === below && below === end && end < bottom,
+      "the inner corners meet on the sender side");
+  }
+}
+
+// Inspect the handoff while it is happening. A final history comparison
+// alone cannot detect a missing frame or a second, briefly visible copy.
+async function checkFlow(a, b) {
+  const pane = a.locator("#messages-scroll-container");
+  const input = a.locator("#message-input");
+  const original = a.viewportSize();
+  await a.setViewportSize({ width: 393, height: 354 });
+  const latest = () => a.waitForFunction(() => {
+    const el = document.querySelector("#messages-scroll-container");
+    return el.scrollHeight > el.clientHeight + 60 &&
+      Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
+  });
+  await latest();
+  const arrow = a.locator("#chat-latest");
+  const bounds = () => pane.evaluate(el => [
+    el.clientHeight, document.querySelector(".ac-input-area").getBoundingClientRect().top,
+  ]);
+  const initial = await bounds();
+  assert.ok(await arrow.isHidden());
+  const readEarlier = async () => {
+    await pane.evaluate(el => { el.scrollTop -= 55; });
+    await a.waitForFunction(() => {
+      const button = document.querySelector("#chat-latest");
+      const style = getComputedStyle(button);
+      return style.visibility === "visible" && style.opacity === "1" && style.pointerEvents !== "none";
+    });
+  };
+  // Exercise jump focus against the loaded history before send animations.
+  await readEarlier();
+  await arrow.press("Enter");
+  await latest();
+  assert.ok(await pane.evaluate(el => el === document.activeElement &&
+    getComputedStyle(el).outlineStyle !== "none"), "keyboard jump lost visible focus");
+  await a.locator('[aria-controls="appearance-picker"]').focus();
+  await readEarlier();
+  await arrow.tap();
+  await latest();
+  assert.ok(await pane.evaluate(el => el !== document.activeElement), "tap focused the transcript");
+  await input.fill("Next reply");
+  await readEarlier();
+  assert.deepEqual(await bounds(), initial, "showing the arrow must not shrink the transcript");
+  assert.ok(await arrow.evaluate(button => {
+    const rect = el => el.getBoundingClientRect();
+    const hit = rect(button);
+    const chat = rect(button.closest(".ac-chat"));
+    const list = rect(document.querySelector("#messages-scroll-container"));
+    const disc = parseFloat(getComputedStyle(button, "::before").width);
+    return !button.textContent.trim() && hit.top >= list.top && hit.bottom <= list.bottom &&
+      Math.abs(hit.left + hit.right - chat.left - chat.right) <= 1 &&
+      hit.width >= 44 && hit.height >= 44 && disc >= 32 && disc <= 36;
+  }), "the small centered arrow floats inside the transcript with a full touch target");
+  const label = await arrow.getAttribute("aria-label");
+  assert.equal(await arrow.getAttribute("data-new"), null);
+  const before = await pane.evaluate(el => el.scrollTop);
+  await b.fill("#message-input", "Still reading");
+  await b.press("#message-input", "Enter");
+  await a.locator("#messages-list").getByText("Still reading", { exact: true }).waitFor();
+  assert.ok(Math.abs(before - await pane.evaluate(el => el.scrollTop)) <= 1, "arrival moved the reader");
+  await a.locator("#chat-latest[data-new]").waitFor();
+  assert.notEqual(await arrow.getAttribute("aria-label"), label);
+  await arrow.click();
+  await latest();
+  await arrow.waitFor({ state: "hidden" });
+  assert.equal(await arrow.getAttribute("data-new"), null);
+  assert.equal(await arrow.getAttribute("aria-label"), label);
+  assert.equal(await input.inputValue(), "Next reply");
+  assert.ok(await input.evaluate(el => el === document.activeElement), "the jump stole typing focus");
+  await readEarlier();
+  await a.click("#send-message-button");
+  await latest();
+  await a.locator("#messages-list").getByText("Next reply", { exact: true }).waitFor();
+  assert.ok(await input.evaluate(el => el === document.activeElement), "Send lost typing focus");
+  await input.fill("A second reply");
+  await pane.evaluate(el => {
+    const anchor = el.querySelector("#messages-list").lastElementChild;
+    const gaps = [];
+    const positions = [];
+    window.pauseText = true;
+    const sample = () => {
+      const nodes = [...el.querySelectorAll("[data-outbox-body], [data-encrypted-seq]")]
+        .filter(n => n.textContent === "A second reply" && n.getClientRects().length);
+      if (nodes.length !== 1) gaps.push(nodes.length);
+    };
+    // Resize observers run after the browser lays out the frame. A raw
+    // animation-frame callback can see WebKit's temporary scroll clamp.
+    const observer = new ResizeObserver(() => positions.push(anchor.getBoundingClientRect().top));
+    const frame = () => { sample(); window.flowFrame = requestAnimationFrame(frame); };
+    document.addEventListener("submit", () => {
+      observer.observe(el.querySelector("#outbox"));
+      observer.observe(el.querySelector("#messages-list"));
+      window.flowFrame = requestAnimationFrame(frame);
+    }, { once: true, capture: true });
+    window.finishFlow = () => {
+      cancelAnimationFrame(window.flowFrame);
+      observer.disconnect();
+      sample();
+      return { gaps, positions };
+    };
+  });
+  await input.press("Enter");
+  await a.waitForFunction(() => !!window.resumeText);
+  await a.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+    window.resumeText();
+    resolve();
+  })));
+  await a.locator("#messages-list").getByText("A second reply", { exact: true }).waitFor();
+  await latest();
+  const { gaps, positions } = await a.evaluate(() => window.finishFlow());
+  assert.deepEqual(gaps, [], "every sampled frame contains one visible reply");
+  assert.ok(positions.length > 0 && positions.every((y, i) => !i || y <= positions[i - 1] + 1),
+    "earlier messages reversed direction during confirmation: " + positions);
+  assert.ok(await input.evaluate(el => el === document.activeElement), "Enter lost typing focus");
+  await a.locator(".ac-chat-time:visible").last().click();
+  await latest();
+  await input.fill("One\nTwo\nThree\nFour\nFive\nSix\nSeven");
+  await a.setInputFiles("#attach-input", [1, 2, 3, 4].map(n => ({
+    name: "Schedule " + n + ".txt", mimeType: "text/plain", buffer: Buffer.from("plans"),
+  })));
+  assert.ok(await a.locator("[data-file-list]").evaluate(list =>
+    list.scrollWidth > list.clientWidth && list.parentElement.parentElement.scrollHeight <=
+    list.parentElement.parentElement.clientHeight + 1), "files should scroll horizontally");
+  assert.equal(await a.locator("[data-file-remove]").count(), 4);
+  while (await a.locator("[data-file-remove]").count()) await a.locator("[data-file-remove]").first().click();
+  await a.setViewportSize(original);
+  await input.fill("Private draft");
+  for (const type of ["family", "direct"]) {
+    await a.click(".ac-chat-details-trigger");
+    await a.getByText("Open " + type + " chat", { exact: true }).click();
+    await a.waitForSelector('[data-conversation-type="' + type + '"][data-channel-state="joined"]');
+    assert.equal(await input.inputValue(), type === "direct" ? "Private draft" : "");
+  }
+  console.log("ok   typing focus, reading position, handoff, attachment strip and draft isolation");
+}
+
+async function run(a, b, sql, checkDelivery) {
+  await a.addInitScript(faults);
+  await a.reload({ waitUntil: "networkidle" });
+  for (const page of [a, b]) {
+    await page.locator(".phx-connected").first().waitFor({ state: "attached" });
+  }
+  const send = async (page, text, peer) => {
+    await page.fill("#message-input", text);
+    await page.click("#send-message-button");
+    if (peer) await peer.locator("#messages-list").getByText(text, { exact: true }).waitFor();
+  };
+  await a.locator("#empty-state .ac-chat-emblem").waitFor();
+  assert.equal((await a.locator("#empty-state").innerText()).trim(), "");
+  await checkFocus(a);
+  await checkHeading(a);
+  await checkComposer(a);
+  await send(a, "hi from ann", b);
+  for (const page of [a, b]) {
+    await page.locator("#messages-list .ac-chat-day time").first().waitFor();
+    assert.equal(await page.locator("#empty-state").count(), 0);
+  }
+  await send(b, "hi from ben", a);
+  await a.evaluate(() => { window.repeatPost = true; });
+  await send(a, "one reply", b);
+  await a.waitForFunction(() => !!window.replies);
+  assert.deepEqual(await a.evaluate(() => window.replies), [201, 200, true, true]);
+  console.log("ok   repeated POST acknowledged the same message");
+
+  await b.evaluate(interruptReceive);
+  await send(a, "across a restart");
+  await b.waitForFunction(() => window.receiveAborted === true);
+  await b.reload({ waitUntil: "networkidle" });
+  await b.locator("#messages-list").getByText("across a restart", { exact: true }).waitFor();
+  console.log("ok   recovered the interrupted receive");
+
+  await checkDelivery(a, b);
+  const texts = ["hi from ann", "hi from ben", "one reply", "across a restart",
+    "the file first", "then this text", "small text after refusal"];
+  const stored = JSON.parse(sql("select json_agg(json_build_object('seq',message_seq,'id',client_message_id) order by message_seq) from messages where kind='application'"));
+  for (const page of [a, b]) {
+    await page.reload({ waitUntil: "networkidle" });
+    const slots = page.locator("#messages-list [data-encrypted-seq]");
+    await slots.filter({ hasText: texts.at(-1) }).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll("#messages-list [data-encrypted-seq]")]
+      .every(s => s.textContent.trim().length > 0));
+    const visible = await slots.evaluateAll(nodes => nodes.map(slot => ({
+      seq: Number(slot.dataset.encryptedSeq),
+      id: slot.closest("[data-client-id]")?.dataset.clientId,
+      text: (slot.querySelector(".ac-attachment-caption") ?? slot).textContent.trim(),
+    })));
+    compare(stored, visible, texts);
+    assert.equal(await page.locator("#outbox [data-client-id]").count(), 0);
+  }
+  console.log("ok   both reloaded histories match all seven stored rows");
+  await send(a, "third in a row", b);
+  await a.locator("#messages-list").getByText("third in a row", { exact: true }).waitFor();
+  for (const page of [a, b]) await checkTurns(page);
+  console.log("ok   text turns on each side of a file, LTR and RTL");
+  await checkFlow(a, b);
+}
+
+module.exports = { run, faults };
+if (require.main === module) {
+  const rows = [{ seq: 1, id: "a" }, { seq: 2, id: "b" }];
+  const view = rows.map(row => ({ ...row, text: row.id }));
+  const texts = ["a", "b"];
+  compare(rows, view, texts);
+  for (const broken of [[view[0]], [view[0], view[0]], [...view].reverse()]) {
+    assert.throws(() => compare(rows, broken, texts), assert.AssertionError);
+  }
+  console.log("ok   rejected missing, duplicate and reordered rows");
+}

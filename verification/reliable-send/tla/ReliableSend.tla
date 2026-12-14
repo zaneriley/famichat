@@ -5,10 +5,10 @@
    Maps to code:
      outbox   - the browser outbox, backend/assets/js/outbox.js
      id <<c,i>> - client message id (messages.client_message_id, unique per
-                  conversation and sender)
-     ServerRecv - MessageChannel.handle_in("new_msg") -> MessageService.send_message_once
+                  conversation)
+     ServerRecv - ChatWriteController.create_message -> ConversationLog.append
      log      - messages rows of one conversation ordered by message_seq
-     ack      - {:reply, {:ok, %{message_id, message_seq, client_message_id}}}
+     ack      - the core sees its own log row and emits Sent
      push     - PubSub broadcast -> handle_out("new_msg") to connected clients
      Sync     - HomeLive.sync_incremental_messages: rows with message_seq
                 after the cursor, on a rejoin and on a gap

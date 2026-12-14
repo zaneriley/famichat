@@ -1,6 +1,9 @@
 {
-  "name": "Zane's Famichat",
-  "short_name": "Zane's Famichat",
+  "name": "Famichat",
+  "short_name": "Famichat",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

@@ -159,7 +159,7 @@ describe("the device store", () => {
       ),
       new Promise((done) => setTimeout(() => done("no answer"), 200)),
     ]);
-    expect(waited).toBe("the store stopped the write");
+    expect(waited).toBe("Storage write aborted");
   });
 });
 

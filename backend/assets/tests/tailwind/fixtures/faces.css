@@ -1,0 +1,13 @@
+/* Test-only fonts contain .notdef and a blank space. Their em is 1000,
+   ascent 950, descent -220, x-height 500, cap height 700 (sample) or 800 (tall). */
+@font-face {
+  font-family: Sample;
+  src:
+    url("/fonts/sample.woff") format("woff"),
+    url("./fonts/sample.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: Tall;
+  src: url("/fonts/tall.woff2") format("woff2");
+}

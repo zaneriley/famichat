@@ -58,26 +58,11 @@ jobs:
         working-directory: backend
         run: ./run qa:messaging:fast
 
-      - name: Enforce fast outcome not FAIL/BLOCKED
+      - name: Verify fast outcome and fresh timing evidence
         if: always()
+        working-directory: backend
         run: |
-          report=".tmp/_qa_messaging/${QA_RUN_ID}/gate_report.json"
-          if [ ! -f "${report}" ]; then
-            echo "::error::Fast messaging QA did not produce ${report}; see the gate step above."
-            exit 1
-          fi
-          outcome="$(jq -r '.outcome // "MISSING"' "${report}")"
-          case "${outcome}" in
-            PASS)
-              ;;
-            WARN)
-              echo "Fast messaging QA completed with warnings."
-              ;;
-            *)
-              echo "Fast messaging QA outcome was '${outcome}' (expected PASS or WARN)."
-              exit 1
-              ;;
-          esac
+          ./run ci:check-messaging-report "../.tmp/_qa_messaging/${QA_RUN_ID}" fast "$QA_RUN_ID" "$GITHUB_SHA"
 
       - name: Print fast gate summary
         if: always()
@@ -87,33 +72,22 @@ jobs:
             echo "Fast messaging QA summary unavailable because the gate report was not written."
             exit 0
           fi
-          jq '{run_id, outcome, critical_failures, blocked_failures, global_failures}' \
+          jq '{run_id, revision, outcome, timing_budget_gate, global_warnings, critical_failures, blocked_failures, global_failures}' \
             "${report}"
 
-      - name: Show fast QA evidence on failure
-        if: failure()
-        run: |
-          dir=".tmp/_qa_messaging/${QA_RUN_ID}"
-          if [ -d "${dir}" ]; then
-            ls -la "${dir}"
-            for f in "${dir}"/*; do
-              [ -f "${f}" ] || continue
-              echo "::group::${f}"
-              tail -n 80 "${f}"
-              echo "::endgroup::"
-            done
-          fi
-          echo "::group::web container logs"
-          (cd backend && docker compose logs --no-color --tail 200 web) || true
-          echo "::endgroup::"
-
+      # The working directory also contains synthetic session tokens and
+      # raw probe logs. Only publish the gate outputs listed below.
       - name: Upload fast QA artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: messaging-qa-fast-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .tmp/_qa_messaging/${{ env.QA_RUN_ID }}
-          if-no-files-found: warn
+          path: |
+            .tmp/_qa_messaging/${{ env.QA_RUN_ID }}/gate_report.json
+            .tmp/_qa_messaging/${{ env.QA_RUN_ID }}/canonical_flow_timing_detail.json
+            .tmp/_qa_messaging/${{ env.QA_RUN_ID }}/matrix_results.csv
+          include-hidden-files: true
+          if-no-files-found: error
 
   qa-deep:
     name: QA Deep (Nightly)
@@ -144,26 +118,11 @@ jobs:
         working-directory: backend
         run: ./run qa:messaging:deep
 
-      - name: Enforce deep outcome not FAIL/BLOCKED
+      - name: Verify deep outcome and fresh timing evidence
         if: always()
+        working-directory: backend
         run: |
-          report=".tmp/_qa_messaging/${QA_RUN_ID}/gate_report.json"
-          if [ ! -f "${report}" ]; then
-            echo "::error::Deep messaging QA did not produce ${report}; see the gate step above."
-            exit 1
-          fi
-          outcome="$(jq -r '.outcome // "MISSING"' "${report}")"
-          case "${outcome}" in
-            PASS)
-              ;;
-            WARN)
-              echo "Deep messaging QA completed with warnings."
-              ;;
-            *)
-              echo "Deep messaging QA outcome was '${outcome}' (expected PASS or WARN)."
-              exit 1
-              ;;
-          esac
+          ./run ci:check-messaging-report "../.tmp/_qa_messaging/${QA_RUN_ID}" deep "$QA_RUN_ID" "$GITHUB_SHA"
 
       - name: Print deep gate summary
         if: always()
@@ -173,30 +132,19 @@ jobs:
             echo "Deep messaging QA summary unavailable because the gate report was not written."
             exit 0
           fi
-          jq '{run_id, outcome, canonical_flow, canonical_flow_coverage, critical_failures, blocked_failures, global_failures}' \
+          jq '{run_id, revision, outcome, timing_budget_gate, canonical_flow, canonical_flow_coverage, critical_failures, blocked_failures, global_failures}' \
             "${report}"
 
-      - name: Show deep QA evidence on failure
-        if: failure()
-        run: |
-          dir=".tmp/_qa_messaging/${QA_RUN_ID}"
-          if [ -d "${dir}" ]; then
-            ls -la "${dir}"
-            for f in "${dir}"/*; do
-              [ -f "${f}" ] || continue
-              echo "::group::${f}"
-              tail -n 80 "${f}"
-              echo "::endgroup::"
-            done
-          fi
-          echo "::group::web container logs"
-          (cd backend && docker compose logs --no-color --tail 200 web) || true
-          echo "::endgroup::"
-
+      # The working directory also contains synthetic session tokens and
+      # raw probe logs. Only publish the gate outputs listed below.
       - name: Upload deep QA artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: messaging-qa-deep-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .tmp/_qa_messaging/${{ env.QA_RUN_ID }}
-          if-no-files-found: warn
+          path: |
+            .tmp/_qa_messaging/${{ env.QA_RUN_ID }}/gate_report.json
+            .tmp/_qa_messaging/${{ env.QA_RUN_ID }}/canonical_flow_timing_detail.json
+            .tmp/_qa_messaging/${{ env.QA_RUN_ID }}/matrix_results.csv
+          include-hidden-files: true
+          if-no-files-found: error

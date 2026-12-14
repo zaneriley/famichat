@@ -10,7 +10,7 @@
 #
 # Run it from the directory of the model. Needs Java 11 or later. Downloads
 # tla2tools.jar v1.8.0 once (pinned by SHA-256) to $TLA_JAR or
-# verification/.cache/tla2tools.jar.
+# verification/.cache/tla2tools-<sha256>.jar.
 # v1.8.0 is a rolling prerelease: upstream replaces the jar from time to time.
 # When the SHA check fails, download the new jar, run every check.sh with it,
 # and update jar_sha only if every line still comes out "ok". v1.7.4 is not a
@@ -19,16 +19,32 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
 table="$(cat)"
 
-jar="${TLA_JAR:-$root/.cache/tla2tools.jar}"
 jar_url="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-jar_sha="f2f243b0a8207e164e7291ef14d0c1fae7be9c7ff00f3b613a72fc407ac4e22a"
+jar_sha="a44d1d017b5f3c3c3e55434793e4ab35e740d08f3da2327b4733a184f90ed8b6"
 
-if [ ! -f "$jar" ]; then
+jar="${TLA_JAR:-$root/.cache/tla2tools-$jar_sha.jar}"
+
+verify_jar() {
+  local sum
+  if command -v sha256sum >/dev/null; then
+    sum="$(sha256sum "$1" | cut -d' ' -f1)"
+  else
+    sum="$(shasum -a 256 "$1" | cut -d' ' -f1)"
+  fi
+  [ "$sum" = "$jar_sha" ] || { echo "tla2tools.jar has the wrong SHA-256: $sum"; exit 2; }
+}
+
+if [ -f "$jar" ]; then
+  verify_jar "$jar"
+else
   mkdir -p "$(dirname "$jar")"
-  curl -fsSL -o "$jar" "$jar_url"
+  download="$(mktemp "$jar.XXXXXX")"
+  trap 'rm -f "$download"' EXIT
+  curl -fsSL -o "$download" "$jar_url"
+  verify_jar "$download"
+  mv "$download" "$jar"
+  trap - EXIT
 fi
-if command -v sha256sum >/dev/null; then sum="$(sha256sum "$jar" | cut -d' ' -f1)"; else sum="$(shasum -a 256 "$jar" | cut -d' ' -f1)"; fi
-[ "$sum" = "$jar_sha" ] || { echo "tla2tools.jar has the wrong SHA-256: $sum"; exit 2; }
 
 failed=0
 while IFS='|' read -r module config expected extra; do

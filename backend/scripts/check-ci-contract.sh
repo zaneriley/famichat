@@ -154,8 +154,15 @@ require_match "${test_workflow}" 'run: ./run ci:test' 'test workflow does not ru
 require_match "${messaging_workflow}" 'run: ./run ci:setup-db' 'messaging QA workflow does not prepare the database before probes'
 require_match "${messaging_workflow}" 'run: ./run qa:messaging:fast' 'messaging QA workflow does not run the canonical fast QA command'
 require_match "${messaging_workflow}" 'run: ./run qa:messaging:deep' 'messaging QA workflow does not run the canonical deep QA command'
-require_match "${messaging_workflow}" "expected PASS or WARN" 'messaging QA workflow no longer treats WARN as an acceptable non-blocking outcome'
-require_absent "${messaging_workflow}" "expected PASS)." 'messaging QA workflow still hard-fails on WARN outcomes'
+# qa_timing_test.sh exercises PASS, WARN and rejected reports through the
+# same verifier. Require both jobs to supply their mode and build identity.
+for mode in fast deep; do
+  # Match literal workflow variables, which expand only on the runner.
+  # shellcheck disable=SC2016
+  require_match "${messaging_workflow}" \
+    './run ci:check-messaging-report "../.tmp/_qa_messaging/${QA_RUN_ID}" '"$mode"' "$QA_RUN_ID" "$GITHUB_SHA"' \
+    "messaging QA workflow does not verify the $mode report for this build"
+done
 
 require_match "${repo_root}/.github/workflows/release-please.yml" 'RELEASE_PLEASE_TOKEN' 'release-please workflow is not gated on a dedicated release token'
 require_match "${repo_root}/.github/workflows/release-please.yml" 'Skipping release-please: configure RELEASE_PLEASE_TOKEN' 'release-please workflow no longer skips cleanly when the release token is unavailable'

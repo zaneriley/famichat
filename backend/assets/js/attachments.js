@@ -1102,6 +1102,8 @@ export async function upload(
     `/api/v1/conversations/${conversationId}/blobs`,
     { size: sealed.length },
   );
+  if (created.status === 413 && created.body?.error?.code === "family_limit")
+    throw new PrepareError("family_limit");
   if (created.status !== 201) throw new Error(`blob: ${created.status}`);
   const { id, segments, segment_bytes: step } = created.body.data;
   await made(id);
@@ -1179,11 +1181,13 @@ export { base64 };
  */
 export function render(slot, attachment, shown, url, original = null) {
   const doc = slot.ownerDocument;
+  frameShape(slot, attachment);
   slot.replaceChildren();
   const display = attachment.display ?? null;
   const picture = displayOf(display?.mime ?? attachment.mime, shown);
   if (picture.kind === "picture") {
     const img = doc.createElement("img");
+    if (isMovie(attachment.mime)) img.dataset.movie = "";
     img.src = url(shown, picture.type);
     img.alt = attachment.name || "Photo";
     img.className = "ac-attachment-picture";
@@ -1193,8 +1197,8 @@ export function render(slot, attachment, shown, url, original = null) {
       img.width = width;
       img.height = height;
     }
-    if (display && original) {
-      slot.append(fileLink(doc, attachment, original, url, img));
+    if (!display || original) {
+      slot.append(fileLink(doc, attachment, original ?? shown, url, img));
     } else {
       slot.append(img);
     }
@@ -1211,6 +1215,7 @@ export function render(slot, attachment, shown, url, original = null) {
       still.alt = attachment.name || "Movie";
       still.className = "ac-attachment-picture";
       still.dataset.copy = "inline";
+      if (isMovie(attachment.mime)) still.dataset.movie = "";
       if (attachment.width > 0 && attachment.height > 0) {
         still.width = attachment.width;
         still.height = attachment.height;
@@ -1239,6 +1244,7 @@ export function isMovie(mime) {
  */
 export function renderMovie(slot, attachment, src, url, { managed } = {}) {
   const doc = slot.ownerDocument;
+  frameShape(slot, attachment);
   slot.replaceChildren();
   const video = doc.createElement("video");
   video.className = "ac-attachment-movie";
@@ -1276,11 +1282,28 @@ function fileLink(doc, attachment, bytes, url, inside) {
   const link = doc.createElement("a");
   link.href = url(bytes, "application/octet-stream");
   link.download = attachment.name || "file";
+  link.dir = "auto";
   link.rel = "noopener";
   link.className = "ac-attachment-file";
   if (inside) link.append(inside);
   else link.textContent = fileText(attachment);
   return link;
+}
+
+// Keep the slot stable as a preview, display copy and movie arrive.
+// A sender can choose the image dimensions, but never an arbitrary CSS size.
+function frameShape(slot, attachment) {
+  const { width, height } = attachment;
+  if (!(width > 0 && height > 0)) return;
+  const ratio = width / height;
+  slot.dataset.frame =
+    ratio < 0.85
+      ? "portrait"
+      : ratio > 1.55
+        ? "landscape"
+        : ratio > 1.2
+          ? "standard"
+          : "square";
 }
 
 function waitingLine(doc, attachment) {
@@ -1301,6 +1324,7 @@ function appendCaption(doc, slot, attachment) {
   if (!attachment.caption) return;
   const caption = doc.createElement("span");
   caption.className = "ac-attachment-caption";
+  caption.dir = "auto";
   caption.textContent = attachment.caption;
   slot.append(caption);
 }
@@ -1312,6 +1336,7 @@ function appendCaption(doc, slot, attachment) {
  */
 export function renderWaiting(slot, attachment, blur = null) {
   const doc = slot.ownerDocument;
+  frameShape(slot, attachment);
   slot.replaceChildren();
   const canvas = blur ? doc.createElement("canvas") : null;
   const context = canvas?.getContext?.("2d");
@@ -1328,6 +1353,8 @@ export function renderWaiting(slot, attachment, blur = null) {
     slot.append(canvas);
   } else {
     const note = doc.createElement("span");
+    note.className = "ac-attachment-waiting";
+    note.dir = "auto";
     const size = attachment.size ?? attachment.display?.size ?? 0;
     note.textContent = `${attachment.name || "file"} (${sizeText(size)})`;
     slot.append(note);
@@ -1344,7 +1371,7 @@ export function blurOf(bytes) {
   return rgba.length === width * height * 4 ? { width, height, rgba } : null;
 }
 
-function sizeText(size) {
+export function sizeText(size) {
   if (size < 1000) return `${size} B`;
   if (size < 1_000_000) return `${Math.round(size / 1000)} kB`;
   return `${(size / 1_000_000).toFixed(1)} MB`;

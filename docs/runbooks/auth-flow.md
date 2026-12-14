@@ -43,6 +43,6 @@
 
 ## Error states
 
-- Invalid/expired invite: shows explanation + "Already have an account? Sign in" link
+- For an invalid or expired invite, explain the problem and offer a link to sign in.
 - Completed invite reuse: shows "already used" message + sign-in link
 - Unsupported browser: fatal passkey error with go-back option

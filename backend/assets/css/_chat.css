@@ -4,6 +4,15 @@
 
 /* The chat has its own header, so the site header is not shown above it.
    The chat then fills the screen and the page itself does not scroll. */
+html:has(.ac-chat) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body:has(.ac-chat) {
+  min-block-size: 0;
+}
+
 body:has(.ac-chat) nav[role="banner"] {
   display: none;
 }
@@ -13,7 +22,12 @@ body:has(.ac-chat) nav[role="banner"] {
   flex-direction: column;
   width: 100%;
   max-width: 48rem;
-  height: 100dvh;
+
+  /* The keyboard can pan the visible area without resizing the page. */
+  position: fixed;
+  inset-inline: 0;
+  inset-block-start: var(--chat-top, 0);
+  height: var(--chat-height, 100dvh);
   margin-inline: auto;
   overflow: hidden;
 }
@@ -34,18 +48,6 @@ body:has(.ac-chat) nav[role="banner"] {
   padding: var(--space-1xs) var(--space-md);
   background-color: var(--ac-header);
   border-bottom: 1px solid var(--ac-hairline);
-}
-
-.ac-avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--ac-control-size);
-  height: var(--ac-control-size);
-  border-radius: 50%;
-  background-color: var(--ac-accent);
-  font-weight: 600;
-  text-transform: uppercase;
 }
 
 .ac-chat-title {
@@ -85,11 +87,6 @@ body:has(.ac-chat) nav[role="banner"] {
   color: var(--text-base);
 }
 
-.ac-chat .ac-icon-button:focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
-}
-
 .ac-icon {
   width: 1.25rem;
   height: 1.25rem;
@@ -98,6 +95,9 @@ body:has(.ac-chat) nav[role="banner"] {
 /* -- Notices and developer tools, between the header and the messages ------ */
 
 .ac-chat-notices {
+  max-block-size: 25cqb;
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -105,7 +105,7 @@ body:has(.ac-chat) nav[role="banner"] {
   padding: var(--space-2xs) var(--space-md);
 }
 
-.ac-chat-notices:not(:has(*)) {
+.ac-chat-notices:not(:has(> :not([hidden]))) {
   display: none;
 }
 
@@ -157,6 +157,7 @@ body:has(.ac-chat) nav[role="banner"] {
   padding: var(--space-md);
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 
 /* A short conversation sits at the bottom, next to the text box. */
@@ -165,27 +166,44 @@ body:has(.ac-chat) nav[role="banner"] {
   content: "";
 }
 
+.ac-chat-empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1xs);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .ac-chat-scroll:has(.ac-chat-empty)::before {
   display: none;
 }
 
-.ac-chat-empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+.ac-family-invite,
+.ac-family-invite-controls {
+  display: grid;
+  inline-size: 100%;
+  min-inline-size: 0;
+  gap: var(--space-1xs);
+}
+
+.ac-family-invite-controls {
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2xs);
-  text-align: center;
 }
 
 .ac-chat-list {
+  /* A keyboard resize changes the window onto the messages, never the
+     height of their contents. Skip flex shrinking the complete history. */
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
 }
 
-.ac-chat-list:empty {
+.ac-chat-list:not(:has(> *)) {
   display: none;
 }
 
@@ -245,9 +263,55 @@ body:has(.ac-chat) nav[role="banner"] {
   cursor: pointer;
 }
 
-/* Only the last message of a group shows its time. */
-.ac-chat-item:has(+ .ac-chat-item:not([data-group-start])) .ac-chat-meta {
+#outbox :where([data-send-state="pending"]) .ac-chat-meta {
+  min-block-size: 2rem;
+  align-items: center;
+}
+
+/* Only the last visible message gets a time button, even when every
+   clock is visible. Skip hidden photos in a stack and unopened rows.
+   The outbox keeps its own retry and pending controls. */
+#messages-list .ac-chat-meta,
+.ac-chat-time,
+.ac-chat:has(#chat-times[aria-pressed="true"]) .ac-chat-pause {
   display: none;
+}
+
+#messages-list
+  .ac-chat-item:nth-last-child(
+    1 of :not(
+      [data-buried],
+      [hidden],
+      :has([data-encrypted-seq]:not([data-filled])),
+      :has([data-side="system"])
+    )
+  ) {
+  & .ac-chat-pause {
+    display: none;
+  }
+
+  & .ac-chat-meta:has(time) {
+    display: flex;
+    align-items: center;
+    position: relative;
+    min-block-size: 2rem;
+  }
+
+  & .ac-chat-time {
+    display: block;
+    position: absolute;
+    inset: 0;
+  }
+
+  & .ac-chat-meta:has(.ac-chat-time:is(:hover, :focus-visible)) {
+    text-decoration: underline;
+  }
+}
+
+.ac-chat:has(#chat-times[aria-pressed="true"])
+  #messages-list
+  .ac-chat-meta:has(time) {
+  display: flex;
 }
 
 .ac-chat-bubble {
@@ -292,39 +356,123 @@ body:has(.ac-chat) nav[role="banner"] {
   opacity: 0.6;
 }
 
+/* Pending text occupies the same final status line as its timestamp. */
+.ac-chat:not(:has(#chat-times[aria-pressed="true"])):has(
+    #outbox [data-send-state="pending"]
+  )
+  #messages-list
+  .ac-chat-item
+  .ac-chat-meta:has(time) {
+  display: none;
+}
+
+#messages-list:has(> .ac-chat-item:last-child [data-side="incoming"])
+  ~ #outbox {
+  padding-block-start: var(--space-1xs);
+}
+
+/* Float above the composer, including its file strip. Only the smaller
+   disc is painted. The transparent edge belongs to the touch target. */
+#chat-latest {
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-3xs));
+  inset-inline: 0;
+  justify-self: center;
+  inline-size: var(--ac-control-size);
+  block-size: var(--ac-control-size);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-color-callout);
+  visibility: hidden;
+  opacity: 0;
+}
+
+#chat-latest::before {
+  content: "";
+  position: absolute;
+  inline-size: 2.125rem;
+  aspect-ratio: 1;
+  border-radius: inherit;
+  background: var(--ac-accent);
+  background-image: var(--glass, none);
+  box-shadow: 0 0.125rem 0.5rem #0003;
+}
+
+#chat-latest .ac-icon {
+  position: relative;
+}
+
+#chat-latest[data-new]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: var(--space-3xs);
+  inset-inline-end: var(--space-3xs);
+  inline-size: 0.75rem;
+  aspect-ratio: 1;
+  border: 0.125rem solid var(--ac-accent);
+  border-radius: inherit;
+  background: var(--text-color-callout);
+}
+
+.ac-chat-scroll[data-reading-history] + .ac-input-area #chat-latest {
+  visibility: visible;
+  opacity: 1;
+}
+
+.ac-chat-scroll[data-scrolling]
+  + .ac-input-area
+  #chat-latest:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  #chat-latest::before {
+    border: thin solid ButtonText;
+    background: ButtonFace;
+  }
+
+  #chat-latest[data-new]::after {
+    background: Highlight;
+  }
+}
+
 /* -- Text box -------------------------------------------------------------- */
 
+/* One continuous surface from the transcript to the keyboard or home
+   indicator. Only the controls are inset, including when files are queued. */
 .ac-input-area {
+  position: relative;
   flex: none;
+  background-color: var(--surface-primary);
+  border-start-start-radius: var(--radius-xl);
+  border-start-end-radius: var(--radius-xl);
   padding: var(--space-2xs) var(--space-md)
-    max(var(--space-1xs), env(safe-area-inset-bottom));
+    max(var(--space-2xs), env(safe-area-inset-bottom));
 }
 
 .ac-composer {
   display: flex;
-  align-items: center;
+  align-items: end;
   gap: var(--space-2xs);
-  padding: var(--space-3xs);
-  border: 1px solid var(--ac-hairline);
-  border-radius: var(--radius-pill);
-  background-color: var(--surface-primary);
-}
-
-.ac-composer:focus-within {
-  border-color: var(--signal-primary);
 }
 
 .ac-composer-input {
   flex: 1;
+  field-sizing: content;
+  min-block-size: max(1lh, var(--ac-control-size));
+  max-block-size: max(2lh, min(6lh, 22cqb));
+  resize: none;
+  overflow-wrap: anywhere;
   min-width: 0;
-  padding: var(--space-2xs) var(--space-1xs);
+
+  /* Center one line beside the buttons. Additional lines grow upward. */
+  padding-block: max(0rem, (var(--ac-control-size) - 1lh) / 2);
+  padding-inline: var(--space-3xs);
   border: none;
   background: transparent;
   color: var(--text-base);
-}
-
-.ac-composer-input:focus {
-  outline: none;
 }
 
 .ac-composer-input::placeholder {
@@ -367,41 +515,180 @@ body:has(.ac-chat) nav[role="banner"] {
   white-space: nowrap;
 }
 
-.ac-attach-button:focus-within {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
+/* The file tray has its own scroll area. Even a long list of files
+   leaves room for the message and the send control. */
+.ac-attach-status {
+  max-block-size: 30cqb;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }
 
-/* "Sending" or "failed": the hook sets data-state. */
-.ac-attach-status [data-when] {
+.ac-attach-status:not(:has(.ac-transfer)),
+.ac-transfer [hidden],
+.ac-file-info > :has([data-file-caption]:empty) {
   display: none;
 }
 
-.ac-attach-status[data-state="sending"] [data-when="sending"],
-.ac-attach-status[data-state="failed"] [data-when="failed"],
-.ac-attach-status[data-state="too_large"] [data-when="too_large"],
-.ac-attach-status[data-state="cannot_prepare"] [data-when="cannot_prepare"],
-.ac-attach-status[data-state="unusual_movie"] [data-when="unusual_movie"] {
-  display: inline;
+.ac-transfer {
+  display: flex;
+  gap: var(--space-2xs);
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--space-2xs) var(--space-1xs);
+  background-color: var(--surface-primary);
+  border-radius: var(--ac-bubble-radius);
 }
 
-/* A received picture fits the bubble; it keeps its shape. The preview
-   (a blur of about 32 x 32 pixels) has the same width, so nothing moves
-   when the picture comes. */
+.ac-transfer img {
+  inline-size: min(3rem, 14cqi);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--ac-bubble-tail-radius);
+}
+
+.ac-file-info {
+  display: grid;
+  flex: 1 1 6rem;
+  min-inline-size: 0;
+}
+
+.ac-transfer button {
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-2xs);
+  text-decoration: underline;
+}
+
+.ac-attach-status > [role="status"],
+.ac-attach-status [data-file-list] {
+  display: grid;
+  gap: var(--space-3xs);
+  min-inline-size: 0;
+}
+
+.ac-attach-status > [role="status"] {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-3xs);
+}
+
+@container chat (block-size < 24rem) {
+  .ac-attach-status {
+    max-block-size: 28cqb;
+  }
+
+  .ac-attach-status .ac-transfer[data-state="staged"] {
+    padding-block: 0;
+  }
+}
+
+/* A caption gets its own line and direction, even with a long file name.
+   Use the intrinsic size for short text, and one bounded media frame
+   through the blur, thumbnail, player and final download. */
+.ac-chat
+  .ac-chat-bubble
+  [data-filled]:has(
+    .ac-attachment-file,
+    .ac-attachment-caption,
+    .ac-attachment-waiting,
+    .ac-attachment-picture,
+    .ac-attachment-movie,
+    .ac-attachment-preview
+  ) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2xs);
+}
+
+.ac-chat-bubble:has([data-filled]) {
+  max-inline-size: 100%;
+}
+
+.ac-attachment-file {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  overflow-wrap: anywhere;
+}
+
+.ac-chat-message:has(
+  [data-frame],
+  .ac-attachment-picture,
+  .ac-attachment-movie
+) {
+  inline-size: min(85%, 22rem);
+}
+
+.ac-chat-bubble:has(
+  [data-frame],
+  .ac-attachment-picture,
+  .ac-attachment-movie
+) {
+  inline-size: 100%;
+}
+
+[data-frame="portrait"] {
+  --media-ratio: 3 / 4;
+}
+
+[data-frame="square"] {
+  --media-ratio: 1;
+}
+
+[data-frame="standard"] {
+  --media-ratio: 4 / 3;
+}
+
 .ac-attachment-picture,
 .ac-attachment-preview,
-.ac-attachment-movie {
+.ac-attachment-movie,
+[data-frame] .ac-attachment-waiting {
   display: block;
-  width: min(100%, 20rem);
-  height: auto;
-  border-radius: 0.75rem;
+  inline-size: 100%;
+  aspect-ratio: var(--media-ratio, 16 / 9);
+  block-size: auto;
+  max-block-size: 52cqb;
+  object-fit: contain;
+  background-color: color-mix(in srgb, currentcolor 6%, transparent);
+  border-radius: var(--ac-bubble-tail-radius);
+}
+
+[data-frame] .ac-attachment-waiting {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  text-align: center;
 }
 
 .ac-send-button:hover {
   filter: brightness(1.08);
 }
 
-.ac-send-button:focus-visible {
-  outline: 0.125rem solid var(--signal-primary);
-  outline-offset: 0.125rem;
+/* A quiet centre for a new conversation. The first date takes its place
+   once there are messages. Later dates keep their regular treatment. */
+.ac-chat-emblem {
+  display: grid;
+  place-items: center;
+  inline-size: min(4rem, 30cqi);
+  aspect-ratio: 1;
+  color: var(--text-muted);
+}
+
+.ac-chat-emblem svg {
+  inline-size: 2rem;
+}
+
+#messages-list > .ac-chat-item:first-child:has(> .ac-chat-day) {
+  padding-block: var(--space-1xs) 0;
+  gap: var(--space-md);
+}
+
+/* A queued first message still needs the family invite action. */
+.ac-chat-scroll:has(#outbox > *) .ac-chat-emblem {
+  display: none;
+}
+
+@container chat (block-size < 24rem) {
+  .ac-chat-empty:has(> p) .ac-chat-emblem {
+    display: none;
+  }
 }

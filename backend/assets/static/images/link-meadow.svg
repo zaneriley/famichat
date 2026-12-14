@@ -1,0 +1,16 @@
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-3 -4 102 76.5">
+  <g transform="rotate(-8 48 37)" stroke-linejoin="round">
+    <path fill="#194f4680" d="M47 70C38 66 17 50 18 34Q20 15 39 19Q32 13 34 7Q45 6 49 15Q56 1 72 6Q72 15 64 21C85 24 83 51 51 69Q49 71 47 70"/>
+    <g stroke="#fff8da" stroke-width="6">
+      <path id="leaves" d="M48 26Q32 23 34 5Q49 5 49 19Q53 1 71 4Q70 22 49 24Z"/>
+      <path id="heart" d="M48 29C40 14 20 18 21 34C22 47 38 59 46 64Q49 66 52 63C63 54 77 39 74 28C71 16 56 15 48 29Z"/>
+    </g>
+    <use href="#leaves" fill="#8ccf58"/>
+    <path fill="#359d67" d="M48 26Q41 24 38 12L48 22Q54 14 66 8Q61 15 49 25Z"/>
+    <use href="#heart" fill="#d94845"/>
+    <path fill="#ff7269" d="M48 29C40 14 20 18 21 34C22 44 36 55 46 60Q49 61 52 58C61 51 76 35 72 25C67 16 55 17 48 29Z"/>
+    <path fill="#ffb098" d="M22 35C21 20 38 17 46 27Q29 20 22 35"/>
+    <path fill="none" stroke="#fff4cf" stroke-linecap="round" stroke-width="4" d="M29 33Q30 28 35 28"/>
+  </g>
+  <path fill="#ffe278" d="M9 23Q10 30 16 31Q10 32 9 39Q8 32 2 31Q8 30 9 23M85 39Q86 45 91 46Q86 47 85 53Q84 47 79 46Q84 45 85 39"/>
+</svg>

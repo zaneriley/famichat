@@ -874,7 +874,7 @@ Next candidates, by what the numbers say:
 
 ## To run a round again
 
-```
+```bash
 verification/media/real/fetch.sh /tmp/real            # the photos
 verification/media/check.sh --set /tmp/real --limits verification/media/real/sizes.json
 node verification/media/bench/packing.js /tmp/real/*.jpg        # needs the app on :8101
