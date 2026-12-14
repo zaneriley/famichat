@@ -96,6 +96,35 @@ hardware check remains open.
 
 See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for the browser and native apps.
 
+### Can the approval come back automatically?
+
+**Design under review.** The app still uses both transfers. The existing
+[approval model](../verification/device-approval/tla/DeviceApproval.tla)
+starts with a trusted device. A fresh browser first needs to learn which
+signer it can trust. Today it learns that from the other screen. A valid
+signature shows that the signer controls the corresponding key. If the
+relay supplies both, the browser still has to authenticate the key.
+
+The [return model](../verification/device-approval/tla/ApprovalReturn.tla)
+tests a candidate with one private scan. The new browser shows a fresh
+secret alongside its request. The existing browser scans it, waits for
+**Approve device**, then returns the signed approval inside an authenticated,
+encrypted reply. The delivery service only needs a separate routing ID
+and the sealed reply. The new browser verifies the reply for its still-open
+attempt, then runs the existing signature and enrollment checks. A retry
+needs a fresh secret even when the device keys stay the same.
+
+Run `verification/device-approval/tla/check.sh` to check both models.
+The return model assumes trusted clients and a private, authentic first
+transfer. Exposing the secret breaks that assumption. Keep this request
+out of downloads, shared links and ordinary clipboard flows. A camera-free
+return needs its own reviewed way to authenticate the other browser.
+
+The model treats cancellation and expiry as local closure before acceptance.
+It cannot revoke an approval already issued. It checks whether a valid
+reply can be accepted after resuming. Delivery, browser storage, real
+timeouts and the cryptography remain outside the model.
+
 ## Scope of the alpha
 
 [ADR 013](decisions/013-server-is-an-mls-delivery-service.md) puts removal

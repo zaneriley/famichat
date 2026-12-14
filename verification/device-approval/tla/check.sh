@@ -13,6 +13,12 @@ cd "$here"
 
 # module | config | expected result | extra TLC arguments
 table='
+ApprovalReturn|fixed_return|PASS|
+ApprovalReturn|bug_return_signature|Invariant Authorized is violated|
+ApprovalReturn|bug_return_closed|Invariant StillPending is violated|
+ApprovalReturn|bug_return_exposed|Invariant Authorized is violated|
+ApprovalReturn|bug_return_retry|Invariant Authorized is violated|
+ApprovalReturn|bug_return_scan|Invariant Authorized is violated|
 MC|fixed|PASS|
 MC|fixed_longer|PASS|
 MC|fixed_no_recovery|PASS|
