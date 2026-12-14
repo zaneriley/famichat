@@ -1237,8 +1237,8 @@ msgstr "コミュニティ全員"
 
 #: lib/famichat_web/components/chat_components.ex:74
 #, elixir-autogen, elixir-format
-msgid "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
-msgstr "会話、家族、コミュニティの順にテーマを優先します。他の人には会話を開き直すと反映されます。"
+msgid "Others see changes when they reopen the chat."
+msgstr "他の人には会話を開き直すと反映されます。"
 
 #: lib/famichat_web/components/chat_components.ex:80
 #, elixir-autogen, elixir-format
@@ -1249,6 +1249,10 @@ msgstr "この端末では常にシンプル表示"
 #, elixir-autogen, elixir-format
 msgid "Couldn’t save this theme. Try again."
 msgstr "テーマを保存できませんでした。もう一度お試しください。"
+
+#, elixir-autogen, elixir-format
+msgid "Theme saved. This device couldn’t save the Plain setting."
+msgstr "テーマは保存しました。この端末のシンプル表示の設定は保存できませんでした。"
 
 #: lib/famichat_web/components/chat_components.ex:96
 #, elixir-autogen, elixir-format

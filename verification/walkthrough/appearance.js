@@ -30,7 +30,7 @@ async (page) => {
           el.dir = dir;
         }, { width, height, zoom, dir });
         await trigger.press("Enter");
-        await dialog.waitFor({ state: "visible" });
+        await chat.locator("#appearance-picker[open]").waitFor();
         const failures = await chat.evaluate((el) => {
           const failures = [];
           const rect = (selector) => el.querySelector(selector).getBoundingClientRect();
@@ -39,11 +39,24 @@ async (page) => {
             inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
           if (!contains(el.getBoundingClientRect(), rect(".ac-composer"))) failures.push("composer");
           if (rect(".ac-chat-scroll").height < 80) failures.push("history");
-          const dialog = rect("dialog");
+          const dialog = rect("#appearance-picker");
+          const body = el.querySelector(".appearance-body");
+          if (body.scrollWidth > body.clientWidth + 1) failures.push("picker overflow");
+          const rows = [...body.querySelectorAll(".appearance-options label")];
+          const positions = () => rows.map(row => row.getBoundingClientRect().top);
+          const before = positions();
+          for (const row of rows) {
+            const radio = row.querySelector("input");
+            radio.click();
+            const hit = radio.getBoundingClientRect();
+            if (!radio.checked || hit.height < 44 || hit.width < 44) failures.push("radio target");
+            if (positions().some((top, i) => Math.abs(top - before[i]) > 1)) failures.push("choice moved");
+            if (row.scrollWidth > row.clientWidth + 1) failures.push("choice overflow");
+          }
           for (const button of el.querySelectorAll(".appearance-actions button")) {
             if (!contains(dialog, button.getBoundingClientRect())) failures.push(button.type);
           }
-          if (el.querySelector("dialog").getAnimations({subtree: true}).length) failures.push("keyboard motion");
+          if (el.querySelector("#appearance-picker").getAnimations({subtree: true}).length) failures.push("keyboard motion");
           return failures;
         });
         await page.keyboard.press("Escape");

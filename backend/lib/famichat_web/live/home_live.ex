@@ -246,8 +246,13 @@ defmodule FamichatWeb.HomeLive do
            style
          ) do
       {:ok, choices} ->
-        {:reply, %{choices: choices, shared: Appearance.resolve(choices)},
-         assign(socket, :appearance, choices)}
+        reply = %{
+          choices: choices,
+          shared: Appearance.resolve(choices),
+          inherited: Appearance.inherited(choices)
+        }
+
+        {:reply, reply, assign(socket, :appearance, choices)}
 
       {:error, _} ->
         {:reply, %{error: true}, socket}

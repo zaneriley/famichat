@@ -12,6 +12,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
   import Phoenix.LiveViewTest
 
   alias Famichat.Auth.Sessions
+  alias Famichat.Chat.Appearance
   alias Famichat.Chat.Message
   alias Famichat.{ChatFixtures, MlsFixtures}
   alias FamichatWeb.ChatComponents
@@ -160,6 +161,13 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     assert has_element?(family, "#message-input[dir=auto]")
     assert has_element?(family, "[data-appearance=meadow]")
 
+    assert family
+           |> doc()
+           |> LazyHTML.query("#appearance-picker input[name=style]")
+           |> LazyHTML.attribute("value") == Appearance.styles() ++ [""]
+
+    assert has_element?(family, "[data-inherited-styles]")
+
     ChatFixtures.user_fixture(%{family_id: ctx.family.id})
 
     chat =
@@ -204,8 +212,10 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     assert has_element?(view, ".ac-chat-name", "Weekend plans")
     assert has_element?(view, "#appearance-scope option[value=group]")
     render_hook(view, "save-appearance", %{scope: "family", style: "cutout"})
+    assert_reply view, %{error: true}
     assert has_element?(view, "[data-appearance=meadow]")
     render_hook(view, "save-appearance", %{scope: "group", style: "homelab"})
+    assert_reply view, %{shared: "homelab", inherited: %{group: "meadow"}}
     assert has_element?(view, "[data-appearance=homelab]")
     assert Famichat.Repo.reload!(chat).metadata["appearance"] == "homelab"
   end

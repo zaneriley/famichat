@@ -1228,8 +1228,8 @@ msgstr "Everyone in this community"
 
 #: lib/famichat_web/components/chat_components.ex:74
 #, elixir-autogen, elixir-format
-msgid "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
-msgstr "A chat can override its family theme. A family can override its community theme. Others see changes when they reopen the chat."
+msgid "Others see changes when they reopen the chat."
+msgstr "Others see changes when they reopen the chat."
 
 #: lib/famichat_web/components/chat_components.ex:80
 #, elixir-autogen, elixir-format
@@ -1240,6 +1240,10 @@ msgstr "Always use Plain on this device"
 #, elixir-autogen, elixir-format
 msgid "Couldn’t save this theme. Try again."
 msgstr "Couldn’t save this theme. Try again."
+
+#, elixir-autogen, elixir-format
+msgid "Theme saved. This device couldn’t save the Plain setting."
+msgstr "Theme saved. This device couldn’t save the Plain setting."
 
 #: lib/famichat_web/components/chat_components.ex:96
 #, elixir-autogen, elixir-format
