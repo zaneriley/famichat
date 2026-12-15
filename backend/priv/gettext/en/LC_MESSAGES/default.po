@@ -1401,8 +1401,17 @@ msgstr "We couldn’t verify a device in this chat. Sending is paused."
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
-msgid "Device approved. Keep your other device online until this chat is ready."
-msgstr "Device approved. Keep your other device online until this chat is ready."
+msgid "Device approved"
+msgstr "Device approved"
+
+msgid "Opening your chat…"
+msgstr "Opening your chat…"
+
+msgid "Taking too long?"
+msgstr "Taking too long?"
+
+msgid "Keep FamiChat open on your other device. This chat will open automatically."
+msgstr "Keep FamiChat open on your other device. This chat will open automatically."
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format

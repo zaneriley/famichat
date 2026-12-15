@@ -429,6 +429,49 @@
   color: var(--canvas-base);
 }
 
+#link-waiting {
+  justify-items: center;
+  text-wrap: balance;
+
+  & .link-confirmation {
+    display: grid;
+    place-items: center;
+    inline-size: 3.5rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--text-base);
+    color: var(--canvas-base);
+  }
+
+  & .ac-icon {
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+
+  & summary {
+    cursor: pointer;
+    padding-block: var(--space-sm);
+    text-decoration: underline;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #link-waiting .ac-icon {
+    animation: link-confirm 320ms var(--enter);
+  }
+}
+
+@keyframes link-confirm {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+
+  65% {
+    transform: scale(1.08);
+  }
+}
+
 /* A stalled socket or unavailable script still leaves a way out. */
 .ac-chat[data-entry="checking"] #entry-actions {
   animation: entry-recovery 4s step-end;
@@ -454,6 +497,7 @@
 .ac-chat[data-entry="missing"] #entry-actions a:last-child,
 .ac-chat:not([data-entry="link"]) #link-needed,
 .ac-chat:not([data-entry="checking"]) #entry-check,
+.ac-chat[data-entry="waiting"] :is(#entry-actions, #entry-prompt),
 .ac-chat:not([data-entry="waiting"]) #link-waiting,
 .ac-chat:not([data-entry="failed"]) #entry-error,
 .ac-chat[data-entry="link"] #entry-actions a:first-child {

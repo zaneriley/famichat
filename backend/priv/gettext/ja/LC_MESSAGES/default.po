@@ -1410,8 +1410,17 @@ msgstr "このチャットの端末を確認できないため、送信を一時
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
-msgid "Device approved. Keep your other device online until this chat is ready."
-msgstr "端末が承認されました。このチャットが使えるようになるまで、もう一方の端末をオンラインにしてください。"
+msgid "Device approved"
+msgstr "端末が承認されました"
+
+msgid "Opening your chat…"
+msgstr "チャットを開いています…"
+
+msgid "Taking too long?"
+msgstr "なかなか開かないときは"
+
+msgid "Keep FamiChat open on your other device. This chat will open automatically."
+msgstr "もう一方の端末で FamiChat を開いたままにしてください。準備ができたら、このチャットが自動で開きます。"
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
