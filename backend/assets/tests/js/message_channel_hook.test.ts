@@ -6,6 +6,7 @@ import MessageChannelHook, {
 
 type HookContext = {
   el: {
+    querySelector: () => null;
     dataset: {
       conversationType?: string;
       conversationId?: string;
@@ -30,6 +31,7 @@ function buildContext(
 ): HookContext {
   return {
     el: {
+      querySelector: () => null,
       dataset: {
         conversationType: dataset.conversationType ?? "direct",
         conversationId: dataset.conversationId ?? "conv-1",

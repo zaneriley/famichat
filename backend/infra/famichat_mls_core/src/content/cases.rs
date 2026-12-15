@@ -652,6 +652,19 @@ fn small_events() -> Vec<Option<MessageEvent>> {
     ]
 }
 
+// req: NTF-02
+#[test]
+fn only_text_and_attachment_start_a_message() {
+    for event in small_events() {
+        let visible = fold(&[row(1, 2, ANN, event.clone())], member, &BTreeSet::new());
+        assert_eq!(
+            starts_message(event.as_ref()),
+            !visible.is_empty(),
+            "{event:?}"
+        );
+    }
+}
+
 fn every_row(positions: &[u64]) -> Vec<Row> {
     let mut out = Vec::new();
     for &position in positions {

@@ -335,7 +335,11 @@ fn output(output: &Output, ties_of: &dyn Fn(&ClientMessageId) -> Ties) -> Value 
             shown.insert("client_message_id".into(), uuid_text(id.0).into());
             // Edits and reactions are not shown yet; bytes that are no
             // message event show nothing.
-            match content::decode(text) {
+            let event = content::decode(text);
+            if !content::starts_message(event.as_ref()) {
+                shown.insert("hidden".into(), true.into());
+            }
+            match event {
                 Some(MessageEvent::Text { text, .. }) => {
                     shown.insert("text".into(), text.into());
                 }
@@ -830,6 +834,44 @@ mod tests {
             .unwrap()
             .is_some());
         assert!(follow_into("{}", &follow_json(false, Packing::None)).is_err());
+    }
+
+    // req: NTF-02
+    #[test]
+    fn the_display_decision_stays_on_the_device() {
+        let id = ClientMessageId(1);
+        let show = |text| {
+            output(
+                &Output::Show {
+                    position: LogPosition::new(0),
+                    sender: DeviceId(2),
+                    id,
+                    text,
+                },
+                &|_| Ties::default(),
+            )
+        };
+        let edit = MessageEvent::Edit {
+            target: ClientMessageId(3),
+            text: "later".into(),
+        };
+        assert_eq!(show(content::encode(&edit).unwrap())["hidden"], true);
+        assert_eq!(show(Vec::new())["hidden"], true);
+
+        let post = Output::PostMessage {
+            id,
+            epoch: Epoch::new(1),
+            bytes: vec![1, 2, 3],
+        };
+        assert_eq!(
+            output(&post, &|_| Ties::default())["body"],
+            json!({
+                "kind": "application",
+                "client_message_id": uuid_text(id.0),
+                "ciphertext": "AQID",
+                "blob_ids": []
+            })
+        );
     }
 
     #[test]

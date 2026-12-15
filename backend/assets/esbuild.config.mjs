@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import * as esbuild from "esbuild";
 import copyStaticFiles from "esbuild-copy-static-files";
 
+import { chatBoundaries } from "./chat_boundaries.mjs";
+
 const copyDest = "../priv/static";
 
 let minify = false;
@@ -50,7 +52,52 @@ const mediabunnySoundLength = {
 };
 
 // Select a single decoder when building the worker. No runtime switch.
-const rustQR = process.env.FAMICHAT_QR_READER === "rust";
+const reader = process.env.FAMICHAT_QR_READER ?? "jsqr";
+if (reader !== "jsqr" && reader !== "rust")
+  throw new Error("FAMICHAT_QR_READER must be jsqr or rust");
+const rustQR = reader === "rust";
+
+// Check resolved imports on every build, including the watch loop. A bare
+// side-effect import and a require() cross exactly the same boundary.
+const qrBoundary = {
+  name: "qr-boundary",
+  setup(build) {
+    build.onEnd(({ metafile, errors }) => {
+      if (errors.length) return;
+      for (const [from, input] of Object.entries(metafile.inputs)) {
+        const inside = from.startsWith("js/qr/");
+        for (const { path: to } of input.imports) {
+          const internal = to.startsWith("js/qr/") || to.startsWith("wasm/qr/");
+          if (
+            !inside &&
+            from.startsWith("js/") &&
+            to !== "js/qr/index.js" &&
+            (internal || to.includes("node_modules/uqr/"))
+          ) {
+            throw new Error(`${from} must use js/qr/index.js instead of ${to}`);
+          }
+          if (inside && !internal && !to.includes("node_modules/"))
+            throw new Error(
+              `QR must stay independent of app code: ${from} imports ${to}`,
+            );
+        }
+      }
+      // A second decoder once survived minification even though it never ran.
+      for (const output of Object.values(metafile.outputs)) {
+        const worker = output.entryPoint === "js/qr/worker.js";
+        const sources = Object.keys(output.inputs);
+        const js = sources.some((file) => file.includes("node_modules/jsqr/"));
+        const wasm = sources.some((file) => file.startsWith("wasm/qr/"));
+        if (js !== (worker && !rustQR) || wasm !== (worker && rustQR))
+          throw new Error(
+            `Only the QR worker may contain the selected decoder (${reader})`,
+          );
+      }
+      if (!watch) console.log(`QR worker verified (${reader})`);
+    });
+  },
+};
+
 const config = {
   define: { FAMICHAT_RUST_QR: String(rustQR) },
   // The movie worker (video loop V5) is its own file: only a person who
@@ -63,11 +110,14 @@ const config = {
   },
   outdir: `${copyDest}/js`,
   bundle: true,
+  metafile: true,
   // Each WebAssembly import stays in the bundle that uses it.
   loader: { ".wasm": "binary" },
   minify: minify,
   sourcemap: sourcemap,
   plugins: [
+    chatBoundaries,
+    qrBoundary,
     mediabunnySoundLength,
     copyStaticFiles({ dest: copyDest }),
     // The client core (2.2 MB of WebAssembly) is not put inside app.js: the
@@ -84,15 +134,5 @@ if (watch) {
   const context = await esbuild.context({ ...config, logLevel: "info" });
   await context.watch();
 } else {
-  // A second decoder once survived minification even though it never ran.
-  const { metafile } = await esbuild.build({ ...config, metafile: true });
-  for (const output of Object.values(metafile.outputs)) {
-    const worker = output.entryPoint === "js/qr/worker.js";
-    const sources = Object.keys(output.inputs);
-    const js = sources.some((file) => file.includes("node_modules/jsqr/"));
-    const wasm = sources.some((file) => file.startsWith("wasm/qr/"));
-    if (js !== (worker && !rustQR) || wasm !== (worker && rustQR)) {
-      throw new Error("Only the QR worker may contain the selected decoder");
-    }
-  }
+  await esbuild.build(config);
 }

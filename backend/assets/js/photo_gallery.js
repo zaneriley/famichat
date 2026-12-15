@@ -24,8 +24,8 @@ THE SOFTWARE.
 import PhotoSwipe from "photoswipe";
 import { bindStack } from "./photo_stack";
 
-const picture = "img.ac-attachment-picture:not([data-movie])";
-const rowSelector = ".ac-chat-item";
+const picture = "img[data-attachment-picture]:not([data-movie])";
+const rowSelector = "#messages-list > *";
 
 function create(tag, className) {
   const el = document.createElement(tag);
@@ -40,15 +40,11 @@ export function photoRuns(list) {
   const runs = [];
   let run;
   for (const row of list.children) {
+    // LiveView marks sender changes, pauses and day boundaries.
     if (row.hasAttribute("data-group-start")) run = null;
     if (row.hidden) continue;
     const img = row.querySelector(picture);
-    if (
-      !img ||
-      row.querySelector(".ac-chat-day") ||
-      row.querySelector(".ac-attachment-caption")
-    )
-      run = null;
+    if (!img || row.querySelector("[data-attachment-caption]")) run = null;
     if (!img) continue;
     if (!run) {
       run = [];
@@ -108,6 +104,7 @@ export class PhotoGallery {
         !records.some(
           (r) =>
             (r.type === "attributes" && r.target.matches(rowSelector)) ||
+            r.target.matches?.("[data-attachment-caption]") ||
             (r.target === this.list &&
               (r.removedNodes.length || r.nextSibling)) ||
             [...r.addedNodes, ...r.removedNodes].some(
@@ -115,7 +112,7 @@ export class PhotoGallery {
                 n.nodeType === 1 &&
                 (n.matches(picture) ||
                   n.querySelector(picture) ||
-                  n.matches("[data-buried]")),
+                  n.matches("[data-buried], [data-attachment-caption]")),
             ),
         )
       )
@@ -144,7 +141,7 @@ export class PhotoGallery {
         if (img.parentElement.matches(".ac-photo-trigger")) continue;
         const slot = img.closest("[data-filled]");
         const side = slot.closest("[data-side]")?.dataset.side;
-        const caption = slot.querySelector(".ac-attachment-caption");
+        const caption = slot.querySelector("[data-attachment-caption]");
         if (caption && side)
           caption.classList.add("ac-chat-bubble", `ac-chat-bubble-${side}`);
         let trigger = img.closest("a");
@@ -374,7 +371,7 @@ export class PhotoGallery {
         save.download = link.download;
       }
       caption.textContent =
-        item.slot.querySelector(".ac-attachment-caption")?.textContent ?? "";
+        item.slot.querySelector("[data-attachment-caption]")?.textContent ?? "";
       const current = this.stacks.get(
         dataSource[rtl ? dataSource.length - 1 : 0].slot,
       );

@@ -280,6 +280,7 @@ async function checkDelivery(a, b) {
     }
     return;
   }
+  const verifyAlerts = require("../../notifications/browser").observe(a, b);
   // A opened the page before B joined. Open the same conversation as B.
   await a.goto(`${base}/en`, { waitUntil: "networkidle" });
   // Both open the family conversation; the first texts make the group.
@@ -598,6 +599,7 @@ async function checkDelivery(a, b) {
   const shot = arg("shot", null);
   if (shot) await b.screenshot({ path: shot });
   await checkDelivery(a,b);
+  await verifyAlerts({ retry: false });
   await browser.close();
   if (failures.length) { console.log(`${failures.length} failed`); process.exit(1); }
   console.log("all passed");

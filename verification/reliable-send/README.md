@@ -47,6 +47,7 @@ These sentences are the specification. Each check below tests them.
 | Layer | What it checks | Where | In CI |
 |-------|----------------|-------|-------|
 | Design model | S1, S2, S3, S5, S7 for the protocol, with lost, repeated and late requests and reconnects. Five configs each turn one rule off and must fail. The submit model checks S4. The receive model checks S5 across restarts. | `tla/` | yes |
+| Delivery and reading | Two devices, three application messages and a photo. TLC checks restart, gaps, presentation, early deletion and progress under fair scheduling. Eight mutations must fail. The loss cases distinguish a restart from clearing storage. | [Progress.tla](tla/Progress.tla) | yes |
 | Outbox model check (Rust) | The real outbox against a model server and a bad network, for every order of events in a bound. Seven planted bugs must be found. | `backend/infra/outbox/tests/model.rs` | yes |
 | WebAssembly file | The file in the repository is the same, byte for byte, as a new build of the Rust source. | `backend/scripts/build-outbox-wasm.sh --check` | yes (also a lint gate) |
 | Outbox model check (WebAssembly) | The same model, run on the WebAssembly file through the browser's JavaScript. It must give the same number of states as the Rust model. | `backend/assets/tests/js/outbox_model.test.js` | yes |
@@ -91,6 +92,21 @@ survives but the text does not. CI runs it alongside the other fixed scenarios.
 
 `browser/restart-app.sh` is the `RESET` command that CI uses (needs `mix`,
 `psql`, and the app environment variables).
+
+### Evidence for delivery and reading
+
+The model holds membership fixed. It assumes honest devices, no retention cap
+and a durable save of the original. It does not justify turning on deletion.
+The [browser tests](browser/progress.js) inspect PostgreSQL while a document
+is hidden, a dialog covers the chat and a file download is held. A later
+text can be read before that file is recoverable. The delivery position
+must wait for the original to reach IndexedDB.
+
+The client checks the same three-row bound for every subset of saved and
+presented rows in [chat_progress.test.js](../../backend/assets/tests/js/chat_progress.test.js).
+A device needs its own save record. History from before those records
+existed can still be viewed, but cannot advance delivery across that gap.
+The server validates report order and relies on devices for local evidence.
 
 ### Chromium and WebKit delivery
 

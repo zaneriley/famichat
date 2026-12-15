@@ -13,6 +13,7 @@ defmodule Famichat.Chat do
       Family,
       KeyPackage,
       Membership,
+      Progress,
       Message,
       Self,
       UserReadCursor,
@@ -35,7 +36,8 @@ defmodule Famichat.Chat do
       Famichat,
       Famichat.Accounts,
       Famichat.Auth.FamilyMembers,
-      Famichat.Auth.Identity
+      Famichat.Auth.Identity,
+      Famichat.Auth.Sessions
     ]
 
   import Ecto.Query, warn: false
@@ -236,7 +238,7 @@ defmodule Famichat.Chat do
   end
 
   @doc """
-  Moves the user's read cursor for a conversation forward to `message_seq`.
+  Moves the user's private position for a conversation forward to `message_seq`.
   The cursor never moves backward, and never past the latest seq of the
   conversation (SIG-03): an ack for a seq that does not exist yet must not
   hide the messages that come later.
@@ -291,19 +293,29 @@ defmodule Famichat.Chat do
     |> Map.new()
   end
 
-  @doc "Returns a map of conversation id to the user's read cursor."
-  @spec read_cursors(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
-          Ecto.UUID.t() => UserReadCursor.t()
-        }
-  def read_cursors(_user_id, []), do: %{}
+  @spec read_position(Ecto.UUID.t(), Ecto.UUID.t()) :: non_neg_integer()
+  def read_position(person, chat) do
+    Repo.one(
+      from pos in UserReadCursor,
+        where: pos.user_id == ^person and pos.conversation_id == ^chat,
+        # lexicon:allow last_acked_seq legacy column
+        select: pos.last_acked_seq
+    ) || 0
+  end
 
-  def read_cursors(user_id, conversation_ids) do
-    from(urc in UserReadCursor,
-      where:
-        urc.user_id == ^user_id and urc.conversation_id in ^conversation_ids,
-      select: {urc.conversation_id, urc}
+  @doc "Incoming application entries only. Devices resolve encrypted revisions and file parts."
+  @spec unread_estimates(Ecto.UUID.t(), [Ecto.UUID.t()]) :: map()
+  def unread_estimates(person, chats) do
+    Repo.all(
+      from m in Membership.messages(chats, person),
+        left_join: pos in UserReadCursor,
+        on: pos.user_id == ^person and pos.conversation_id == m.conversation_id,
+        where: m.kind == :application and m.sender_id != ^person,
+        # lexicon:allow last_acked_seq legacy column
+        where: m.message_seq > coalesce(pos.last_acked_seq, 0),
+        group_by: m.conversation_id,
+        select: {m.conversation_id, count(m.id)}
     )
-    |> Repo.all()
     |> Map.new()
   end
 

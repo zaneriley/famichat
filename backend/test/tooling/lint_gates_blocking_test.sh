@@ -17,6 +17,7 @@ required_gates=(
   "elixir:dialyzer:check"
   "outbox:wasm:check"
   "core:wasm:check"
+  "qr:wasm:check"
   "js:fix:check"
   "css:lint:check"
   "lint:lexicon"

@@ -57,6 +57,34 @@ function build(send, pending = new Map()) {
 }
 
 describe("attachment composer", () => {
+  it.each(["", "words"])(
+    "hands both files to delivery once with caption '%s' if rendering fails",
+    async (caption) => {
+      const send = vi.fn();
+      const { queue, hook, chat, pick } = build(send);
+      pick("one", "two");
+      hook.renderOutbox = () => {
+        throw Error("visual fault");
+      };
+      const report = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(queue.submit(caption)).toBe(true);
+        expect(queue.submit(caption)).toBe(false);
+        await vi.waitFor(() => expect(queue.list.children).toHaveLength(0));
+        expect(
+          send.mock.calls.map(([file, text]) => [file.name, text]),
+        ).toEqual([
+          ["one", caption],
+          ["two", ""],
+        ]);
+        expect(chat.send).not.toHaveBeenCalled();
+        expect(report).toHaveBeenCalled();
+      } finally {
+        report.mockRestore();
+      }
+    },
+  );
+
   it("lets someone remove a selection before submitting, then sends the caption once", async () => {
     const send = vi.fn();
     const { queue, pick, first } = build(send);
