@@ -57,7 +57,15 @@ async function returnApproval(first, next, clipboard) {
   if (clipboard) {
     await first.waitForSelector('[data-feedback="copied"]:visible');
     await transfer(first, next);
+    // Block programmatic clipboard reads. One native paste must finish
+    // the return, without requiring a second confirmation.
+    await next.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+      value: undefined, configurable: true,
+    }));
     await next.click("[data-link-paste]");
+    const field = next.locator("[data-link-code]");
+    await field.waitFor({ state: "visible" });
+    await field.press("ControlOrMeta+v");
   } else {
     await next.click("[data-have-approval]");
     await photograph(first, next);
@@ -666,16 +674,27 @@ async function check(browser) {
   console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
   if (clipboard) {
     await next.waitForSelector("#link-waiting");
+    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
+      "a successful approval offered retry or sign-out");
     assert.equal(await chatControls.count(), 0, "approval alone revealed the chat");
+    assert.ok(await next.getByRole("heading", { name: "Device approved" }).isVisible());
+    assert.equal(await next.locator("#link-waiting a:visible").count(), 0);
     await next.reload({waitUntil:"domcontentloaded"});
     await next.waitForSelector("#link-waiting");
+    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
+      "a successful approval offered retry or sign-out");
     assert.equal(await chatControls.count(), 0, "reload bypassed group admission");
+    await next.waitForSelector("#link-waiting summary");
+    await next.click("#link-waiting summary");
+    assert.equal(await chatControls.count(), 0);
+    assert.ok(await next.locator("#link-waiting details a").isVisible());
     await next.unroute(welcomes, offline);
     console.log("ok   waiting for group access survives a reload");
   }
   // Approval authorizes the next group commit. The new browser's first
   // successful send proves that the group has actually admitted it.
   await next.waitForSelector("#link-waiting", { state: "hidden" });
+  if (clipboard) await next.waitForSelector(".ac-chat-details-trigger:focus");
   await send(next, "Joined");
   await peer.locator("#messages-list").getByText("Joined", { exact: true }).waitFor();
   // A linked device changes the verified set. A fresh comparison is needed.

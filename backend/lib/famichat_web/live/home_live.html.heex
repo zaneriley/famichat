@@ -194,16 +194,31 @@
       data-channel-state={if @channel_joined, do: "joined", else: "connecting"}
     >
       <section id="device-entry" phx-update="ignore" tabindex="-1">
-        <div class="ac-text-group">
+        <div id="link-waiting" class="ac-text-group">
+          <div class="link-confirmation" aria-hidden="true">
+            <Heroicons.check solid class="ac-icon" />
+          </div>
+          <div role="status" aria-atomic="true">
+            <.typography tag="h1" size="2xl">
+              {gettext("Device approved")}
+            </.typography>
+            <.typography>{gettext("Opening your chat…")}</.typography>
+          </div>
+          <details hidden>
+            <summary>{gettext("Taking too long?")}</summary>
+            <.typography>
+              {gettext(
+                "Keep FamiChat open on your other device. This chat will open automatically."
+              )}
+            </.typography>
+            <a href={locale_path(assigns, "/logout")}>{gettext("Sign out")}</a>
+          </details>
+        </div>
+        <div id="entry-prompt" class="ac-text-group">
           <.typography tag="h1" size="2xl">{app_name()}</.typography>
           <div role="status">
             <.typography id="entry-check">
               {gettext("Checking this device…")}
-            </.typography>
-            <.typography id="link-waiting">
-              {gettext(
-                "Device approved. Keep your other device online until this chat is ready."
-              )}
             </.typography>
             <.typography id="entry-error">
               {gettext("We couldn’t verify this browser. Try again.")}
