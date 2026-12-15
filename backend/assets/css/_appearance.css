@@ -901,6 +901,8 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 /* The conversation switch is optional. Let the dialog separate the
    groups so the divider clears either the switch or the member list. */
 #chat-details[open] {
+  /* WebKit stretches the grid to the dialog's height limit with fit-content. */
+  block-size: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);

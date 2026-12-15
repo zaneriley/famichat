@@ -222,6 +222,14 @@ async function checkHeading(page) {
     return gaps;
   });
   assert.ok(gaps.every(gap => gap >= 8), "the chevron touches the chat label: " + gaps);
+  // UX-14. A short member list must not stretch the title row to fill the screen.
+  await page.click(".ac-chat-details-trigger");
+  const header = page.locator("#chat-details[open] > form");
+  await header.waitFor();
+  const extra = await header.evaluate(row =>
+    row.clientHeight - Math.max(...Array.from(row.children, child => child.offsetHeight)));
+  assert.ok(extra <= 1, "chat details added " + extra + "px of empty space to the title row");
+  await header.locator("button").click();
   await page.setViewportSize(original);
 }
 
