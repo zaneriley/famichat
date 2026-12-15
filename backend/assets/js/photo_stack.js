@@ -238,6 +238,20 @@ export function bindStack(stack, track, count, canMove) {
     settle(target + step, (-speed * rtl) / width);
   }
   track.onpointerup = track.onpointercancel = release;
+  // Pointer events cannot claim a gesture. Under pan-y pinch-zoom, iOS
+  // still starts its scroll pan and cancels the pointer at the first
+  // vertical point. Only a cancelled touchmove keeps the drag. Until the
+  // drag is horizontal, scrolling and zoom stay with the browser.
+  track.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!drag?.horizontal) return;
+      if (e.touches.length > 1)
+        release({ type: "pointercancel", pointerId: drag.id });
+      else if (e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
   track.onlostpointercapture = (event) => {
     if (event.target === track) release(event);
   };

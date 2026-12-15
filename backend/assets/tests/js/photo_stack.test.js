@@ -116,6 +116,83 @@ describe("photo stack", () => {
     expect(stack.index).toBe(1);
   });
 
+  // WebKit on iOS starts its scroll pan under pan-y pinch-zoom and cancels
+  // the pointer at the first vertical point after about 10 px, unless the
+  // page cancelled a touchmove (WKContentViewInteraction.mm and
+  // ScrollingTreeScrollingNodeDelegateIOS.mm). A hand is never level.
+  function iosDrag(view, points, touches = 1) {
+    const { track, event } = view;
+    let owned = false;
+    let cancelled = false;
+    track.onpointerdown(event);
+    for (const [dx, dy, timeStamp] of points) {
+      const at = { ...event, clientX: 100 + dx, clientY: 50 + dy, timeStamp };
+      track.onpointermove(at);
+      const move = new Event("touchmove", { cancelable: true });
+      move.touches = { length: touches };
+      track.dispatchEvent(move);
+      owned ||= move.defaultPrevented;
+      if (!owned && Math.hypot(dx, dy) >= 10 && dy !== 0) {
+        track.onpointercancel({ ...at, type: "pointercancel" });
+        cancelled = true;
+        break;
+      }
+    }
+    if (!cancelled) {
+      const [dx, dy, timeStamp] = points.at(-1);
+      track.onpointerup({
+        ...event,
+        type: "pointerup",
+        clientX: 100 + dx,
+        clientY: 50 + dy,
+        timeStamp,
+      });
+    }
+    return { owned, cancelled };
+  }
+
+  it("keeps a horizontal drag when the hand drifts vertically on iOS", () => {
+    const arc = Array.from({ length: 10 }, (_, i) => [
+      -8 * (i + 1),
+      Math.round(((i + 1) / 10) ** 2 * 12),
+      16 * (i + 1),
+    ]);
+    for (const dir of ["ltr", "rtl"]) {
+      const view = fixture(dir);
+      const sign = dir === "ltr" ? 1 : -1;
+      const result = iosDrag(
+        view,
+        arc.map(([x, y, t]) => [x * sign, y, t]),
+      );
+      expect(result).toEqual({ owned: true, cancelled: false });
+      expect(view.stack.index).toBe(1);
+    }
+  });
+
+  it("leaves vertical scrolling and two-finger zoom to the browser", () => {
+    const view = fixture();
+    expect(
+      iosDrag(view, [
+        [2, 4, 16],
+        [3, 20, 32],
+        [3, 60, 48],
+      ]),
+    ).toEqual({
+      owned: false,
+      cancelled: true,
+    });
+    const pinch = iosDrag(
+      view,
+      [
+        [-8, 0, 16],
+        [-30, 1, 32],
+      ],
+      2,
+    );
+    expect(pinch.owned).toBe(false);
+    expect(view.stack.index).toBe(0);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
