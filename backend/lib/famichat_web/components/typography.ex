@@ -49,39 +49,37 @@ defmodule FamichatWeb.Components.Typography do
   alias FamichatWeb.Components.TypographyHelpers
 
   def typography(assigns) do
-    all_classes = TypographyHelpers.build_class_names(assigns)
-
     assigns =
-      assigns
-      |> assign(:all_classes, all_classes)
-      |> assign(:optical_adjustment_class, "optical-adjustment")
+      assign(
+        assigns,
+        :all_classes,
+        TypographyHelpers.build_class_names(assigns)
+      )
 
     ~H"""
     <.dynamic_tag tag_name={@tag} id={@id} class={@all_classes}>
-      <span class={@optical_adjustment_class}>
-        <%= if @dropcap do %>
-          <% text =
-            render_slot(@inner_block)
-            |> Phoenix.HTML.Safe.to_iodata()
-            |> IO.iodata_to_binary()
-            |> String.trim() %>
-          <%= if starts_with_hanging_punct?(text) do %>
-            <% {hanging_punct, rest} = String.split_at(text, 1) %>
-            <span class="dropcap hanging-punct font-noto-sans-jp" aria-hidden="true">
-              <span class="hanging-punct">{hanging_punct}</span><span>{rest}</span>
-            </span>
-            <span class="sr-only">{text}</span>
-          <% else %>
-            <% {first_char, rest} = String.split_at(text, 1) %>
-            <span aria-hidden="true">
-              <span class="dropcap font-noto-serif-jp">{first_char}</span><span>{rest}</span>
-            </span>
-            <span class="sr-only">{text}</span>
-          <% end %>
+      <%= if @dropcap do %>
+        <% text =
+          render_slot(@inner_block)
+          |> Phoenix.HTML.Safe.to_iodata()
+          |> IO.iodata_to_binary()
+          |> String.trim() %>
+        <%= if starts_with_hanging_punct?(text) do %>
+          <% {hanging_punct, rest} = String.split_at(text, 1) %>
+          <span class="dropcap hanging-punct font-noto-sans-jp" aria-hidden="true">
+            <span class="hanging-punct">{hanging_punct}</span><span>{rest}</span>
+          </span>
+          <span class="sr-only">{text}</span>
         <% else %>
-          {render_slot(@inner_block)}
+          <% {first_char, rest} = String.split_at(text, 1) %>
+          <span aria-hidden="true">
+            <span class="dropcap font-noto-serif-jp">{first_char}</span><span>{rest}</span>
+          </span>
+          <span class="sr-only">{text}</span>
         <% end %>
-      </span>
+      <% else %>
+        {render_slot(@inner_block)}
+      <% end %>
     </.dynamic_tag>
     """
   end

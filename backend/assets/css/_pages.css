@@ -73,6 +73,7 @@ body:has(.ac-chat, #passkey-login-btn),
 .ac-page a:not([class]) {
   color: var(--text-base);
   text-decoration: underline;
+  text-underline-offset: 0.16em;
 }
 
 /* An error is in a box with a red line, so that it does not look like help

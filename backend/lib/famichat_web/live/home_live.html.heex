@@ -194,26 +194,28 @@
       data-channel-state={if @channel_joined, do: "joined", else: "connecting"}
     >
       <section id="device-entry" phx-update="ignore" tabindex="-1">
-        <.typography tag="h1" size="2xl">{app_name()}</.typography>
-        <div role="status">
-          <.typography id="entry-check">
-            {gettext("Checking this device…")}
-          </.typography>
-          <.typography id="link-waiting">
-            {gettext(
-              "Device approved. Keep your other device online until this chat is ready."
-            )}
-          </.typography>
-          <.typography id="entry-error">
-            {gettext("We couldn’t verify this browser. Try again.")}
-          </.typography>
+        <div class="ac-text-group">
+          <.typography tag="h1" size="2xl">{app_name()}</.typography>
+          <div role="status">
+            <.typography id="entry-check">
+              {gettext("Checking this device…")}
+            </.typography>
+            <.typography id="link-waiting">
+              {gettext(
+                "Device approved. Keep your other device online until this chat is ready."
+              )}
+            </.typography>
+            <.typography id="entry-error">
+              {gettext("We couldn’t verify this browser. Try again.")}
+            </.typography>
+            <.typography id="entry-intro">
+              {gettext(
+                "Use your passkey here, then approve this app from the browser where you already chat."
+              )}
+            </.typography>
+          </div>
         </div>
-        <div id="link-new">
-          <.typography>
-            {gettext(
-              "Use your passkey here, then approve this app from the browser where you already chat."
-            )}
-          </.typography>
+        <div id="link-new" class="ac-text-group">
           <button
             id="link-passkey"
             type="button"

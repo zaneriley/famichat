@@ -9,7 +9,7 @@
         </.typography>
       </div>
     <% :invalid -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           {gettext("This setup link didn't work")}
         </.typography>
@@ -21,17 +21,18 @@
             "It may have expired or already been used. Ask the person who sent it to you to generate a new one."
           )}
         </.typography>
-        <a
-          href={locale_path(assigns, "/login")}
-          class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
-        >
-          <.typography tag="span" size="md" color="deemphasized">
-            {gettext("Already have an account? Sign in")}
-          </.typography>
-        </a>
       </div>
+
+      <a
+        href={locale_path(assigns, "/login")}
+        class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
+      >
+        <.typography tag="span" size="md" color="deemphasized">
+          {gettext("Already have an account? Sign in")}
+        </.typography>
+      </a>
     <% :register -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           {gettext("You've been invited to the %{family_name} family.",
             family_name: @family_name
@@ -82,7 +83,7 @@
         </button>
       </form>
     <% :passkey -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           {gettext("Secure your account, %{username}.", username: @username)}
         </.typography>
@@ -153,7 +154,7 @@
           </div>
       <% end %>
     <% :success -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           <%= if @family_name do %>
             {gettext("You're part of the %{family_name} family.",
@@ -166,14 +167,15 @@
         <.typography tag="p" size="md" color="deemphasized">
           {gettext("Your passkey is set up. Sign in to get started.")}
         </.typography>
-        <a
-          href={locale_path(assigns, "/login")}
-          class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
-        >
-          <.typography tag="span" size="md" color="deemphasized">
-            {gettext("Sign in")}
-          </.typography>
-        </a>
       </div>
+
+      <a
+        href={locale_path(assigns, "/login")}
+        class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
+      >
+        <.typography tag="span" size="md" color="deemphasized">
+          {gettext("Sign in")}
+        </.typography>
+      </a>
   <% end %>
 </div>

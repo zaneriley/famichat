@@ -93,9 +93,6 @@
   }
 
   & .link-copy {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1xs);
     inline-size: min(100%, 21rem);
     outline: none;
   }
@@ -400,7 +397,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-1xl);
   padding: var(--space-md);
   overflow: auto;
   text-align: center;
@@ -408,8 +405,8 @@
   color: var(--text-base);
   justify-content: safe center;
 
-  & [role="status"] {
-    max-inline-size: 32ch;
+  & .ac-text-group {
+    max-inline-size: min(100%, 32ch);
   }
 
   & a {
@@ -424,12 +421,6 @@
 .ac-chat[data-entry="checking"] #device-entry {
   background: inherit;
   color: var(--text-base);
-}
-
-#link-new {
-  display: grid;
-  gap: var(--space-md);
-  max-inline-size: 32ch;
 }
 
 #link-passkey {
@@ -457,7 +448,8 @@
 .ac-chat[data-entry]:not([data-entry="ready"])
   > :not(#device-entry, #device-link),
 .ac-chat[data-entry="ready"] > #device-entry,
-.ac-chat:not([data-entry="missing"]) #link-new,
+.ac-chat:not([data-entry="missing"]) :is(#entry-intro, #link-new),
+.ac-chat[data-entry="link"] #device-entry [role="status"],
 .ac-chat[data-entry="missing"] #entry-actions a:last-child,
 .ac-chat:not([data-entry="link"]) #link-needed,
 .ac-chat:not([data-entry="checking"]) #entry-check,

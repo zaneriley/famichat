@@ -454,6 +454,38 @@ async function checkFirstPaint(page) {
 
 // UX-14. Exercise real translations, personal themes and increased browser
 // text size. Compare line boxes, independent of the installed system fonts.
+// UX-14. Compare rendered relationships in root lines so locale and text
+// enlargement can change the absolute gaps without changing the grouping.
+async function checkSignIn(page) {
+  for (const lang of ["en", "ja"]) {
+    await page.goto(base + "/" + lang + "/login");
+    await page.waitForSelector("#passkey-login-btn");
+    for (const [width, scale] of [[360, 1], [320, 2]]) {
+      await page.setViewportSize({width, height: 660});
+      const result = await page.locator(".ac-page").evaluate((card, scale) => {
+        const root = document.documentElement;
+        root.style.fontSize = scale * 100 + "%";
+        const line = parseFloat(getComputedStyle(root).lineHeight);
+        const blocks = [...card.querySelectorAll("h1, p, button")];
+        const rects = blocks.map(el => el.getBoundingClientRect());
+        return {
+          gaps: rects.slice(1).map((r, i) => (r.top - rects[i].bottom) / line),
+          fits: root.scrollWidth <= root.clientWidth &&
+            blocks.every(el => el.scrollWidth <= el.clientWidth + 1),
+        };
+      }, scale);
+      const label = lang + " sign-in at " + width + " × " + scale;
+      assert.ok(result.fits, label + " overflow");
+      // Public registration adds a setup link under the help text.
+      const expected = result.gaps.length === 4 ? [0.25, 1, 1, 0.25] : [0.25, 1, 1];
+      assert.equal(result.gaps.length, expected.length, label);
+      result.gaps.forEach((gap, i) => {
+        assert.ok(Math.abs(gap - expected[i]) < 0.05, label + " gaps " + result.gaps);
+      });
+    }
+  }
+}
+
 async function checkTypography(page) {
   for (const lang of ["en", "ja"]) {
     await page.goto(base + "/" + lang, { waitUntil: "networkidle" });
@@ -665,7 +697,13 @@ async function check(browser) {
   await peer.locator("#messages-list").getByText("From my new device").waitFor();
   await first.locator("#messages-list").getByText("From my new device").waitFor();
   console.log("ok   new messages only, three browsers agree after restart");
-  if (clipboard) await checkTypography(next);
+  if (clipboard) {
+    await checkTypography(next);
+    const guest = await browser.newPage();
+    await checkSignIn(guest);
+    await guest.close();
+    console.log("ok   sign-in groups in English and Japanese up to 200%");
+  }
 }
 
 (async () => {

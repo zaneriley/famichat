@@ -330,7 +330,7 @@ defmodule FamichatWeb.ChatComponents do
             <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
           </div>
           <div
-            class="link-copy"
+            class="link-copy ac-text-group"
             tabindex="-1"
             role="group"
             aria-labelledby="link-title"
