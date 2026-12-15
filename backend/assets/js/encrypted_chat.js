@@ -88,8 +88,16 @@ async function diskWriter(storage, key) {
       write: (bytes) => stream.write(bytes),
       keep: async () => {
         await stream.close();
-        await handle.move(key);
-        return handle.getFile();
+        try {
+          await handle.move(key);
+        } catch (error) {
+          // WebKit takes only the form with the folder ("Not enough
+          // arguments" for the form with the name alone; found by the
+          // delivery check in WebKit: no file opened there).
+          if (!(error instanceof TypeError)) throw error;
+          await handle.move(folder, key);
+        }
+        return (await folder.getFileHandle(key)).getFile();
       },
       drop: async () => {
         await stream.abort().catch(() => {});
