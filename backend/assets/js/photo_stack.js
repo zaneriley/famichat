@@ -10,6 +10,7 @@ export function bindStack(stack, track, count, canMove) {
   const total = cards.length;
   const wrap = (i) => (i + total) % total;
   const rtl = stack.el.dir === "rtl" ? -1 : 1;
+  const neighbor = (x) => wrap(stack.index - Math.sign(x) * rtl);
   let drag;
   let moved = false;
   const motions = new Set();
@@ -29,6 +30,8 @@ export function bindStack(stack, track, count, canMove) {
 
   function select(index) {
     const followFocus = track.contains(document.activeElement);
+    // The arrival animation belongs to newly added photos only.
+    delete stack.el.dataset.grew;
     stack.index = index;
     count.textContent = `${index + 1} / ${total}`;
     for (const [i, card] of cards.entries()) {
@@ -42,6 +45,7 @@ export function bindStack(stack, track, count, canMove) {
   }
 
   function turn(index, direction, x = 0) {
+    const backwards = index === wrap(stack.index - 1);
     const front = cards[stack.index];
     const next = cards[index];
     const from = next.dataset.depth;
@@ -70,18 +74,24 @@ export function bindStack(stack, track, count, canMove) {
         );
       }
     };
-    const start = x ? "var(--peek-one)" : (rest[from] ?? "var(--peek-one)");
-    const promote = play(
-      next,
-      [{ transform: start }, { transform: "none" }],
-      260,
-    );
-    promote.currentTime = Math.abs(x) * 260;
-    const behind = cards[wrap(index + 1)];
-    if (behind !== front)
+    if (!x || from === "1") {
+      const start = rest[from] ?? rest[1];
+      const promote = play(
+        next,
+        [{ transform: start }, { transform: "none" }],
+        260,
+      );
+      promote.currentTime = Math.abs(x) * 260;
+    }
+    // The remaining peek moves in opposite directions on next and back.
+    const behind = cards[wrap(index + (backwards ? 2 : 1))];
+    if (behind !== front && behind !== next)
       play(
         behind,
-        [{ transform: "var(--peek-two)" }, { transform: "var(--peek-one)" }],
+        [
+          { transform: rest[backwards ? 1 : 2] },
+          { transform: rest[backwards ? 2 : 1] },
+        ],
         280,
       );
   }
@@ -110,7 +120,8 @@ export function bindStack(stack, track, count, canMove) {
   };
   track.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0) return;
-    stop();
+    // A tap or vertical scroll should not cut short an earlier turn.
+    if (drag) stop();
     moved = false;
     drag = {
       id: e.pointerId,
@@ -124,67 +135,91 @@ export function bindStack(stack, track, count, canMove) {
       move: canMove(),
     };
   };
+
+  // Lock the axis, not the sign. If the hand crosses the start point,
+  // reveal the other neighbor without moving the top photo off the finger.
+  function follow(e) {
+    const dx = e.clientX - drag.start;
+    const dt = e.timeStamp - drag.time;
+    if (dt > 0) {
+      // A short time-based average keeps the last pixel of a flick from
+      // deciding the turn, independent of the pointer sampling rate.
+      const weight = 1 - Math.exp(-dt / 32);
+      drag.speed += weight * ((e.clientX - drag.last) / dt - drag.speed);
+      drag.last = e.clientX;
+      drag.time = e.timeStamp;
+    }
+    drag.x = Math.max(-1, Math.min(1, dx / drag.width));
+    if (!drag.move) return;
+    drag.topMotion.currentTime = (1 + drag.x) * 1000;
+    const next = neighbor(drag.x);
+    if (drag.next !== next) {
+      if (drag.underMotion) {
+        drag.underMotion.cancel();
+        motions.delete(drag.underMotion);
+        drag.underMotion = null;
+      }
+      drag.next = next;
+      if (!dx) return;
+      // Only the first peek straightens. A previous photo can be buried
+      // behind the entire deck. Reveal it directly under the front card.
+      const card = cards[next];
+      const start = card.dataset.depth === "1" ? rest[1] : "none";
+      const under = card.animate(
+        {
+          transform: [start, "none"],
+          visibility: ["visible", "visible"],
+          zIndex: [3, 3],
+        },
+        { duration: 260, easing: settle, fill: "both" },
+      );
+      under.pause();
+      motions.add(under);
+      drag.underMotion = under;
+    }
+    if (drag.underMotion) drag.underMotion.currentTime = Math.abs(drag.x) * 260;
+  }
+
   track.onpointermove = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.start;
-    if (!drag.step) {
-      const dy = e.clientY - drag.top;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+    if (!drag.horizontal) {
+      const dx = Math.abs(e.clientX - drag.start);
+      const dy = Math.abs(e.clientY - drag.top);
+      if (Math.max(dx, dy) < 6) return;
       moved = true;
-      if (Math.abs(dy) > Math.abs(dx)) {
+      if (dy > dx) {
         drag = null;
         return;
       }
-      // Capture on the track only after intent is clear. A tap still
-      // reaches the photo, and the browser owns vertical scrolling.
+      // A tap still reaches the photo. The browser owns vertical scroll.
       track.setPointerCapture(e.pointerId);
-      drag.step = -Math.sign(dx) * rtl;
-      drag.next = wrap(stack.index + drag.step);
+      drag.horizontal = true;
       if (drag.move) {
-        const front = cards[stack.index];
-        const next = cards[drag.next];
-        drag.topMotion = front.animate(
-          [{ transform: pose(0) }, { transform: pose(Math.sign(dx)) }],
-          { duration: 1000, fill: "both" },
+        const top = cards[stack.index].animate(
+          [{ transform: pose(-1) }, { transform: pose(1) }],
+          { duration: 2000, fill: "both" },
         );
-        drag.underMotion = next.animate(
-          [
-            { transform: "var(--peek-one)", visibility: "visible", zIndex: 3 },
-            { transform: "none", visibility: "visible", zIndex: 3 },
-          ],
-          { duration: 260, easing: settle, fill: "both" },
-        );
-        for (const a of [drag.topMotion, drag.underMotion]) {
-          a.pause();
-          motions.add(a);
-        }
+        top.pause();
+        motions.add(top);
+        drag.topMotion = top;
       }
     }
-    const dt = e.timeStamp - drag.time;
-    if (dt > 0) drag.speed = (e.clientX - drag.last) / dt;
-    drag.last = e.clientX;
-    drag.time = e.timeStamp;
-    const direction = -drag.step * rtl;
-    const distance = Math.max(0, Math.min(1, (dx * direction) / drag.width));
-    drag.x = distance * direction;
-    if (drag.move) {
-      drag.topMotion.currentTime = distance * 1000;
-      drag.underMotion.currentTime = distance * 260;
-    }
+    follow(e);
   };
 
   function release(e) {
     if (!drag || e.pointerId !== drag.id) return;
-    const { step, x, speed, time, next, move } = drag;
-    if (!step) {
+    if (!drag.horizontal) {
       drag = null;
       return;
     }
-    const direction = -step * rtl;
+    if (e.type === "pointerup" && e.clientX !== drag.last) follow(e);
+    const { x, speed, time, move } = drag;
+    const direction = Math.sign(x);
     const flick =
       e.timeStamp - time < 85 && speed * direction > 0.48 && Math.abs(x) > 0.06;
     if (e.type === "pointerup" && (Math.abs(x) > 0.26 || flick)) {
-      turn(next, direction, x);
+      turn(neighbor(x), direction, x);
     } else {
       const under = drag.underMotion;
       if (under && x) {

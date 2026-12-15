@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { bindStack } from "../../js/photo_stack";
 
-function fixture(dir = "ltr") {
+function fixture(dir = "ltr", motion = false) {
   const el = document.createElement("span");
   el.dir = dir;
   el.innerHTML = '<span class="ac-slides"></span><span></span>';
@@ -16,7 +16,7 @@ function fixture(dir = "ltr") {
   Object.defineProperty(track, "clientWidth", { value: 200 });
   track.setPointerCapture = vi.fn();
   const stack = { el, index: 0 };
-  bindStack(stack, track, count, () => false);
+  bindStack(stack, track, count, () => motion);
   const event = {
     isPrimary: true,
     button: 0,
@@ -25,19 +25,28 @@ function fixture(dir = "ltr") {
     clientY: 50,
     timeStamp: 0,
   };
-  const swipe = (dx, dy = 0, end = "pointerup") => {
+  const gesture = (samples, time, dx, end = "pointerup", dy = 0) => {
     track.onpointerdown(event);
-    track.onpointermove({
-      ...event,
-      clientX: 100 + dx,
-      clientY: 50 + dy,
-      timeStamp: 200,
-    });
+    for (const [offset, timeStamp] of samples)
+      track.onpointermove({
+        ...event,
+        clientX: 100 + offset,
+        clientY: 50 + dy,
+        timeStamp,
+      });
     // On touch the button loses capture as the parent takes over.
     track.onlostpointercapture({ ...event, target: cards[0] });
-    track[`on${end}`]({ ...event, type: end, timeStamp: 320 });
+    track[`on${end}`]({
+      ...event,
+      target: track,
+      type: end,
+      clientX: 100 + (dx ?? samples.at(-1)[0]),
+      timeStamp: time ?? samples.at(-1)[1],
+    });
   };
-  return { cards, count, stack, track, swipe };
+  const swipe = (dx, dy = 0, end = "pointerup") =>
+    gesture([[dx, 200]], 320, dx, end, dy);
+  return { cards, count, stack, track, swipe, gesture, event };
 }
 
 describe("photo stack", () => {
@@ -67,6 +76,67 @@ describe("photo stack", () => {
     });
     track.firstElementChild.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("follows the hand back across the origin after locking horizontally", () => {
+    for (const dir of ["ltr", "rtl"]) {
+      const { gesture, stack } = fixture(dir);
+      gesture([
+        [9, 18],
+        [-32, 72],
+        [-98, 210],
+      ]);
+      expect(stack.index).toBe(dir === "ltr" ? 1 : 3);
+      gesture([
+        [-12, 20],
+        [80, 210],
+      ]);
+      expect(stack.index).toBe(0);
+    }
+  });
+
+  it("keeps a quick flick through a final tiny sample but ignores a pause", () => {
+    const { gesture, stack } = fixture();
+    const flick = [
+      [-18, 15],
+      [-43, 32],
+      [-44, 42],
+    ];
+    gesture(flick, 45);
+    expect(stack.index).toBe(1);
+    gesture(flick, 170);
+    expect(stack.index).toBe(1);
+  });
+
+  it("uses the final position on lift and never commits on capture loss", () => {
+    const { gesture, stack } = fixture();
+    gesture([[-15, 100]], 150, -62);
+    expect(stack.index).toBe(1);
+    gesture([[78, 80]], 120, 78, "lostpointercapture");
+    expect(stack.index).toBe(1);
+  });
+
+  it("keeps a turn in flight on retouch and does not replay photo arrival", () => {
+    const { cards, stack, swipe, track, event } = fixture("ltr", true);
+    stack.el.dataset.grew = "";
+    const active = new Set();
+    for (const card of cards)
+      card.animate = () => {
+        const animation = {
+          pause: vi.fn(),
+          cancel: () => active.delete(animation),
+        };
+        active.add(animation);
+        return animation;
+      };
+    swipe(-80);
+    expect(stack.el.dataset.grew).toBeUndefined();
+    const turning = active.size;
+    expect(turning).toBeGreaterThan(0);
+    track.onpointerdown(event);
+    expect(active.size).toBe(turning);
+    stack.cancel();
+    expect(active.size).toBe(0);
   });
 
   it("mirrors touch and keyboard navigation in RTL", () => {
