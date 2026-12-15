@@ -344,7 +344,7 @@ requirements:
     status: missing
     now: "message_ack exists but is stored as read"
     api: "Channel delivered {seq}"
-    must_hold: "Per device. Only goes up. Never past the latest seq."
+    must_hold: "Advance per device only through durable, recoverable data, never beyond the latest seq or across a gap. A preview alone cannot authorize deleting the file."
     who: metadata
     proof: [example, property, tla]
   - id: SIG-03
@@ -353,7 +353,7 @@ requirements:
     status: partial
     now: "user_read_cursors.last_acked_seq; fed by ack on arrival"
     api: "POST /conversations/:id/read {seq}"
-    must_hold: "Only goes up. Never past the latest seq. Sending marks my own message read."
+    must_hold: "Advance private progress across devices only through presented messages or explicit mark-as-read. Never move backward or past the latest seq. Arrival and sending cannot clear earlier unread messages."
     who: metadata
     proof: [example, property, database, tla]
   - id: SIG-04
@@ -362,7 +362,7 @@ requirements:
     status: missing
     now: "Cursor not shared with others"
     api: "GET /conversations/:id/receipts; channel receipt event"
-    must_hold: "Shown only if both people share receipts (SIG-08)."
+    must_hold: "Share only with mutual consent (SIG-08). Never disclose reads from before both opted in."
     who: metadata
     proof: [example, property]
   - id: SIG-05
@@ -370,9 +370,9 @@ requirements:
     title: "Unread count per conversation and in total"
     status: partial
     now: "Per conversation in list; no total. My own messages count as unread (known_failure test in chat_read_controller_test.exs)."
-    api: "GET /me/unread"
-    must_hold: "Count = messages after my read seq, not mine, not erased."
-    who: metadata
+    api: "Device count after opening events. Server entry counts are estimates."
+    must_hold: "Count each visible incoming message after the read position once. Exclude own and erased messages, edits, reactions and file parts."
+    who: client
     proof: [example, property]
   - id: SIG-06
     area: "Receipts and signals"
@@ -515,25 +515,25 @@ requirements:
     status: missing
     now: "No code"
     api: "POST /me/devices/:id/push"
-    must_hold: "One subscription per device. Removed with the device."
+    must_hold: "Request permission on explicit device opt-in. One subscription per device. Remove it with the device."
     who: metadata
     proof: [example]
   - id: NTF-02
     area: "Notifications"
     title: "Push when a message arrives"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "Rust distinguishes new messages from revisions on the device. The channel updates the chat without prompting or raising an OS banner. Elixir rechecks a claim under lock. Only tests supply pending work. Eligibility for encrypted events is unresolved (ADR 016). No queue, subscriptions or provider delivery yet."
     api: "Web Push, no content"
-    must_hold: "Payload has no text. Not to the sender's devices, not to devices online in that conversation."
+    must_hold: "At most one generic alert per eligible incoming message per device. No content, own sends, devices online in that conversation, replays, file parts, edits or reactions. Recheck access and destination on open."
     who: metadata
     proof: [example, property]
   - id: NTF-03
     area: "Notifications"
     title: "No push when muted"
-    status: missing
-    now: "No code"
+    status: partial
+    now: "The dispatch decision checks the current mute under lock. A PostgreSQL race test verifies that ending the mute cannot revive a consumed claim. Cross-device dispatch and the quiet marker remain open."
     api: "Uses CNV-09"
-    must_hold: "Muted conversation sends no push."
+    must_hold: "Mute suppresses alerts across devices. Preserve a quiet in-app marker and never replay missed alerts when mute ends."
     who: metadata
     proof: [example, property]
   - id: NTF-04
@@ -541,9 +541,9 @@ requirements:
     title: "Badge count"
     status: missing
     now: "No code"
-    api: "In push payload"
+    api: "Device-visible total. Closed-app updates remain undecided."
     must_hold: "Equals SIG-05 total."
-    who: metadata
+    who: client
     proof: [example]
   - id: SRC-01
     area: "Search"
@@ -594,9 +594,9 @@ requirements:
     area: "Retention"
     title: "Delete a log entry once every member device has it"
     status: missing
-    now: "Rows kept forever"
+    now: "Rows retained. Resolve how current membership in ADR 014 applies to devices added or removed after append before enabling deletion."
     api: "Server job after delivered receipts (SIG-02)"
-    must_hold: "Bytes deleted when all devices that were members at that seq confirmed. A device added later is not waited for. Tombstone keeps seq only."
+    must_hold: "Delete bytes once every current member device confirms delivery (ADR 014). Keep seq and the random client message ID for retry deduplication. Keep no content, size or sender."
     who: server
     proof: [tla, property, database]
   - id: RET-02

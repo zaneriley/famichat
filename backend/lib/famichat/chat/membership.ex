@@ -106,6 +106,29 @@ defmodule Famichat.Chat.Membership do
       where: msg.conversation_id == ^conversation_id
   end
 
+  @doc """
+  Lock the entry and recipient membership for the dispatch decision.
+  The current join interval must include the entry. Mutes affect alerts
+  only, so this check must never gate ordinary message delivery.
+  """
+  @spec alertable?(Ecto.UUID.t(), Ecto.UUID.t(), pos_integer()) :: boolean()
+  def alertable?(conversation_id, user_id, seq) do
+    true = Repo.in_transaction?()
+
+    query =
+      from [message, member] in messages(conversation_id, user_id),
+        where:
+          message.message_seq == ^seq and message.kind == :application and
+            message.sender_id != ^user_id,
+        select: member,
+        lock: "FOR SHARE"
+
+    case Repo.one(query) do
+      nil -> false
+      member -> not ConversationMember.muted?(member, DateTime.utc_now())
+    end
+  end
+
   # --- live delivery (MEM-07) ---------------------------------------------
   #
   # A live channel asks `reads?/3` before it pushes a row, and closes when it

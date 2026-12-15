@@ -217,3 +217,39 @@ it("accepts only additive file updates from a tab without revision numbers", () 
   view.apply(7, "a", { attachment: { blob: null, display: {} } });
   expect(view.byId("a").attachment.blob).toBe("full");
 });
+
+it("ignores an erasure for another message at the same position", () => {
+  const { hook, slot } = thread();
+  hook.fillText(7, "current");
+  hook.eraseMessage({ message_seq: 7, client_message_id: "old" });
+  expect(slot.textContent).toBe("current");
+  expect(hook.tell).not.toHaveBeenCalledWith("entry_erased", expect.anything());
+});
+
+it("leaves a reconnecting channel before reusing a position in another chat", () => {
+  const { hook, slot } = thread();
+  const previous = { leave: vi.fn() };
+  const socket = { disconnect: vi.fn() };
+  Object.assign(hook, {
+    channel: previous,
+    socket,
+    conversationType: "group",
+    conversationId: "old",
+    connected: false,
+    seenMessageIds: new Set(["previous"]),
+    dispatch: vi.fn(),
+    startEncryption: vi.fn(),
+    restoreOutbox: vi.fn(),
+    mountFiles: vi.fn(),
+    motion: null,
+  });
+  hook.el.dataset.conversationId = "new";
+  hook.updated();
+  expect(previous.leave).toHaveBeenCalledOnce();
+  expect(socket.disconnect).toHaveBeenCalledOnce();
+  expect(hook.channel).toBeNull();
+  expect(hook.seenMessageIds.size).toBe(0);
+  expect(hook.tell).toHaveBeenCalledWith("connect-channel", {});
+  hook.fillText(7, "new chat");
+  expect(slot.textContent).toBe("new chat");
+});

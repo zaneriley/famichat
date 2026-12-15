@@ -4,6 +4,12 @@ const assert = require("node:assert/strict");
 const interruptReceive = require("./interrupt");
 
 function faults() {
+  // Joining a chat is not consent to a notification permission prompt.
+  window.permissionRequests = 0;
+  window.Notification = class {
+    static permission = "default";
+    static requestPermission() { window.permissionRequests++; return Promise.resolve("default"); }
+  };
   // Change appearance between the live push and its asynchronous fill.
   // Restore it before paint so a different font cannot affect the scroll check.
   window.WebSocket = class extends window.WebSocket {
@@ -519,6 +525,7 @@ async function checkDictation(a, b) {
 }
 
 async function run(a, b, sql, checkDelivery) {
+  const verifyAlerts = require("../../notifications/browser").observe(a, b);
   await a.addInitScript(faults);
   await a.reload({ waitUntil: "networkidle" });
   for (const page of [a, b]) {
@@ -541,6 +548,7 @@ async function run(a, b, sql, checkDelivery) {
     assert.equal(await page.locator("#empty-state").count(), 0);
   }
   await send(b, "hi from ben", a);
+  assert.equal(await a.evaluate(() => window.permissionRequests), 0);
   await a.evaluate(() => { window.repeatPost = true; });
   await send(a, "one reply", b);
   await a.waitForFunction(() => !!window.replies);
@@ -555,6 +563,7 @@ async function run(a, b, sql, checkDelivery) {
   console.log("ok   recovered the interrupted receive");
 
   await checkDelivery(a, b);
+  await verifyAlerts({ retry: true });
   const texts = ["hi from ann", "hi from ben", "one reply", "across a restart",
     "the file first", "then this text", "small text after refusal"];
   const stored = JSON.parse(sql("select json_agg(json_build_object('seq',message_seq,'id',client_message_id) order by message_seq) from messages where kind='application'"));
