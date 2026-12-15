@@ -220,7 +220,7 @@ jobs:
       - name: Build assets
         working-directory: backend/assets
         run: |
-          NODE_ENV=production node esbuild.config.mjs
+          FAMICHAT_QR_READER=jsqr NODE_ENV=production node esbuild.config.mjs
           npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
 
       - name: Link a second browser with approval from the first

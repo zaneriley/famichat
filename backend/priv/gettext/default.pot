@@ -1368,6 +1368,11 @@ msgstr ""
 msgid "Couldn’t read that code. Try another photo."
 msgstr ""
 
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t scan. Try again or compare on a call."
+msgstr ""
+
 #, elixir-format
 msgid "Every group matches"
 msgstr ""
@@ -1485,12 +1490,12 @@ msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Use the request from your new browser."
+msgid "Request not recognized"
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Use the approval from your original device, not the request."
+msgid "Approval code not recognized"
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
@@ -1570,12 +1575,12 @@ msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Center the QR code and move closer, or paste the code."
+msgid "Choose a clearer photo with all four corners of the QR code."
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Couldn’t open this image. Choose another image or paste the code."
+msgid "Couldn’t scan. Try pasting the code."
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
@@ -1600,7 +1605,7 @@ msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then paste or scan the approval here."
+msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
@@ -1615,7 +1620,12 @@ msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Camera unavailable. Choose an image or paste the code."
+msgid "Camera unavailable"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Camera access is off"
 msgstr ""
 
 #: lib/famichat_web/components/chat_components.ex
@@ -1626,4 +1636,89 @@ msgstr ""
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
 msgid "Choose a QR image"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "No camera found"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Try camera again"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone access is off"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone unavailable"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "No speech detected"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictation stopped"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictate on this device"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Undo dictation"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Cancel dictation"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Listening…"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Finish dictation and edit"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Choose another image"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Other methods"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictation stopped. Keep these words?"
+msgstr ""
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Keep these words"
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste the request from the new browser."
+msgstr ""
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste the approval from your other browser."
 msgstr ""

@@ -20,7 +20,7 @@ import {
 
 /**
  * The client core as the browser runs it: the WebAssembly in `wasm/core/`
- * (made by `scripts/build-core-wasm.sh`), through its JavaScript binding.
+ * (made by `./run core:wasm:build`), through its JavaScript binding.
  *
  * Two devices make a group and send each other a message. A small stand-in
  * for the server keeps the log in order. The real server is checked with

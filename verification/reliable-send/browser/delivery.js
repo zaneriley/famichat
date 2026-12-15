@@ -378,6 +378,86 @@ async function checkFlow(a, b) {
   console.log("ok   typing focus, reading position, handoff, attachment strip and draft isolation");
 }
 
+// Exercise the Phoenix composer and delivery with synthetic recognition
+// events. No permissions, real microphones or speech services in CI.
+async function checkDictation(a, b) {
+  await a.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true,
+      value: { enumerateDevices: async () => [{ kind: "audioinput" }] } });
+    class LocalSpeech {
+      static async available(options) { return options.processLocally ? "available" : "unavailable"; }
+      start() {
+        if (!this.processLocally) throw new Error("Expected local recognition");
+        window.speechTest = this;
+        this.onstart();
+      }
+      stop() { this.onend(); }
+      abort() {}
+    }
+    LocalSpeech.prototype.processLocally = false;
+    Object.defineProperty(window, "SpeechRecognition", { value: LocalSpeech, configurable: true });
+  });
+  await a.reload({ waitUntil: "networkidle" });
+  await a.waitForSelector('[data-conversation-type="direct"][data-channel-state="joined"]');
+  const input = a.locator("#message-input");
+  await input.fill("Meet at noon");
+  await input.evaluate(el => el.setSelectionRange(8, 12));
+  await a.click("[data-mic]");
+  await a.evaluate(() => window.speechTest.onerror({ error: "not-allowed" }));
+  await a.waitForSelector('#dictation-status [data-problem="permission"]:visible');
+  assert.ok(await a.locator('#dictation-status [data-problem="permission"] [aria-hidden="true"] svg').isVisible());
+  assert.ok(await a.locator("#dictation-status").evaluate(host => {
+    const notice = host.querySelector(".ac-recovery");
+    const action = notice.querySelector("button");
+    const original = host.dir;
+    const aligned = ["ltr", "rtl"].every(dir => {
+      host.dir = dir;
+      const edge = dir === "rtl" ? "right" : "left";
+      return Math.abs(host.getBoundingClientRect()[edge] - notice.getBoundingClientRect()[edge]) < 1 &&
+        action.getBoundingClientRect().width >= 44;
+    });
+    if (original) host.dir = original;
+    else host.removeAttribute("dir");
+    return aligned;
+  }), "the mic notice starts at the leading edge and keeps a full dismiss target");
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await input.evaluate(el => el.setSelectionRange(8, 12));
+  await a.click("[data-mic]");
+  await a.evaluate(() => {
+    window.speechTest.onresult({ results: [
+      { 0: { transcript: "the park" }, isFinal: true },
+      { 0: { transcript: "tomorrow" }, isFinal: false },
+    ] });
+    window.speechTest.onerror({ error: "aborted" });
+    window.speechTest.onend();
+    document.querySelector("#message-form").requestSubmit();
+  });
+  assert.ok(await a.locator('#dictation-status [data-problem="review"]').isVisible());
+  assert.equal(await input.inputValue(), "Meet at noon");
+  assert.equal(await a.locator("#dictation [data-stable]").textContent(), "Meet at the park");
+  assert.equal(await a.locator("#dictation [data-partial]").textContent(), "");
+  assert.ok(await a.locator("#send-message-button").isHidden());
+  await a.click("#dictation [data-finish]");
+  assert.equal(await input.inputValue(), "Meet at the park");
+  await a.click("#dictation [data-undo]");
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await a.click("[data-mic]");
+  await a.evaluate(() => {
+    window.speechTest.onresult({ results: [{ 0: { transcript: "ten" }, isFinal: true }] });
+    document.querySelector("#message-form").requestSubmit();
+  });
+  assert.equal(await input.inputValue(), "Meet at noon");
+  assert.ok(await a.locator("#send-message-button").isHidden());
+  await a.click("#dictation [data-finish]");
+  assert.equal(await input.inputValue(), "Meet at ten");
+  await input.fill("Meet at ten tomorrow");
+  await a.waitForTimeout(450);
+  assert.equal(await b.locator("#messages-list").getByText(/^Meet at/).count(), 0);
+  await a.click("#send-message-button");
+  await b.locator("#messages-list").getByText("Meet at ten tomorrow", { exact: true }).waitFor();
+  console.log("ok   denied mic kept the draft and only the edited, explicitly sent message arrived");
+}
+
 async function run(a, b, sql, checkDelivery) {
   await a.addInitScript(faults);
   await a.reload({ waitUntil: "networkidle" });
@@ -438,6 +518,7 @@ async function run(a, b, sql, checkDelivery) {
   for (const page of [a, b]) await checkTurns(page);
   console.log("ok   text turns on each side of a file, LTR and RTL");
   await checkFlow(a, b);
+  await checkDictation(a, b);
 }
 
 module.exports = { run, faults };

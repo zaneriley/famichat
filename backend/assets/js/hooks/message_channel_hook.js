@@ -10,6 +10,7 @@ import {
 import { chatDraft } from "../chat_draft";
 import { contactDialog } from "../contact_check";
 import { deviceLink } from "../device_link";
+import { dictation } from "../dictation";
 import { startEncryptedChat } from "../encrypted_chat";
 import { MessageMotion } from "../message_motion";
 import { initialState, isReady, ready, step } from "../outbox";
@@ -104,6 +105,7 @@ const MessageChannelHook = {
     this.handleEvent("send_message", ({ body }) => this.submitText(body));
 
     this.draft = chatDraft(this.el);
+    this.voice = dictation(this.el);
     this.mountFiles();
     // Keep the keyboard open when jumping or sending mid-draft. Tab and keyboard
     // activation still give the button normal focus.
@@ -123,7 +125,7 @@ const MessageChannelHook = {
       event.preventDefault();
       event.stopPropagation();
 
-      if (this.contacts?.paused()) return;
+      if (this.contacts?.paused() || this.voice?.blocksSubmit()) return;
       const input = event.target.querySelector("#message-input");
       if (!input) return;
       // Rule 1 of the outbox: read the text from the input itself, now.
@@ -135,6 +137,7 @@ const MessageChannelHook = {
       const sentFiles = this.files?.submit(text.trim());
       if (!sentFiles && !text.trim()) return;
       input.value = "";
+      this.voice?.clearReview();
       this.el
         .querySelector("#messages-scroll-container")
         ?.dispatchEvent(new Event("chat:latest"));
@@ -995,9 +998,11 @@ const MessageChannelHook = {
 
     // The conversation changed: a new client core session for it.
     if (nextTopic !== previousTopic) {
+      this.voice?.destroy();
       if (this.draft) {
         this.draft.leave();
         this.draft = chatDraft(this.el);
+        this.voice = dictation(this.el);
       }
       this.contacts?.reset();
       this.motion?.reset();
@@ -1021,6 +1026,7 @@ const MessageChannelHook = {
   },
 
   destroyed() {
+    this.voice?.destroy();
     this.draft?.destroy();
     this.contacts?.destroy();
     this.linking?.destroy();

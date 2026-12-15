@@ -36,8 +36,9 @@ no message formats, server endpoints or [MLS rules](013-server-is-an-mls-deliver
 ## Where to make a change
 
 Group code by the behavior it owns. Start at the screen for a change to a
-person's choices, at `qr/index.js` for a scan, and at `lib.rs` for a missed
-code in an otherwise usable frame.
+person's choices and at `qr/index.js` for a scan. For a missed code, check
+frame sizing and retry in `qr/worker.js` first. If the Rust build alone misses
+the same frame, check `infra/qr/src/lib.rs`.
 
 ```text
 backend/
@@ -48,7 +49,7 @@ backend/
     qr/
       index.js           draw, readPhoto, scanCamera and worker lifetime
       camera.js          permission, preview and frame capture
-      worker.js          image sizing, retry and WebAssembly calls
+      worker.js          image sizing, retry and decoder selection
   infra/qr/
     Cargo.toml           famichat_qr in the existing Rust workspace
     src/lib.rs           pixels to text, with unit tests
@@ -61,10 +62,11 @@ drawing and the single worker constructor. Only device linking currently
 uses [live capture](../../backend/assets/js/qr/camera.js). Both screens
 send photos to the [same worker](../../backend/assets/js/qr/worker.js).
 
-The [asset tests](../../backend/assets/tests/js/qr.test.js) check that
-screens use the entry point, that the reader stays independent of
-[trust decisions](../../backend/assets/js/device_trust.js) and that
-cancelling a scan releases resources even when permission arrives late.
+The [asset build](../../backend/assets/esbuild.config.mjs) checks resolved
+imports on every build, including local rebuilds. Screens use the entry point
+and the reader cannot import [trust decisions](../../backend/assets/js/device_trust.js).
+The [reader tests](../../backend/assets/tests/js/qr.test.js) check cleanup
+even when permission arrives late.
 
 Keep the crate independent of Phoenix, MLS, storage and the UI. Keep the
 decoder dependency private. Add native camera code in the app that first
@@ -74,10 +76,24 @@ needs it. No platform directories or forwarding modules are needed today.
 
 **Screen to browser reader.** `draw(canvas, text)` needs no decoder.
 `readPhoto(file, signal)` and `scanCamera(video, signal)` each return one
-promise. Resolve with text on success or `null` for a photo with no readable
-code. Reject cancellation with `AbortError`. Distinguish permission denial from
-image or reader failure so the screen can offer another input method.
-Keep copy and paste available for linking and spoken comparison for contacts.
+promise. Only `decoded` carries text to the screen.
+
+| Result | Screen behavior |
+| --- | --- |
+| `decoded` | Check the original text against the expected request, approval or contact. |
+| `unreadable` | Ask for another photo. Live capture retries a missed frame. |
+| `cancelled` | Return quietly when the person leaves or stops the scan. |
+| `failed` | Distinguish denied permission, an unavailable camera and a failed reader. Keep paste available for linking and spoken comparison for contacts. |
+
+An `AbortError` from a camera that the person still wants to use is a camera
+failure. A withdrawn request is a cancellation.
+
+**Contact comparison.** The saved status and the current interaction have
+different lifetimes. Starting a replacement photo immediately clears the
+previous match and closes the spoken comparison. One phase controls both
+the visible actions and which clicks can take effect. Only a fresh match or
+an explicit spoken comparison enables confirmation. Ignore late results
+and block further decisions while saving.
 
 **One scan at a time.** Start capture only on a person's action. Send the
 visible square to the worker. Wait for a result before scheduling another
@@ -122,32 +138,34 @@ reload. Real camera reliability remains open.
 
 ## How to compare the builds
 
-From `backend/assets`, build one version at a time. Each command replaces
-the local browser bundle. Run the first command to restore the default.
+From `backend` with the asset container running, build one version at a time.
+Each command replaces the local browser bundle. The first restores the default.
 
 ```sh
-NODE_ENV=production node esbuild.config.mjs
-FAMICHAT_QR_READER=rust NODE_ENV=production node esbuild.config.mjs
+docker compose exec -T js env FAMICHAT_QR_READER=jsqr NODE_ENV=production node esbuild.config.mjs
+docker compose exec -T js env FAMICHAT_QR_READER=rust NODE_ENV=production node esbuild.config.mjs
 ```
 
-The [asset build](../../backend/assets/esbuild.config.mjs) checks that
-only the worker includes the selected decoder. The bundled Rust worker
+Omitting the selector uses jsQR. Unknown values fail the build. Only the
+worker may include the selected decoder. The bundled Rust worker
 measured 335,563 gzip bytes against 47,187 for jsQR. The main chat bundle
 was byte-identical. The table above measured separate trial assets.
 Compare cold scans against split delivery before deciding how to ship Rust.
 
 After a Rust edit, run `./run qr:wasm:build` from `backend` on the same
-x86-64 Linux toolchain as CI. The [locked build](../../backend/scripts/build-core-wasm.sh)
+x86-64 Linux toolchain as CI. The [locked build](../../backend/scripts/build-bindgen-wasm.sh)
 writes the bindings and bytes in `assets/wasm/qr/`. CI checks both the QR
 and MLS outputs against source. Keep `/js/qr_worker.js` and its replies
-compatible with open tabs. Text means success, an empty string means a
-miss and `null` means failure.
+compatible with open tabs. On this internal channel, nonempty text means
+success, an empty string means a miss and `null` means failure. Only
+`qr/index.js` translates these replies into screen results.
 
-The [browser test](../../verification/device-approval/browser/link.js)
-runs with both readers. It checks that a contact code cannot start device
+[CI](../../.github/workflows/reliable-send.yml) runs the [browser test](../../verification/device-approval/browser/link.js)
+against each build. It checks that a contact code cannot start device
 review and that a signed approval for a different pending key fails before
 enrollment. [Trust tests](../../backend/assets/tests/js/core_client.test.js)
-cover contact mismatches and stale confirmation. The [approval model](../../verification/device-approval/tla/DeviceApproval.tla)
+cover mismatches, late replies and all 16 ordered pairs of a match, a miss,
+cancellation and reader failure. The [approval model](../../verification/device-approval/tla/DeviceApproval.tla)
 covers trust transitions. Camera behavior needs executable tests.
 
 ## Before changing the default
@@ -156,4 +174,8 @@ Compare iPhone Safari, Home Screen and Linux desktop cameras against jsQR
 on the same screens. Record tap to first correct read, retries and failures
 under glare, motion and low light. Require zero wrong reads in the test set,
 improved small-code success and no regression in median cold scan time.
-Otherwise keep jsQR behind the same entry point.
+Keep jsQR as the default until the comparison is complete. If Rust wins,
+remove the jsQR dependency and branch. If jsQR wins, remove the browser
+Rust branch and its generated files. Decide whether to retain the Rust crate
+based on native use. In either case, delete the selector and duplicate CI run
+and keep the same screen contract and tests.

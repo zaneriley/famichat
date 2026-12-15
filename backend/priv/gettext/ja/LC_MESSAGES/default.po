@@ -1462,6 +1462,11 @@ msgstr "コードが一致しました。確認して完了してください。
 msgid "Couldn’t read that code. Try another photo."
 msgstr "コードを読み取れませんでした。別の写真でお試しください。"
 
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Couldn’t scan. Try again or compare on a call."
+msgstr "読み取れませんでした。もう一度試すか、通話で照合してください。"
+
 #, elixir-format
 msgid "Every group matches"
 msgstr "すべて一致しました"
@@ -1579,13 +1584,13 @@ msgstr "新しいブラウザで承認コードを貼り付けるか読み取っ
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Use the request from your new browser."
-msgstr "新しいブラウザからのリクエストを使ってください。"
+msgid "Request not recognized"
+msgstr "リクエストを認識できません"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Use the approval from your original device, not the request."
-msgstr "リクエストではなく、元の端末の承認コードを使ってください。"
+msgid "Approval code not recognized"
+msgstr "承認コードを認識できません"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1664,13 +1669,13 @@ msgstr "ブラウザのコピーまたは貼り付けメニューを使ってく
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Center the QR code and move closer, or paste the code."
-msgstr "QRコードを中央に合わせて近づくか、コードを貼り付けてください。"
+msgid "Choose a clearer photo with all four corners of the QR code."
+msgstr "QRコードの四隅がはっきり写った写真を選んでください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Couldn’t open this image. Choose another image or paste the code."
-msgstr "画像を開けませんでした。別の画像を選ぶか、コードを貼り付けてください。"
+msgid "Couldn’t scan. Try pasting the code."
+msgstr "読み取れませんでした。コードを貼り付けてください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1694,8 +1699,8 @@ msgstr "このスマホの別のブラウザでチャット中なら、リクエ
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then paste or scan the approval here."
-msgstr "いつものブラウザでチャット名をタップし、「別の端末を連携」から承認します。ここに承認コードを貼り付けるか、読み取ってください。"
+msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
+msgstr "いつものチャットでチャット名をタップし、「別のデバイスをリンク」を選びます。承認したら、ここで承認コードを使ってください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1709,8 +1714,13 @@ msgstr "ホーム画面に追加した場合は、以前使っていたブラウ
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Camera unavailable. Choose an image or paste the code."
-msgstr "カメラを使えません。画像を選ぶか、コードを貼り付けてください。"
+msgid "Camera unavailable"
+msgstr "カメラを使えません"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Camera access is off"
+msgstr "カメラへのアクセスがオフです"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1721,3 +1731,88 @@ msgstr "承認後に進む"
 #, elixir-autogen, elixir-format
 msgid "Choose a QR image"
 msgstr "QRコードの画像を選択"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "No camera found"
+msgstr "カメラが見つかりません"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Try camera again"
+msgstr "カメラをもう一度試す"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone access is off"
+msgstr "マイクへのアクセスがオフです"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Microphone unavailable"
+msgstr "マイクを使えません"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "No speech detected"
+msgstr "声を聞き取れませんでした"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictation stopped"
+msgstr "音声入力が停止しました"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictate on this device"
+msgstr "このデバイスで音声入力"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Undo dictation"
+msgstr "音声入力を取り消す"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Cancel dictation"
+msgstr "音声入力をキャンセル"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Listening…"
+msgstr "聞き取り中…"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Finish dictation and edit"
+msgstr "音声入力を終了して編集"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Choose another image"
+msgstr "別の画像を選ぶ"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Other methods"
+msgstr "別の方法を使う"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Dictation stopped. Keep these words?"
+msgstr "音声入力が止まりました。ここまでの内容を残しますか？"
+
+#: lib/famichat_web/live/home_live.html.heex
+#, elixir-autogen, elixir-format
+msgid "Keep these words"
+msgstr "ここまでの内容を残す"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste the request from the new browser."
+msgstr "新しいブラウザのリクエストを貼り付けてください。"
+
+#: lib/famichat_web/components/chat_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paste the approval from your other browser."
+msgstr "もう一方のブラウザの承認コードを貼り付けてください。"
