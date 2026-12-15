@@ -94,7 +94,7 @@ export function openStore(indexedDB = globalThis.indexedDB) {
             tx.onabort = () => fail(tx.error);
             tx.oncomplete = () => done(facts);
             for (const seq of seqs) {
-              const proof = texts.getKey(proofKey(device, chat, seq));
+              const proof = texts.get(proofKey(device, chat, seq));
               const opened = texts.get(seqKey(chat, seq));
               opened.onsuccess = () => {
                 const value = opened.result;
@@ -104,7 +104,12 @@ export function openStore(indexedDB = globalThis.indexedDB) {
                   recoverable: false,
                 };
                 facts.set(seq, fact);
-                if (proof.result === undefined) return;
+                // Older saves marked even discarded events as stored.
+                if (fact.hidden) {
+                  fact.recoverable = proof.result === "folded";
+                  return;
+                }
+                if (proof.result !== true) return;
                 if (!value.attachment) {
                   fact.recoverable = true;
                   return;
@@ -392,6 +397,13 @@ export async function startEncryptedChat(page) {
             const text =
               position === seq ? opened : { ...opened, revision: seq };
             writes.set(seqKey(conversationId, position), text);
+            // A hidden row earns delivery only when it updates its parent
+            // in this same transaction. The display marker alone is lossy.
+            if (opened !== NOT_SHOWN)
+              writes.set(
+                proofKey(page.deviceId, conversationId, seq),
+                position === seq ? true : "folded",
+              );
             fills.push({ type: "fill", conversationId, seq: position, text });
           };
           // The receiving core classifies non-messages. The sending
@@ -410,8 +422,6 @@ export async function startEncryptedChat(page) {
             const text = own ? value : value?.text;
             if (typeof text === "string") putText(seq, text);
           }
-          if (writes.has(seqKey(conversationId, seq)))
-            writes.set(proofKey(page.deviceId, conversationId, seq), true);
           // Broadcast and start downloads only after the transaction commits.
           return () => {
             for (const fill of fills) {
