@@ -14,10 +14,6 @@
       max-inline-size: 100%;
       overflow-wrap: anywhere;
     }
-
-    & .ac-icon-button:hover {
-      background-color: var(--canvas-base);
-    }
   }
 
   /* Meadow: a soft cotton print, rounded type and a pressed seam. */
@@ -33,12 +29,12 @@
       background: url("/images/grass.svg") 50% 0 / 8rem 7.5rem;
     }
 
-    & :is(.ac-chat-title, .ac-chat-bubble) .font-gt-flexa,
+    &
+      :is(.ac-chat-title, .ac-chat-bubble)
+      :is(.font-gt-flexa, .font-noto-sans-jp),
     & .ac-composer-input,
     & .ac-chat-day {
-      font-family:
-        ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold",
-        system-ui, sans-serif;
+      font-family: var(--rounded-face);
       font-weight: 650;
     }
 
@@ -61,7 +57,7 @@
       padding-inline: calc(var(--space-md) + var(--space-3xs));
       background: none;
       box-shadow: none;
-      padding-block: calc(var(--space-2xs) + 0.06rem);
+      padding-block: 0.3lh;
       min-inline-size: min(4rem, 100%);
     }
 
@@ -194,11 +190,6 @@
         outline: 0.09rem dashed #dca95b;
         outline-offset: -0.26rem;
         box-shadow: 0 0.17rem #46796748;
-      }
-
-      & .ac-chat-name {
-        font-weight: 850;
-        line-height: 1.18;
       }
 
       & .ac-chat-actions {

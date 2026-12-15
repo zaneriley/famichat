@@ -58,7 +58,6 @@ backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|
 backend/lib/famichat_web/controllers/api/conversation_controller.ex|participant|9
 backend/lib/famichat_web/live/home_live.ex|channel_bootstrap_token|1
 backend/lib/famichat_web/live/home_live.ex|last seen|1
-backend/lib/famichat_web/live/home_live.ex|last seen|10
 backend/lib/famichat_web/live/home_live.ex|last seen|2
 backend/lib/famichat_web/live/home_live.ex|last seen|3
 backend/lib/famichat_web/live/home_live.ex|last seen|4

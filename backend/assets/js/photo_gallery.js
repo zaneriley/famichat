@@ -34,6 +34,18 @@ function create(tag, className) {
   return el;
 }
 
+function appendSlide(stack, img) {
+  const slide = create("button", "ac-slide");
+  slide.setAttribute("aria-haspopup", "dialog");
+  const copy = create("img", "ac-snapshot");
+  copy.alt = img.alt;
+  copy.src = img.src;
+  copy.draggable = false;
+  stack.copies.push(copy);
+  slide.append(copy);
+  stack.track.append(slide);
+}
+
 // Only adjacent pictures from one sender can share a stack. A caption
 // belongs to the first photo. A second caption starts another stack.
 export function photoRuns(list) {
@@ -159,10 +171,31 @@ export class PhotoGallery {
       const old = this.stacks.get(first);
       if (
         old?.el.isConnected &&
-        old.images.length === images.length &&
-        old.images.every((img, i) => img === images[i])
-      )
+        old.images.length <= images.length &&
+        old.rows.every((row, i) => row === images[i + 1].closest(rowSelector))
+      ) {
+        // A download can replace its source image mid-drag. Keep the
+        // buttons, animation timelines and pointer capture on the same rows.
+        for (const [i, img] of images.entries()) {
+          if (old.images[i] === img) continue;
+          if (i >= old.images.length) {
+            const row = img.closest(rowSelector);
+            row.dataset.buried = "";
+            old.rows.push(row);
+            appendSlide(old, img);
+            continue;
+          }
+          const copy = old.copies[i];
+          copy.alt = img.alt;
+          copy.src = img.src;
+        }
+        if (images.length > old.images.length)
+          old.grow(
+            animate && !this.root.querySelector("[data-reading-history]"),
+          );
+        old.images = images;
         continue;
+      }
       const current = old?.index ?? 0;
       const focused = old?.el.contains(document.activeElement);
       this.removeStack(first);
@@ -204,18 +237,9 @@ export class PhotoGallery {
     count.setAttribute("aria-live", "polite");
     el.setAttribute("role", "group");
     el.setAttribute("aria-label", this.labels.photos ?? "");
-    const stack = { el, images, rows, index };
+    const stack = { el, track, images, rows, index, copies: [] };
     this.stacks.set(first, stack);
-    for (const img of images) {
-      const slide = create("button", "ac-slide");
-      slide.setAttribute("aria-haspopup", "dialog");
-      const copy = create("img", "ac-snapshot");
-      copy.alt = img.alt;
-      copy.src = img.src;
-      copy.draggable = false;
-      slide.append(copy);
-      track.append(slide);
-    }
+    for (const img of images) appendSlide(stack, img);
     el.append(track, count);
     first.prepend(el);
     bindStack(stack, track, count, () => canMove(this.root));

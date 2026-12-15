@@ -48,7 +48,7 @@
 [data-appearance="cutout"] .ac-recovery {
   --text-base: #171419;
 
-  background: #fffaf0;
+  background: #fff;
   clip-path: polygon(
     0.6rem 0.16rem,
     100% 0,

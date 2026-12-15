@@ -252,8 +252,13 @@ const MessageChannelHook = {
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
+      missingKeys: this.linking?.missingKeys,
+      waiting: this.linking?.waiting,
+      enrolled: this.linking?.enrolled,
+      unavailable: this.linking?.warn,
       contactState: (paused, onlyDevice) => {
         if (this.secure !== secure) return;
+        this.linking?.enrolled();
         this.contacts?.update(paused);
         if (this.onlyDevice === onlyDevice) return;
         this.onlyDevice = onlyDevice;
@@ -301,6 +306,7 @@ const MessageChannelHook = {
       },
       (error) => {
         if (this.secure !== secure) return;
+        this.linking?.warn();
         console.error("[MessageChannel] Encryption did not start:", error);
         this.tell("socket_error", { reason: "encryption_unavailable" });
       },
