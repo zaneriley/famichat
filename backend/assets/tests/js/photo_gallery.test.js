@@ -3,6 +3,7 @@ import { PhotoGallery, photoRuns } from "../../js/photo_gallery";
 
 function chat(...types) {
   const root = document.createElement("div");
+  root.dataset.appearance = "plain";
   root.innerHTML =
     '<div id="attach-status"></div><div id="messages-list"></div>';
   const list = root.lastElementChild;
@@ -62,6 +63,43 @@ describe("conversation photos", () => {
       expect(photoRuns(list).map((run) => run.length)).toEqual([2, last]);
     },
   );
+
+  it("appends a photo without replacing a held stack or changing the swipe destination", async () => {
+    const { root, list } = chat("photo", "photo");
+    document.body.append(root);
+    const gallery = new PhotoGallery(root);
+    try {
+      const held = root.querySelector(".ac-slides");
+      const front = held.firstElementChild;
+      const event = {
+        isPrimary: true,
+        pointerId: 2,
+        button: 0,
+        clientY: 0,
+        clientX: 0,
+        timeStamp: 0,
+      };
+      held.setPointerCapture = () => {};
+      held.onpointerdown(event);
+      held.onpointermove({ ...event, clientX: 80, timeStamp: 120 });
+      list.append(chat("photo").list.firstElementChild);
+      await Promise.resolve();
+      expect(held.firstElementChild).toBe(front);
+      expect(root.querySelector(".ac-slides")).toBe(held);
+      expect(held.children).toHaveLength(3);
+      held.onpointerup({
+        ...event,
+        clientX: 80,
+        timeStamp: 150,
+        type: "pointerup",
+      });
+      expect(held.children[1].dataset.depth).toBe("0");
+      expect(root.querySelector(".ac-photo-count").textContent).toBe("2 / 3");
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+  });
 
   it("splits and rejoins a photo stack as a caption changes", async () => {
     const { root, list } = chat("photo", "photo");

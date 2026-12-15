@@ -271,6 +271,17 @@ async function checkDelivery(a, b) {
         }
         [a, b] = await Promise.all(profiles.map(ctx => ctx.newPage()));
       }
+      // What each page reports as an error, with the error's own text: a
+      // stalled delivery otherwise gives no reason (WebKit, 2026-12-15).
+      for (const [who, p] of [["A", a], ["B", b]]) {
+        p.on("pageerror", (error) => console.log(`  [${who} page error] ${error.message}`));
+        p.on("console", async (m) => {
+          if (m.type() !== "error") return;
+          const parts = await Promise.all(m.args().map((arg) =>
+            arg.evaluate((v) => (v instanceof Error ? `${v.name}: ${v.message}` : String(v))).catch(() => "?")));
+          console.log(`  [${who} console] ${parts.join(" ") || m.text()}`);
+        });
+      }
       await Promise.all([a, b].map(p => p.goto(`${base}/en`, { waitUntil: "networkidle" })));
       await delivery.run(a, b, sql, checkDelivery);
       if (failures.length) throw new Error("Delivery checks failed");

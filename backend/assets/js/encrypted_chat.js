@@ -88,8 +88,16 @@ async function diskWriter(storage, key) {
       write: (bytes) => stream.write(bytes),
       keep: async () => {
         await stream.close();
-        await handle.move(key);
-        return handle.getFile();
+        try {
+          await handle.move(key);
+        } catch (error) {
+          // WebKit takes only the form with the folder ("Not enough
+          // arguments" for the form with the name alone; found by the
+          // delivery check in WebKit: no file opened there).
+          if (!(error instanceof TypeError)) throw error;
+          await handle.move(folder, key);
+        }
+        return (await folder.getFileHandle(key)).getFile();
       },
       drop: async () => {
         await stream.abort().catch(() => {});
@@ -500,6 +508,10 @@ export async function startEncryptedChat(page) {
       userId: page.userId,
       on: {
         pair: page.pair,
+        conversationId: id,
+        missingKeys: page.missingKeys,
+        waiting: page.waiting,
+        enrolled: page.enrolled,
         contactState: (conversationId, paused, onlyDevice) =>
           tell({ type: "contact_state", conversationId, paused, onlyDevice }),
         admitted: (conversationId) =>
@@ -667,13 +679,15 @@ export async function startEncryptedChat(page) {
     return new Promise(() => {});
   };
 
+  const startupFailed = (error) => {
+    page.unavailable?.();
+    console.error("[core]", error);
+  };
   if (globalThis.navigator?.locks) {
-    navigator.locks
-      .request(name, lead)
-      .catch((error) => console.error("[core]", error));
+    navigator.locks.request(name, lead).catch(startupFailed);
   } else {
     // No Web Locks (an old browser): this tab runs the core.
-    lead().catch((error) => console.error("[core]", error));
+    lead().catch(startupFailed);
   }
   ask({ type: "tick" });
 

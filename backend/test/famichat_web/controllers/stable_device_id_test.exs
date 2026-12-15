@@ -34,6 +34,21 @@ defmodule FamichatWeb.StableDeviceIdTest do
     }
   end
 
+  test "linking after a cookie copy leaves the approving session intact", %{
+    conn: conn,
+    user: user
+  } do
+    {original, first} = sign_in(conn, user)
+    {copy, second} = sign_in(original, user, %{"link_new_device" => true})
+
+    refute first["device_id"] == second["device_id"]
+    assert remembered(original, user) == first["device_id"]
+    assert remembered(copy, user) == second["device_id"]
+    assert {:ok, _} = Sessions.verify_access_token(first["access_token"])
+    assert {:ok, _} = Sessions.verify_access_token(second["access_token"])
+    assert device_count(user) == 2
+  end
+
   describe "sign out and sign in again in the same browser" do
     test "gives the same device id and working tokens, and the old tokens fail",
          %{conn: conn, user: user} do

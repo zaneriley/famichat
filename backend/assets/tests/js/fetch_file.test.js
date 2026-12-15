@@ -187,10 +187,14 @@ function fakeDisk({ move = true } = {}) {
       },
     };
     if (move)
-      handle.move = async (to) => {
-        files.set(to, files.get(handle.name));
+      handle.move = async (...to) => {
+        // "folder": the form of WebKit, which refuses the name alone.
+        if (move === "folder" && to.length < 2)
+          throw new TypeError("Not enough arguments");
+        const name = to.at(-1);
+        files.set(name, files.get(handle.name));
         files.delete(handle.name);
-        handle.name = to;
+        handle.name = name;
       };
     return handle;
   };
@@ -231,6 +235,17 @@ describe("a file that the receiver writes to the disk as it comes (ATT-01)", () 
     expect([...s.files.entries()]).toEqual([["blob_1-A", { disk: true }]]);
     const again = await store.getFile("blob_1-A");
     expect(Buffer.compare(await bytesOf(again), file)).toBe(0);
+  });
+
+  // req: ATT-01
+  it("is kept also where the browser renames a file only with its folder (WebKit)", async () => {
+    const s = await sent(file);
+    const disk = fakeDisk({ move: "folder" });
+    const ref = { ...s.ref, ...movie, blob: "blob_w" };
+    const got = await fetchFile(s.api, core, storeOn(s, disk), ref);
+    expect(Buffer.compare(await bytesOf(got), file)).toBe(0);
+    expect([...disk.files.keys()]).toEqual(["blob_w"]);
+    expect([...s.files.entries()]).toEqual([["blob_w", { disk: true }]]);
   });
 
   // req: ATT-01

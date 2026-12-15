@@ -1316,7 +1316,16 @@ msgstr ""
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
-msgid "Device approved. Keep your other device online until this chat is ready."
+msgid "Device approved"
+msgstr ""
+
+msgid "Opening your chat…"
+msgstr ""
+
+msgid "Taking too long?"
+msgstr ""
+
+msgid "Keep FamiChat open on your other device. This chat will open automatically."
 msgstr ""
 
 #: lib/famichat_web/live/home_live.html.heex

@@ -1182,9 +1182,15 @@ export { base64 };
 export function render(slot, attachment, shown, url, original = null) {
   const doc = slot.ownerDocument;
   frameShape(slot, attachment);
-  slot.replaceChildren();
   const display = attachment.display ?? null;
   const picture = displayOf(display?.mime ?? attachment.mime, shown);
+  // A higher quality copy or its download replaces only this photo's
+  // control. The gallery may be holding pointer capture in the same slot.
+  const previous =
+    picture.kind === "picture" && !isMovie(attachment.mime)
+      ? slot.querySelector("img[data-attachment-picture]:not([data-movie])")
+      : null;
+  if (!previous) slot.replaceChildren();
   if (picture.kind === "picture") {
     const img = doc.createElement("img");
     if (isMovie(attachment.mime)) img.dataset.movie = "";
@@ -1198,11 +1204,18 @@ export function render(slot, attachment, shown, url, original = null) {
       img.width = width;
       img.height = height;
     }
-    if (!display || original) {
-      slot.append(fileLink(doc, attachment, original ?? shown, url, img));
-    } else {
-      slot.append(img);
+    const control =
+      !display || original
+        ? fileLink(doc, attachment, original ?? shown, url, img)
+        : img;
+    if (previous) {
+      const old =
+        previous.parentElement === slot ? previous : previous.parentElement;
+      old.replaceWith(control);
+      updateCaption(slot, attachment.caption);
+      return;
     }
+    slot.append(control);
   } else {
     // A movie's first frame (its inline copy) stays as the face of the link.
     const frame = attachment.inline ? base64.decode(attachment.inline) : null;

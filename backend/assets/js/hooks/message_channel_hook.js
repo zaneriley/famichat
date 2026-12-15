@@ -97,8 +97,10 @@ const MessageChannelHook = {
       this.motion = new MessageMotion(this.el);
     });
     this.contacts = contactDialog(this.el, () => this.secure);
-    this.linking = deviceLink(this.el, async (code) =>
-      (await this.secure).approve(code),
+    this.linking = deviceLink(
+      this.el,
+      async (code) => (await this.secure).approve(code),
+      () => this.refreshLink(),
     );
     this.waiting = [];
     this.outboxFailed = false;
@@ -252,8 +254,13 @@ const MessageChannelHook = {
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
+      missingKeys: this.linking?.missingKeys,
+      waiting: this.linking?.waiting,
+      enrolled: this.linking?.enrolled,
+      unavailable: this.linking?.warn,
       contactState: (paused, onlyDevice) => {
         if (this.secure !== secure) return;
+        this.linking?.enrolled();
         this.contacts?.update(paused);
         if (this.onlyDevice === onlyDevice) return;
         this.onlyDevice = onlyDevice;
@@ -301,6 +308,7 @@ const MessageChannelHook = {
       },
       (error) => {
         if (this.secure !== secure) return;
+        this.linking?.warn();
         console.error("[MessageChannel] Encryption did not start:", error);
         this.tell("socket_error", { reason: "encryption_unavailable" });
       },
@@ -308,6 +316,24 @@ const MessageChannelHook = {
     this.tickTimer = setInterval(() => {
       this.secure.then((chat) => chat.tick()).catch(() => {});
     }, TICK_MS);
+  },
+
+  // A roster change is not pushed. Give both browsers a short head
+  // start, then leave retries to the ordinary ten-second sync.
+  refreshLink() {
+    clearTimeout(this.linkTimer);
+    const secure = this.secure;
+    const waiting = this.el.dataset.entry === "waiting";
+    const check = (delay) => {
+      this.linkTimer = setTimeout(() => {
+        if (!secure || secure !== this.secure) return;
+        if (waiting && this.el.dataset.entry !== "waiting") return;
+        if (document.visibilityState === "visible")
+          secure.then((chat) => chat.tick()).catch(() => {});
+        if (delay < 4000) check(delay * 2);
+      }, delay);
+    };
+    check(1000);
   },
 
   fillText(seq, value) {
@@ -1125,6 +1151,7 @@ const MessageChannelHook = {
     this.voice?.destroy();
     this.draft?.destroy();
     this.contacts?.destroy();
+    clearTimeout(this.linkTimer);
     this.linking?.destroy();
     present(() => this.motion?.destroy());
     clearInterval(this.tickTimer);
