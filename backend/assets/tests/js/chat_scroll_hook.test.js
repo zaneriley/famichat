@@ -279,6 +279,11 @@ it("keeps the new message marker through interrupted scrolling until the end", (
     el.dispatchEvent(new Event("scrollend"));
     expect(el.hasAttribute("data-scrolling")).toBe(false);
     el.dispatchEvent(new Event("chat:incoming"));
+    el.dispatchEvent(new Event("chat:caught-up"));
+    expect(el.scrollTop).toBe(100);
+    expect(hook.follows).toBe(false);
+    expect(arrow.getAttribute("aria-label")).toBe("Latest");
+    el.dispatchEvent(new Event("chat:incoming"));
     arrow.click();
     expect(el.scrollTo).toHaveBeenCalledWith({ top: 900, behavior: "smooth" });
     scroll(280);

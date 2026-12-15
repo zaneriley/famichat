@@ -724,11 +724,95 @@ defmodule FamichatWeb.MessageChannelTest do
       {:ok, %{socket: socket, handler_id: handler_id}}
     end
 
+    @tag req: ["SIG-02", "SIG-03"]
+    test "arrival by sequence or ID changes neither position", %{socket: socket} do
+      row =
+        MlsFixtures.send_encrypted!(@direct_conversation_id, @second_user_id)
+
+      for payload <- [
+            %{"message_seq" => row.message_seq},
+            %{"message_id" => row.id}
+          ] do
+        ref = push(socket, "message_ack", payload)
+        assert_reply ref, :ok
+        assert %{read: 0, delivered: 0} = progress(socket)
+      end
+    end
+
+    @tag req: ["SIG-02", "SIG-03"]
+    test "a gap blocks both claims and reading on another device changes only private progress",
+         %{
+           socket: phone,
+           user: user
+         } do
+      {:ok, other} = connect_with_access_token(token_for_user(user))
+
+      {:ok, _, laptop} =
+        subscribe_and_join(other, MessageChannel, conversation_topic(:direct))
+
+      rows =
+        for _ <- 1..3 do
+          MlsFixtures.send_encrypted!(@direct_conversation_id, @second_user_id).message_seq
+        end
+
+      [a, b, c] = rows
+      assert %{incoming: ^rows, pending: ^rows} = progress(phone)
+      assert %{read: 0, delivered: 0} = progress(phone, [a, c], [a, c])
+      assert %{read: 0, delivered: ^a} = progress(phone, [], [a])
+      assert %{read: ^c, delivered: 0} = progress(laptop, rows, [])
+      assert_push "progress_changed", %{}
+      assert %{read: ^c, delivered: ^a} = progress(phone, [a], [c])
+      assert %{read: ^c, delivered: ^c} = progress(phone, [], [b, c])
+      assert %{read: ^c, delivered: 0} = progress(laptop)
+      assert %{read: ^c, delivered: ^c} = progress(phone, [c + 1], [c + 1])
+    end
+
+    @tag req: ["SIG-02", "SIG-03"]
+    test "explicit marking covers only the chosen row and never confirms delivery",
+         %{socket: socket} do
+      [_, b, c] =
+        for _ <- 1..3 do
+          MlsFixtures.send_encrypted!(@direct_conversation_id, @second_user_id).message_seq
+        end
+
+      ref = push(socket, "progress", %{"mark" => c + 1})
+      assert_reply ref, :ok, %{read: 0, delivered: 0}
+      ref = push(socket, "progress", %{"mark" => b})
+      assert_reply ref, :ok, %{read: ^b, delivered: 0, incoming: [^c]}
+    end
+
+    @tag req: ["SIG-02", "SIG-03"]
+    test "revocation stops a connected device from changing progress", %{
+      socket: socket
+    } do
+      row =
+        MlsFixtures.send_encrypted!(@direct_conversation_id, @second_user_id)
+
+      assert {:ok, _} =
+               Sessions.revoke_device(@valid_user_id, socket.assigns.device_id)
+
+      ref =
+        push(socket, "progress", %{
+          "read" => [row.message_seq],
+          "delivered" => [row.message_seq]
+        })
+
+      assert_reply ref, :error
+    end
+
+    defp progress(socket, read \\ [], delivered \\ []) do
+      ref =
+        push(socket, "progress", %{"read" => read, "delivered" => delivered})
+
+      assert_reply ref, :ok, result
+      result
+    end
+
     @doc """
     Tests the client acknowledgment mechanism.
 
     This test verifies that:
-    1. The server handles message_ack events correctly
+    1. The server handles arrival events correctly
     2. Telemetry events are emitted for acknowledgments
     3. The acknowledgment includes the correct metadata
     """

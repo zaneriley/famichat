@@ -96,14 +96,17 @@ defmodule Famichat.Chat.Membership do
   `joined_seq` on when they are (MEM-06). Every read of messages for a
   person goes through this query; `MessageReadBoundaryTest` checks it.
   """
-  @spec messages(Ecto.UUID.t(), Ecto.UUID.t()) :: Ecto.Query.t()
-  def messages(conversation_id, user_id) do
+  @spec messages(Ecto.UUID.t() | [Ecto.UUID.t()], Ecto.UUID.t()) ::
+          Ecto.Query.t()
+  def messages(conversations, user_id) do
+    ids = List.wrap(conversations)
+
     from msg in Message,
       join: m in ConversationMember,
       on:
         m.conversation_id == msg.conversation_id and m.user_id == ^user_id and
           msg.message_seq >= m.joined_seq,
-      where: msg.conversation_id == ^conversation_id
+      where: msg.conversation_id in ^ids
   end
 
   @doc """

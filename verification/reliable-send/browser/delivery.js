@@ -542,12 +542,20 @@ async function run(a, b, sql, checkDelivery) {
   await checkHeading(a);
   await checkSchemes(a);
   await checkComposer(a);
+  const positions = require("./progress");
+  const ann = await positions(a, sql);
+  const ben = await positions(b, sql);
+  await ben.hide();
   await send(a, "hi from ann", b);
+  await ben.deliveredInBackground();
   for (const page of [a, b]) {
     await page.locator("#messages-list .ac-chat-day time").first().waitFor();
     assert.equal(await page.locator("#empty-state").count(), 0);
   }
+  await a.click(".ac-chat-details-trigger");
+  await a.waitForSelector("#chat-details[open]");
   await send(b, "hi from ben", a);
+  await ann.markBehindDialog();
   assert.equal(await a.evaluate(() => window.permissionRequests), 0);
   await a.evaluate(() => { window.repeatPost = true; });
   await send(a, "one reply", b);
@@ -555,14 +563,16 @@ async function run(a, b, sql, checkDelivery) {
   assert.deepEqual(await a.evaluate(() => window.replies), [201, 200, true, true]);
   console.log("ok   repeated POST acknowledged the same message");
 
+  await ben.pauseDownloadsOnReload();
   await b.evaluate(interruptReceive);
   await send(a, "across a restart");
   await b.waitForFunction(() => window.receiveAborted === true);
   await b.reload({ waitUntil: "networkidle" });
   await b.locator("#messages-list").getByText("across a restart", { exact: true }).waitFor();
+  await ben.caughtUp();
   console.log("ok   recovered the interrupted receive");
 
-  await checkDelivery(a, b);
+  await ben.holdOriginal(() => checkDelivery(a, b));
   await verifyAlerts({ retry: true });
   const texts = ["hi from ann", "hi from ben", "one reply", "across a restart",
     "the file first", "then this text", "small text after refusal"];

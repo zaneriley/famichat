@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { prepare, upload } from "../../js/attachments";
+import { openDevice } from "../../js/core_client";
 import { startEncryptedChat } from "../../js/encrypted_chat";
 
 vi.mock("../../js/attachments", async (importOriginal) => ({
@@ -7,9 +8,11 @@ vi.mock("../../js/attachments", async (importOriginal) => ({
   prepare: vi.fn(),
   upload: vi.fn(),
 }));
+vi.mock("../../js/core_client", () => ({ openDevice: vi.fn() }));
 vi.mock("../../js/player", () => ({ playWorker: () => {} }));
 vi.mock("../../wasm/core/famichat_mls_core.js", () => ({
   default: async () => {},
+  followInto: () => JSON.stringify({ blob: "original" }),
   sealFile: (bytes) => ({
     blob: bytes,
     key: new Uint8Array(32),
@@ -127,3 +130,45 @@ it.each([
       expect(prepare).toHaveBeenCalledOnce();
   },
 );
+
+it("confirms a folded file update but never a discarded event (SIG-02)", async () => {
+  vi.stubGlobal("indexedDB", undefined);
+  vi.stubGlobal("Worker", undefined);
+  vi.stubGlobal("navigator", {});
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class extends EventTarget {
+      postMessage() {}
+    },
+  );
+  const ready = Promise.withResolvers();
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+  openDevice.mockImplementationOnce((args) => ({
+    tick: () => ready.resolve(args),
+  }));
+  await startEncryptedChat({
+    conversationId: "chat",
+    deviceId: "phone",
+    askToken: vi.fn(),
+  });
+  const { on, store } = await ready.promise;
+  const save = async (seq, row) => {
+    const writes = new Map();
+    await on.stage(
+      "chat",
+      { message_seq: seq, sender_device_id: "peer", ...row },
+      writes,
+    );
+    await store.put("core", seq, writes);
+    return store.getText(`phone:saved:chat:${seq}`);
+  };
+  expect(await save(2, { hidden: true })).toBeNull();
+  expect(await save(3, { text: "later" })).toBe(true);
+  const part = { hidden: true, follow: { target: "photo" } };
+  expect(await save(4, part)).toBeNull();
+  await save(5, { client_message_id: "photo", attachment: { blob: null } });
+  expect(await save(6, part)).toBe("folded");
+  expect(await store.getText("chat:seq:5")).toMatchObject({
+    attachment: { blob: "original" },
+  });
+});

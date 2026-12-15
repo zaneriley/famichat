@@ -1807,3 +1807,6 @@ msgstr "Paste the request from the new browser."
 #, elixir-autogen, elixir-format
 msgid "Paste the approval from your other browser."
 msgstr "Paste the approval from your other browser."
+
+msgid "Mark as read"
+msgstr "Mark as read"

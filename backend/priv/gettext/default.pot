@@ -1722,3 +1722,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Paste the approval from your other browser."
 msgstr ""
+
+msgid "Mark as read"
+msgstr ""

@@ -6,6 +6,7 @@ import { chatBoundaries } from "../../chat_boundaries.mjs";
 
 const entryPoints = [
   "js/chat_draft.js",
+  "js/chat_progress.js",
   "js/dictation.js",
   "js/message_motion.js",
   "js/photo_stack.js",

@@ -1036,8 +1036,13 @@
   text-align: end;
 }
 
+#chat-mark-read[hidden] {
+  display: none;
+}
+
 #chat-details [data-check-person],
 #contact-warning button,
+#chat-mark-read,
 #link-device,
 #link-needed button {
   min-block-size: 2.75rem;
