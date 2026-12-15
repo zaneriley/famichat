@@ -6,7 +6,7 @@
   --link-wash: color-mix(in srgb, var(--text-base) 7%, transparent);
   --link-button: var(--text-base);
   --link-label: var(--surface-primary);
-  --link-heart: url("/images/heart-homelab.svg");
+  --link-heart: none;
 
   position: fixed;
   inset: var(--chat-top, 0) 0 auto;
@@ -299,6 +299,7 @@
 }
 
 [data-appearance="homelab"] #device-link {
+  --link-heart: url("/images/heart-homelab.svg");
   --link-ink: #9adcff;
   --link-screen: linear-gradient(145deg, #10bfff, #154ab0 60%, #001946);
   --link-button: var(--glass);

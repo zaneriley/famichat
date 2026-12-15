@@ -83,7 +83,7 @@ body:has(.ac-chat) nav[role="banner"] {
 }
 
 .ac-chat .ac-icon-button:hover {
-  background-color: var(--ac-hairline);
+  background-color: var(--canvas-base);
   color: var(--text-base);
 }
 

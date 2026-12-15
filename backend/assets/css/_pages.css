@@ -23,7 +23,7 @@
 
 /* Sign-in and the initial device check share the system palette. No
    conversation preference is available until the appearance hook runs. */
-body:has(.ac-chat, #passkey-login-btn),
+body:has(.ac-chat[data-entry="checking"], #passkey-login-btn),
 .ac-chat[data-entry="checking"] {
   color-scheme: light dark;
 

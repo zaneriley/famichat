@@ -418,12 +418,12 @@ async function checkCookieOnlyLaunch(page, original) {
 }
 
 async function checkFirstPaint(page) {
-  const theme = await page.locator("#kitchen-table-chat").evaluate(chat => {
-    const { userId, conversationId, appearance } = chat.dataset;
-    const chosen = appearance === "cutout" ? "meadow" : "cutout";
-    localStorage.setItem(`famichat:appearance:${userId}:${conversationId}`, chosen);
-    return chosen;
-  });
+  const chat = page.locator("#kitchen-table-chat");
+  const theme = await chat.getAttribute("data-appearance") === "cutout" ? "meadow" : "cutout";
+  await page.click('[aria-controls="appearance-picker"]');
+  await page.locator('#appearance-picker input[name=style][value="' + theme + '"]').check();
+  await page.click('#appearance-picker button[type="submit"]');
+  assert.equal(await chat.getAttribute("data-appearance"), theme);
   let release;
   const ready = new Promise(resolve => { release = resolve; });
   const hold = async route => { await ready; await route.continue(); };
@@ -449,11 +449,12 @@ async function checkFirstPaint(page) {
   await page.waitForFunction(() => window.paints.length === 3);
   await page.unroute("**/js/app.js*", hold);
   assert.deepEqual(await page.evaluate(() => window.paints), [theme, theme, theme]);
-  console.log("ok   deferred script, personal theme on the first visible chat frame");
+  await page.click('[aria-controls="appearance-picker"]');
+  assert.equal(await page.locator("#appearance-picker input[name=style]:checked").inputValue(), theme);
+  await page.keyboard.press("Escape");
+  console.log("ok   deferred script, saved picker choice on the first visible chat frame");
 }
 
-// UX-14. Exercise real translations, personal themes and increased browser
-// text size. Compare line boxes, independent of the installed system fonts.
 // UX-14. Compare rendered relationships in root lines so locale and text
 // enlargement can change the absolute gaps without changing the grouping.
 async function checkSignIn(page) {
