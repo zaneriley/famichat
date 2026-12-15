@@ -374,11 +374,74 @@
   }
 }
 
-/* The pending browser cannot publish anything yet. Keep the draft mounted. */
-.ac-chat:has(:is(#link-needed, #link-waiting):not([hidden])) #message-form {
-  display: none;
+#device-entry {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  overflow: auto;
+  text-align: center;
+  background: var(--canvas-base);
+  color: var(--text-base);
+  justify-content: safe center;
+
+  & [role="status"] {
+    max-inline-size: 32ch;
+  }
+
+  & a {
+    display: inline-grid;
+    align-items: center;
+    min-block-size: 2.75rem;
+    padding-inline: var(--space-1xs);
+    text-decoration: underline;
+  }
+}
+
+.ac-chat[data-entry="checking"] #device-entry {
+  background: inherit;
+  color: var(--text-base);
+}
+
+#link-new {
+  display: grid;
+  gap: var(--space-md);
+  max-inline-size: 32ch;
+}
+
+#link-passkey {
+  background: var(--text-base);
+  color: var(--canvas-base);
+}
+
+/* A stalled socket or unavailable script still leaves a way out. */
+.ac-chat[data-entry="checking"] #entry-actions {
+  animation: entry-recovery 4s step-end;
+}
+
+@keyframes entry-recovery {
+  from {
+    visibility: hidden;
+  }
 }
 
 [dir="rtl"] #device-link [data-link-back] .ac-icon {
   scale: -1 1;
+}
+
+/* The server always starts in checking. No chat surface participates in
+   focus, layout or paint until this browser has a usable identity. */
+.ac-chat[data-entry]:not([data-entry="ready"])
+  > :not(#device-entry, #device-link),
+.ac-chat[data-entry="ready"] > #device-entry,
+.ac-chat:not([data-entry="missing"]) #link-new,
+.ac-chat[data-entry="missing"] #entry-actions a:last-child,
+.ac-chat:not([data-entry="link"]) #link-needed,
+.ac-chat:not([data-entry="checking"]) #entry-check,
+.ac-chat:not([data-entry="waiting"]) #link-waiting,
+.ac-chat:not([data-entry="failed"]) #entry-error,
+.ac-chat[data-entry="link"] #entry-actions a:first-child {
+  display: none;
 }

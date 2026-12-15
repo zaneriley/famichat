@@ -21,6 +21,30 @@
   }
 }
 
+/* Sign-in and the initial device check share the system palette. No
+   conversation preference is available until the appearance hook runs. */
+body:has(.ac-chat, #passkey-login-btn),
+.ac-chat[data-entry="checking"] {
+  color-scheme: light dark;
+
+  --canvas-base: light-dark(#fffaf0, #101e25);
+  --text-base: light-dark(#51382b, #f0f8fa);
+  --text-muted: light-dark(#705542, #b7cbd3);
+  --surface-primary: light-dark(#fff, #1e333d);
+  --ac-hairline: transparent;
+
+  background: var(--canvas-base);
+  color: var(--text-base);
+  border-color: transparent;
+}
+
+.ac-page:has(#passkey-login-btn) {
+  --ac-accent: #197456;
+  --text-color-callout: white;
+
+  border: none;
+}
+
 /* A page with a list, for example the families of the admin. */
 .ac-page-wide {
   max-width: 36rem;
@@ -117,4 +141,8 @@ button.ac-chip:hover {
 /* The bar above the pages: the name of the app and the languages. */
 nav[role="banner"] .text-deemphasized {
   color: var(--text-muted);
+}
+
+body:has(#passkey-login-btn) nav[role="banner"] * {
+  color: var(--text-base);
 }

@@ -1721,3 +1721,15 @@ msgstr "承認後に進む"
 #, elixir-autogen, elixir-format
 msgid "Choose a QR image"
 msgstr "QRコードの画像を選択"
+
+msgid "Checking this device…"
+msgstr "この端末を確認しています…"
+
+msgid "We couldn’t verify this browser. Try again."
+msgstr "このブラウザを確認できませんでした。もう一度お試しください。"
+
+msgid "Use your passkey here, then approve this app from the browser where you already chat."
+msgstr "ここでパスキーを使ってから、いつもチャットをしているブラウザでこのアプリを承認してください。"
+
+msgid "Link with passkey"
+msgstr "パスキーで連携"

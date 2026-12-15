@@ -15,11 +15,11 @@
       id="passkey-login-btn"
       phx-hook="PasskeyLogin"
       type="button"
+      aria-busy={to_string(@loading)}
       disabled={@loading}
       class="ac-primary-button flex items-center justify-center gap-2xs w-full"
     >
       <%= if @loading do %>
-        <span class="ac-spinner" aria-hidden="true"></span>
         <.typography tag="span" size="md" color="main">
           {gettext("Signing you in…")}
         </.typography>

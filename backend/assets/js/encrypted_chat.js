@@ -332,6 +332,10 @@ export async function startEncryptedChat(page) {
       userId: page.userId,
       on: {
         pair: page.pair,
+        conversationId: id,
+        missingKeys: page.missingKeys,
+        waiting: page.waiting,
+        enrolled: page.enrolled,
         contactState: (conversationId, paused, onlyDevice) =>
           tell({ type: "contact_state", conversationId, paused, onlyDevice }),
         admitted: (conversationId) =>
@@ -485,13 +489,15 @@ export async function startEncryptedChat(page) {
     return new Promise(() => {});
   };
 
+  const startupFailed = (error) => {
+    page.unavailable?.();
+    console.error("[core]", error);
+  };
   if (globalThis.navigator?.locks) {
-    navigator.locks
-      .request(name, lead)
-      .catch((error) => console.error("[core]", error));
+    navigator.locks.request(name, lead).catch(startupFailed);
   } else {
     // No Web Locks (an old browser): this tab runs the core.
-    lead().catch((error) => console.error("[core]", error));
+    lead().catch(startupFailed);
   }
   ask({ type: "tick" });
 

@@ -18,7 +18,7 @@ export function deviceLink(root, approve) {
   if (!dialog) return;
   const find = (selector) => dialog.querySelector(selector);
   const warning = root.querySelector("#device-warning");
-  const waiting = root.querySelector("#link-waiting");
+  const entry = root.querySelector("#device-entry");
   const needed = root.querySelector("#link-needed");
   const launch = root.querySelector("#link-device");
   const field = find("[data-link-code]");
@@ -179,13 +179,12 @@ export function deviceLink(root, approve) {
       busy(true);
       try {
         await pair.finish(value);
-        pair.resolve();
         if (pending !== pair || gone) return;
         pending = null;
         returnStep(progress, false);
-        waiting.hidden = false;
-        needed.hidden = true;
+        root.dataset.entry = "waiting";
         dialog.close();
+        pair.resolve();
       } catch {
         if (pending === pair && dialog.open) problem("invalid");
       } finally {
@@ -286,26 +285,40 @@ export function deviceLink(root, approve) {
     clearInput();
     request = response = null;
     if (gone) return;
-    if (needed.hidden)
-      root
-        .querySelector(".ac-chat-details-trigger")
-        ?.focus({ preventScroll: true });
-    else needed.querySelector("button").focus({ preventScroll: true });
+    const target = pending
+      ? needed.querySelector("button")
+      : root.dataset.entry === "ready"
+        ? root.querySelector(".ac-chat-details-trigger")
+        : entry;
+    target?.focus({ preventScroll: true });
   };
   return {
     pair: (identity, finish) =>
       new Promise((resolve) => {
         if (gone) return;
         pending = { request: identity, finish, resolve };
-        needed.hidden = false;
+        root.dataset.entry = "link";
         enter();
       }),
+    missingKeys: () => {
+      if (!gone) root.dataset.entry = "missing";
+    },
+    waiting: () => {
+      if (!gone) root.dataset.entry = "waiting";
+    },
+    enrolled: () => {
+      if (!gone && root.dataset.entry === "checking")
+        root.dataset.entry = "ready";
+    },
     admitted: () => {
-      waiting.hidden = true;
+      if (gone || pending) return;
+      root.dataset.entry = "ready";
       warning.hidden = true;
     },
     warn: () => {
-      warning.hidden = false;
+      if (gone || pending || root.dataset.entry === "missing") return;
+      if (root.dataset.entry === "ready") warning.hidden = false;
+      else root.dataset.entry = "failed";
     },
     destroy: () => {
       gone = true;

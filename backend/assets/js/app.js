@@ -1,7 +1,6 @@
 import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
-import topbar from "topbar";
 import { trackFocusInput } from "./focus";
 import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
@@ -92,39 +91,6 @@ if (isDev) {
     hooksCount: Object.keys(Hooks).length,
   });
 }
-
-// Topbar loader during page loading
-topbar.config({
-  barColors: { 0: "#C4FB50" },
-  shadowColor: "rgba(0, 0, 0, .3)",
-});
-
-let topBarScheduled;
-window.addEventListener("phx:page-loading-start", () => {
-  if (!topBarScheduled) {
-    topBarScheduled = setTimeout(() => topbar.show(), 200);
-  }
-});
-window.addEventListener("phx:page-loading-stop", () => {
-  clearTimeout(topBarScheduled);
-  topBarScheduled = undefined;
-  topbar.hide();
-});
-
-// Page transition animations
-window.addEventListener("phx:page-loading-start", (info) => {
-  if (info.detail.kind === "redirect") {
-    document
-      .querySelector("[data-main-view]")
-      ?.classList.add("phx-page-loading");
-  }
-});
-
-window.addEventListener("phx:page-loading-stop", (_info) => {
-  document
-    .querySelector("[data-main-view]")
-    ?.classList.remove("phx-page-loading");
-});
 
 // Connect to the LiveSocket
 liveSocket.connect();

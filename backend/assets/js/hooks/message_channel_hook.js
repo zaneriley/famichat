@@ -77,7 +77,6 @@ const MessageChannelHook = {
     this.channelToken = null;
     this.connected = false;
     this.seenMessageIds = new Set();
-    this.notificationPromptRequested = false;
     this.outbox = initialState();
     this.motion = new MessageMotion(this.el);
     this.contacts = contactDialog(this.el, () => this.secure);
@@ -213,8 +212,13 @@ const MessageChannelHook = {
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
+      missingKeys: this.linking?.missingKeys,
+      waiting: this.linking?.waiting,
+      enrolled: this.linking?.enrolled,
+      unavailable: this.linking?.warn,
       contactState: (paused, onlyDevice) => {
         if (conversationId !== this.conversationId) return;
+        this.linking?.enrolled();
         this.contacts?.update(paused);
         if (this.onlyDevice === onlyDevice) return;
         this.onlyDevice = onlyDevice;
@@ -251,6 +255,7 @@ const MessageChannelHook = {
     this.secure.then(
       () => this.fillAll(),
       (error) => {
+        this.linking?.warn();
         console.error("[MessageChannel] Encryption did not start:", error);
         this.tell("socket_error", { reason: "encryption_unavailable" });
       },
@@ -844,16 +849,6 @@ const MessageChannelHook = {
         .receive("ok", () => {
           if (this.channel !== channel) return;
           this.connected = true;
-
-          // Ask once, and only after sign-in: a "Block" answer is permanent.
-          if (
-            "Notification" in window &&
-            Notification.permission === "default" &&
-            !this.notificationPromptRequested
-          ) {
-            Notification.requestPermission();
-            this.notificationPromptRequested = true;
-          }
 
           this.tell("channel_joined", { topic });
           this.dispatch({ type: "online" });

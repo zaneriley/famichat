@@ -1712,3 +1712,15 @@ msgstr "Continue after approval"
 #, elixir-autogen, elixir-format
 msgid "Choose a QR image"
 msgstr "Choose a QR image"
+
+msgid "Checking this device…"
+msgstr "Checking this device…"
+
+msgid "We couldn’t verify this browser. Try again."
+msgstr "We couldn’t verify this browser. Try again."
+
+msgid "Use your passkey here, then approve this app from the browser where you already chat."
+msgstr "Use your passkey here, then approve this app from the browser where you already chat."
+
+msgid "Link with passkey"
+msgstr "Link with passkey"

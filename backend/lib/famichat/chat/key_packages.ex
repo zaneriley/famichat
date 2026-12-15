@@ -47,7 +47,12 @@ defmodule Famichat.Chat.KeyPackages do
   @type sender :: %{user_id: Ecto.UUID.t(), device_id: String.t()}
 
   @typedoc "How many KeyPackages a device has left."
-  @type supply :: %{available: non_neg_integer(), last_resort: boolean()}
+  @type supply :: %{
+          required(:available) => non_neg_integer(),
+          required(:last_resort) => boolean(),
+          optional(:signature_key) => binary() | nil,
+          optional(:linked) => boolean()
+        }
 
   @typedoc """
   What a claim gives for one device. `key_package` is `nil` when the device
@@ -115,8 +120,14 @@ defmodule Famichat.Chat.KeyPackages do
   """
   @spec supply(sender()) :: {:ok, supply()} | {:error, :device_not_active}
   def supply(%{user_id: user_id, device_id: device_id}) do
-    with {:ok, _device} <- Roster.active_device(user_id, device_id) do
-      {:ok, supply_of(device_id)}
+    with {:ok, device} <- Roster.active_device(user_id, device_id) do
+      # A full or depleted supply says nothing about which browser holds
+      # the private key. Include the same public key as the roster.
+      {:ok,
+       Map.merge(supply_of(device_id), %{
+         signature_key: device.mls_signature_key,
+         linked: not is_nil(device.mls_approval)
+       })}
     end
   end
 

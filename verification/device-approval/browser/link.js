@@ -287,20 +287,53 @@ async function comparePair(first, peer) {
 
 // iOS can copy Safari cookies at install without copying IndexedDB. A session
 // by itself must never grant access to messages or replace the original keys.
-async function checkCookieOnlyLaunch(browser, original) {
-  const installed = await browser.newContext();
-  try {
-    await installed.addCookies(await original.context().cookies());
-    const page = await installed.newPage();
-    await page.goto(base, { waitUntil: "networkidle" });
-    await page.locator("#device-warning:visible, #link-waiting:visible").first().waitFor();
-    assert.equal(await page.getByText("Before linking", { exact: true }).count(), 0);
-  } finally {
-    await installed.close();
-  }
+async function checkCookieOnlyLaunch(page, original) {
+  await page.context().addCookies(await original.context().cookies());
+  await page.goto(base, { waitUntil: "networkidle" });
+  await page.waitForSelector("#link-passkey");
+  assert.equal(await page.locator("#message-input").isVisible(), false);
+  assert.equal(await page.locator('[href$="/logout"]:visible').count(), 0);
+  await page.click("#entry-actions a:first-child");
+  await page.waitForSelector("#link-passkey");
+  assert.equal(await page.getByText("Before linking", { exact: true }).count(), 0);
   await original.reload({ waitUntil: "networkidle" });
   await original.locator("#messages-list").getByText("Before linking").waitFor();
-  console.log("ok   copied cookies without device keys leave history on the original browser");
+  console.log("ok   copied cookies without keys offer separate sign-in, even on retry");
+}
+
+async function checkFirstPaint(page) {
+  const theme = await page.locator("#kitchen-table-chat").evaluate(chat => {
+    const { userId, conversationId, appearance } = chat.dataset;
+    const chosen = appearance === "cutout" ? "meadow" : "cutout";
+    localStorage.setItem(`famichat:appearance:${userId}:${conversationId}`, chosen);
+    return chosen;
+  });
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  const hold = async route => { await ready; await route.continue(); };
+  await page.route("**/js/app.js*", hold);
+  try {
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForSelector("#entry-check");
+    const visible = await page.locator(".ac-chat-header:visible, #message-input:visible, #passkey-login-btn:visible").count();
+    assert.equal(visible, 0, "server paint leaked a theme, composer or sign-in");
+    await page.evaluate(() => {
+      window.paints = [];
+      const sample = () => {
+        const chat = document.querySelector("#kitchen-table-chat");
+        if (document.querySelector(".ac-chat-header")?.getClientRects().length)
+          window.paints.push(chat.dataset.appearance);
+        if (window.paints.length < 3) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+  } finally {
+    release();
+  }
+  await page.waitForFunction(() => window.paints.length === 3);
+  await page.unroute("**/js/app.js*", hold);
+  assert.deepEqual(await page.evaluate(() => window.paints), [theme, theme, theme]);
+  console.log("ok   deferred script, personal theme on the first visible chat frame");
 }
 
 async function check(browser) {
@@ -321,8 +354,6 @@ async function check(browser) {
   await checkHomeScreen(peer);
   await peer.locator("#username").fill("Grandpa");
   await peer.locator("form button").first().click();
-  // The composer renders before key enrollment finishes. Navigating away
-  // then can cancel it. Confirm both real uploads before comparing identities.
   const [firstResponse, peerResponse] = await Promise.all([
     firstUpload,
     upload(peer),
@@ -332,6 +363,9 @@ async function check(browser) {
   assert.equal(peerResponse.status(), 201, "peer device enrollment");
   console.log("ok   both initial devices enrolled");
   await peer.goto(base + "/en", { waitUntil: "networkidle" });
+  // The invitation creates a new conversation. Save the preference for that thread.
+  await first.reload({waitUntil:"networkidle"});
+  await checkFirstPaint(first);
   // Open the comparison while the initial roster is still in flight.
   let release;
   const ready = new Promise(resolve => { release = resolve; });
@@ -348,7 +382,6 @@ async function check(browser) {
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
   await peer.reload({waitUntil:"networkidle"});
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
-  await checkCookieOnlyLaunch(browser, first);
   await peer.click(".ac-chat-time:visible");
   await peer.waitForSelector('#chat-times[aria-pressed=true]', {state:"attached",timeout:5000});
   await peer.click(".ac-chat-details-trigger");
@@ -361,15 +394,44 @@ async function check(browser) {
   next.on("request", request => {
     if (/\/js\/qr(?:_worker\.js|\/)/.test(request.url())) decoderRequests.push(request.url());
   });
-  await next.goto(base + "/en/login", { waitUntil: "networkidle" });
+  const clipboard = process.argv.includes("--clipboard");
+  if (clipboard) await checkCookieOnlyLaunch(next, first);
+  else await next.goto(base + "/en/login", { waitUntil: "networkidle" });
+  // Hold the actual approval decision. A passkey and a joined channel
+  // must never put the chat on screen while enrollment is unresolved.
+  let resume;
+  const decision = new Promise(resolve => { resume = resolve; });
+  const endpoint = "**/me/key_packages";
+  const hold = async route => {
+    if (route.request().method() === "POST") await decision;
+    await route.continue();
+  };
+  await next.route(endpoint, hold);
+  const requested = next.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/me/key_packages"));
   const refusal = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
-  await next.click("#passkey-login-btn");
+  await next.click(clipboard ? "#link-passkey" : "#passkey-login-btn");
+  await requested;
+  const chatControls = next.locator(".ac-chat-header:visible, #messages-list:visible, #message-input:visible");
+  const exposed = await chatControls.count();
+  resume();
   assert.equal((await (await refusal).json()).error.code, "approval_required");
+  await next.unroute(endpoint, hold);
+  assert.equal(exposed, 0, "chat flashed before approval");
   await next.waitForSelector("#device-link[open]");
-  console.log("ok   signed in, waiting for device approval");
+  if (clipboard) {
+    const device = page => page.locator("#kitchen-table-chat").getAttribute("data-device-id");
+    assert.notEqual(await device(next), await device(first));
+    await first.reload({waitUntil: "networkidle"});
+    await first.locator("#messages-list").getByText("Before linking").waitFor();
+  }
+  await next.keyboard.press("Escape");
+  await next.waitForSelector("#link-needed button");
+  assert.equal(await chatControls.count(), 0, "cancel exposed the chat");
+  await next.click("#link-needed button");
+  await next.waitForSelector('#device-link[open][data-stage="request"]');
+  console.log("ok   no chat before approval, dismiss and resume linking");
   await first.click(".ac-chat-details-trigger");
   await first.click("#link-device");
-  const clipboard = process.argv.includes("--clipboard");
   if (clipboard) {
     await pasteRequest(next, first);
   } else {
