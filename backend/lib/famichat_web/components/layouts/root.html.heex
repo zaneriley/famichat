@@ -59,20 +59,30 @@
       <meta property="og:image" content={assigns[:og_meta][:image]} />
       <meta property="og:description" content={assigns[:og_meta][:description]} />
     <% end %>
-    <!-- FUll CSS -->
-    <link phx-track-static rel="stylesheet" href="/css/app.css" />
-    <script
-      defer
-      phx-track-static
-      type="text/javascript"
-      src={url(~p"/js/app.js")}
-    />
+    <% preview = FamichatWeb.Preview.current() %>
+    <%= if preview do %>
+      <link
+        rel="stylesheet"
+        href={"/__preview/assets/#{preview["id"]}/app.css"}
+      />
+      <script defer src={"/__preview/assets/#{preview["id"]}/app.js"}>
+      </script>
+    <% else %>
+      <link phx-track-static rel="stylesheet" href="/css/app.css" />
+      <script
+        defer
+        phx-track-static
+        type="text/javascript"
+        src={url(~p"/js/app.js")}
+      />
+    <% end %>
   </head>
 
   <body class="min-h-screen flex flex-col text-md bg-gradient">
     <a href="#main-content" class="sr-only" tabindex="0">
       {gettext("Skip to main content")}
     </a>
+    <.preview :if={preview} build={preview} />
     {@inner_content}
     <footer role="contentinfo"></footer>
   </body>

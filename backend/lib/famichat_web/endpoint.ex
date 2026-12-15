@@ -29,6 +29,26 @@ defmodule FamichatWeb.Endpoint do
   socket "/live", Phoenix.LiveView.Socket,
     websocket: [connect_info: [session: @session_options]]
 
+  if Application.compile_env(:famichat, :environment) in [:dev, :test] do
+    plug :preview_status
+    plug Plug.Static, at: "/__preview/assets", from: ".tmp/preview/assets"
+
+    defp preview_status(
+           %{method: "GET", request_path: "/__preview/current"} = conn,
+           _
+         ) do
+      build = FamichatWeb.Preview.current()
+
+      conn
+      |> put_resp_header("cache-control", "no-store")
+      |> put_resp_content_type("application/json")
+      |> send_resp(if(build, do: 200, else: 404), Jason.encode!(build))
+      |> halt()
+    end
+
+    defp preview_status(conn, _), do: conn
+  end
+
   plug Plug.Static,
     at: "/",
     from: :famichat,
