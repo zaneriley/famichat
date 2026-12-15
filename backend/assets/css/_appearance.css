@@ -857,10 +857,22 @@
   flex: none;
 }
 
+/* The conversation switch is optional. Let the dialog separate the
+   groups so the divider clears either the switch or the member list. */
+#chat-details[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+#chat-details[open] > a {
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
+
 #chat-details > ul[aria-label] {
   display: grid;
   gap: var(--space-1xs);
-  padding-block: var(--space-md);
 }
 
 #chat-times {

@@ -112,40 +112,44 @@ defmodule FamichatWeb.ChatComponents do
         </li>
       </ul>
       {render_slot(@inner_block)}
-      <button
-        id="chat-times"
-        type="button"
-        aria-pressed="false"
-        aria-controls="messages-list"
-        phx-click={
-          JS.toggle_attribute({"aria-pressed", "true", "false"}, to: "#chat-times")
-        }
-      >
-        <.typography tag="span" size="1xs" color="main">
-          {gettext("Show all message times")}
-        </.typography>
-        <Heroicons.check class="ac-icon" />
-      </button>
-      <button
-        id="chat-mark-read"
-        type="button"
-        hidden
-        phx-mounted={JS.ignore_attributes("hidden")}
-      >
-        <.typography tag="span" size="1xs" color="main">
-          {gettext("Mark as read")}
-        </.typography>
-      </button>
-      <button
-        id="link-device"
-        type="button"
-        aria-haspopup="dialog"
-        aria-controls="device-link"
-      >
-        <.typography tag="span" size="1xs" color="main">
-          {gettext("Link another device")}
-        </.typography>
-      </button>
+      <div class="ac-text-group">
+        <button
+          id="chat-times"
+          type="button"
+          aria-pressed="false"
+          aria-controls="messages-list"
+          phx-click={
+            JS.toggle_attribute({"aria-pressed", "true", "false"},
+              to: "#chat-times"
+            )
+          }
+        >
+          <.typography tag="span" size="1xs" color="main">
+            {gettext("Show all message times")}
+          </.typography>
+          <Heroicons.check class="ac-icon" />
+        </button>
+        <button
+          id="chat-mark-read"
+          type="button"
+          hidden
+          phx-mounted={JS.ignore_attributes("hidden")}
+        >
+          <.typography tag="span" size="1xs" color="main">
+            {gettext("Mark as read")}
+          </.typography>
+        </button>
+        <button
+          id="link-device"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="device-link"
+        >
+          <.typography tag="span" size="1xs" color="main">
+            {gettext("Link another device")}
+          </.typography>
+        </button>
+      </div>
     </dialog>
     <dialog id="contact-check" phx-update="ignore" aria-labelledby="contact-title">
       <div>
