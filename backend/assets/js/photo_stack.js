@@ -201,6 +201,9 @@ export function bindStack(stack, track, count, canMove) {
       const dy = Math.abs(e.clientY - drag.top);
       if (Math.max(dx, dy) < 6) return;
       moved = true;
+      globalThis.famichatTrace?.(
+        `lock ${dy > dx ? "vertical" : "horizontal"} dx=${dx} dy=${dy}`,
+      );
       if (dy > dx) {
         drag = null;
         flushGrowth();
@@ -217,7 +220,10 @@ export function bindStack(stack, track, count, canMove) {
   };
 
   function release(e) {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag || e.pointerId !== drag.id) {
+      globalThis.famichatTrace?.(`ignored ${e.type} drag=${!!drag}`);
+      return;
+    }
     if (!drag.horizontal) {
       drag = null;
       flushGrowth();
@@ -234,6 +240,9 @@ export function bindStack(stack, track, count, canMove) {
       lifted &&
       Math.abs(x) > 0.06 &&
       Math.abs(x) + (speed * direction * 84) / width > 0.26;
+    globalThis.famichatTrace?.(
+      `release ${e.type} target=${e.target?.className} x=${x.toFixed(3)} v=${speed.toFixed(3)} dt=${Math.round(e.timeStamp - drag.time)} commit=${commit}`,
+    );
     const step = commit ? -direction * rtl : 0;
     settle(target + step, (-speed * rtl) / width);
   }
@@ -279,6 +288,7 @@ export function bindStack(stack, track, count, canMove) {
     }
   };
   stack.cancel = () => {
+    if (drag) globalThis.famichatTrace?.("stack.cancel during drag");
     drag = null;
     finish();
   };
