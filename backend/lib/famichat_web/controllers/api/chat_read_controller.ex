@@ -106,6 +106,7 @@ defmodule FamichatWeb.API.ChatReadController do
       "updated_at" => DateTime.to_iso8601(conversation.updated_at),
       "last_message_at" =>
         if(last_message_at, do: DateTime.to_iso8601(last_message_at), else: nil),
+      # An estimate. Only the device can group encrypted file parts and revisions.
       "unread_count" => unread_count,
       "latest_message_seq" => latest_message_seq
     }

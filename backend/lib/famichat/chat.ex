@@ -293,30 +293,14 @@ defmodule Famichat.Chat do
     |> Map.new()
   end
 
-  @doc "Returns a map of conversation id to the user's reading position."
-  @spec read_cursors(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
-          Ecto.UUID.t() => UserReadCursor.t()
-        }
-  def read_cursors(_user_id, []), do: %{}
-
-  def read_cursors(user_id, conversation_ids) do
-    from(urc in UserReadCursor,
-      where:
-        urc.user_id == ^user_id and urc.conversation_id in ^conversation_ids,
-      select: {urc.conversation_id, urc}
-    )
-    |> Repo.all()
-    |> Map.new()
-  end
-
   @spec read_position(Ecto.UUID.t(), Ecto.UUID.t()) :: non_neg_integer()
   def read_position(person, chat) do
-    # lexicon:allow read_cursor existing persistence function
-    case read_cursors(person, [chat]) do
-      # lexicon:allow last_acked_seq legacy column
-      %{^chat => row} -> row.last_acked_seq
-      _ -> 0
-    end
+    Repo.one(
+      from pos in UserReadCursor,
+        where: pos.user_id == ^person and pos.conversation_id == ^chat,
+        # lexicon:allow last_acked_seq legacy column
+        select: pos.last_acked_seq
+    ) || 0
   end
 
   @doc "Incoming application entries only. Devices resolve encrypted revisions and file parts."
