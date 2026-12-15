@@ -347,7 +347,11 @@ export async function startEncryptedChat(page) {
             ? await store.getText(ownKey(conversationId, cid))
             : row;
           const fills = [];
-          const putText = (position, text) => {
+          const putText = (position, opened) => {
+            // Store and broadcast the same revision after commit. A follow
+            // or piece changes an earlier message at this row's position.
+            const text =
+              position === seq ? opened : { ...opened, revision: seq };
             writes.set(seqKey(conversationId, position), text);
             fills.push({ type: "fill", conversationId, seq: position, text });
           };

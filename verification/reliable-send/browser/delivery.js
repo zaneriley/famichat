@@ -4,9 +4,42 @@ const assert = require("node:assert/strict");
 const interruptReceive = require("./interrupt");
 
 function faults() {
+  // Change appearance between the live push and its asynchronous fill.
+  // Restore it before paint so a different font cannot affect the scroll check.
+  window.WebSocket = class extends window.WebSocket {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener("open", () => {
+        this.addEventListener("message", ({data}) => {
+          if (!window.switchOnArrival || typeof data !== "string") return;
+          const frame = JSON.parse(data);
+          if (frame[3] !== "new_msg" || frame[4]?.kind !== "application") return;
+          const chat = document.querySelector("#kitchen-table-chat");
+          const previous = chat.dataset.appearance;
+          chat.dataset.appearance = previous === "meadow" ? "plain" : "meadow";
+          window.switchOnArrival = false;
+          queueMicrotask(() => { chat.dataset.appearance = previous; });
+        });
+      }, {once:true});
+    }
+  };
   const send = window.fetch.bind(window);
   window.fetch = async (url, options) => {
     if (options?.method === "POST" && typeof url === "string") {
+      if (window.testUnsend && url.endsWith("/messages") &&
+          JSON.parse(options.body).kind === "application") {
+        window.testUnsend = false;
+        const response = await send(url, options);
+        const { message_seq } = (await response.clone().json()).data.payload;
+        window.unsendTestMessage = async () => {
+          delete window.unsendTestMessage;
+          const removed = await send(url + "/" + message_seq, {
+            method: "DELETE", headers: options.headers, credentials: "omit",
+          });
+          return removed.status;
+        };
+        return response;
+      }
       if (window.pauseText && url.endsWith("/messages") &&
           JSON.parse(options.body).kind === "application") {
         window.pauseText = false;
@@ -298,10 +331,12 @@ async function checkFlow(a, b) {
   const label = await arrow.getAttribute("aria-label");
   assert.equal(await arrow.getAttribute("data-new"), null);
   const before = await pane.evaluate(el => el.scrollTop);
+  await a.evaluate(() => { window.switchOnArrival = true; });
   await b.fill("#message-input", "Still reading");
   await b.press("#message-input", "Enter");
   await a.locator("#messages-list").getByText("Still reading", { exact: true }).waitFor();
   assert.ok(Math.abs(before - await pane.evaluate(el => el.scrollTop)) <= 1, "arrival moved the reader");
+  assert.equal(await a.evaluate(() => window.switchOnArrival), false, "no live push exercised the appearance change");
   await a.locator("#chat-latest[data-new]").waitFor();
   assert.notEqual(await arrow.getAttribute("aria-label"), label);
   await arrow.click();
@@ -403,6 +438,16 @@ async function checkDictation(a, b) {
   await input.fill("Meet at noon");
   await input.evaluate(el => el.setSelectionRange(8, 12));
   await a.click("[data-mic]");
+  await a.evaluate(() => {
+    window.speechTest.onresult({ results: [{ 0: { transcript: "tomorrow" }, isFinal: false }] });
+    window.speechTest.onend();
+  });
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await a.reload({ waitUntil: "networkidle" });
+  await a.waitForSelector('[data-conversation-type="direct"][data-channel-state="joined"]');
+  assert.equal(await input.inputValue(), "Meet at noon", "interim speech entered the saved draft");
+  await input.evaluate(el => el.setSelectionRange(8, 12));
+  await a.click("[data-mic]");
   await a.evaluate(() => window.speechTest.onerror({ error: "not-allowed" }));
   await a.waitForSelector('#dictation-status [data-problem="permission"]:visible');
   assert.ok(await a.locator('#dictation-status [data-problem="permission"] [aria-hidden="true"] svg').isVisible());
@@ -453,8 +498,23 @@ async function checkDictation(a, b) {
   await input.fill("Meet at ten tomorrow");
   await a.waitForTimeout(450);
   assert.equal(await b.locator("#messages-list").getByText(/^Meet at/).count(), 0);
+  // Fail the pending bubble once. Check the actual receiving client as
+  // well as the fault, so a missing renderer cannot make this test pass.
+  await a.evaluate(() => {
+    const template = document.querySelector("#outbox-entry-template").content.firstElementChild;
+    window.testUnsend = true;
+    window.failedPendingBubble = false;
+    template.cloneNode = () => {
+      delete template.cloneNode;
+      window.failedPendingBubble = true;
+      throw new Error("test pending bubble failure");
+    };
+  });
   await a.click("#send-message-button");
+  assert.ok(await a.evaluate(() => window.failedPendingBubble));
   await b.locator("#messages-list").getByText("Meet at ten tomorrow", { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  console.log("ok   the message arrived despite a failed pending bubble");
   console.log("ok   denied mic kept the draft and only the edited, explicitly sent message arrived");
 }
 
@@ -519,6 +579,22 @@ async function run(a, b, sql, checkDelivery) {
   console.log("ok   text turns on each side of a file, LTR and RTL");
   await checkFlow(a, b);
   await checkDictation(a, b);
+
+  // MSG-09. Check the original node too: replacing the Phoenix row alone
+  // can hide stale text while a pending read still holds the old slot.
+  const last = b.locator("#messages-list [data-encrypted-seq]").filter({ hasText: "Meet at ten tomorrow" });
+  const original = await last.elementHandle();
+  await a.waitForFunction(() => !!window.unsendTestMessage);
+  assert.equal(await a.evaluate(() => window.unsendTestMessage()), 200);
+  for (const page of [a, b]) {
+    await page.locator("#messages-list").getByText("Message removed", { exact: true }).waitFor();
+    assert.equal(await page.locator("#messages-list").getByText("Meet at ten tomorrow").count(), 0);
+  }
+  assert.equal(await original.textContent(), "");
+  await b.reload({ waitUntil: "networkidle" });
+  await b.locator("#messages-list").getByText("Message removed", { exact: true }).waitFor();
+  assert.equal(await last.count(), 0);
+  console.log("ok   unsend clears the original slot and survives reload");
 }
 
 module.exports = { run, faults };

@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import * as esbuild from "esbuild";
 import copyStaticFiles from "esbuild-copy-static-files";
 
+import { chatBoundaries } from "./chat_boundaries.mjs";
+
 const copyDest = "../priv/static";
 
 let minify = false;
@@ -114,6 +116,7 @@ const config = {
   minify: minify,
   sourcemap: sourcemap,
   plugins: [
+    chatBoundaries,
     qrBoundary,
     mediabunnySoundLength,
     copyStaticFiles({ dest: copyDest }),
