@@ -62,8 +62,12 @@ defmodule Famichat.NotificationsTest do
   end
 
   test "one worker can dispatch, even when four take the same job", %{
-    target: target
+    target: target,
+    admin: admin
   } do
+    assert :silent = claim(%{target | device: Ecto.UUID.generate()})
+    assert :silent = claim(%{target | person: admin})
+
     results =
       1..4 |> Task.async_stream(fn _ -> claim(target) end) |> Enum.to_list()
 
@@ -115,15 +119,6 @@ defmodule Famichat.NotificationsTest do
       assert :silent = claim(changed)
       assert :silent = claim(t)
     end
-  end
-
-  test "changing the device or person cannot take the claim", %{
-    target: target,
-    admin: admin
-  } do
-    assert :silent = claim(%{target | device: Ecto.UUID.generate()})
-    assert :silent = claim(%{target | person: admin})
-    assert {:handoff, _} = claim(target)
   end
 
   @tag req: ["NTF-02", "NTF-03"]

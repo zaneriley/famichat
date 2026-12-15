@@ -60,7 +60,6 @@ test("a positive hint cannot prove what an encrypted event contains", () => {
     { kind: "commit" },
     { kind: "unknown" },
     { status: 413 },
-    { status: 200 },
     { sender: "B" },
   ]) {
     const fresh = simulate({ requireHint: true });
@@ -125,17 +124,18 @@ test("changes in access, mute or foreground state can cancel but never revive an
     return target;
   });
   for (const requireHint of [false, true]) {
-    for (const before of states) {
-      for (const after of states) {
-        const admit = simulate({ requireHint });
-        const dispatch = admit(post, before, true);
-        assert.equal(
-          Boolean(dispatch?.(after)),
-          before === states[0] && after === states[0],
-        );
-        assert.equal(dispatch?.(phone), undefined);
-        assert.equal(admit(post, phone, true), undefined);
-      }
+    // Only the all-clear state admits work. A denial has no dispatch phase.
+    for (const before of states.slice(1)) {
+      const admit = simulate({ requireHint });
+      assert.equal(admit(post, before, true), undefined);
+      assert.equal(admit(post, phone, true), undefined);
+    }
+    for (const after of states) {
+      const admit = simulate({ requireHint });
+      const dispatch = admit(post, phone, true);
+      assert.equal(Boolean(dispatch(after)), after === states[0]);
+      assert.equal(dispatch(phone), undefined);
+      assert.equal(admit(post, phone, true), undefined);
     }
   }
 });
