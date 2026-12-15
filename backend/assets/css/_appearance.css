@@ -902,7 +902,35 @@
   }
 }
 
+/* Preserve the button targets. At 200% text the control boxes already
+   provide the inset around the icons. */
+@container chat (inline-size < 14rem) {
+  .ac-composer {
+    gap: 0;
+  }
+
+  .ac-composer-input {
+    padding-inline: 0;
+  }
+}
+
 @container chat (inline-size < 18rem) {
+  #chat-details li {
+    flex-wrap: wrap;
+    row-gap: var(--space-3xs);
+  }
+
+  #chat-details li > span:not(.ac-monogram) {
+    flex: 1 1 45%;
+    min-inline-size: 0;
+  }
+
+  #chat-details li [data-check-person] {
+    flex-basis: 100%;
+    justify-content: start;
+    text-align: start;
+  }
+
   .ac-chat .ac-chat-heading p,
   .ac-chat-chevron {
     display: none;

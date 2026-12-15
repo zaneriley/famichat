@@ -337,6 +337,15 @@
   }
 }
 
+@container linking (width < 18rem) {
+  #device-link header {
+    --ac-control-size: min(2.75rem, 17cqi);
+
+    gap: var(--space-3xs);
+    padding-inline: var(--space-2xs);
+  }
+}
+
 @container linking (height < 32rem) {
   #device-link .link-art {
     display: none;

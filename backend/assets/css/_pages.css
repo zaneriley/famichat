@@ -42,6 +42,9 @@ body:has(.ac-chat, #passkey-login-btn),
   --ac-accent: #197456;
   --text-color-callout: white;
 
+  width: 100%;
+  padding-inline: min(9%, var(--space-1xl));
+  overflow-wrap: anywhere;
   border: none;
 }
 
@@ -139,6 +142,11 @@ button.ac-chip:hover {
 }
 
 /* The bar above the pages: the name of the app and the languages. */
+nav[role="banner"] {
+  flex-wrap: wrap;
+  gap: var(--space-1xs);
+}
+
 nav[role="banner"] .text-deemphasized {
   color: var(--text-muted);
 }

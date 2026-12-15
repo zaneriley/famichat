@@ -343,7 +343,7 @@ async function checkTypography(page) {
     await page.goto(base + "/" + lang, { waitUntil: "networkidle" });
     await page.locator("#messages-list").getByText("From my new device").waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), lang);
-    for (const [width, scale] of [[320, 1], [390, 1.5], [768, 2]]) {
+    for (const [width, scale] of [[320, 1], [390, 1.5], [768, 2], [320, 2]]) {
       await page.setViewportSize({width, height: 740});
       await page.evaluate(size => {
         document.documentElement.style.fontSize = size * 100 + "%";
@@ -369,6 +369,9 @@ async function checkTypography(page) {
           check(Math.abs(line / size - root[1] / root[0]) < 0.01, "body leading");
           check(subline > meta * 1.3 && subline < line, "metadata leading");
           check(input.clientHeight >= line - 1 && input.clientWidth > 0, "clipped input");
+          const control = chat.querySelector("#send-message-button");
+          check(input.clientHeight <= Math.max(line, control.offsetHeight) + 1, "empty prompt wrapped");
+          check(input.scrollWidth <= input.clientWidth + 1, "empty prompt clipped");
           check(body.scrollWidth <= body.clientWidth + 1, "message overflow");
           for (const selector of [".ac-chat-header", "#message-form"]) {
             const el = chat.querySelector(selector);
@@ -381,7 +384,7 @@ async function checkTypography(page) {
       assert.deepEqual(errors, [], lang + " at " + width + " × " + scale + " " + errors.join(", "));
     }
   }
-  console.log("ok   English and Japanese type, four appearances, three sizes");
+  console.log("ok   English and Japanese type, four appearances, up to 200% text at 320px");
 }
 
 async function check(browser) {
