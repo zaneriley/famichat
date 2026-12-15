@@ -561,6 +561,7 @@ describe("independent first contact", () => {
         <span data-compare></span><span data-person></span><span data-fingerprint></span>
         <span data-resume></span><span data-normal></span><button data-dismiss></button>
         <span data-result="matched"></span><span data-result="unreadable"></span>
+        <span data-result="unchecked"></span><span data-result="reader"></span>
         <span data-result="different"></span>
       </dialog>`;
     const find = (selector) => root.querySelector(selector);
@@ -573,30 +574,60 @@ describe("independent first contact", () => {
     Object.defineProperty(input, "files", {
       value: [new File(["mock"], "code.png")],
     });
-    let decoded;
-    vi.stubGlobal("createImageBitmap", async () => ({}));
+    const workers = [];
     vi.stubGlobal(
       "Worker",
       class {
         terminate() {}
         postMessage() {
-          this.onmessage({ data: decoded });
+          workers.push(this);
         }
       },
     );
     try {
       const tick = vi.fn();
-      const dialog = contactDialog(root, () => ({ compare: a, tick }));
+      const check = await a();
+      const compareText = vi.spyOn(check, "scan");
+      const dialog = contactDialog(root, () => ({
+        compare: async () => check,
+        tick,
+      }));
       find("[data-check-person]").click();
       await vi.waitFor(() =>
         expect(find("[data-fingerprint]").textContent).not.toBe(""),
       );
-      const scan = async (value) => {
-        decoded = value;
-        await input.onchange();
+      const scan = async (value, late) => {
+        const pending = input.onchange();
+        const worker = workers.at(-1);
+        expect(find("[data-match]").hidden).toBe(true);
+        expect(find('[data-result="matched"]').hidden).toBe(true);
+        expect(input.disabled).toBe(true);
+        late?.onmessage({ data: qr });
+        if (value === undefined) window.dispatchEvent(new Event("pagehide"));
+        else worker.onmessage({ data: value });
+        await pending;
+        return worker;
       };
-      await scan(qr);
-      expect(find("[data-match]").hidden).toBe(false);
+      // Exercise every pair of non-terminal outcomes on the actual screen.
+      // Only text can reach the comparison, and only the latest read counts.
+      const cases = [
+        [qr, "matched"],
+        [undefined, "unchecked"],
+        [null, "reader"],
+        ["", "unreadable"],
+      ];
+      for (const [previous] of cases) {
+        for (const [value, status] of cases) {
+          const old = await scan(previous);
+          compareText.mockClear();
+          await scan(value, old);
+          expect(compareText).toHaveBeenCalledTimes(value === qr ? 1 : 0);
+          expect(find("[data-match]").hidden).toBe(status !== "matched");
+          expect(find(`[data-result="${status}"]`).hidden).toBe(false);
+          expect(input.disabled).toBe(false);
+          expect(dialog.paused()).toBe(false);
+        }
+      }
       for (const invalid of [
         qr.replace(BOB, crypto.randomUUID()),
         "famichat-contact-v1:?",

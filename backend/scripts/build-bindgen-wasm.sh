@@ -2,10 +2,8 @@
 # Builds the MLS core or the QR reader as WebAssembly for the
 # browser, with its JavaScript binding (wasm-bindgen, --target web).
 #
-#   scripts/build-core-wasm.sh           build, then write assets/wasm/core/
-#   scripts/build-core-wasm.sh --check   build, then fail if assets/wasm/core/ differs
+#   scripts/build-bindgen-wasm.sh core|qr [--check]
 #
-# Pass --qr before --check to select the QR reader instead.
 # The files are in the repository so that the asset build needs only Node.
 # CI runs --check. Use the same Rust host as CI for checked-in files.
 # With the pinned toolchain, ARM and x86 Linux can emit different code
@@ -13,16 +11,19 @@
 set -euo pipefail
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-module=core
-package=famichat_mls_core
-if [[ "${1:-}" == --qr ]]; then
-  module=qr
-  package=famichat_qr
-  shift
-fi
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --check ) ]]; then
-  echo "Usage: $0 [--qr] [--check]" >&2
+usage() {
+  echo "Usage: $0 core|qr [--check]" >&2
   exit 2
+}
+case "${1:-}" in
+  core) package=famichat_mls_core ;;
+  qr) package=famichat_qr ;;
+  *) usage ;;
+esac
+module="$1"
+shift
+if [[ $# -gt 1 || ( $# -eq 1 && "${1:-}" != --check ) ]]; then
+  usage
 fi
 target_dir="${backend_dir}/assets/wasm/${module}"
 cargo_home="${CARGO_HOME:-${HOME}/.cargo}"

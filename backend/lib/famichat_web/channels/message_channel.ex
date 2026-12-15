@@ -76,6 +76,7 @@ defmodule FamichatWeb.MessageChannel do
   require Logger
 
   alias Famichat.Chat
+  alias Famichat.Chat.Progress
 
   alias Famichat.Chat.{
     Conversation,
@@ -262,6 +263,12 @@ defmodule FamichatWeb.MessageChannel do
         Membership.removal_topic(conversation_id, user_id)
       )
 
+    :ok =
+      Phoenix.PubSub.subscribe(
+        Famichat.PubSub,
+        Progress.topic(conversation_id, user_id)
+      )
+
     assign(socket, :conversation_id, conversation_id)
   end
 
@@ -269,6 +276,11 @@ defmodule FamichatWeb.MessageChannel do
   def handle_info({:removed_from, conversation_id}, socket)
       when conversation_id == socket.assigns.conversation_id do
     removed(socket)
+  end
+
+  def handle_info(:progress_changed, socket) do
+    push(socket, "progress_changed", %{})
+    {:noreply, socket}
   end
 
   defp removed(socket) do
@@ -293,32 +305,17 @@ defmodule FamichatWeb.MessageChannel do
     {:reply, {:error, %{reason: "plain_text_refused"}}, socket}
   end
 
-  @doc """
-  Handles acknowledgments from clients that they've received a message.
+  def handle_in("progress", payload, socket) when is_map(payload) do
+    %{conversation_id: chat, user_id: person, device_id: device} =
+      socket.assigns
 
-  This implements a basic client ACK mechanism to track message delivery.
-  The client should send a "message_ack" event after successfully receiving
-  and processing a "new_msg" event.
+    case Progress.sync(chat, person, device, payload) do
+      {:ok, positions} -> {:reply, {:ok, positions}, socket}
+      {:error, _} -> {:reply, {:error, %{reason: "unavailable"}}, socket}
+    end
+  end
 
-  ## Parameters
-    * `payload` - Map containing message details for acknowledgment:
-      * `message_id` - Unique identifier for the message being acknowledged
-      * Other optional metadata
-
-  ## Examples
-
-      # Client acknowledging receipt of a message
-      handle_in("message_ack", %{"message_id" => "msg-123"}, socket)
-
-  ## Telemetry
-
-  Emits [:famichat, :message_channel, :ack] event with the following metadata:
-  - user_id: The ID of the user acknowledging the message
-  - conversation_type: The type of conversation
-  - conversation_id: The ID of the conversation
-  - message_id: The ID of the acknowledged message
-  """
-  @impl true
+  # Arrival telemetry for older clients. Neither position changes.
   def handle_in("message_ack", payload, socket) do
     handle_message_ack(payload, socket)
   end
@@ -355,22 +352,19 @@ defmodule FamichatWeb.MessageChannel do
   end
 
   # Private helper function that processes message acknowledgments.
-  # See the @doc for handle_in("message_ack") for full documentation.
   defp handle_message_ack(payload, socket) do
     with :ok <- ensure_socket_device_active(socket),
          start_time = System.monotonic_time(),
          {:ok, type, conversation_id} <- topic_context(socket) do
       user_id = socket.assigns.user_id
       message_seq = extract_acked_seq(payload, conversation_id)
-      result = record_ack(user_id, conversation_id, message_seq)
 
       Logger.info(
         "[MessageChannel] Message acknowledgment: " <>
           "conversation_type=#{type} " <>
           "conversation_id=#{conversation_id} " <>
           "user_id=#{user_id} " <>
-          "message_seq=#{inspect(message_seq)} " <>
-          "cursor_write=#{inspect(result)}"
+          "message_seq=#{inspect(message_seq)}"
       )
 
       emit_ack_telemetry(compute_measurements(start_time), %{
@@ -386,12 +380,6 @@ defmodule FamichatWeb.MessageChannel do
         {:reply, {:error, %{reason: reason_to_string(reason)}}, socket}
     end
   end
-
-  defp record_ack(user_id, conversation_id, message_seq)
-       when is_integer(message_seq) and message_seq > 0,
-       do: upsert_read_cursor(user_id, conversation_id, message_seq)
-
-  defp record_ack(_user_id, _conversation_id, _message_seq), do: :ok
 
   # Extracts the message_seq from the ack payload.
   # New clients send "message_seq" directly.
@@ -422,17 +410,6 @@ defmodule FamichatWeb.MessageChannel do
 
       seq ->
         seq
-    end
-  end
-
-  defp upsert_read_cursor(user_id, conversation_id, message_seq) do
-    case Chat.advance_read_cursor(user_id, conversation_id, message_seq) do
-      :ok ->
-        :ok
-
-      {:error, reason} ->
-        Logger.error("[MessageChannel] Failed to upsert read cursor: #{reason}")
-        {:error, reason}
     end
   end
 

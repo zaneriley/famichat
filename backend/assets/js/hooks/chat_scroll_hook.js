@@ -56,6 +56,11 @@ const ChatScrollHook = {
     this.latest = chat?.querySelector("#chat-latest");
     this.input = chat?.querySelector("#message-input");
     this.latestLabel = this.latest?.getAttribute("aria-label");
+    this.clearIndicator = () => {
+      if (!this.latest?.hasAttribute("data-new")) return;
+      this.latest.removeAttribute("data-new");
+      this.latest.setAttribute("aria-label", this.latestLabel);
+    };
     this.onIncoming = () => {
       if (this.follows || !this.latest) return;
       this.latest.setAttribute("data-new", "");
@@ -91,6 +96,7 @@ const ChatScrollHook = {
     };
     this.latest?.addEventListener("click", this.onJump);
     this.el.addEventListener("chat:latest", this.jump);
+    this.el.addEventListener("chat:caught-up", this.clearIndicator);
     this.el.addEventListener("chat:incoming", this.onIncoming);
     this.el.addEventListener("scrollend", this.settled);
 
@@ -169,10 +175,7 @@ const ChatScrollHook = {
     this.anchor = null;
     this.settled();
     this.el.removeAttribute("data-reading-history");
-    if (this.latest?.hasAttribute("data-new")) {
-      this.latest.removeAttribute("data-new");
-      this.latest.setAttribute("aria-label", this.latestLabel);
-    }
+    this.clearIndicator();
   },
 
   atBottom() {
@@ -239,6 +242,7 @@ const ChatScrollHook = {
     this.releaseViewport?.();
     this.el.removeEventListener("scroll", this.onScroll);
     this.el.removeEventListener("chat:latest", this.jump);
+    this.el.removeEventListener("chat:caught-up", this.clearIndicator);
     this.el.removeEventListener("chat:incoming", this.onIncoming);
     this.el.removeEventListener("scrollend", this.settled);
     this.settled();

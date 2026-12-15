@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const checkHomeScreen = require("./home-screen");
 const base = process.argv[2] || "http://localhost:8101";
 
-async function open(browser, credential) {
+async function open(browser, passkey) {
   const context = await browser.newContext({ viewport: { width: 390, height: 760 } });
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
@@ -16,8 +16,13 @@ async function open(browser, credential) {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true,
       hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
-  if (credential) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
-  return { page, credentials: () => cdp.send("WebAuthn.getCredentials", { authenticatorId }) };
+  if (passkey) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: passkey });
+  async function readPasskey() {
+    const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
+    assert.equal(credentials.length, 1);
+    return credentials[0];
+  }
+  return { page, readPasskey };
 }
 
 // A valid code can occupy only part of a phone photo. Exercise the actual
@@ -74,8 +79,8 @@ async function rejectContact(peer, first) {
 
 // The same passkey can start another session. A valid approval still belongs
 // only to the browser whose pending key the trusted device signed.
-async function rejectOtherApproval(browser, credential, first) {
-  const { page } = await open(browser, credential);
+async function rejectOtherApproval(browser, passkey, first) {
+  const { page } = await open(browser, passkey);
   try {
     await page.goto(base + "/en/login", { waitUntil: "networkidle" });
     await page.click("#passkey-login-btn");
@@ -98,24 +103,78 @@ async function rejectOtherApproval(browser, credential, first) {
 async function checkPhotoRetry(page) {
   const input = page.locator("#device-link input");
   await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("unreadable") });
-  await page.waitForSelector('[data-problem="image"]:visible');
+  await page.waitForSelector('[data-problem="reader"]:visible');
   const blank = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
   await input.setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: Buffer.from(blank, "base64") });
   await page.waitForSelector('[data-problem="photo"]:visible');
   assert.equal(await page.locator("[data-link-submit]").isVisible(), false);
 }
 
+// The notice follows its parent's alignment, including on browsers that
+// ignore justify-self in block layout. Measure the whole notice, not the text.
+async function checkNotice(page) {
+  const positions = await page.locator("#link-problem").evaluate(guide => {
+    const notice = guide.querySelector(".ac-recovery");
+    const mid = el => {
+      const box = el.getBoundingClientRect();
+      return box.x + box.width / 2;
+    };
+    const delta = () => mid(notice) - mid(document.querySelector("#link-title"));
+    const center = delta();
+    const align = guide.style.textAlign;
+    guide.style.textAlign = "start";
+    const start = delta();
+    guide.style.textAlign = "end";
+    const end = delta();
+    guide.style.textAlign = align;
+    return { center, start, end };
+  });
+  assert.ok(Math.abs(positions.center) < 1, "notice centered under the heading");
+  assert.ok(positions.start < -1 && positions.end > 1, "notice follows its parent");
+  const icon = page.locator('#link-problem [data-problem="missing"] [aria-hidden="true"] svg');
+  assert.ok(await icon.isVisible(), "missing camera has an icon beside the label");
+}
+
 // Use the real video element and worker without granting the test runner
 // access to a physical camera. Only the synthetic request crosses contexts.
 async function scanLive(from, to) {
   const button = to.locator("#device-link [data-camera]");
+  const heading = to.locator("#link-title");
+  const top = (await heading.boundingBox()).y;
   await to.evaluate(() => {
     // WebKit can replace the native wrapper between interactions.
     Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); };
   });
   await button.click();
+  await to.waitForSelector('[data-problem="permission"]:visible');
+  assert.ok(await to.locator("[data-retry-label]").isVisible());
+  assert.equal(await to.locator("#link-guide [data-link-step]:visible").count(), 1);
+  await to.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Missing", "NotFoundError"); };
+  });
+  await button.click();
+  await to.waitForSelector('[data-problem="missing"]:visible');
+  await checkNotice(to);
+  assert.ok(Math.abs((await heading.boundingBox()).y - top) < 1, "heading remains in place");
+  assert.ok(await to.locator("[data-read-qr]:focus").count());
+  await checkPhotoRetry(to);
+  assert.ok(await to.locator("[data-read-qr]:focus + #link-problem [data-problem=photo]").isVisible());
+  assert.ok(await to.locator("[data-image-retry]").isVisible());
+  assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 1);
+  assert.ok(await button.isHidden());
+  assert.ok(await to.locator("[data-link-paste]").isVisible());
+  assert.ok(await to.locator("[data-read-qr]").isVisible());
+  await to.click("[data-link-close]");
+  await to.click(".ac-chat-details-trigger");
+  await to.click("#link-device");
+  assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
+  await to.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Interrupted", "AbortError"); };
+  });
+  await button.click();
   await to.waitForSelector('[data-problem="camera"]:visible');
+  console.log("ok   permission denial and camera interruption give different recovery options");
   assert.ok(await to.locator("[data-link-paste]").isVisible());
   assert.ok(await to.locator("[data-read-qr]").isVisible());
 
@@ -153,6 +212,7 @@ async function scanLive(from, to) {
   async function stopped() {
     await to.waitForFunction(() => window.testStream.getVideoTracks()[0].readyState === "ended");
     assert.equal(await preview.evaluate(v => v.srcObject), null);
+    assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
   }
   await start();
   await to.click("[data-link-back]");
@@ -206,6 +266,20 @@ async function pasteRequest(next, first) {
   for (const page of [next, first]) {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   }
+  // If the browser blocks writing, the selected request remains copyable.
+  await next.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: undefined, configurable: true,
+  }));
+  await next.click("[data-link-copy]");
+  const output = next.locator("[data-link-code]");
+  await output.waitFor({ state: "visible" });
+  assert.ok(await output.evaluate(el => el.readOnly && el.value.length > 0 &&
+    el.selectionStart === 0 && el.selectionEnd === el.value.length));
+  assert.ok(await next.locator("[data-use-code]").isHidden());
+  assert.ok(await next.locator("[data-have-approval]").isVisible());
+  await next.evaluate(() => { delete navigator.clipboard; });
+  await next.click("[data-show-qr]");
+  await next.click("[data-link-back]");
   await next.click("[data-link-copy]");
   await next.waitForSelector('[data-feedback="request"]:visible');
   await next.reload({ waitUntil: "networkidle" });
@@ -219,7 +293,33 @@ async function pasteRequest(next, first) {
   await first.click("[data-link-paste]");
   const field = first.locator("[data-link-code]");
   await field.waitFor({ state: "visible" });
+  assert.ok(await first.locator(".link-actions").isHidden());
+  await first.click("[data-other-methods]");
+  assert.ok(await first.locator("[data-link-paste]:focus").count());
+  const originalSize = first.viewportSize();
+  await first.setViewportSize({ width: 390, height: 350 });
+  await first.click("[data-link-paste]");
+  const continueFits = () => first.locator("[data-use-code]").evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= window.innerHeight;
+  });
+  await first.waitForFunction(() => document.querySelector("#device-link").clientHeight <= 350);
+  assert.ok(await continueFits(), "manual entry fits with a keyboard-sized viewport");
+  assert.ok(await field.evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "wrong");
+    return el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }), "native paste leaves the code editable");
+  await field.fill("wrong");
+  await first.click("[data-use-code]");
+  assert.ok(await field.evaluate(el => document.activeElement === el && el.selectionStart === 0 &&
+    el.selectionEnd === el.value.length && el.getAttribute("aria-invalid") === "true" &&
+    el.getAttribute("aria-describedby") === el.nextElementSibling.id));
+  assert.ok(await first.locator('[data-manual] [data-problem="request"]').isVisible());
+  assert.ok(await continueFits(), "the correction keeps Continue in view");
+  await first.setViewportSize(originalSize);
   await field.fill(await next.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(await field.getAttribute("aria-invalid"), null);
   await first.click("[data-use-code]");
   await first.evaluate(() => { delete navigator.clipboard; });
   await first.waitForSelector('#device-link[data-stage="review"]');
@@ -261,9 +361,25 @@ async function comparePair(first, peer) {
   for (const page of [first, peer]) await page.click("[data-call] summary");
   const png = await peer.locator("#contact-check canvas").evaluate(async canvas =>
     Array.from(new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve))).arrayBuffer())));
-  await first.locator("#contact-check input").setInputFiles({
+  const photo = first.locator("#contact-check input");
+  const check = () => photo.setInputFiles({
     name: "contact.png", mimeType: "image/png", buffer: Buffer.from(png),
   });
+  await check();
+  await first.waitForSelector('[data-result="matched"]:visible');
+  // Hide the page after the replacement read starts, before any worker reply.
+  await photo.evaluate(input => input.addEventListener("change", () => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  }, { once: true }));
+  await check();
+  await first.waitForSelector('[data-result="unchecked"]:visible');
+  assert.equal(await first.locator('[data-result="matched"]').isVisible(), false);
+  assert.equal(await first.locator("[data-match]").isVisible(), false);
+  assert.ok(await photo.isEnabled());
+  console.log("ok   cancelling a replacement photo clears the previous match");
+  await check();
   await first.waitForSelector('[data-result="matched"]:visible');
   await first.click("[data-match]");
   await first.waitForSelector('[data-result="checked"]:visible');
@@ -388,7 +504,7 @@ async function checkTypography(page) {
 }
 
 async function check(browser) {
-  const { page: first, credentials } = await open(browser);
+  const { page: first, readPasskey } = await open(browser);
   const upload = page => page.waitForResponse(r =>
     r.url().endsWith("/me/key_packages") && r.request().method() === "POST");
   const firstUpload = upload(first);
@@ -440,7 +556,7 @@ async function check(browser) {
   await peer.waitForSelector('#chat-times[aria-pressed=false]', {state:"attached",timeout:5000});
   await peer.keyboard.press("Escape");
   console.log("ok   message time and chat details toggle the same setting");
-  const { page: next, credentials: nextCredentials } = await open(browser, (await credentials()).credentials[0]);
+  const { page: next, readPasskey: readNextPasskey } = await open(browser, await readPasskey());
   const decoderRequests = [];
   next.on("request", request => {
     if (/\/js\/qr(?:_worker\.js|\/)/.test(request.url())) decoderRequests.push(request.url());
@@ -502,7 +618,7 @@ async function check(browser) {
   assert.equal(await first.locator("[data-link-output]").isVisible(), false);
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
-  if (!clipboard) await rejectOtherApproval(browser, (await nextCredentials()).credentials[0], first);
+  if (!clipboard) await rejectOtherApproval(browser, await readNextPasskey(), first);
   // The trusted browser may go offline after signing. Hold delivery of
   // the group invitation independently of the successful HTTP response.
   const welcomes = "**/welcomes?*";

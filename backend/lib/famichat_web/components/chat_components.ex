@@ -127,6 +127,16 @@ defmodule FamichatWeb.ChatComponents do
         <Heroicons.check class="ac-icon" />
       </button>
       <button
+        id="chat-mark-read"
+        type="button"
+        hidden
+        phx-mounted={JS.ignore_attributes("hidden")}
+      >
+        <.typography tag="span" size="1xs" color="main">
+          {gettext("Mark as read")}
+        </.typography>
+      </button>
+      <button
         id="link-device"
         type="button"
         aria-haspopup="dialog"
@@ -179,6 +189,9 @@ defmodule FamichatWeb.ChatComponents do
           <div data-result="unreadable" hidden>
             {gettext("Couldn’t read that code. Try another photo.")}
           </div>
+          <div data-result="reader" hidden>
+            {gettext("Couldn’t scan. Try again or compare on a call.")}
+          </div>
           <div data-result="failed" hidden>
             {gettext(
               "We couldn’t confirm these devices. Reopen this check when you’re both connected."
@@ -220,6 +233,58 @@ defmodule FamichatWeb.ChatComponents do
       </div>
     </dialog>
     <.device_link me={@me} />
+    """
+  end
+
+  @doc "A polite status that follows its parent's text alignment and direction."
+  slot :problem, required: true do
+    attr :name, :string, required: true
+
+    attr :icon, :atom,
+      required: true,
+      values: [
+        :camera_off,
+        :mic_off,
+        :photo,
+        :qr_code,
+        :clipboard,
+        :shield
+      ]
+  end
+
+  slot :action
+
+  @spec recovery(map()) :: Phoenix.LiveView.Rendered.t()
+  def recovery(assigns) do
+    ~H"""
+    <div class="ac-recovery" role="status" aria-atomic="true">
+      <div :for={problem <- @problem} data-problem={problem.name} hidden>
+        <span class="ac-recovery-icon" aria-hidden="true">
+          <%= case problem.icon do %>
+            <% :camera_off -> %>
+              <svg viewBox="0 0 24 24">
+                <path d="M3 3l18 18M9 4l.5-1h5l2 3H20a2 2 0 0 1 2 2v9M17 20H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2M8.6 11.6A4 4 0 0 0 14 17M12 9a4 4 0 0 1 4 4" />
+              </svg>
+            <% :mic_off -> %>
+              <svg viewBox="0 0 24 24">
+                <path d="M3 3l18 18M9 5a3 3 0 0 1 6 0v6M9 9v3a3 3 0 0 0 5 2.2M5 11v1a7 7 0 0 0 12 4.9M19 11v1q0 1-.3 2M12 19v3" />
+              </svg>
+            <% :photo -> %>
+              <Heroicons.photo />
+            <% :qr_code -> %>
+              <Heroicons.qr_code />
+            <% :clipboard -> %>
+              <Heroicons.clipboard_document />
+            <% :shield -> %>
+              <Heroicons.shield_exclamation />
+          <% end %>
+        </span>
+        <.typography tag="span" size="1xs" color="main">
+          {render_slot(problem)}
+        </.typography>
+      </div>
+      {render_slot(@action)}
+    </div>
     """
   end
 
@@ -281,34 +346,47 @@ defmodule FamichatWeb.ChatComponents do
               <span data-link-step="response">{gettext("Return to the new browser")}</span>
               <span data-link-step="help">{gettext("Can’t use your other device?")}</span>
             </.typography>
-            <.typography id="link-guide" size="md" color="deemphasized">
-              <span data-link-step="scan">{gettext(
-                "Center the code on the other screen in the frame."
-              )}</span>
-              <span data-link-step="qr">{gettext(
-                "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
-              )}</span>
-              <span data-link-step="request">{gettext(
-                "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
-              )}</span>
-              <span data-link-step="return">{gettext(
-                "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then paste or scan the approval here."
-              )}</span>
-              <span data-link-step="approve">{gettext(
-                "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
-              )}</span>
-              <span data-link-step="review">{gettext(
-                "Only approve a request you made yourself. The new browser will receive future messages, not your history."
-              )}</span>
-              <span data-link-step="response">{gettext(
-                "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
-              )}</span>
-              <span data-link-step="help">{gettext(
-                "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
-              )}</span>
-            </.typography>
+            <div id="link-guide">
+              <.typography size="md" color="deemphasized">
+                <span data-manual-guide="approve" hidden>{gettext(
+                  "Paste the request from the new browser."
+                )}</span>
+                <span data-manual-guide="return" hidden>{gettext(
+                  "Paste the approval from your other browser."
+                )}</span>
+                <span data-instructions>
+                  <span data-link-step="scan">{gettext(
+                    "Center the code on the other screen in the frame."
+                  )}</span>
+                  <span data-link-step="qr">{gettext(
+                    "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+                  )}</span>
+                  <span data-link-step="request">{gettext(
+                    "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
+                  )}</span>
+                  <span data-link-step="return">{gettext(
+                    "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
+                  )}</span>
+                  <span data-link-step="approve">{gettext(
+                    "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
+                  )}</span>
+                  <span data-link-step="review">{gettext(
+                    "Only approve a request you made yourself. The new browser will receive future messages, not your history."
+                  )}</span>
+                  <span data-link-step="response">{gettext(
+                    "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+                  )}</span>
+                  <span data-link-step="help">{gettext(
+                    "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
+                  )}</span>
+                </span>
+              </.typography>
+            </div>
           </div>
           <div data-manual hidden>
+            <.typography id="link-hint" size="1xs" color="deemphasized">
+              {gettext("Use your browser’s copy or paste menu.")}
+            </.typography>
             <textarea
               dir="ltr"
               autocomplete="off"
@@ -316,30 +394,44 @@ defmodule FamichatWeb.ChatComponents do
               spellcheck="false"
               aria-label={gettext("Device linking code")}
               data-link-code
+              aria-describedby="link-hint"
             ></textarea>
             <button type="button" data-use-code disabled>{gettext("Continue")}</button>
-          </div>
-          <div role="alert">
-            <span data-problem="photo" hidden>{gettext(
-              "Center the QR code and move closer, or paste the code."
-            )}</span>
-            <span data-problem="camera" hidden>{gettext(
-              "Camera unavailable. Choose an image or paste the code."
-            )}</span>
-            <span data-problem="image" hidden>{gettext(
-              "Couldn’t open this image. Choose another image or paste the code."
-            )}</span>
-            <span data-problem="request" hidden>{gettext(
-              "Use the request from your new browser."
-            )}</span>
-            <span data-problem="return" hidden>{gettext(
-              "Use the approval from your original device, not the request."
-            )}</span>
-            <span data-problem="invalid" hidden>{gettext(
-              "We couldn’t link these devices. Check the code and your connection, then try again."
-            )}</span>
+            <button type="button" data-other-methods>{gettext("Other methods")}</button>
           </div>
           <div class="link-actions">
+            <div id="link-problem">
+              <.recovery>
+                <:problem name="photo" icon={:photo}>
+                  {gettext(
+                    "Choose a clearer photo with all four corners of the QR code."
+                  )}
+                </:problem>
+                <:problem name="missing" icon={:camera_off}>
+                  {gettext("No camera found")}
+                </:problem>
+                <:problem name="camera" icon={:camera_off}>
+                  {gettext("Camera unavailable")}
+                </:problem>
+                <:problem name="permission" icon={:camera_off}>
+                  {gettext("Camera access is off")}
+                </:problem>
+                <:problem name="reader" icon={:qr_code}>
+                  {gettext("Couldn’t scan. Try pasting the code.")}
+                </:problem>
+                <:problem name="request" icon={:clipboard}>
+                  {gettext("Request not recognized")}
+                </:problem>
+                <:problem name="return" icon={:clipboard}>
+                  {gettext("Approval code not recognized")}
+                </:problem>
+                <:problem name="invalid" icon={:shield}>
+                  {gettext(
+                    "We couldn’t link these devices. Check the code and your connection, then try again."
+                  )}
+                </:problem>
+              </.recovery>
+            </div>
             <button
               type="button"
               class="link-primary"
@@ -378,11 +470,13 @@ defmodule FamichatWeb.ChatComponents do
             </button>
             <button type="button" data-link-step="approve return" data-camera hidden>
               <Heroicons.camera class="ac-icon" />
-              {gettext("Scan QR code")}
+              <span data-scan-label>{gettext("Scan QR code")}</span>
+              <span data-retry-label hidden>{gettext("Try camera again")}</span>
             </button>
             <button type="button" data-link-step="approve return" data-read-qr>
               <Heroicons.photo class="ac-icon" />
-              {gettext("Choose a QR image")}
+              <span data-image-label>{gettext("Choose a QR image")}</span>
+              <span data-image-retry hidden>{gettext("Choose another image")}</span>
             </button>
             <input type="file" accept="image/*" hidden />
             <button type="button" data-link-step="request" data-help>
@@ -404,9 +498,6 @@ defmodule FamichatWeb.ChatComponents do
             <span data-feedback="request" hidden>{gettext("Request copied")}</span>
             <span data-feedback="reading" hidden>{gettext("Reading image…")}</span>
             <span data-feedback="busy" hidden>{gettext("Checking approval…")}</span>
-            <span data-feedback="manual" hidden>{gettext(
-              "Use your browser’s copy or paste menu."
-            )}</span>
           </div>
         </div>
       </div>

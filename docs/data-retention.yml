@@ -89,6 +89,9 @@ tables:
     columns:
       user_agent: security_7d
       ip: security_7d
+  device_deliveries:
+    class: position
+    all: [conversation_id, user_id, device_id, delivered_seq]
   user_read_cursors:
     class: position
     all: [user_id, conversation_id, last_acked_seq, updated_at]
