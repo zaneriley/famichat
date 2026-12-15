@@ -161,9 +161,9 @@ Authority: the messaging requirements register (`docs/requirements.yml`, ids suc
 
 | Name | Means |
 |---|---|
-| `read position` | Per person and conversation: the highest seq they have seen (`read_seq`). |
-| `delivered position` | Per device and conversation: the highest seq it has stored (`delivered_seq`). The mailbox erases by it. |
-| `unread count` | Entries after my read position that are not mine and not erased. |
+| `read position` | The private position through which a person has caught up or explicitly marked the conversation read (`read_seq`). It syncs across devices. Arrival and sending do not close gaps. |
+| `delivered position` | The last continuous position a device can recover in a conversation (`delivered_seq`). If entry 2 is missing, storing 3 leaves delivery at 1. A preview cannot confirm delivery of the original. |
+| `unread count` | Visible incoming messages after my read position, counted on the device. A photo and its extra parts count once. My own sends, erased messages, edits and reactions add nothing. |
 | `typing`, `online` | Signals kept in memory only. Never stored. |
 
 ### Agents
@@ -206,7 +206,7 @@ Do not use these names in new code, documents or interface text, as the "Applies
 | `delete for me` | `hide` | code, docs, ui |
 | `purge` | `erase` | code, docs |
 | `read cursor`, `last_acked_seq`, `user_read_cursors` | `read position`, `read_seq` | code, docs |
-| `message_ack` | `delivered position` (`delivered_seq`) or `read position`, whichever is meant | code |
+| `message_ack` | acknowledgment of arrival only. Use separate evidence for a `delivered position` or a `read position` | code |
 | `last seen` | `online` (memory only) | code, docs, ui |
 | `ConversationSecurityPolicy`, `encryption_flag`, `encryption_status`, `key_id`, `version_tag`, `security_state` | nothing: deleted server MLS path and the fake server-side encryption flags | code, docs |
 | `ConversationSecurityRevocation`, `stage_client_revocation` | nothing: deleted server revocation journal; revocation is the client core's roster, gap and commit path (ADR 013) | code, docs |

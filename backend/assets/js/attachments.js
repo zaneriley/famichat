@@ -1191,6 +1191,7 @@ export function render(slot, attachment, shown, url, original = null) {
     img.src = url(shown, picture.type);
     img.alt = attachment.name || "Photo";
     img.className = "ac-attachment-picture";
+    img.dataset.attachmentPicture = "";
     const width = display?.width ?? attachment.width;
     const height = display?.height ?? attachment.height;
     if (width > 0 && height > 0) {
@@ -1214,6 +1215,7 @@ export function render(slot, attachment, shown, url, original = null) {
       still.src = url(frame, "image/jpeg");
       still.alt = attachment.name || "Movie";
       still.className = "ac-attachment-picture";
+      still.dataset.attachmentPicture = "";
       still.dataset.copy = "inline";
       if (isMovie(attachment.mime)) still.dataset.movie = "";
       if (attachment.width > 0 && attachment.height > 0) {
@@ -1273,7 +1275,7 @@ export function appendSaveLink(slot, attachment, bytes, url) {
   const link = fileLink(slot.ownerDocument, attachment, bytes, url, null);
   const waiting = slot.querySelector(".ac-attachment-file[data-waiting]");
   if (waiting) waiting.replaceWith(link);
-  else slot.insertBefore(link, slot.querySelector(".ac-attachment-caption"));
+  else slot.insertBefore(link, slot.querySelector("[data-attachment-caption]"));
 }
 
 // A link that saves the file, as `application/octet-stream`: the browser
@@ -1320,10 +1322,19 @@ function fileText(attachment) {
   return attachment.size > 0 ? `${name} (${sizeText(attachment.size)})` : name;
 }
 
+// Keep the file control, playback and keyboard focus during a revision.
+export function updateCaption(slot, text) {
+  const caption = slot.querySelector("[data-attachment-caption]");
+  if (!text) caption?.remove();
+  else if (caption) caption.textContent = text;
+  else appendCaption(slot.ownerDocument, slot, { caption: text });
+}
+
 function appendCaption(doc, slot, attachment) {
   if (!attachment.caption) return;
   const caption = doc.createElement("span");
   caption.className = "ac-attachment-caption";
+  caption.dataset.attachmentCaption = "";
   caption.dir = "auto";
   caption.textContent = attachment.caption;
   slot.append(caption);

@@ -859,7 +859,13 @@ describe("show a photo with its display copy (ATT-08)", () => {
   // req: ATT-08
   it("shows the display copy first, then links the full file to it", () => {
     const slot = document.createElement("span");
-    render(slot, attachment, WEBP, fakeUrl);
+    render(slot, { ...attachment, caption: "Beach" }, WEBP, fakeUrl);
+    expect(slot.querySelector("[data-attachment-caption]")?.textContent).toBe(
+      "Beach",
+    );
+    expect(
+      slot.querySelector("img")?.hasAttribute("data-attachment-picture"),
+    ).toBe(true);
     const img = slot.querySelector("img");
     expect(img.getAttribute("src")).toBe(`blob:image/webp:${WEBP.length}`);
     expect(img.width).toBe(1600);

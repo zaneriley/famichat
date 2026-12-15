@@ -367,10 +367,7 @@ defmodule Famichat.Auth.Sessions do
   def device_access_state(user_id, device_id)
       when is_binary(user_id) and is_binary(device_id) do
     with {:ok, device} <- DeviceStore.fetch(device_id),
-         :ok <- ensure_device_owner(device, user_id),
-         :ok <- ensure_not_revoked(device),
-         :ok <- ensure_session_active(device),
-         :ok <- ensure_trust_active(device, allow_nil: true) do
+         :ok <- check_device_access(device, user_id) do
       :ok
     else
       {:error, :device_not_found} ->
@@ -398,6 +395,22 @@ defmodule Famichat.Auth.Sessions do
     device_access_state(user_id, device_id) == :ok
   end
 
+  @doc "Hold the device against revocation until the caller commits its decision."
+  @spec lock_active_device?(Ecto.UUID.t(), String.t()) :: boolean()
+  def lock_active_device?(user_id, device_id) do
+    true = Repo.in_transaction?()
+
+    query =
+      from d in UserDevice,
+        where: d.device_id == ^device_id and d.user_id == ^user_id,
+        lock: "FOR SHARE"
+
+    case Repo.one(query) do
+      nil -> false
+      device -> check_device_access(device, user_id) == :ok
+    end
+  end
+
   @spec require_reauth?(Ecto.UUID.t(), String.t(), atom()) :: boolean()
   def require_reauth?(user_id, device_id, _action) do
     with {:ok, device} <- DeviceStore.fetch(device_id),
@@ -410,6 +423,14 @@ defmodule Famichat.Auth.Sessions do
   end
 
   ## Helpers
+
+  defp check_device_access(device, user_id) do
+    with :ok <- ensure_device_owner(device, user_id),
+         :ok <- ensure_not_revoked(device),
+         :ok <- ensure_session_active(device) do
+      ensure_trust_active(device, allow_nil: true)
+    end
+  end
 
   defp issue_session_tokens(%User{} = user, %UserDevice{} = device) do
     now = DateTime.utc_now()

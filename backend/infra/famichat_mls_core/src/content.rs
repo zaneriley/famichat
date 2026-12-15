@@ -363,6 +363,21 @@ pub enum MessageEvent {
     },
 }
 
+/// Only a new message can draw attention. Called on the receiving device
+/// after opening the event. Replies are texts. A missing event stays quiet.
+pub fn starts_message(event: Option<&MessageEvent>) -> bool {
+    match event {
+        Some(MessageEvent::Text { .. } | MessageEvent::Attachment(_)) => true,
+        Some(
+            MessageEvent::Edit { .. }
+            | MessageEvent::Reaction { .. }
+            | MessageEvent::Follow { .. }
+            | MessageEvent::Piece { .. },
+        )
+        | None => false,
+    }
+}
+
 const VERSION: u8 = 1;
 const TEXT: u8 = 1;
 const EDIT: u8 = 2;
@@ -874,3 +889,6 @@ pub fn fold(
 mod cases;
 #[cfg(test)]
 mod model;
+
+#[cfg(kani)]
+mod attention;

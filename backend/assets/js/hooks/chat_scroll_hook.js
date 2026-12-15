@@ -56,6 +56,11 @@ const ChatScrollHook = {
     this.latest = chat?.querySelector("#chat-latest");
     this.input = chat?.querySelector("#message-input");
     this.latestLabel = this.latest?.getAttribute("aria-label");
+    this.clearIndicator = () => {
+      if (!this.latest?.hasAttribute("data-new")) return;
+      this.latest.removeAttribute("data-new");
+      this.latest.setAttribute("aria-label", this.latestLabel);
+    };
     this.onIncoming = () => {
       if (this.follows || !this.latest) return;
       this.latest.setAttribute("data-new", "");
@@ -91,6 +96,7 @@ const ChatScrollHook = {
     };
     this.latest?.addEventListener("click", this.onJump);
     this.el.addEventListener("chat:latest", this.jump);
+    this.el.addEventListener("chat:caught-up", this.clearIndicator);
     this.el.addEventListener("chat:incoming", this.onIncoming);
     this.el.addEventListener("scrollend", this.settled);
 
@@ -105,10 +111,16 @@ const ChatScrollHook = {
           this.listHeight !== this.list?.offsetHeight)
       )
         return;
+      // A scroll from our own correction can land a fraction of a pixel
+      // away. Treating it as a new reading position accumulates that error.
+      const restored = this.restoredTop;
+      this.restoredTop = null;
       if (this.atBottom()) {
         if (!this.follows) this.followLatest();
         return;
       }
+      if (restored != null && Math.abs(this.el.scrollTop - restored) < 1)
+        return;
       this.anchor = this.visibleRow();
       this.follows = false;
       this.el.toggleAttribute("data-reading-history", true);
@@ -163,10 +175,7 @@ const ChatScrollHook = {
     this.anchor = null;
     this.settled();
     this.el.removeAttribute("data-reading-history");
-    if (this.latest?.hasAttribute("data-new")) {
-      this.latest.removeAttribute("data-new");
-      this.latest.setAttribute("aria-label", this.latestLabel);
-    }
+    this.clearIndicator();
   },
 
   atBottom() {
@@ -217,7 +226,10 @@ const ChatScrollHook = {
       this.el.getBoundingClientRect().top -
       this.anchor.offset;
     // Browser scroll anchoring may have done some or all of the work.
-    if (Math.abs(delta) >= 1) this.el.scrollTop += delta;
+    if (Math.abs(delta) >= 1) {
+      this.restoredTop = this.el.scrollTop + delta;
+      this.el.scrollTop = this.restoredTop;
+    }
   },
 
   toBottom() {
@@ -230,6 +242,7 @@ const ChatScrollHook = {
     this.releaseViewport?.();
     this.el.removeEventListener("scroll", this.onScroll);
     this.el.removeEventListener("chat:latest", this.jump);
+    this.el.removeEventListener("chat:caught-up", this.clearIndicator);
     this.el.removeEventListener("chat:incoming", this.onIncoming);
     this.el.removeEventListener("scrollend", this.settled);
     this.settled();

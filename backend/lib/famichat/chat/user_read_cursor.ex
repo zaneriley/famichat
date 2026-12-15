@@ -1,12 +1,7 @@
 defmodule Famichat.Chat.UserReadCursor do
   @moduledoc """
-  Persists the per-user per-conversation read cursor (last acknowledged message_seq).
-
-  Written by the channel ack handler (handle_in("message_ack")) and read by
-  the conversation list endpoint to compute unread counts.
-
-  Uses user-level cursors ("read anywhere = read everywhere") rather than
-  device-level, which is the correct semantic for a family messaging app.
+  Private reading progress for one person and conversation. A socket
+  acknowledgment supplies no evidence that a person has read a message.
   """
   use Ecto.Schema
   import Ecto.Changeset

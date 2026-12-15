@@ -2463,23 +2463,23 @@ function pdf:wasm:check {
 
 function qr:wasm:build {
   # Build the QR reader and its JavaScript binding into assets/wasm/qr/
-  cmd bash scripts/build-core-wasm.sh --qr
+  cmd bash scripts/build-bindgen-wasm.sh qr
 }
 
 function qr:wasm:check {
   # Check the generated QR reader against infra/qr
-  cmd bash scripts/build-core-wasm.sh --qr --check
+  cmd bash scripts/build-bindgen-wasm.sh qr --check
 }
 
 function core:wasm:build {
   # Build the client core (infra/famichat_mls_core) as WebAssembly with its
   # JavaScript binding into assets/wasm/core/
-  cmd bash scripts/build-core-wasm.sh
+  cmd bash scripts/build-bindgen-wasm.sh core
 }
 
 function core:wasm:check {
   # Fail if assets/wasm/core/ does not match infra/famichat_mls_core
-  cmd bash scripts/build-core-wasm.sh --check
+  cmd bash scripts/build-bindgen-wasm.sh core --check
 }
 
 # -----------------------------------------------------------------------------

@@ -24,36 +24,42 @@ export function capture(video, send, fail) {
     if (!active) return bitmap.close();
     try {
       send(bitmap);
-    } catch (error) {
+    } catch {
       bitmap.close();
-      throw error;
+      fail("reader");
     }
   }
   async function start() {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 1280 },
-        height: { ideal: 960 },
-      },
-    });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
+      });
+    } catch (error) {
+      if (error?.name === "NotFoundError") return fail("missing");
+      return fail(error?.name === "NotAllowedError" ? "permission" : "camera");
+    }
     // Back may have been pressed while the permission prompt was open.
     if (!active) return stop();
     video.srcObject = stream;
-    stream
-      .getVideoTracks()[0]
-      .addEventListener("ended", () => fail(new Error("Camera stopped")), {
-        once: true,
-      });
+    stream.getVideoTracks()[0].addEventListener("ended", cameraFailed, {
+      once: true,
+    });
     await video.play();
     await frame();
   }
-  start().catch(fail);
+  function cameraFailed() {
+    fail("camera");
+  }
+  start().catch(cameraFailed);
   return {
     stop,
     retry() {
-      timer = setTimeout(() => frame().catch(fail), 150);
+      timer = setTimeout(() => frame().catch(cameraFailed), 150);
     },
   };
 }
