@@ -116,19 +116,60 @@ describe("photo stack", () => {
     expect(stack.index).toBe(1);
   });
 
-  it("keeps a turn in flight on retouch and does not replay photo arrival", () => {
-    const { cards, stack, swipe, track, event } = fixture("ltr", true);
+  function movingStack() {
+    const { cards, stack, swipe, track, event, gesture } = fixture("ltr", true);
     stack.el.dataset.grew = "";
     const active = new Set();
     for (const card of cards)
-      card.animate = () => {
+      card.animate = (frames, options) => {
         const animation = {
+          frames,
+          options,
+          card,
           pause: vi.fn(),
           cancel: () => active.delete(animation),
         };
         active.add(animation);
         return animation;
       };
+    return { active, track, stack, swipe, event, gesture };
+  }
+
+  it("carries release speed into the turn and passes behind at clearance", () => {
+    const release = (time) => {
+      const { active, gesture } = movingStack();
+      gesture(
+        [
+          [-40, time / 2],
+          [-80, time],
+        ],
+        time,
+      );
+      return [...active].find((a) => a.id === "photo-flight");
+    };
+    const fast = release(60);
+    const slow = release(350);
+    expect(fast.options.duration).toBeLessThan(slow.options.duration);
+    const [start, out, back, end] = fast.frames;
+    expect(start.easing).not.toBe(slow.frames[0].easing);
+    expect(out.transform).toBe(back.transform);
+    expect(out.offset).toBe(back.offset);
+    expect(out.zIndex).toBeGreaterThan(back.zIndex);
+    expect(end.visibility).toBe("visible");
+    expect(end.transform).toBeUndefined();
+  });
+
+  it("lets the first card finish moving during a second swipe", () => {
+    const { active, swipe } = movingStack();
+    swipe(-80);
+    const first = [...active].find((a) => a.id === "photo-flight");
+    swipe(-80);
+    expect(active.has(first)).toBe(true);
+    expect([...active].filter((a) => a.id === "photo-flight")).toHaveLength(2);
+  });
+
+  it("keeps a turn in flight on retouch and does not replay photo arrival", () => {
+    const { active, track, stack, swipe, event } = movingStack();
     swipe(-80);
     expect(stack.el.dataset.grew).toBeUndefined();
     const turning = active.size;

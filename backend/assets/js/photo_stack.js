@@ -1,31 +1,81 @@
-// All photos occupy the same footprint. The front photo follows the hand,
-// while the next one straightens up underneath it. Read geometry only at
-// pointer down and scrub paused transform animations until release.
+// The same card owns its motion from contact through release. Only sample
+// animated layers at handoff. Never read geometry on successive moves.
 const rest = ["none", "var(--peek-one)", "var(--peek-two)"];
-const settle = "cubic-bezier(.2,.85,.22,1)";
-const pose = (x) => `translateX(${x * 100}%) rotate(${x * 10}deg)`;
+const pose = (x) =>
+  `translate(${100 * x}%, ${-5 * Math.abs(x)}%) rotate(${x * 9}deg)`;
+const smooth = "cubic-bezier(.28,0,.25,1)";
+const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+
+// Speed is in card widths per millisecond. Start with the hand's velocity
+// and slow to zero at clearance. Change layers there, away from the stack.
+function flight(start, x, direction, speed) {
+  const distance = 1.1 - Math.abs(x);
+  const outward = Math.max(0, direction * speed);
+  const coast = clamp(
+    (245 * Math.sqrt(distance)) / (1 + 95 * outward),
+    90,
+    245,
+  );
+  const duration = coast + 235;
+  const apex = coast / duration;
+  const slope = clamp((outward * coast) / distance, 0, 3);
+  const edge = pose(1.1 * direction);
+  const frame = (transform, zIndex, offset, easing) => ({
+    transform,
+    zIndex,
+    offset,
+    easing,
+    visibility: "visible",
+    pointerEvents: "none",
+  });
+  return {
+    duration,
+    frames: [
+      frame(start, 5, 0, `cubic-bezier(.33,${slope / 3},.67,1)`),
+      frame(edge, 5, apex, "linear"),
+      frame(edge, 0, apex, smooth),
+      // Let the transform resolve to the current CSS depth. Another
+      // flick may have changed the destination while this card was out.
+      { offset: 1, zIndex: 0, visibility: "visible", pointerEvents: "none" },
+    ],
+  };
+}
 
 export function bindStack(stack, track, count, canMove) {
   const cards = Array.from(track.children);
-  const total = cards.length;
+  let total = cards.length;
   const wrap = (i) => (i + total) % total;
   const rtl = stack.el.dir === "rtl" ? -1 : 1;
-  const neighbor = (x) => wrap(stack.index - Math.sign(x) * rtl);
+
   let drag;
   let moved = false;
-  const motions = new Set();
+  const motions = new Map();
+  const flying = (card) => motions.get(card)?.id === "photo-flight";
 
-  function play(card, frames, duration) {
-    const animation = card.animate(frames, { duration, easing: settle });
-    motions.add(animation);
-    animation.onfinish = animation.oncancel = () => motions.delete(animation);
+  function play(card, frames, duration, scrub = false) {
+    motions.get(card)?.cancel();
+    const animation = card.animate(frames, {
+      duration,
+      fill: scrub ? "both" : "none",
+    });
+    if (scrub) animation.pause();
+    motions.set(card, animation);
+    animation.onfinish = animation.oncancel = () => {
+      if (motions.get(card) === animation) motions.delete(card);
+    };
     return animation;
   }
 
   function stop() {
-    for (const animation of motions) animation.cancel();
+    for (const animation of motions.values()) animation.cancel();
     motions.clear();
     drag = null;
+  }
+
+  function position(card) {
+    return motions.has(card)
+      ? getComputedStyle(card).transform
+      : (rest[card.dataset.depth] ?? "none");
   }
 
   function select(index) {
@@ -44,56 +94,87 @@ export function bindStack(stack, track, count, canMove) {
     if (followFocus) cards[index].focus({ preventScroll: true });
   }
 
-  function turn(index, direction, x = 0) {
-    const backwards = index === wrap(stack.index - 1);
+  function turn(index, direction, x = 0, speed = 0) {
     const front = cards[stack.index];
-    const next = cards[index];
-    const from = next.dataset.depth;
-    stop();
-    select(index);
-    if (!canMove()) return;
-
-    // Once the top print clears the stack it slips behind the others.
-    const edge = direction * Math.max(0.97, Math.abs(x));
-    const duration = 135 + 75 * (1 - Math.abs(x));
-    const leave = play(
-      front,
-      [
-        { transform: pose(x), zIndex: 5, visibility: "visible" },
-        { transform: pose(edge), zIndex: 5, visibility: "visible" },
-      ],
-      duration,
-    );
-    leave.onfinish = () => {
-      motions.delete(leave);
-      if (front.dataset.depth) {
-        play(
-          front,
-          [{ transform: pose(edge) }, { transform: rest[front.dataset.depth] }],
-          190,
-        );
-      }
-    };
-    if (!x || from === "1") {
-      const start = rest[from] ?? rest[1];
-      const promote = play(
-        next,
-        [{ transform: start }, { transform: "none" }],
-        260,
-      );
-      promote.currentTime = Math.abs(x) * 260;
+    const returning = index === stack.index;
+    drag = null;
+    if (!canMove()) {
+      stop();
+      if (!returning) select(index);
+      return;
     }
-    // The remaining peek moves in opposite directions on next and back.
-    const behind = cards[wrap(index + (backwards ? 2 : 1))];
-    if (behind !== front && behind !== next)
+    // Read active poses together, before any depth or focus changes.
+    // A fourth photo begins and ends underneath the deck.
+    const start = position(front);
+    const changes = [];
+    for (const [i, card] of cards.entries()) {
+      if (card === front || flying(card)) continue;
+      const depth = wrap(i - index);
+      if (depth >= 3 && card.dataset.depth === undefined && !motions.has(card))
+        continue;
+      changes.push({ card, from: position(card), depth });
+    }
+    if (returning) {
       play(
-        behind,
+        front,
         [
-          { transform: rest[backwards ? 1 : 2] },
-          { transform: rest[backwards ? 2 : 1] },
+          { transform: start, easing: "cubic-bezier(.23,.65,.25,1.08)" },
+          { transform: "none" },
         ],
-        280,
+        255,
       );
+    } else {
+      select(index);
+      const { frames, duration } = flight(start, x, direction, speed);
+      play(front, frames, duration).id = "photo-flight";
+    }
+    for (const { card, from, depth } of changes) {
+      const to = rest[depth] ?? "none";
+      const zIndex = depth === 0 ? 4 : Math.max(0, 3 - depth);
+      play(
+        card,
+        [
+          { transform: from, zIndex, visibility: "visible", easing: smooth },
+          { transform: to, zIndex, visibility: "visible" },
+        ],
+        depth === 0 ? 210 : 255,
+      );
+    }
+  }
+
+  // Both directions share one timeline. At its midpoint each photo has
+  // its current pose. The two ends are the layouts one turn either way.
+  // Only the front, its two peeks and the two possible arrivals can move.
+  function takeHold() {
+    const front = cards[stack.index];
+    const layers = new Map();
+    for (const d of [-1, 1, 2, 3]) {
+      const i = wrap(stack.index + d);
+      const card = cards[i];
+      if (card === front || layers.has(card) || flying(card)) continue;
+      const peek = (step) => {
+        const depth = wrap(i - stack.index - step);
+        return {
+          transform: rest[depth] ?? "none",
+          zIndex: Math.max(0, 3 - depth),
+          visibility: "visible",
+        };
+      };
+      const middle = peek(0);
+      middle.transform = position(card);
+      layers.set(card, [peek(rtl), middle, peek(-rtl)]);
+    }
+    const atRest = position(front);
+    drag.topMotion = play(
+      front,
+      [{ transform: pose(-1) }, { transform: atRest }, { transform: pose(1) }],
+      2000,
+      true,
+    );
+    drag.layers = [];
+    for (const [card, frames] of layers) {
+      drag.layers.push(play(card, frames, 2000, true));
+    }
   }
 
   function advance(step) {
@@ -125,6 +206,7 @@ export function bindStack(stack, track, count, canMove) {
     moved = false;
     drag = {
       id: e.pointerId,
+      total,
       start: e.clientX,
       top: e.clientY,
       width: Math.max(track.clientWidth, 1),
@@ -142,42 +224,16 @@ export function bindStack(stack, track, count, canMove) {
     const dx = e.clientX - drag.start;
     const dt = e.timeStamp - drag.time;
     if (dt > 0) {
-      // A short time-based average keeps the last pixel of a flick from
-      // deciding the turn, independent of the pointer sampling rate.
       const weight = 1 - Math.exp(-dt / 32);
       drag.speed += weight * ((e.clientX - drag.last) / dt - drag.speed);
       drag.last = e.clientX;
       drag.time = e.timeStamp;
     }
-    drag.x = Math.max(-1, Math.min(1, dx / drag.width));
+    drag.x = clamp(dx / drag.width, -1, 1);
     if (!drag.move) return;
     drag.topMotion.currentTime = (1 + drag.x) * 1000;
-    const next = neighbor(drag.x);
-    if (drag.next !== next) {
-      if (drag.underMotion) {
-        drag.underMotion.cancel();
-        motions.delete(drag.underMotion);
-        drag.underMotion = null;
-      }
-      drag.next = next;
-      if (!dx) return;
-      // Only the first peek straightens. A previous photo can be buried
-      // behind the entire deck. Reveal it directly under the front card.
-      const card = cards[next];
-      const start = card.dataset.depth === "1" ? rest[1] : "none";
-      const under = card.animate(
-        {
-          transform: [start, "none"],
-          visibility: ["visible", "visible"],
-          zIndex: [3, 3],
-        },
-        { duration: 260, easing: settle, fill: "both" },
-      );
-      under.pause();
-      motions.add(under);
-      drag.underMotion = under;
-    }
-    if (drag.underMotion) drag.underMotion.currentTime = Math.abs(drag.x) * 260;
+    const time = 1000 + clamp(drag.x * 1.8, -1, 1) * 1000;
+    for (const motion of drag.layers) motion.currentTime = time;
   }
 
   track.onpointermove = (e) => {
@@ -191,18 +247,9 @@ export function bindStack(stack, track, count, canMove) {
         drag = null;
         return;
       }
-      // A tap still reaches the photo. The browser owns vertical scroll.
       track.setPointerCapture(e.pointerId);
       drag.horizontal = true;
-      if (drag.move) {
-        const top = cards[stack.index].animate(
-          [{ transform: pose(-1) }, { transform: pose(1) }],
-          { duration: 2000, fill: "both" },
-        );
-        top.pause();
-        motions.add(top);
-        drag.topMotion = top;
-      }
+      if (drag.move) takeHold();
     }
     follow(e);
   };
@@ -213,38 +260,50 @@ export function bindStack(stack, track, count, canMove) {
       drag = null;
       return;
     }
-    if (e.type === "pointerup" && e.clientX !== drag.last) follow(e);
-    const { x, speed, time, move } = drag;
+    const lifted = e.type === "pointerup";
+    if (lifted && e.clientX !== drag.last) follow(e);
+    const { x, width } = drag;
     const direction = Math.sign(x);
-    const flick =
-      e.timeStamp - time < 85 && speed * direction > 0.48 && Math.abs(x) > 0.06;
-    if (e.type === "pointerup" && (Math.abs(x) > 0.26 || flick)) {
-      turn(neighbor(x), direction, x);
-    } else {
-      const under = drag.underMotion;
-      if (under && x) {
-        motions.delete(under);
-        under.reverse();
-        under.onfinish = () => {
-          under.cancel();
-          motions.delete(under);
-        };
-      }
-      stop();
-      if (under && x) motions.add(under);
-      if (move && x)
-        play(
-          cards[stack.index],
-          [{ transform: pose(x) }, { transform: "none" }],
-          190,
-        );
+    // A pause dissipates momentum. A deliberate pull back can also undo
+    // a turn even after crossing the distance threshold.
+    const speed = lifted
+      ? drag.speed * Math.exp(-Math.max(0, e.timeStamp - drag.time) / 50)
+      : 0;
+    if (
+      lifted &&
+      Math.abs(x) > 0.06 &&
+      Math.abs(x) + (speed * direction * 84) / width > 0.26
+    ) {
+      // Finish on the neighbor that was under the hand at contact,
+      // even if another photo arrived in the meantime.
+      const next = (stack.index - direction * rtl + drag.total) % drag.total;
+      turn(next, direction, x, speed / width);
+      return;
     }
+    turn(stack.index, 0);
   }
   track.onpointerup = track.onpointercancel = release;
   // Touch initially captures the button. Its loss of capture bubbles
   // here when the track takes over and must not cancel the swipe.
   track.onlostpointercapture = (event) => {
     if (event.target === track) release(event);
+  };
+  stack.grow = (animate) => {
+    const previous = total;
+    while (cards.length < track.children.length)
+      cards.push(track.children[cards.length]);
+    total = cards.length;
+    select(stack.index);
+    if (!animate || !canMove()) return;
+    for (const card of cards.slice(previous)) {
+      const depth = card.dataset.depth;
+      if (depth)
+        play(
+          card,
+          [{ transform: "none", easing: smooth }, { transform: rest[depth] }],
+          250,
+        );
+    }
   };
   stack.go = (index) => {
     stop();
