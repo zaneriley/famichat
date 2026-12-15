@@ -226,7 +226,9 @@ describe("a file that the receiver writes to the disk as it comes (ATT-01)", () 
     expect(got).toBeInstanceOf(File);
     expect(Buffer.compare(await bytesOf(got), file)).toBe(0);
     expect([...disk.files.keys()]).toEqual(["blob_1-A"]);
-    expect(s.files.size).toBe(0);
+    // The store has only the mark that the file is on the disk: the
+    // proof of delivery reads the store, not the disk.
+    expect([...s.files.entries()]).toEqual([["blob_1-A", { disk: true }]]);
     const again = await store.getFile("blob_1-A");
     expect(Buffer.compare(await bytesOf(again), file)).toBe(0);
   });
