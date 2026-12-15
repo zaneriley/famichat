@@ -168,7 +168,8 @@ const deviceKept = (page) => page.evaluate(async () => {
     };
   });
   const files = [];
-  for (const value of values)
+  // A file on the disk has only a mark here ({ disk: true }).
+  for (const value of values.filter((v) => v instanceof Blob || v instanceof Uint8Array))
     files.push([...(value instanceof Blob ? new Uint8Array(await value.arrayBuffer()) : value)]);
   const parts = [];
   let onDisk = 0;

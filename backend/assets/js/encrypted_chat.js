@@ -36,6 +36,14 @@ const FILES = "files";
 // a segment goes to the disk when it is opened, so nothing of the file
 // stays in memory. A name is a blob id only when it has these characters.
 const DISK_FOLDER = "files";
+// What the store holds under the blob id of a file that is on the disk.
+// The proof that this device has a message's original is read from the
+// store in one snapshot (`evidence`), so a file on the disk has its mark
+// there. Without the mark, a received movie was never confirmed as
+// delivered (found by main's delivery check after the merge).
+const ON_DISK = { disk: true };
+const isOnDisk = (value) =>
+  value?.disk === true && !(value instanceof Uint8Array);
 const DISK_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 
 async function diskFolder(storage, create) {
@@ -245,9 +253,10 @@ export function openStore(
             s.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)),
           ),
         removeFile: (key) => run(FILES, "readwrite", (s) => s.delete(key)),
-        getFile: async (key) =>
-          (await run(FILES, "readonly", (s) => s.get(key))) ??
-          (await disk.getFile(key)),
+        getFile: async (key) => {
+          const value = await run(FILES, "readonly", (s) => s.get(key));
+          return value == null || isOnDisk(value) ? disk.getFile(key) : value;
+        },
         putFile: (key, value, updateOnly = false) =>
           run(FILES, "readwrite", (s) => {
             if (!updateOnly) return s.put(value, key);
@@ -1207,7 +1216,11 @@ export function fetchFile(api, core, store, ref) {
       opener.free();
     }
     // The file on the disk gets its name only now.
-    if (disk) return disk.keep();
+    if (disk) {
+      const file = await disk.keep();
+      await store.putFile(ref.blob, ON_DISK);
+      return file;
+    }
     // A packed blob is kept unpacked, so it shows at once next time.
     const file = apart
       ? new Blob(parts)
