@@ -1,6 +1,7 @@
 defmodule FamichatWeb.API.ChatReadController do
   use FamichatWeb, :controller
 
+  alias Famichat.Auth.FamilyMembers
   alias Famichat.Chat
 
   alias Famichat.Chat.{
@@ -14,8 +15,7 @@ defmodule FamichatWeb.API.ChatReadController do
         %{assigns: %{current_user_id: user_id}} = conn,
         _params
       ) do
-    conversations =
-      Chat.list_conversations(user_id, preload: [:members])
+    conversations = conversations_with_names(user_id)
 
     conversation_ids = Enum.map(conversations, & &1.id)
 
@@ -41,6 +41,26 @@ defmodule FamichatWeb.API.ChatReadController do
       end)
 
     json(conn, %{data: data})
+  end
+
+  defp conversations_with_names(user_id) do
+    conversations = Chat.list_conversations(user_id, preload: [:members])
+
+    names =
+      FamilyMembers.family_names(
+        Enum.uniq(Enum.map(conversations, & &1.family_id))
+      )
+
+    Enum.map(conversations, &with_names(&1, names))
+  end
+
+  defp with_names(conversation, names) do
+    scoped = Map.get(names, conversation.family_id, %{})
+
+    people =
+      Enum.map(conversation.members, &%{id: &1.id, username: scoped[&1.id]})
+
+    %{conversation | members: people}
   end
 
   def index_messages(%{assigns: %{current_user_id: user_id}} = conn, params) do

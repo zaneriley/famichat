@@ -148,7 +148,15 @@ defmodule FamichatWeb.FrontDoorLiveTest do
 
       assert has_element?(view, "#username")
       assert render(view) =~ "invite_happy_admin invited you"
-      assert render(view) =~ "Continue — set up your passkey next"
+
+      assert has_element?(
+               view,
+               "label[for=username]",
+               "Your name in this family"
+             )
+
+      assert has_element?(view, "form button", "Continue")
+      assert has_element?(view, "#family-sign-in", "Sign in")
     end
 
     test "username validation errors keep invite users on the accept step", %{
@@ -185,7 +193,7 @@ defmodule FamichatWeb.FrontDoorLiveTest do
         |> form("form[phx-submit='submit-username']", %{"username" => ""})
         |> render_submit()
 
-      assert html =~ "Please enter a username."
+      assert html =~ "Please enter your name."
       assert has_element?(view, "#username")
       refute has_element?(view, "#passkey-register-btn")
     end

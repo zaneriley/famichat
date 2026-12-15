@@ -72,7 +72,7 @@ defmodule FamichatWeb.PagesLayoutTest do
       # The page is open only after the first setup.
       admin_with_family()
       {:ok, _view, html} = live(conn, "/en/families/new")
-      assert_one_card(html, "Set up your family space")
+      assert_one_card(html, "Add a new family")
     end
 
     test "an invite", %{conn: conn} do
@@ -85,7 +85,8 @@ defmodule FamichatWeb.PagesLayoutTest do
         })
 
       {:ok, _view, html} = live(conn, "/en/invites/#{token}")
-      assert_one_card(html, "#{admin.username} invited you")
+      assert_one_card(html, "Join #{family.name}")
+      assert html =~ "#{admin.username} invited you"
     end
 
     test "page not found", %{conn: conn} do
@@ -120,8 +121,8 @@ defmodule FamichatWeb.PagesLayoutTest do
       |> form("form[phx-submit='submit-username']", %{"username" => ""})
       |> render_submit()
 
-    assert texts(doc(html), ".ac-page [role=alert]") ==
-             ["Please enter a username."]
+    assert texts(doc(html), ".ac-page [role=alert]:not([hidden])") ==
+             ["Please enter your name."]
   end
 
   describe "templates" do

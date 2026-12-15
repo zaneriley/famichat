@@ -23,13 +23,15 @@
 
 /* Sign-in and the initial device check share the system palette. No
    conversation preference is available until the appearance hook runs. */
-body:has(.ac-chat[data-entry="checking"], #passkey-login-btn),
+body:has(.ac-chat[data-entry="checking"], #passkey-login-btn, .ac-family-entry),
 .ac-chat[data-entry="checking"] {
   color-scheme: light dark;
 
   --canvas-base: light-dark(#fffaf0, #101e25);
   --text-base: light-dark(#51382b, #f0f8fa);
   --text-muted: light-dark(#705542, #b7cbd3);
+  --text-color-main: var(--text-base);
+  --text-color-deemphasized: var(--text-muted);
   --surface-primary: light-dark(#fff, #1e333d);
   --ac-hairline: transparent;
 
@@ -38,7 +40,8 @@ body:has(.ac-chat[data-entry="checking"], #passkey-login-btn),
   border-color: transparent;
 }
 
-.ac-page:has(#passkey-login-btn) {
+.ac-page:has(#passkey-login-btn),
+.ac-family-entry {
   --ac-accent: #197456;
   --text-color-callout: white;
 

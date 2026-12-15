@@ -49,10 +49,10 @@ defmodule FamichatWeb.HomeLive do
   end
 
   defp mount_with_family(socket, user, device_id, family, source, chat) do
-    family_members = load_family_members(family.id, user.id)
+    names = Map.get(FamilyMembers.family_names([family.id]), family.id, %{})
+    family_members = other_people(names, user.id)
     is_admin = load_is_admin(user.id, family.id)
     all_memberships = FamilyContext.all_memberships(user.id)
-    show_family_switcher = length(all_memberships) > 1
 
     if connected?(socket) do
       Phoenix.PubSub.subscribe(
@@ -75,7 +75,7 @@ defmodule FamichatWeb.HomeLive do
         family_members: family_members,
         is_admin: is_admin,
         all_memberships: all_memberships,
-        show_family_switcher: show_family_switcher,
+        family_names: names,
         family_source: source,
         conversations: conversations,
         invite_url: nil,
@@ -130,7 +130,7 @@ defmodule FamichatWeb.HomeLive do
        family_members: [],
        is_admin: false,
        all_memberships: [],
-       show_family_switcher: false,
+       family_names: %{},
        family_source: nil,
        conversations: [],
        invite_url: nil,
@@ -423,6 +423,15 @@ defmodule FamichatWeb.HomeLive do
       {:ok, conversation} ->
         {:noreply,
          socket
+         |> assign(
+           :family_names,
+           Map.get(
+             FamilyMembers.family_names([conversation.family_id]),
+             conversation.family_id,
+             %{}
+           )
+         )
+         |> assign(:all_memberships, FamilyContext.all_memberships(user_id))
          |> assign_audience(conversation)
          |> push_event("open-chat-details", %{})}
 
@@ -625,11 +634,9 @@ defmodule FamichatWeb.HomeLive do
         {:noreply, open_first_conversation(socket)}
 
       "family" ->
-        members =
-          load_family_members(
-            socket.assigns.active_family_id,
-            socket.assigns.user_id
-          )
+        id = socket.assigns.active_family_id
+        names = Map.get(FamilyMembers.family_names([id]), id, %{})
+        members = other_people(names, socket.assigns.user_id)
 
         {:ok, conversations} =
           get_user_conversations(
@@ -640,6 +647,8 @@ defmodule FamichatWeb.HomeLive do
         {:noreply,
          assign(socket,
            chat_members: members,
+           family_names: names,
+           family_members: members,
            conversations: conversations,
            invite_url: nil
          )}
@@ -746,15 +755,8 @@ defmodule FamichatWeb.HomeLive do
 
   ## -- Family data loading ---------------------------------------------------
 
-  defp load_family_members(family_id, current_user_id) do
-    Chat.list_other_family_members(family_id, current_user_id)
-  rescue
-    e ->
-      Logger.error(
-        "Failed to load family members for family #{family_id}: #{Exception.message(e)}"
-      )
-
-      []
+  defp other_people(names, my_id) do
+    for {id, name} <- names, id != my_id, do: %{id: id, username: name}
   end
 
   defp load_is_admin(user_id, family_id) do
@@ -773,7 +775,7 @@ defmodule FamichatWeb.HomeLive do
         {shown, last_shown} =
           messages
           |> Enum.reject(&(&1.kind == :commit))
-          |> Enum.map(&record_item(&1, user_id))
+          |> Enum.map(&family_record(&1, user_id, socket.assigns.family_names))
           |> Enum.map_reduce(nil, &place(&1, &2, socket.assigns.time_zone))
 
         socket
@@ -810,7 +812,10 @@ defmodule FamichatWeb.HomeLive do
           messages
           |> Enum.reject(&(&1.kind == :commit))
           |> Enum.reduce(socket, fn msg, acc ->
-            show_message(acc, record_item(msg, user_id))
+            show_message(
+              acc,
+              family_record(msg, user_id, acc.assigns.family_names)
+            )
           end)
 
         updated_socket =
@@ -848,6 +853,18 @@ defmodule FamichatWeb.HomeLive do
   end
 
   # A change to a group's members (MEM-05), shown as a system line.
+  defp family_record(msg, user_id, names) do
+    record_item(
+      Map.merge(msg, %{
+        sender: person(names, msg.sender_id),
+        subject: person(names, Map.get(msg, :subject_id))
+      }),
+      user_id
+    )
+  end
+
+  defp person(names, id), do: %{id: id, username: names[id]}
+
   defp record_item(%{kind: :system} = msg, user_id) do
     %{
       id: "msg-#{msg.id}",
@@ -992,7 +1009,11 @@ defmodule FamichatWeb.HomeLive do
     others =
       for m <- members,
           m.user_id != user_id,
-          do: %{id: m.user_id, username: m.user.username}
+          do: %{
+            id: m.user_id,
+            username:
+              socket.assigns.family_names[m.user_id] || gettext("Member")
+          }
 
     type = conversation.conversation_type
 
@@ -1114,4 +1135,60 @@ defmodule FamichatWeb.HomeLive do
 
   defp maybe_put_after(opts, after_cursor),
     do: Keyword.put(opts, :after, after_cursor)
+
+  defp family_navigation(assigns) do
+    labels =
+      FamilyContext.labels(
+        for m <- assigns.memberships, do: {m.family.id, m.family.name}
+      )
+
+    assigns = assign(assigns, :labels, labels)
+
+    ~H"""
+    <div
+      :if={
+        length(@memberships) > 1 ||
+          Application.get_env(:famichat, :registration_open, false)
+      }
+      class="ac-text-group"
+    >
+      <%= if length(@memberships) > 1 do %>
+        <.typography tag="p" size="1xs" color="deemphasized">
+          {gettext("Your families")}
+        </.typography>
+        <form
+          method="post"
+          action={locale_path(assigns, "/families/switch")}
+          class="flex gap-1xs flex-wrap"
+        >
+          <input
+            type="hidden"
+            name="_csrf_token"
+            value={Plug.CSRFProtection.get_csrf_token()}
+          />
+          <button
+            :for={%{family: family} <- @memberships}
+            type="submit"
+            name="family_id"
+            value={family.id}
+            class="ac-chip"
+            disabled={family.id == @active}
+            aria-current={if family.id == @active, do: "true"}
+          >
+            <.typography tag="span" size="1xs" color="main">
+              <bdi>{@labels[family.id]}</bdi>
+            </.typography>
+          </button>
+        </form>
+      <% end %>
+      <.pill_button
+        :if={Application.get_env(:famichat, :registration_open, false)}
+        kind="secondary"
+        href={locale_path(assigns, "/families/new")}
+      >
+        {gettext("Add a new family")}
+      </.pill_button>
+    </div>
+    """
+  end
 end

@@ -233,12 +233,17 @@ defmodule FamichatWeb.AuthControllerTest do
     |> post(~p"/api/v1/auth/passkeys/register", reg_http_payload)
     |> json_response(201)
 
-    # Request passkey assertion challenge via username
+    # A new display name cannot be used to discover a passkey.
+    conn
+    |> post(~p"/api/v1/auth/passkeys/assert/challenge", %{
+      username: "new_member"
+    })
+    |> json_response(404)
+
+    # Use the same resident credential flow as the browser.
     assert_payload =
       conn
-      |> post(~p"/api/v1/auth/passkeys/assert/challenge", %{
-        username: "new_member"
-      })
+      |> post(~p"/api/v1/auth/passkeys/assert/challenge", %{})
       |> json_response(200)
 
     assert_challenge = assert_payload["challenge"]

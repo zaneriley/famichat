@@ -1840,3 +1840,42 @@ msgstr "もう一方のブラウザの承認コードを貼り付けてくださ
 
 msgid "Mark as read"
 msgstr "既読にする"
+
+msgid "Add a new family"
+msgstr "新しい家族を追加"
+
+msgid "This family will have its own chat and members."
+msgstr "家族ごとにチャットとメンバーが分かれます。"
+
+msgid "Finish setting up %{family}"
+msgstr "「%{family}」の設定を完了"
+
+msgid "Set up %{family}"
+msgstr "「%{family}」を設定"
+
+msgid "You’ll be the family admin. You can invite people next."
+msgstr "あなたが家族の管理者になります。設定が終わるとメンバーを招待できます。"
+
+msgid "Your name in this family"
+msgstr "この家族での表示名"
+
+msgid "Join %{family}"
+msgstr "「%{family}」に参加"
+
+msgid "Join family"
+msgstr "家族に参加"
+
+msgid "You’ll join as a family admin."
+msgstr "家族の管理者として参加します。"
+
+msgid "Signed in as %{name}"
+msgstr "%{name} としてサインイン中"
+
+msgid "You already belong to this family."
+msgstr "すでにこの家族に参加しています。"
+
+msgid "Couldn’t join this family. Sign in and reopen the link."
+msgstr "家族に参加できませんでした。サインインして、もう一度リンクを開いてください。"
+
+msgid "Already use Famichat?"
+msgstr "すでにFamichatをお使いですか？"

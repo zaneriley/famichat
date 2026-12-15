@@ -79,7 +79,6 @@ defmodule FamichatWeb.AuthLive.InviteLive do
 
   require Logger
 
-  alias Famichat.Auth.Identity
   alias Famichat.Auth.Onboarding
 
   @recoverable_codes ~w(cancelled aborted network passkey_registration_failed
@@ -88,7 +87,9 @@ defmodule FamichatWeb.AuthLive.InviteLive do
   @fatal_codes ~w(unsupported already_registered missing_registration_token used_registration_token)
 
   @impl true
-  def mount(%{"token" => token}, _session, socket) do
+  def mount(%{"token" => token}, session, socket) do
+    socket = assign(socket, :account, signed_in_person(session))
+
     if connected?(socket) do
       mount_connected(token, socket)
     else
@@ -195,12 +196,6 @@ defmodule FamichatWeb.AuthLive.InviteLive do
          |> assign(:error, :username_too_long)
          |> assign(:username, username)}
 
-      username_taken?(username) ->
-        {:noreply,
-         socket
-         |> assign(:error, :username_taken)
-         |> assign(:username, username)}
-
       true ->
         {:noreply,
          socket
@@ -247,14 +242,6 @@ defmodule FamichatWeb.AuthLive.InviteLive do
     {:noreply, assign(socket, :passkey_register_token, token)}
   end
 
-  @impl true
-  def handle_event("register-error", %{"code" => "username_taken"}, socket) do
-    {:noreply,
-     socket
-     |> assign(:step, :accept)
-     |> assign(:error, :username_taken)}
-  end
-
   # Recoverable errors — show the message, keep the button visible.
   @impl true
   def handle_event(
@@ -296,13 +283,6 @@ defmodule FamichatWeb.AuthLive.InviteLive do
     {:noreply, redirect(socket, to: locale_path(socket, "/?chat=family"))}
   end
 
-  defp username_taken?(username) do
-    case Identity.fetch_user_by_username(username) do
-      {:ok, _} -> true
-      {:error, :user_not_found} -> false
-    end
-  end
-
   defp error_message(:expired),
     do: gettext("This invite link has expired. Ask for a new one.")
 
@@ -327,16 +307,13 @@ defmodule FamichatWeb.AuthLive.InviteLive do
     do: gettext("Something went wrong. Please try again.")
 
   defp error_message(:username_required),
-    do: gettext("Please enter a username.")
+    do: gettext("Please enter your name.")
 
   defp error_message(:username_too_short),
     do: gettext("Username must be at least 1 character.")
 
   defp error_message(:username_too_long),
-    do: gettext("Username must be 50 characters or fewer.")
-
-  defp error_message(:username_taken),
-    do: gettext("That name is already taken. Please choose a different one.")
+    do: gettext("Name must be 50 characters or fewer.")
 
   defp error_message({:recoverable, msg}) when is_binary(msg), do: msg
 

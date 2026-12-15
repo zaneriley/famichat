@@ -1,16 +1,16 @@
-<div class="ac-canvas ac-page">
+<div class="ac-canvas ac-page ac-family-entry">
   <div class="ac-text-group">
     <.typography tag="h1" size="2xl" color="main">
-      {gettext("Set up your family space")}
+      {gettext("Add a new family")}
     </.typography>
     <.typography tag="p" size="md" color="deemphasized">
-      {gettext("Pick a name for your family. You can change it later.")}
+      {gettext("This family will have its own chat and members.")}
     </.typography>
   </div>
 
   <form phx-submit="submit-family-name" class="flex flex-col gap-md">
     <div class="flex flex-col gap-2xs">
-      <label for="family_name" class="sr-only">
+      <label for="family_name">
         {gettext("Family name")}
       </label>
       <input
@@ -21,12 +21,10 @@
         placeholder={gettext("e.g. The Rileys")}
         autocomplete="organization"
         spellcheck="false"
+        required
         maxlength="100"
         class="ac-text-input w-full"
       />
-      <.typography tag="p" size="2xs" color="deemphasized">
-        {gettext("Leave blank to use \"My Family.\"")}
-      </.typography>
       <%= if @error do %>
         <div role="alert">
           <.typography tag="p" size="2xs" color="callout">
@@ -42,11 +40,4 @@
       </.typography>
     </button>
   </form>
-
-  <.typography tag="p" size="2xs" color="deemphasized">
-    {gettext("Already have an account?")}
-    <a href={locale_path(assigns, "/login")} class="underline">
-      {gettext("Sign in")}
-    </a>
-  </.typography>
 </div>

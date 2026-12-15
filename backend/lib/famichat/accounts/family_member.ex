@@ -14,6 +14,7 @@ defmodule Famichat.Accounts.FamilyMember do
           id: Ecto.UUID.t() | nil,
           family_id: Ecto.UUID.t(),
           user_id: Ecto.UUID.t(),
+          display_name: String.t() | nil,
           role: :admin | :member,
           inserted_at: DateTime.t() | nil,
           updated_at: DateTime.t() | nil
@@ -25,6 +26,7 @@ defmodule Famichat.Accounts.FamilyMember do
   schema @source do
     belongs_to :family, Family, foreign_key: :family_id
     belongs_to :user, User
+    field :display_name, :string
     field :role, Ecto.Enum, values: [:admin, :member], default: :member
 
     timestamps(type: :utc_datetime_usec)
@@ -33,7 +35,8 @@ defmodule Famichat.Accounts.FamilyMember do
   @doc false
   def changeset(membership, attrs) do
     membership
-    |> cast(attrs, [:family_id, :user_id, :role])
+    |> cast(attrs, [:family_id, :user_id, :role, :display_name])
+    |> validate_length(:display_name, min: 1, max: 50)
     |> validate_required([:family_id, :user_id, :role])
     |> unique_constraint(:membership_uniqueness,
       name: :family_memberships_family_id_user_id_index,

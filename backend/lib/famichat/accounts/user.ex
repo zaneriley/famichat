@@ -95,7 +95,8 @@ defmodule Famichat.Accounts.User do
   end
 
   defp put_username_fingerprint(changeset) do
-    username = get_field(changeset, :username)
+    # A status or locale update must never register a login handle.
+    username = get_change(changeset, :username)
 
     case Username.fingerprint(username) do
       nil -> changeset

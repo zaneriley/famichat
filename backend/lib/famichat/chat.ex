@@ -184,6 +184,9 @@ defmodule Famichat.Chat do
 
   Delegates to `Famichat.Chat.ConversationService.create_direct_conversation/2`.
   """
+  defdelegate create_direct_conversation(user1_id, user2_id, family_id),
+    to: ConversationService
+
   defdelegate create_direct_conversation(user1_id, user2_id),
     to: ConversationService
 
@@ -213,8 +216,6 @@ defmodule Famichat.Chat do
     Message,
     UserReadCursor
   }
-
-  alias Famichat.Accounts.FamilyMember
 
   @doc "Returns the conversation with the given id, or `nil`."
   @spec get_conversation(Ecto.UUID.t()) :: Conversation.t() | nil
@@ -336,20 +337,6 @@ defmodule Famichat.Chat do
         where: c.family_id == ^family_id,
         order_by: [desc: c.inserted_at]
     )
-  end
-
-  @doc "Returns `%{id, username}` for each member of a family except one user."
-  @spec list_other_family_members(Ecto.UUID.t(), Ecto.UUID.t()) :: [
-          %{id: Ecto.UUID.t(), username: String.t() | nil}
-        ]
-  def list_other_family_members(family_id, user_id) do
-    from(u in User,
-      join: m in FamilyMember,
-      on: m.user_id == u.id,
-      where: m.family_id == ^family_id and u.id != ^user_id,
-      select: %{id: u.id, username: u.username}
-    )
-    |> Repo.all()
   end
 
   @doc "Returns each family with its member count, oldest first."

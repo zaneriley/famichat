@@ -60,7 +60,7 @@ tables:
     all: [id, name, settings, inserted_at, updated_at, community_id]
   family_memberships:
     class: account
-    all: [id, family_id, user_id, role, inserted_at, updated_at]
+    all: [id, family_id, user_id, role, display_name, inserted_at, updated_at]
   key_packages:
     class: expiring
     all: [id, device_id, bytes, last_resort, expires_at, claimed_at, inserted_at, updated_at]

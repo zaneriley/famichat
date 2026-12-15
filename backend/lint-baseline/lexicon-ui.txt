@@ -1,10 +1,8 @@
 backend/lib/famichat_web/live/admin/setup_live.html.heex|account|1
 backend/lib/famichat_web/live/admin/setup_live.html.heex|account|2
-backend/lib/famichat_web/live/auth/family_new_live.html.heex|account|1
 backend/lib/famichat_web/live/auth/family_setup_live.html.heex|account|1
 backend/lib/famichat_web/live/auth/family_setup_live.html.heex|account|2
 backend/lib/famichat_web/live/auth/family_setup_live.html.heex|account|3
-backend/lib/famichat_web/live/auth/family_setup_live.html.heex|account|4
 backend/lib/famichat_web/live/auth/invite_live.ex|account|1
 backend/lib/famichat_web/live/auth/invite_live.html.heex|account|1
 backend/lib/famichat_web/live/auth/invite_live.html.heex|account|2
