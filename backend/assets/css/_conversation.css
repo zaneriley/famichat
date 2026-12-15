@@ -33,7 +33,9 @@
       background: url("/images/grass.svg") 50% 0 / 8rem 7.5rem;
     }
 
-    & :is(.ac-chat-title, .ac-chat-bubble) .font-gt-flexa,
+    &
+      :is(.ac-chat-title, .ac-chat-bubble)
+      :is(.font-gt-flexa, .font-noto-sans-jp),
     & .ac-composer-input,
     & .ac-chat-day {
       font-family:
@@ -61,7 +63,7 @@
       padding-inline: calc(var(--space-md) + var(--space-3xs));
       background: none;
       box-shadow: none;
-      padding-block: calc(var(--space-2xs) + 0.06rem);
+      padding-block: 0.3lh;
       min-inline-size: min(4rem, 100%);
     }
 
@@ -198,7 +200,6 @@
 
       & .ac-chat-name {
         font-weight: 850;
-        line-height: 1.18;
       }
 
       & .ac-chat-actions {

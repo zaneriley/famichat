@@ -131,7 +131,9 @@ html[data-theme="light"] {
 .ac-primary-button,
 .ac-secondary-button {
   display: inline-block;
-  padding: var(--space-1xs) var(--space-md);
+  padding: 0.4lh var(--space-md);
+  min-block-size: var(--ac-control-size);
+  line-height: var(--leading-label);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   font-weight: 600;

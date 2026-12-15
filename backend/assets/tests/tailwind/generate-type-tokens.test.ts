@@ -18,31 +18,32 @@ vi.mock("node:fs", () => ({
 import fs from "node:fs";
 import * as generateTypeTokensModule from "../../tailwind/generate-type-tokens";
 
-const {
-  generateCSS,
-  generateAndWriteCSS,
-  namespaceVariables,
-  generateSemanticVariables,
-  writeCSS,
-} = generateTypeTokensModule;
+const { generateCSS, generateAndWriteCSS, writeCSS } = generateTypeTokensModule;
 
 describe("Critical Functional Tests - generateCSS", () => {
-  it("should generate complete CSS structure with all sections", () => {
+  it("shares a single ordered type scale across scripts", () => {
     const css = generateCSS();
-
-    expect(css).toContain("/* Latin Typography Variables */");
-    expect(css).toContain("/* Latin Spacing Variables */");
-    expect(css).toContain("/* CJK Typography Variables */");
-    expect(css).toContain("/* CJK Spacing Variables */");
-    expect(css).toContain("/* Font Metrics */");
-    expect(css).toContain("/* Semantic Variables (Default to Latin) */");
-    expect(css).toContain(":root {");
-    expect(css).toContain('html[lang="ja"] {');
+    const sizes = [...css.matchAll(/--fs-([\w-]+): (?:clamp\()?([.0-9]+)rem/g)];
+    expect(sizes.map(([, name]) => name)).toEqual([
+      "7xl",
+      "6xl",
+      "5xl",
+      "4xl",
+      "3xl",
+      "2xl",
+      "1xl",
+      "md",
+      "1xs",
+      "2xs",
+    ]);
+    const min = sizes.map(([, , value]) => Number(value));
+    expect(min.every((value, i) => !i || min[i - 1] > value)).toBe(true);
+    expect(min.at(-1)).toBeGreaterThanOrEqual(13 / 16);
+    expect(min[7]).toBe(17 / 16);
   });
 
-  it("should integrate font metrics correctly", () => {
+  it("keeps font metrics available once", () => {
     const css = generateCSS();
-
     expect(css).toContain("--cheee-small-units-per-em: 1000;");
     expect(css.match(/--cheee-small-distance-top:/g)).toHaveLength(1);
     expect(css).toContain("--cheee-small-distance-bottom: 0.238;");
@@ -53,9 +54,18 @@ describe("Critical Functional Tests - generateCSS", () => {
   it("should include semantic variable references", () => {
     const css = generateCSS();
 
-    expect(css).toContain("--fs-7xl: var(--latin-fs-7xl);");
-    expect(css).toContain("--space-md: var(--latin-space-md);");
-    expect(css).toContain("--fs-7xl: var(--cjk-fs-7xl);");
+    expect(css).toContain("line-height: var(--leading-body)");
+    const [en, ja] = css.split(":root:lang(ja)");
+    for (const role of ["body", "title", "label"]) {
+      const value = (text) =>
+        Number(text.split(`--leading-${role}: `)[1].split(";")[0]);
+      expect(value(ja)).toBeGreaterThan(value(en));
+    }
+    const units = [...en.matchAll(/--space-[\w-]+: calc\((\d+)rlh \/ 12\)/g)];
+    expect(units.map(([, steps]) => Number(steps))).toEqual([
+      2, 3, 5, 8, 12, 18, 27, 40, 60,
+    ]);
+    expect(ja).not.toContain("--space-");
   });
 });
 
@@ -85,61 +95,6 @@ describe("Critical Functional Tests - writeCSS", () => {
     await expect(writeCSS(mockCSS)).rejects.toThrow(
       `Failed to write CSS file to ${expectedPath}: Write failed`,
     );
-  });
-});
-
-describe("Core Utility Tests - namespaceVariables", () => {
-  it("should correctly namespace fs and space variables", () => {
-    const input = `
-      --fs-md: 1rem;
-      --space-lg: 2rem;
-      --other-var: 3rem;
-    `;
-
-    const result = namespaceVariables(input, "latin");
-
-    expect(result).toContain("--latin-fs-md:");
-    expect(result).toContain("--latin-space-lg:");
-    expect(result).toContain("--other-var: 3rem;");
-  });
-
-  it("should throw error for invalid inputs", () => {
-    expect(() => namespaceVariables("", "latin")).toThrow();
-    expect(() => namespaceVariables("  ", "latin")).toThrow();
-    expect(() => namespaceVariables("--fs-md: 1rem", "")).toThrow();
-    expect(() => namespaceVariables("--fs-md: 1rem", "  ")).toThrow();
-  });
-
-  it("should preserve comments and empty lines", () => {
-    const input = `
-      /* Comment */
-      
-      --fs-md: 1rem;
-      /* Another comment */
-      --space-lg: 2rem;
-    `;
-
-    const result = namespaceVariables(input, "latin");
-
-    expect(result).toContain("/* Comment */");
-    expect(result).toContain("/* Another comment */");
-    expect(result.split("\n").length).toBe(input.split("\n").length);
-  });
-});
-
-describe("Core Utility Tests - generateSemanticVariables", () => {
-  it("should generate semantic variables with default latin script", () => {
-    const result = generateSemanticVariables();
-
-    expect(result).toContain("--fs-7xl: var(--latin-fs-7xl);");
-    expect(result).toContain("--space-md: var(--latin-space-md);");
-  });
-
-  it("should generate semantic variables with specified script", () => {
-    const result = generateSemanticVariables("cjk");
-
-    expect(result).toContain("--fs-7xl: var(--cjk-fs-7xl);");
-    expect(result).toContain("--space-md: var(--cjk-space-md);");
   });
 });
 

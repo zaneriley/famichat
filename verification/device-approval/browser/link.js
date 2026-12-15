@@ -336,6 +336,54 @@ async function checkFirstPaint(page) {
   console.log("ok   deferred script, personal theme on the first visible chat frame");
 }
 
+// UX-14. Exercise real translations, personal themes and increased browser
+// text size. Compare line boxes, independent of the installed system fonts.
+async function checkTypography(page) {
+  for (const lang of ["en", "ja"]) {
+    await page.goto(base + "/" + lang, { waitUntil: "networkidle" });
+    await page.locator("#messages-list").getByText("From my new device").waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), lang);
+    for (const [width, scale] of [[320, 1], [390, 1.5], [768, 2]]) {
+      await page.setViewportSize({width, height: 740});
+      await page.evaluate(size => {
+        document.documentElement.style.fontSize = size * 100 + "%";
+      }, scale);
+      const errors = await page.locator(".ac-chat").evaluate(chat => {
+        const errors = [];
+        const saved = chat.dataset.appearance;
+        const read = node => {
+          const style = getComputedStyle(node);
+          return [parseFloat(style.fontSize), parseFloat(style.lineHeight)];
+        };
+        const root = read(document.documentElement);
+        for (const theme of ["meadow", "cutout", "homelab", "plain"]) {
+          chat.dataset.appearance = theme;
+          const check = (pass, detail) => { if (!pass) errors.push(theme + " " + detail); };
+          const input = chat.querySelector("#message-input");
+          const body = [...chat.querySelectorAll("#messages-list .ac-chat-bubble .text-md")].find(el => el.clientHeight);
+          const [size, line] = read(body);
+          const draft = read(input);
+          const [meta, subline] = read(chat.querySelector(".ac-chat-heading p"));
+          check(size === draft[0] && line === draft[1], "draft and message differ");
+          check(size >= root[0] && meta >= root[0] * 0.81 && meta < size, "type scale");
+          check(Math.abs(line / size - root[1] / root[0]) < 0.01, "body leading");
+          check(subline > meta * 1.3 && subline < line, "metadata leading");
+          check(input.clientHeight >= line - 1 && input.clientWidth > 0, "clipped input");
+          check(body.scrollWidth <= body.clientWidth + 1, "message overflow");
+          for (const selector of [".ac-chat-header", "#message-form"]) {
+            const el = chat.querySelector(selector);
+            check(el.scrollWidth <= el.clientWidth + 1, selector + " overflow");
+          }
+        }
+        chat.dataset.appearance = saved;
+        return errors;
+      });
+      assert.deepEqual(errors, [], lang + " at " + width + " × " + scale + " " + errors.join(", "));
+    }
+  }
+  console.log("ok   English and Japanese type, four appearances, three sizes");
+}
+
 async function check(browser) {
   const { page: first, credentials } = await open(browser);
   const upload = page => page.waitForResponse(r =>
@@ -452,6 +500,11 @@ async function check(browser) {
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
   if (!clipboard) await rejectOtherApproval(browser, (await nextCredentials()).credentials[0], first);
+  // The trusted browser may go offline after signing. Hold delivery of
+  // the group invitation independently of the successful HTTP response.
+  const welcomes = "**/welcomes?*";
+  const offline = route => route.abort();
+  if (clipboard) await next.route(welcomes, offline);
   await Promise.all([
     next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
     returnApproval(first, next, clipboard),
@@ -459,6 +512,15 @@ async function check(browser) {
   await first.click("[data-link-close]");
   await next.waitForSelector("#device-link[open]", { state: "detached" });
   console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
+  if (clipboard) {
+    await next.waitForSelector("#link-waiting");
+    assert.equal(await chatControls.count(), 0, "approval alone revealed the chat");
+    await next.reload({waitUntil:"domcontentloaded"});
+    await next.waitForSelector("#link-waiting");
+    assert.equal(await chatControls.count(), 0, "reload bypassed group admission");
+    await next.unroute(welcomes, offline);
+    console.log("ok   waiting for group access survives a reload");
+  }
   // Approval authorizes the next group commit. The new browser's first
   // successful send proves that the group has actually admitted it.
   await next.waitForSelector("#link-waiting", { state: "hidden" });
@@ -484,6 +546,7 @@ async function check(browser) {
   await peer.locator("#messages-list").getByText("From my new device").waitFor();
   await first.locator("#messages-list").getByText("From my new device").waitFor();
   console.log("ok   new messages only, three browsers agree after restart");
+  if (clipboard) await checkTypography(next);
 }
 
 (async () => {

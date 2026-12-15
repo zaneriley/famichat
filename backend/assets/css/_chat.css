@@ -65,7 +65,7 @@ body:has(.ac-chat) nav[role="banner"] {
 
 .ac-chat-name {
   font-weight: 600;
-  line-height: 1.3;
+  line-height: var(--leading-label);
 }
 
 .ac-chat-actions {
@@ -316,7 +316,7 @@ body:has(.ac-chat) nav[role="banner"] {
 
 .ac-chat-bubble {
   min-width: 0;
-  padding: var(--space-2xs) calc(var(--space-1xs) + var(--space-3xs));
+  padding: 0.25lh calc(var(--space-1xs) + var(--space-3xs));
   border-radius: var(--ac-bubble-radius);
   overflow-wrap: anywhere;
 }

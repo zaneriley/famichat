@@ -13,8 +13,6 @@
 @import "./_media.css";
 @import "./_focus.css";
 
-/* Theme, custom utilities and the phx-page-loading variant still live in the
-   JS config (Tailwind v4 compatibility mode). */
 @config "../tailwind.config.ts";
 
 /* The JS spacing key "3xl" (54-160px) would otherwise win for max-w-3xl.
@@ -85,8 +83,8 @@
 }
 
 body {
-  font-size: var(--fs-base);
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  line-height: var(--leading-body);
   min-height: 100vh;
   hanging-punctuation: allow-end last; /* Safari only */
 }
@@ -105,12 +103,6 @@ body {
   margin-top: 0.11em; /* magic unit, needs to be computed somehow */
   margin-right: var(--space-1xs);
   font-style: normal;
-}
-
-/* Japanese reading text gets a taller line. The chat is interface text and
-   keeps the line height of its text sizes. */
-html[lang="ja"] *:not(.ac-chat *) {
-  line-height: var(--cjk-lh) !important;
 }
 
 @supports (text-justify: inter-character) {

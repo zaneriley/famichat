@@ -628,7 +628,7 @@
     --selection-surface: #ffce61;
     --selection-text: #493017;
 
-    & .font-gt-flexa {
+    & :is(.font-gt-flexa, .font-noto-sans-jp) {
       font-family:
         ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold",
         system-ui, sans-serif;
