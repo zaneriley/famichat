@@ -21,13 +21,10 @@ defmodule FamichatWeb.AuthLive.LoginLive do
   end
 
   @impl true
-  def handle_event("passkey-result", %{"token" => token}, socket) do
-    # The access_token is now stored in the Plug session cookie (set by the
-    # passkey assert endpoint). Navigate without the token in the URL so it
-    # is not exposed in browser history or server logs. HomeLive reads the
-    # token from the session. The URL param is kept as a fallback only.
-    _ = token
-    {:noreply, push_navigate(socket, to: locale_path(socket, "/"))}
+  def handle_event("passkey-result", _params, socket) do
+    # The assertion endpoint already set the session cookie.
+    {:noreply,
+     push_navigate(socket, to: locale_path(socket, "/"), replace: true)}
   end
 
   @impl true

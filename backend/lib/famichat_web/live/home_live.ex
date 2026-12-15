@@ -42,7 +42,9 @@ defmodule FamichatWeb.HomeLive do
           mount_without_family(socket, user, device_id)
       end
     else
-      {:error, reason} -> assign_auth_error(socket, reason)
+      {:error, _reason} ->
+        {:ok,
+         push_navigate(socket, to: locale_path(socket, "/login"), replace: true)}
     end
   end
 
@@ -139,9 +141,6 @@ defmodule FamichatWeb.HomeLive do
      |> stream(:messages, [], reset: true)}
   end
 
-  # Sets all common socket assigns shared across every mount path (success and
-  # empty-conversations). Keeping this in one place means adding a new assign
-  # only requires touching this function and assign_auth_error/2.
   defp assign_socket_state(socket, user, device_id) do
     assign(socket,
       channel_joined: false,
@@ -150,7 +149,6 @@ defmodule FamichatWeb.HomeLive do
       device_id: device_id,
       test_username: nil,
       error_message: nil,
-      auth_error: nil,
       # auth_token is intentionally NOT assigned — it must not appear in the DOM.
       # The channel bootstrap token is issued on demand via handle_event("connect-channel").
       topic: nil,
@@ -193,44 +191,6 @@ defmodule FamichatWeb.HomeLive do
       )
 
       {:error, :db_error}
-  end
-
-  defp assign_auth_error(socket, reason) do
-    {:ok,
-     socket
-     |> assign(
-       current_user: nil,
-       user_id: nil,
-       device_id: nil,
-       auth_error: reason,
-       error_message: nil,
-       family: nil,
-       active_family_id: nil,
-       family_members: [],
-       is_admin: false,
-       all_memberships: [],
-       show_family_switcher: false,
-       family_source: nil,
-       conversations: [],
-       conversation_id: nil,
-       invite_url: nil,
-       no_family: true,
-       channel_joined: false,
-       conversation_type: nil,
-       topic: nil,
-       security_reason: nil,
-       security_action: nil,
-       last_seen_message_id: nil,
-       last_shown: nil,
-       time_zone: nil,
-       dev_mode: false,
-       show_welcome_prompt: false,
-       welcome_message: "",
-       pending_welcome_message: nil,
-       welcome_saved: false
-     )
-     |> stream(:messages, [], reset: true)
-     |> push_navigate(to: locale_path(socket, "/login"))}
   end
 
   @impl true

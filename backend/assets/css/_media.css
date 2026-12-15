@@ -296,7 +296,7 @@
 .ac-view-caption {
   color: white;
   font-size: var(--fs-1xs);
-  line-height: 1.4;
+  line-height: var(--leading-label);
   text-shadow: 0 0.08rem 0.25rem #000c;
 }
 

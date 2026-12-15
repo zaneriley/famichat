@@ -13,12 +13,12 @@ function returnStep(key, value) {
   }
 }
 
-export function deviceLink(root, approve) {
+export function deviceLink(root, approve, refresh) {
   const dialog = root.querySelector("#device-link");
   if (!dialog) return;
   const find = (selector) => dialog.querySelector(selector);
   const warning = root.querySelector("#device-warning");
-  const waiting = root.querySelector("#link-waiting");
+  const entry = root.querySelector("#device-entry");
   const needed = root.querySelector("#link-needed");
   const launch = root.querySelector("#link-device");
   const field = find("[data-link-code]");
@@ -41,6 +41,18 @@ export function deviceLink(root, approve) {
   let response;
   let sending = false;
   let gone = false;
+
+  const help = entry.querySelector("#link-waiting details");
+  let helpTimer;
+
+  function waiting() {
+    if (gone || root.dataset.entry === "waiting") return;
+    root.dataset.entry = "waiting";
+    helpTimer = setTimeout(() => {
+      if (root.dataset.entry === "waiting") help.hidden = false;
+    }, 8000);
+    refresh();
+  }
 
   function select(data, value) {
     for (const node of dialog.querySelectorAll(`[data-${data}]`)) {
@@ -210,7 +222,7 @@ export function deviceLink(root, approve) {
 
   // Parsing only routes the UI. The core checks both identities and the
   // signature. A scan or a paste on the trusted browser never signs anything.
-  async function receive(text, owner = paste) {
+  async function receive(text, owner = paste, nativePaste) {
     const fromQR = owner === image || owner === camera;
     const current = ++version;
     scan?.abort();
@@ -220,6 +232,13 @@ export function deviceLink(root, approve) {
       data = JSON.parse(value);
     } catch {
       // A clipboard can contain arbitrary text.
+    }
+    // A complete return code pasted into the empty fallback field needs
+    // no second tap. Leave partial codes and manual edits to the browser.
+    if (nativePaste) {
+      if (!data?.signer || !data.signature) return;
+      nativePaste.preventDefault();
+      field.value = value;
     }
     feedback();
     problem();
@@ -239,13 +258,12 @@ export function deviceLink(root, approve) {
       busy(true);
       try {
         await pair.finish(value);
-        pair.resolve();
         if (pending !== pair || gone) return;
         pending = null;
         returnStep(progress, false);
-        waiting.hidden = false;
-        needed.hidden = true;
+        waiting();
         dialog.close();
+        pair.resolve();
       } catch {
         if (pending === pair && current === version && dialog.open)
           problem("invalid", owner);
@@ -285,9 +303,13 @@ export function deviceLink(root, approve) {
   };
   find("[data-use-code]").onclick = () => receive(field.value, field);
   dialog.onpaste = (event) => {
-    if (!manual.hidden || !["return", "approve"].includes(step) || sending)
-      return;
+    if (!["return", "approve"].includes(step) || sending) return;
     const text = event.clipboardData?.getData("text/plain");
+    if (!manual.hidden) {
+      if (step === "return" && event.target === field && !field.value && text)
+        receive(text, field, event);
+      return;
+    }
     if (text) {
       event.preventDefault();
       receive(text);
@@ -347,6 +369,7 @@ export function deviceLink(root, approve) {
       if (!dialog.open || version !== current) return;
       const copy = !find("[data-sign-copy]").hidden;
       response = signed;
+      refresh();
       show("response", request.fromQR);
       if (copy) await copyOutput();
     } catch {
@@ -363,29 +386,49 @@ export function deviceLink(root, approve) {
     clearInput();
     cameraIssue = request = response = null;
     if (gone) return;
-    if (needed.hidden)
-      root
-        .querySelector(".ac-chat-details-trigger")
-        ?.focus({ preventScroll: true });
-    else needed.querySelector("button").focus({ preventScroll: true });
+    const target = pending
+      ? needed.querySelector("button")
+      : root.dataset.entry === "ready"
+        ? root.querySelector(".ac-chat-details-trigger")
+        : entry;
+    target?.focus({ preventScroll: true });
   };
   return {
     pair: (identity, finish) =>
       new Promise((resolve) => {
         if (gone) return;
         pending = { request: identity, finish, resolve };
-        needed.hidden = false;
+        root.dataset.entry = "link";
         enter();
       }),
+    missingKeys: () => {
+      if (!gone) root.dataset.entry = "missing";
+    },
+    waiting,
+    enrolled: () => {
+      if (!gone && root.dataset.entry === "checking")
+        root.dataset.entry = "ready";
+    },
     admitted: () => {
-      waiting.hidden = true;
+      if (gone || pending) return;
+      const opening = root.dataset.entry === "waiting";
+      root.dataset.entry = "ready";
       warning.hidden = true;
+      if (opening) {
+        clearTimeout(helpTimer);
+        root
+          .querySelector(".ac-chat-details-trigger")
+          ?.focus({ preventScroll: true });
+      }
     },
     warn: () => {
-      warning.hidden = false;
+      if (gone || pending || root.dataset.entry === "missing") return;
+      if (root.dataset.entry === "ready") warning.hidden = false;
+      else root.dataset.entry = "failed";
     },
     destroy: () => {
       gone = true;
+      clearTimeout(helpTimer);
       clearInput();
       dialog.close();
     },

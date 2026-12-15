@@ -1,6 +1,5 @@
 :root {
-  /* TYPE & LAYOUT */
-  --fs-base: clamp(1.13rem, 0vi + 1.13rem, 1.13rem);
+  /* LAYOUT */
   --grid-max-width: 90rem;
   --grid-gutter: 3rem;
   --grid-outer-margins: 0.5rem;

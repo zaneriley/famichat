@@ -24,6 +24,7 @@ import {
   sniff,
   upload,
 } from "../../js/attachments.js";
+import { PhotoGallery } from "../../js/photo_gallery";
 import * as core from "../../wasm/core/famichat_mls_core.js";
 import {
   blobSegments,
@@ -790,6 +791,58 @@ describe("show a photo with its display copy (ATT-08)", () => {
     display: { mime: "image/webp", width: 1600, height: 1200 },
   };
   const WEBP = webpX(1600, 1200);
+
+  it("keeps the same focused stack and gesture while originals arrive", async () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      '<div id="attach-status"></div><div id="messages-list"></div>';
+    document.body.append(root);
+    const slots = Array.from({ length: 3 }, () => {
+      const row = document.createElement("div");
+      const slot = document.createElement("span");
+      slot.dataset.filled = "";
+      root.lastElementChild.append(row);
+      row.append(slot);
+      render(slot, attachment, WEBP, fakeUrl);
+      return slot;
+    });
+    root.dataset.appearance = "plain";
+    const gallery = new PhotoGallery(root);
+    try {
+      const track = root.querySelector(".ac-slides");
+      const card = track.children[1];
+      card.click();
+      card.focus();
+      Object.defineProperty(track, "clientWidth", { value: 200 });
+      track.setPointerCapture = () => {};
+      const press = {
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+        clientX: 150,
+        clientY: 0,
+        timeStamp: 0,
+      };
+      track.onpointerdown(press);
+      track.onpointermove({ ...press, clientX: 90, timeStamp: 100 });
+      for (const slot of slots) render(slot, attachment, WEBP, fakeUrl, JPEG);
+      await Promise.resolve();
+      expect(root.querySelector(".ac-slides")).toBe(track);
+      expect(document.activeElement).toBe(card);
+      expect(card.dataset.depth).toBe("0");
+      expect(root.querySelectorAll("a[download]")).toHaveLength(3);
+      track.onpointerup({
+        ...press,
+        type: "pointerup",
+        clientX: 90,
+        timeStamp: 130,
+      });
+      expect(track.children[2].dataset.depth).toBe("0");
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+  });
 
   // req: ATT-08
   it("shows the display copy first, then links the full file to it", () => {
