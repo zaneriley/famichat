@@ -348,14 +348,19 @@ fn each_media_step_holds_no_more_than_its_limit() {
     out.unwrap();
     row("mp3: corpus voice (8 kB)", s.len(), 100, taken);
 
+    // The core's own cipher. The page does not seal or open with it
+    // since media round M2 (the browser's AES-GCM does that; the core's
+    // cipher is the second cipher of the tests and of the fuzz target).
+    // The page's way is measured by verification/media/bench/
+    // seal_memory.mjs.
     let file = vec![7u8; 8 << 20];
     let (sealed, taken) = peak(|| seal::seal(&file).unwrap());
-    row("seal: 8 MiB", file.len(), 101, taken);
+    row("core's seal, not the page's: 8 MiB", file.len(), 101, taken);
 
     let (opened, taken) =
         peak(|| seal::open(&sealed.key, &sealed.sha256, sealed.size, &sealed.blob).unwrap());
     assert_eq!(opened.len(), file.len());
-    row("open: 8 MiB", file.len(), 100, taken);
+    row("core's open, not the page's: 8 MiB", file.len(), 100, taken);
 
     println!(
         "\n{:<36} {:>10} {:>10} {:>7} {:>7}",

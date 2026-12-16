@@ -22,6 +22,8 @@ on:
       - "backend/infra/famichat_mls_core/fuzz/**"
       - "backend/infra/pdf/**"
       - "verification/media/fuzz.sh"
+      - "verification/media/mutants.sh"
+      - "verification/media/mutants.json"
       - ".github/workflows/fuzz.yml"
   schedule:
     - cron: "30 17 * * *"
@@ -87,3 +89,29 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
           fi
+
+  # Each small change that cargo-mutants can make to the metadata cleaners
+  # must be seen by a unit test, but for the number in
+  # verification/media/mutants.json, which may only go down.
+  mutants:
+    name: Mutation run on the metadata cleaners
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked --version 27.1.0
+
+      - name: Mutation run
+        run: verification/media/mutants.sh

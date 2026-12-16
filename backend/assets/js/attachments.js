@@ -27,6 +27,7 @@
  */
 
 import { cleanPdf } from "./pdf";
+import { pngOf } from "./png";
 
 /** The most bytes of a preview (content.rs MAX_PREVIEW_BYTES). */
 export const MAX_PREVIEW_BYTES = 64;
@@ -295,6 +296,8 @@ export function kindOf(head, mime, name) {
  *   draw.bitmap(blob)                         => { width, height, close() }
  *   draw.encode(bitmap, width, height, type, quality) => { bytes, type }
  *   draw.rgba(bitmap, width, height)          => Uint8Array (RGBA)
+ *   draw.seeThrough(bitmap)                   => true when a pixel is not opaque
+ *   draw.unmultiplied(file)     => { width, height, rgba } with alpha apart
  */
 export async function prepare(
   file,
@@ -312,21 +315,6 @@ export async function prepare(
   if (kind === "unusual_movie") throw new PrepareError("unusual_movie");
   if (kind === "movie") return prepareMovie(file, mime, core, draw);
   if (kind === "pdf") return preparePdf(file, pdf);
-  // A BMP that can have see-through pixels goes as it is: the browser's
-  // canvas keeps colours times alpha, so a PNG made from it does not give
-  // each such pixel back (peer review 2026-12-11, R1). A BMP has no place
-  // for a camera, a place or a name. The receiver shows its display copy.
-  if (kind === "picture" && seeThroughBmp(head)) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const shown = await describe(bytes, "image/bmp", core, draw);
-    return {
-      bytes,
-      packed: Promise.resolve(null),
-      mime: "image/bmp",
-      name: safeName(file.name),
-      ...shown,
-    };
-  }
   // A picture with no rule of its own goes on as a PNG of its pixels.
   const drawn = kind === "picture";
   const as = drawn ? "png" : kind;
@@ -393,13 +381,6 @@ const TYPES = {
   gif: "image/gif",
   mp3: "audio/mpeg",
 };
-
-/** True for a BMP with 32 bits for each pixel: 8 of them can be alpha. */
-function seeThroughBmp(head) {
-  return (
-    head[0] === 0x42 && head[1] === 0x4d && head[28] === 32 && head[29] === 0
-  );
-}
 
 /** True for a WebP whose header says it is an animation. */
 function movingWebp(bytes) {
@@ -779,9 +760,17 @@ function previewOf(bitmap, core, draw) {
   }
 }
 
-// A picture with no rule of its own (BMP, ...), as a PNG of the same size
-// (media round M9): the pixels that the browser draws, and no metadata.
-// It was a JPEG of quality 0.85 at most 2560 pixels long before.
+// A picture with no rule of its own (BMP, ICO, ...), as a PNG of the same
+// size (media round M9): the pixels that the browser draws, and no
+// metadata. It was a JPEG of quality 0.85 at most 2560 pixels long before.
+//
+// A picture with see-through pixels does not go through the canvas: the
+// canvas keeps each colour times its alpha, and a PNG made from it does
+// not give the colours back (peer review 2026-12-11, R1: 3,041 of 4,096
+// pixels of a BMP; the same for an ICO). Its pixels are read with alpha
+// apart (`draw.unmultiplied`) and written by `pngOf`. A browser that cannot read
+// them so does not send the picture: never a changed picture, and never
+// the picked file as it is (words can be after the pixels of a BMP).
 async function asPng(file, draw) {
   let bitmap;
   try {
@@ -792,6 +781,8 @@ async function asPng(file, draw) {
   }
   try {
     const { width, height } = bitmap;
+    if (draw.seeThrough(bitmap))
+      return await pngOf(await draw.unmultiplied(file));
     const png = await draw.encode(bitmap, width, height, "image/png");
     if (png.type !== "image/png") throw new Error("not a PNG");
     return png.bytes;
@@ -1019,6 +1010,74 @@ const browserDraw = {
     return new Uint8Array(
       context.getImageData(0, 0, width, height).data.buffer,
     );
+  },
+  // True when a pixel of the picture is not opaque. Read in bands, so
+  // that a large picture is not held a second time.
+  seeThrough: (bitmap) => {
+    const band = Math.max(1, Math.min(bitmap.height, 256));
+    const canvas = new OffscreenCanvas(bitmap.width, band);
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    for (let top = 0; top < bitmap.height; top += band) {
+      const rows = Math.min(band, bitmap.height - top);
+      context.clearRect(0, 0, bitmap.width, band);
+      context.drawImage(
+        bitmap,
+        0,
+        top,
+        bitmap.width,
+        rows,
+        0,
+        0,
+        bitmap.width,
+        rows,
+      );
+      const { data } = context.getImageData(0, 0, bitmap.width, rows);
+      for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return true;
+    }
+    return false;
+  },
+  // The picture's pixels with alpha apart ({ width, height, rgba }): a
+  // WebGL texture takes them as they are, where the 2D canvas multiplies.
+  unmultiplied: async (file) => {
+    const bitmap = await globalThis.createImageBitmap(file, {
+      imageOrientation: "from-image",
+      premultiplyAlpha: "none",
+      colorSpaceConversion: "none",
+    });
+    try {
+      const { width, height } = bitmap;
+      const gl = new OffscreenCanvas(1, 1).getContext("webgl2");
+      if (!gl || Math.max(width, height) > gl.getParameter(gl.MAX_TEXTURE_SIZE))
+        throw new Error("unmultiplied: cannot read");
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        bitmap,
+      );
+      gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        texture,
+        0,
+      );
+      const rgba = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      if (gl.getError() !== gl.NO_ERROR)
+        throw new Error("unmultiplied: cannot read");
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return { width, height, rgba };
+    } finally {
+      bitmap.close();
+    }
   },
 };
 

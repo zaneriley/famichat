@@ -1031,8 +1031,8 @@ export function gifWithoutMetadata(file) {
 }
 
 /**
- * A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`), the
- * same length. Throws `metadata` when the file is refused.
+ * A HEIF file (HEIC, AVIF) without its metadata (`metadata::heif`).
+ * Throws `metadata` when the file is refused.
  * @param {Uint8Array | number[]} file
  * @returns {Uint8Array}
  */

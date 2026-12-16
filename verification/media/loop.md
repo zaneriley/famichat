@@ -496,10 +496,254 @@ Defects found by the peer review of 2026-12-11, fixed the same day:
 | R3 | an unfinished file on the disk stayed for ever when the tab closed | at start, each `.part` file older than a day is removed | `fetch_file.test.js` |
 | limit test | `blobs_test.exs` passed with any limit over 500 MB | the test names the exact largest size | the test |
 
-Still open from the review: any other picture with see-through pixels
-that goes through the canvas (AVIF, TIFF, ICO where the browser draws
-them) loses the same way, and has metadata, so it cannot go as it is; the
-device never deletes files it kept; a colour profile passes byte for byte.
+Still open from the review: the device never deletes files it kept. A
+colour profile passes byte for byte: Z's decision of 2026-12-11 is that
+the colour profile and the MP3 encoder frame stay, as the two named
+exceptions.
+
+### Planted faults (loop of 2026-12-11)
+
+Z, 2026-12-11: the earlier rounds made claims that their checks did not
+prove, and this loop must close those gaps. The method: each claim is in
+`verification/claims/ledger.toml` with a check and one or more planted
+faults (a change to the app's code that makes the claim false).
+`verification/claims/run.py` runs the check on the code as it is (must
+pass) and with each fault planted (must fail, with the named words in the
+output). CI runs it in the job that has the tools.
+
+Round 1, limits and old unfinished files. Faults planted against the
+checks as they were at 59be250:
+
+| claim | planted fault | checks before | checks now |
+|---|---|---|---|
+| the page refuses a movie over 500 MB | the movie limit is 5 GB | NOT SEEN (the test used the code's `MAX_MOVIE_BYTES`) | seen |
+| the server takes the largest size | the largest size itself is refused | NOT SEEN (no test made a blob of that size) | seen |
+| the server holds a family to 5 GB | the family limit is 50 GB | NOT SEEN (the test always set its own limit of 300 bytes) | seen |
+| the page removes old unfinished downloads at start | the page never runs the removal | NOT SEEN (the test called the removal itself) | seen |
+| 7 more edges of the same limits | limit itself refused, one byte over taken, 1 GB for other files, a year for unfinished files | 6 seen, 1 not tested | seen |
+
+The limits are now in `verification/media/limits.json`; the tests of the
+page and of the server read them from there.
+
+Round 2, see-through pictures. The fix for R1 above was for a BMP with
+32 bits for each pixel only, and it sent the file as it was. Two probes
+with files that were not in the corpus:
+
+| probe | result at 59be250 | now |
+|---|---|---|
+| an ICO with see-through pixels (64 x 64, alphas 3 to 255), sent file read by Pillow | 3,068 of 4,096 pixels differ (the browser against itself: same) | same pixels |
+| the BMP of R1 with planted words after its pixels | sent with the words (`PLANTED`, `Tokyo`, `35.6586`, `iPhone`) | PNG, 440 bytes, no words |
+
+Now there is one rule for every picture that is drawn again: when a pixel
+is not opaque (`draw.seeThrough`), the page reads the pixels with alpha
+apart (a WebGL texture from `createImageBitmap` with
+`premultiplyAlpha: "none"`) and writes the PNG itself (`js/png.js`: IHDR,
+IDAT, IEND only). A browser that cannot read them so does not send the
+picture. The rule for the 32-bit BMP is gone, and no picture goes as it
+is. Measured in the cloud Chromium (software graphics): `bmp-alpha.bmp`
+and `ico-alpha.ico` both give Pillow the same 4,096 pixels; a noise ICO
+(every colour and alpha random) too. Controls in the ledger: the picture
+through the canvas, and the pixels read multiplied by alpha, must both
+make Pillow see other pixels (seen: 3,041 and more of 4,096).
+
+Round 3, the two named exceptions. Z's decision of 2026-12-11: the
+colour profile and the MP3 encoder frame stay; a check must fail on any
+other leftover. `check.py` reads the fields that exiftool knows, so it
+cannot see a leftover that exiftool does not name. `blind.py` (run by
+`check.sh`) does not read fields: it makes a second file with other
+metadata (exiftool; for MP3, ffmpeg's copy with other tags and without
+the encoder frame), cleans both, and compares the bytes.
+
+| corpus file | result | measured |
+|---|---|---|
+| 3 JPEG, PNG, 2 WebP, GIF, 2 movies | pass | the same bytes with other metadata (35,213 to 328,744 bytes) |
+| `jpeg-progressive.jpg`, `webp-moving.webp` | pass | the colour profile is the same 588 bytes before and after |
+| `mp3-voice.mp3` | pass | the same 4,284 sound bytes; one frame of 182 bytes at the start differs, and it is the encoder frame (`Info`, `Lavc60.31`) |
+| `photo-phone.heic` | open | 3,493 of 36,846 bytes are zeros in the place of the metadata; with other metadata the file is 152 bytes longer and 6 size bytes differ: the length of the metadata can be read from the sent file |
+| `webp-photo.webp`, `movie-pieces.mp4` | skip | exiftool cannot write them (bytes after the end; a movie in pieces) |
+| 3 real phone HEIC photos (1.2 to 3.0 MB) | open | 7,194 or 7,195 bytes of zeros; with other metadata +317 bytes, and 76 to 114 bytes of the table of places differ, nothing more |
+| 4 real JPEG photos | pass | the same bytes with other metadata |
+
+Controls in the ledger (each makes `blind.py` fail): a WebP that keeps its
+XMP chunk, a JPEG that keeps its comments, an MP3 that keeps the tag after
+its sound, and a copy of the MP3 that also has an encoder frame.
+
+What this round does not show: metadata in a place that exiftool does not
+write is not changed in the second file, so `blind.py` does not see it
+(`check.py`'s planted words and the fuzz target cover other places). Kept
+by earlier rules, and so the same in both files: the orientation, the
+JPEG's dots per inch (JFIF), and the Adobe colour flag.
+
+Round 4, memory of the code the page runs. The `seal` and `open` rows of
+`tests/memory.rs` measure the core's own cipher; the page has not sealed
+with it since M2. The rows now say so. The page's own way (`seal.js`
+`sealFile`) has its check: `bench/seal_memory.mjs` runs it in Node on a
+64 MiB and a 128 MiB file, each in its own process, and divides the growth
+of the most memory by the growth of the file.
+
+| run | max RSS, 64 MiB file | max RSS, 128 MiB file | multiple of the file | limit |
+|---|---|---|---|---|
+| 1 | 209 MiB | 338 MiB | 2.03 | 2.2 |
+| 2 | 208 MiB | 336 MiB | 2.00 | 2.2 |
+| 3 | 210 MiB | 337 MiB | 1.99 | 2.2 |
+| control: a third copy of the file is held | | | over the limit (seen) | |
+| control: each sealed segment is kept a second time | | | over the limit (seen) | |
+
+This is Node's memory, not a browser's: the page's JavaScript and the core
+are the same files, the AES-GCM is Node's. The picked file itself (one
+more time the file in a browser) is not in this number.
+
+Round 5, mutation run on the Rust cleaners. cargo-mutants 27.1.0 makes
+each small change it knows in `metadata.rs` and `metadata/*.rs` and runs
+the unit tests of `metadata`. No workflow ran it before.
+
+| file | changes | caught | missed at 59be250 | missed now |
+|---|---|---|---|---|
+| `metadata.rs` (JPEG, PNG, HEIF) | 193 | 149 | 40 | 40 |
+| `metadata/mp3.rs` | 113 | 101 (and 4 that never end: a test stops them) | 14 | 8 |
+| `metadata/webp.rs` | 109 | 98 | 11 | 11 |
+| `metadata/gif.rs` | 54 | 50 | 4 | 4 |
+| all | 469 | 398 | 69 | 63 |
+
+The numbers for each file are from one run for each file. The run of all
+files at once (`mutants.sh`, 13 minutes on 4 cores) gave 397 caught, 63
+missed, 5 that do not build and 4 that never end.
+
+What the 14 of the MP3 cleaner showed: 6 rows of the frame length rules
+(MPEG 1 layer I and II, MPEG 2 and 2.5 sample rates) could be deleted and
+every check passed, because the corpus has one MP3 and the unit test had
+7 headers. Two new checks:
+
+- a unit test of all 756 headers that give a length, with the bit rates
+  and formulas typed again from the standard: the 6 are caught;
+- `mp3_matrix.py` (run by `check.sh`): ffmpeg makes 198 files (layer III
+  at 9 sample rates, layer II at 6, every bit rate), the cleaner must take
+  each one, and ffmpeg must decode the same sound from the cleaned file.
+  198 of 198 pass. Controls in the ledger: without the MPEG 2.5 sample
+  rates, and with layer II read by layer III's bit rates, the check fails.
+
+Of the 63 still missed, 17 are in the checks of the cleaners' own output
+(`clean_parts`, `webp_clean`, `frame_clean`, `gif_clean`, `mp3_clean`).
+The fuzz target trusts these checks: a weaker one would pass the fuzzer.
+They are the first candidates for the next round. 11 are in the reading of
+a HEIF file's item places and box sizes (`locations`, `boxes`, `u64_be`,
+`read_n`); a few are changes with no effect (`|` to `^` on bits that do
+not meet). `verification/media/mutants.sh` runs the whole thing and
+compares with `mutants.json`: more missed fails, and fewer missed fails
+until the smaller number is written there. CI job "Mutation run on the
+metadata cleaners" (fuzz.yml), when a cleaner changes.
+
+Rounds 6 and 7 (2026-12-12), the 63 missed changes. For each one: a new
+test that fails with the change, or the code that made the change have no
+effect was removed.
+
+| file | changes | missed before | missed now |
+|---|---|---|---|
+| `metadata.rs` (JPEG, PNG, HEIF) | 181 | 40 | 0 |
+| `metadata/mp3.rs` | 95 | 8 | 0 |
+| `metadata/webp.rs` | 106 | 11 | 0 |
+| `metadata/gif.rs` | 51 | 4 | 0 |
+| all (`mutants.sh`, 9 minutes) | 433 | 63 | 0 |
+
+Of the 433: 427 caught, 4 that never end (all in the MP3 cleaner; the
+60-second limit stops them) and 2 that do not build. There are 36 fewer
+changes than in round 5 because code was removed.
+
+- Round 6, the 17 in the checks of the cleaners' own output. What each
+  check did not look at, and now has a test for: `jpeg_clean` took a JFIF
+  block that was not the first part, a first block of the JFIF length with
+  another name, an orientation block with another byte before or after the
+  value, and an EXIF block of another kind with a good value at the same
+  place. `webp_clean` took a file with only one of the two names of the
+  header, a wrong byte after an odd length of 5, a first chunk that was not
+  `VP8X`, a `VP8X` of another length, the EXIF flag without the chunk, two
+  EXIF chunks without the flag, an orientation chunk with one other byte,
+  and a frame with a chunk that is not a picture (the old test's frame
+  failed on its flags first). `gif_clean` took another application's
+  extension that had the form of a loop count. In `mp3_clean` the test
+  `length > 0` could not be false: removed.
+- Round 7, the 46 in the readers. HEIF: one test makes 72 files (index
+  versions 0, 1, 2; item entries of version 2 and 3; places of 4 and 8
+  bytes with a base; an extent index; metadata in `idat` or in `mdat`;
+  `mdat` with a 64-bit size; the picture directly after the metadata) and
+  needs that only the metadata bytes change. Before, the unit tests had
+  one form (version 1, 4 bytes, `mdat`), so version 0 and 2, 8-byte
+  places, version 3 entries and `idat` could be read wrong and no test saw
+  it. New refusals with a test: index version 3, entry versions 1 and 4,
+  a box shorter than its header, metadata that starts in `idat` and ends
+  after it. JPEG: fill bytes, a part of length 2, a second JFIF or EXIF
+  block, a field of the same type before the orientation, a marker that
+  starts no part, tables and a scan with no frame, a frame with no scan.
+  GIF, MP3, WebP: another application with the form of a loop count is
+  dropped; one whole frame is sound; a tag of more than 127 bytes with a
+  footer after the sound is dropped; the first of two EXIF chunks counts.
+- Code with no effect, removed: the test of a block's end against the
+  file's end in the GIF reader (the next read fails the same way); bit
+  rate index 0 and 15 in the MP3 frame length (the table has no such
+  row); `|` on bits that do not meet (WebP flags, EXIF and ID3 numbers:
+  now a number, `from_be_bytes`, and one function for the ID3 size that
+  refuses a high bit in the footer too); `HEAD_ROOM` is the number 56 and
+  a test makes the sum.
+
+`mutants.json` now says 0 for each file: a new change that no test sees
+fails the CI job.
+
+Round 8 (2026-12-12), the zeros in a cleaned HEIC. Until now `heif`
+filled the data of each metadata item with zeros, in place. The file kept
+its length, so the number of zeros told how long the EXIF and XMP were
+(with a place or without one), and the entries of the removed items
+stayed in the lists. The probe before the change, on the corpus HEIC with
+text planted in three more places:
+
+| planted text | cleaner before | cleaner now |
+|---|---|---|
+| in a `free` box after `mdat` | stays in the sent file | the box is dropped; the file is the same bytes as the clean corpus file |
+| in a `uuid` box at the top | stays in the sent file | file refused |
+| in a box of `meta` that the cleaner does not know (`udta`) | stays in the sent file | file refused |
+| a moving AVIF (it has a movie track, `moov`, that the cleaner never read) | sent with the track as it is | file refused |
+
+`heif` (now in `metadata/heif.rs`) makes a new file: `ftyp`, `meta` and
+the data of the items that are not metadata. It drops each metadata item
+with its entry, its place, its references and its data, every byte of
+`mdat` and `idat` that no kept item has, and `free` boxes; it writes the
+places of the kept items again. It refuses a top box that is not `ftyp`,
+`meta`, `mdat` or `free`, a box of `meta` it does not know, and a file in
+which something kept names a metadata item. `heif_clean` is the check on
+its output, written apart (it found two faults of the first version of the
+new cleaner: a kept reference from an item that is not in the list, and
+bits of the method field that are not used).
+
+| claim | check | control | result |
+|---|---|---|---|
+| the result does not depend on the metadata | `blind.py`: exiftool writes other metadata, both files are cleaned, same bytes (the HEIC exception is removed from the script) | ledger `metadata-blind`: XMP type taken off the list of metadata types; the bytes after the picture not dropped: both seen | corpus HEIC 36,846 to 33,214 bytes, same with other metadata; real HEIC 1 to 3: 2,994,255, 2,539,880 and 1,148,651 bytes, same with other metadata |
+| a photo with its phone EXIF only, and the same photo with a Nikon's EXIF and XMP added, give the same file | `cmp` of the two cleaned files (real photo 1) | none in CI (the source photo is not in the real set as a case): measured by hand | same 2,994,255 bytes |
+| the picture is the same | `check.py` R3: Pillow decodes both, pixels equal | a lossy copy is refused | pass for the corpus HEIC and 3 real HEIC (12, 7.4 and 12 megapixels, 36 to 55 picture items each) |
+| the result is the file that never had the metadata | unit test: 144 forms of the index (as round 7, and `mdat` before or after `meta`), each built two times by the test, with and without metadata, references and `free` boxes; `heif(with)` must be `without`, byte for byte | mutation run | 144 of 144 |
+| each refusal | unit tests: 5 groups (boxes, places, names of a metadata item, box sizes, every cut and one-byte change) | mutation run: 156 changes to `heif.rs`, first run 6 missed, now 0 | 498 changes in all cleaners: 489 caught, 4 never end, 5 do not build, 0 missed |
+
+What this changes for a person: a HEIC or AVIF with a box the cleaner does
+not know is refused (before: sent with that box). A moving AVIF or a HEIC
+picture sequence is refused, because its movie track was never cleaned; to
+send them, the track must go through the movie cleaner (not done).
+
+Open after round 8:
+
+- The time grows with the square of the number of items. Measured (debug
+  build): 2,000 items 0.1 s, 8,000 items 1.6 s, 32,000 items (1.4 MB)
+  26 s. Real photos have 38 to 57 items. The old cleaner had loops of the
+  same kind. A file made to be slow can hold the sender's own tab.
+- Text that stays in a kept part: the name of an item (`infe`), the name
+  of the handler (`hdlr`), and properties (`iprp`, for example a `udes`
+  description) are copied as they are. The blind check does not see them:
+  exiftool does not write them.
+- The fuzz target now needs `heif_clean` of each result; it ran in CI
+  only, not here (no nightly toolchain in this container).
+
+Not known: whether a graphics card gives the same bytes as the software
+path (to run on the Mac and a phone). A noise PNG inside an ICO came out
+18 bytes larger than the ICO (14,684 against 14,666): the writer has no
+size ratchet yet. The largest side is the browser's `MAX_TEXTURE_SIZE`;
+a larger see-through picture is refused.
 
 Not done, and what follows:
 

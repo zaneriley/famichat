@@ -7,7 +7,7 @@
 #![no_main]
 
 use famichat_mls_core::metadata::{
-    gif, gif_clean, heif, jpeg, jpeg_clean, mp3, mp3_clean, png, webp, webp_clean,
+    gif, gif_clean, heif, heif_clean, jpeg, jpeg_clean, mp3, mp3_clean, png, webp, webp_clean,
 };
 use famichat_mls_core::movie::{movie, Cleaner};
 use libfuzzer_sys::fuzz_target;
@@ -69,11 +69,8 @@ fuzz_target!(|bytes: &[u8]| {
         assert_eq!(&first, out);
         assert_eq!(&second, out);
     }
-    let mut once = bytes.to_vec();
-    if heif(&mut once).is_ok() {
-        assert_eq!(once.len(), bytes.len());
-        let mut twice = once.clone();
-        assert!(heif(&mut twice).is_ok());
-        assert_eq!(twice, once);
+    if let Ok(out) = heif(bytes) {
+        assert!(heif_clean(&out));
+        assert_eq!(heif(&out).as_deref(), Ok(out.as_slice()));
     }
 });

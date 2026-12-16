@@ -4,8 +4,9 @@ use super::{exif_orientation, Refusal, EXIF, ORIENTATION_AT, ORIENTATION_BLOCK};
 
 /// The flag bits of the `VP8X` chunk that say a part is there.
 const HAS_EXIF: u8 = 0x08;
-/// The colour profile, transparency and animation flags of `VP8X`.
-const KEPT_FLAGS: u8 = 0x20 | 0x10 | 0x02;
+/// The colour profile (0x20), transparency (0x10) and animation (0x02)
+/// flags of `VP8X`.
+const KEPT_FLAGS: u8 = 0x32;
 /// Where the TIFF data starts in `ORIENTATION_BLOCK` (after the JPEG
 /// marker, the length and the EXIF header).
 const TIFF_AT: usize = 10;
@@ -186,7 +187,7 @@ pub fn webp_clean(out: &[u8]) -> bool {
             return Some(false);
         }
         let flags = *first.1.first()?;
-        if flags & !(KEPT_FLAGS | HAS_EXIF) != 0 || first.1.get(1..4)? != &[0_u8, 0, 0][..] {
+        if flags & !KEPT_FLAGS & !HAS_EXIF != 0 || first.1.get(1..4)? != &[0_u8, 0, 0][..] {
             return Some(false);
         }
         let mut exif = 0_u8;
@@ -435,5 +436,76 @@ mod tests {
         let mut longer = clean.clone();
         longer.push(0);
         assert!(!webp_clean(&longer));
+    }
+
+    #[test]
+    fn webp_takes_the_orientation_of_the_first_exif_chunk() {
+        let picture = part(b"VP8 ", b"pp");
+        let one = webp(&file(&[header(HAS_EXIF), picture.clone(), exif(6)])).unwrap();
+        let two = webp(&file(&[header(HAS_EXIF), picture, exif(6), exif(3)])).unwrap();
+        assert_eq!(two, one);
+        assert!(webp_clean(&two));
+    }
+
+    #[test]
+    fn the_check_reads_each_part_of_the_rule() {
+        let plain = part(b"VP8X", &[0, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+        let with_exif = part(b"VP8X", &[HAS_EXIF, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+        let picture = part(b"VP8 ", b"pp");
+        let orientation = |value: u8| {
+            let mut tiff = ORIENTATION_BLOCK[TIFF_AT..].to_vec();
+            tiff[ORIENTATION_AT - TIFF_AT] = value;
+            tiff
+        };
+        let good = file(&[
+            with_exif.clone(),
+            picture.clone(),
+            part(b"EXIF", &orientation(6)),
+        ]);
+        assert!(webp_clean(&good));
+        // Each of the two names in the header, alone.
+        for at in [0, 8] {
+            let mut renamed = good.clone();
+            renamed[at] = b'X';
+            assert!(!webp_clean(&renamed), "name at {at}");
+        }
+        // An even length has no byte after it; an odd length of 5 has one.
+        assert!(webp_clean(&file(std::slice::from_ref(&picture))));
+        let mut padded = file(&[part(b"VP8 ", b"fiver")]);
+        assert!(webp_clean(&padded));
+        *padded.last_mut().unwrap() = b'P';
+        assert!(!webp_clean(&padded));
+        let bad = |parts: &[Vec<u8>]| !webp_clean(&file(parts));
+        // A first chunk that is not `VP8X`, and a `VP8X` of another length.
+        assert!(bad(&[part(b"ICCP", &[0; 10]), picture.clone()]));
+        assert!(bad(&[part(b"VP8X", &[0; 12]), picture.clone()]));
+        // The EXIF flag without the chunk, and two chunks without the flag.
+        assert!(bad(&[with_exif.clone(), picture.clone()]));
+        let chunk = part(b"EXIF", &orientation(6));
+        assert!(bad(&[
+            plain.clone(),
+            picture.clone(),
+            chunk.clone(),
+            chunk.clone()
+        ]));
+        // The orientation chunk with a value that needs no chunk, and one
+        // with a good value and one other byte.
+        assert!(bad(&[
+            with_exif.clone(),
+            picture.clone(),
+            part(b"EXIF", &orientation(1))
+        ]));
+        let mut other = orientation(6);
+        other[0] ^= 0x01;
+        assert!(bad(&[with_exif, picture, part(b"EXIF", &other)]));
+        // A frame with good flags and a chunk that is not a picture.
+        let frame = |extra: &[u8]| {
+            let mut data = vec![0; 16];
+            data.extend(part(b"VP8 ", b"lossy"));
+            data.extend_from_slice(extra);
+            part(b"ANMF", &data)
+        };
+        assert!(!bad(&[plain.clone(), frame(b"")]));
+        assert!(bad(&[plain, frame(&part(b"XMP ", b"xx"))]));
     }
 }
