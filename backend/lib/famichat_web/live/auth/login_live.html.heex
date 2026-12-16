@@ -58,7 +58,7 @@
     <%= if Application.get_env(:famichat, :registration_open, false) do %>
       <.typography tag="p" size="2xs" color="deemphasized">
         <a href={locale_path(assigns, "/families/new")}>
-          {gettext("Want to set up your own family space?")}
+          {gettext("Add a new family")}
         </a>
       </.typography>
     <% end %>

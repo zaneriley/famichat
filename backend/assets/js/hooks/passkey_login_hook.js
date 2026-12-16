@@ -57,7 +57,10 @@ const PasskeyLoginHook = {
   },
 
   _report(event, data) {
-    if (!this.el.hasAttribute("data-link-new"))
+    if (
+      !this.el.hasAttribute("data-link-new") &&
+      !this.el.hasAttribute("data-resume-family")
+    )
       return this.pushEvent(event, data);
     if (event === "passkey-result") {
       window.location.reload();

@@ -1,18 +1,9 @@
 defmodule FamichatWeb.AuthLive.FamilySetupLive do
   @moduledoc """
-  LiveView for the community-admin family setup link flow.
+  LiveView for self-service and delegated family setup.
 
-  Reached via /:locale/families/start/:token, which is issued by a community
-  admin from the admin panel. The token is a one-time :family_setup token
-  that carries the pre-created family_id and family_name.
-
-  ## Steps
-    1. :check — SSR-only spinner
-    2. :invalid — expired/used/missing token
-    3. :register — username form; calls complete_family_setup/2
-    4. :passkey — WebAuthn ceremony (PasskeyAdminSetup hook)
-    5. :success — 1.5s then redirect to / (session cookie is set by the
-       passkey_register fetch() call; redirect picks it up)
+  The one-time setup link names the family. A signed-in person confirms
+  the membership by POST. A newcomer registers a passkey first.
   """
   use FamichatWeb, :live_view
 
@@ -33,6 +24,8 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
         :enrollment_binding,
         EnrollmentBinding.from_session(session)
       )
+
+    socket = assign(socket, :account, signed_in_person(session))
 
     if connected?(socket) do
       mount_connected(raw_token, socket)
@@ -99,6 +92,7 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
     |> assign(:step, :register)
     |> assign(:token, raw_token)
     |> assign(:family_name, payload["family_name"])
+    |> assign(:self_service, payload["issued_by"] == "self_service")
     |> assign(:error, nil)
     |> assign(:username, "")
     |> assign(:passkey_register_token, nil)
@@ -153,8 +147,7 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
 
   @impl true
   def handle_event("register-success", _params, socket) do
-    Process.send_after(self(), :redirect_home, 1500)
-    {:noreply, assign(socket, :step, :success)}
+    open_family(socket)
   end
 
   @impl true
@@ -174,8 +167,7 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
          |> assign(:error, {:recoverable, msg})}
 
       {:error, :already_registered} ->
-        Process.send_after(self(), :redirect_home, 1500)
-        {:noreply, assign(socket, :step, :success)}
+        open_family(socket)
 
       {:error, _} ->
         {:noreply, assign(socket, :error, {:fatal, msg})}
@@ -184,8 +176,7 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
 
   def handle_event("register-error", %{"code" => "already_registered"}, socket) do
     if Passkeys.has_active_passkey?(socket.assigns.user_id) do
-      Process.send_after(self(), :redirect_home, 1500)
-      {:noreply, assign(socket, :step, :success)}
+      open_family(socket)
     else
       {:noreply,
        assign(
@@ -212,11 +203,8 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
     {:noreply, assign(socket, :error, {:recoverable, gettext("Unknown error")})}
   end
 
-  @impl true
-  def handle_info(:redirect_home, socket) do
-    # Destination changes from /login to / — user now has a session from
-    # passkey_register, so they should go home, not to login.
-    {:noreply, redirect(socket, to: locale_path(socket, "/"))}
+  defp open_family(socket) do
+    {:noreply, redirect(socket, to: locale_path(socket, "/?chat=family"))}
   end
 
   defp error_message(:expired),
@@ -243,9 +231,6 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
   defp error_message(:username_too_long),
     do: gettext("Name must be 50 characters or fewer.")
 
-  defp error_message(:username_taken),
-    do: gettext("That name is already taken. Please choose a different one.")
-
   defp error_message(:unexpected),
     do: gettext("Something went wrong. Please try again.")
 
@@ -271,11 +256,6 @@ defmodule FamichatWeb.AuthLive.FamilySetupLive do
 
       {:error, :expired_setup_token} ->
         assign(socket, step: :invalid, error: :expired)
-
-      {:error, :username_taken} ->
-        socket
-        |> assign(:error, :username_taken)
-        |> assign(:username, username)
 
       {:error, reason} ->
         Logger.warning(

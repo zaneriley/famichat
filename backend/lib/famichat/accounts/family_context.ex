@@ -68,11 +68,28 @@ defmodule Famichat.Accounts.FamilyContext do
   def all_memberships(user_id) do
     from(m in FamilyMember,
       where: m.user_id == ^user_id,
-      order_by: [asc: m.inserted_at],
+      order_by: [asc: m.inserted_at, asc: m.id],
       preload: [:family]
     )
     |> Repo.all()
     |> Enum.map(fn m -> %{family: m.family, role: m.role} end)
+  end
+
+  @doc "Distinguishes repeated labels in one roster or family switcher."
+  @spec labels([{binary(), String.t()}]) :: %{binary() => String.t()}
+  def labels(ordered) do
+    counts =
+      Enum.frequencies_by(ordered, fn {_, name} -> String.downcase(name) end)
+
+    {pairs, _} =
+      Enum.map_reduce(ordered, %{}, fn {id, name}, seen ->
+        key = String.downcase(name)
+        n = Map.get(seen, key, 0) + 1
+        label = if counts[key] > 1, do: "#{name} (#{n})", else: name
+        {{id, label}, Map.put(seen, key, n)}
+      end)
+
+    Map.new(pairs)
   end
 
   ## Private resolution steps
@@ -111,7 +128,7 @@ defmodule Famichat.Accounts.FamilyContext do
     memberships =
       from(m in FamilyMember,
         where: m.user_id == ^user_id,
-        order_by: [asc: m.inserted_at],
+        order_by: [asc: m.inserted_at, asc: m.id],
         preload: [:family]
       )
       |> Repo.all()

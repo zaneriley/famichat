@@ -945,7 +945,7 @@ msgstr "Your browser doesn't support passkeys. Try Chrome or Safari."
 #: lib/famichat_web/live/home_live.html.heex:55
 #, elixir-autogen, elixir-format, fuzzy
 msgid "Your families"
-msgstr "Your family"
+msgstr "Your families"
 
 #: lib/famichat_web/live/auth/family_setup_live.html.heex:152
 #, elixir-autogen, elixir-format

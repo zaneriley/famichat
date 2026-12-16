@@ -888,9 +888,21 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   gap: var(--space-1xs);
 }
 
-#chat-details form,
+#chat-details form[method="dialog"],
 #chat-times {
   justify-content: space-between;
+}
+
+#chat-details button[name="family_id"] {
+  max-inline-size: 100%;
+  min-block-size: 2.75rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+#chat-details button[aria-current="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 #chat-details .ac-icon-button {

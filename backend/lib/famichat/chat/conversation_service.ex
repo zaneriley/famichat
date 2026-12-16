@@ -87,7 +87,12 @@ defmodule Famichat.Chat.ConversationService do
              | :ambiguous_family
              | :participant_creation_failed
              | term()}
-  def create_direct_conversation(user1_id, user2_id)
+  def create_direct_conversation(user1_id, user2_id),
+    do: create_direct_conversation(user1_id, user2_id, nil)
+
+  @spec create_direct_conversation(String.t(), String.t(), Ecto.UUID.t() | nil) ::
+          {:ok, Conversation.t()} | {:error, term()}
+  def create_direct_conversation(user1_id, user2_id, scope)
       when is_binary(user1_id) and is_binary(user2_id) do
     metadata = %{user1_id: user1_id, user2_id: user2_id}
 
@@ -96,7 +101,7 @@ defmodule Famichat.Chat.ConversationService do
       [:famichat, :conversation_service, :create_direct_conversation],
       metadata,
       fn ->
-        result = do_create_direct_conversation(user1_id, user2_id)
+        result = do_create_direct_conversation(user1_id, user2_id, scope)
 
         # Determine the result status for metadata
         metadata_with_result =
@@ -112,10 +117,10 @@ defmodule Famichat.Chat.ConversationService do
   end
 
   # Private implementation of create_direct_conversation without telemetry
-  defp do_create_direct_conversation(user1_id, user2_id) do
+  defp do_create_direct_conversation(user1_id, user2_id, scope) do
     with {:ok, user1} <- get_user(user1_id),
          {:ok, user2} <- get_user(user2_id),
-         {:ok, family_id} <- shared_family_id(user1.id, user2.id) do
+         {:ok, family_id} <- shared_family_id(user1.id, user2.id, scope) do
       direct_key =
         Conversation.compute_direct_key(user1.id, user2.id, family_id)
 
@@ -162,8 +167,8 @@ defmodule Famichat.Chat.ConversationService do
     end
   end
 
-  defp shared_family_id(user1_id, user2_id) do
-    shared_family_ids =
+  defp shared_family_id(user1_id, user2_id, scope) do
+    query =
       from(m1 in FamilyMember,
         join: m2 in FamilyMember,
         on: m1.family_id == m2.family_id,
@@ -173,9 +178,11 @@ defmodule Famichat.Chat.ConversationService do
         limit: 2,
         select: m1.family_id
       )
-      |> Repo.all()
 
-    case shared_family_ids do
+    query =
+      if scope, do: from(m in query, where: m.family_id == ^scope), else: query
+
+    case Repo.all(query) do
       [] -> {:error, :different_families}
       [family_id] -> {:ok, family_id}
       [_family_id_one, _family_id_two] -> {:error, :ambiguous_family}

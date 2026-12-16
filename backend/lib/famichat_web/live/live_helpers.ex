@@ -30,6 +30,7 @@ defmodule FamichatWeb.LiveHelpers do
   import FamichatWeb.AppName, only: [app_name: 0]
   use Gettext, backend: FamichatWeb.Gettext
   alias Famichat.Auth.Identity
+  alias Famichat.Auth.Sessions
 
   require Logger
 
@@ -49,7 +50,7 @@ defmodule FamichatWeb.LiveHelpers do
   def on_mount(:require_authenticated, params, session, socket) do
     token = session["access_token"]
 
-    case Famichat.Auth.Sessions.verify_access_token(token) do
+    case Sessions.verify_access_token(token) do
       {:ok, %{user_id: user_id, device_id: device_id}} ->
         # Lightweight query: fetch only the locale column, not the full User struct.
         user_locale = Identity.get_locale_for_user(user_id)
@@ -67,6 +68,17 @@ defmodule FamichatWeb.LiveHelpers do
         socket = setup_common_assigns(socket, params, session)
         locale = socket.assigns[:user_locale] || "en"
         {:halt, Phoenix.LiveView.push_navigate(socket, to: "/#{locale}/login")}
+    end
+  end
+
+  @spec signed_in_person(map()) :: map() | nil
+  def signed_in_person(session) do
+    with {:ok, %{user_id: id}} <-
+           Sessions.verify_access_token(session["access_token"]),
+         {:ok, %{status: :active} = user} <- Identity.fetch_user(id) do
+      %{id: id, name: user.username}
+    else
+      _ -> nil
     end
   end
 

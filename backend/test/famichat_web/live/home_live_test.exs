@@ -3,6 +3,9 @@ defmodule FamichatWeb.HomeLiveTest do
 
   import Phoenix.LiveViewTest
 
+  alias Famichat.Accounts.FamilyContext
+  alias Famichat.Auth.FamilyMembers
+  alias Famichat.Auth.Onboarding
   alias Famichat.Auth.Sessions
   alias Famichat.ChatFixtures
   alias FamichatWeb.SessionKeys
@@ -52,6 +55,108 @@ defmodule FamichatWeb.HomeLiveTest do
       |> Plug.Conn.put_session(SessionKeys.access_token(), session.access_token)
 
     {conn, user, session}
+  end
+
+  test "confirming a new family reuses the signed-in person and switching restores their first name",
+       %{conn: conn} do
+    {conn, user, _} = authenticated_conn(conn)
+    [first] = FamilyContext.all_memberships(user.id)
+
+    {:ok, %{setup_token: token, family: family}} =
+      Onboarding.create_family_self_service("Home", %{
+        remote_ip: Ecto.UUID.generate()
+      })
+
+    {:ok, view, html} = live(conn, "/en/families/start/#{token}")
+    assert html =~ "Finish setting up Home"
+    refute html =~ "invited"
+    assert has_element?(view, "form[action='/en/families/join'] #username")
+    refute has_element?(view, "#family-sign-in")
+
+    params = %{
+      "account_id" => user.id,
+      "kind" => "setup",
+      "token" => token,
+      "username" => "パパ"
+    }
+
+    # An old page from another signed-in person cannot redeem the link.
+    post(conn, "/en/families/join", %{
+      params
+      | "account_id" => Ecto.UUID.generate()
+    })
+
+    assert :error = FamilyMembers.member_role(family.id, user.id)
+
+    joined = post(conn, "/en/families/join", params)
+    assert redirected_to(joined) == "/en/?chat=family"
+    assert get_session(joined, SessionKeys.active_family_id()) == family.id
+    assert {:ok, :admin} = FamilyMembers.member_role(family.id, user.id)
+    {:ok, added, _} = live(recycle(joined), "/en/?chat=family")
+    assert has_element?(added, "#chat-details li", "パパ (you)")
+
+    assert has_element?(
+             added,
+             "#chat-details a[href='/en/families/new']",
+             "Add a new family"
+           )
+
+    assert has_element?(
+             added,
+             "#chat-details button[name=family_id]",
+             first.family.name
+           )
+
+    switched =
+      post(recycle(joined), "/en/families/switch", %{
+        "family_id" => first.family.id
+      })
+
+    assert get_session(switched, SessionKeys.active_family_id()) ==
+             first.family.id
+
+    {:ok, original, _} = live(recycle(switched), "/en/?chat=family")
+    assert has_element?(original, "#chat-details li", "#{user.username} (you)")
+    refute has_element?(original, "#chat-details li", "パパ")
+  end
+
+  test "joining an invitation uses its family and role despite extra form fields",
+       %{conn: conn} do
+    {conn, user, _} = authenticated_conn(conn)
+    family = ChatFixtures.family_fixture(%{name: "Beach"})
+    admin = ChatFixtures.user_fixture(%{family_id: family.id, role: :admin})
+
+    {:ok, %{invite: token}} =
+      Onboarding.issue_invite(admin.id, %{family_id: family.id, role: :member})
+
+    {:ok, view, html} = live(conn, "/ja/invites/#{token}")
+    assert html =~ "「Beach」に参加"
+
+    assert has_element?(
+             view,
+             "form[action='/ja/families/join'] label",
+             "この家族での表示名"
+           )
+
+    [registration] =
+      render(view)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("input[name=token]")
+      |> LazyHTML.attribute("value")
+
+    params = %{
+      "account_id" => user.id,
+      "kind" => "invite",
+      "token" => registration,
+      "username" => "Kai",
+      "role" => "admin",
+      "family_id" => Ecto.UUID.generate()
+    }
+
+    joined = post(conn, "/ja/families/join", params)
+    assert redirected_to(joined) == "/ja/?chat=family"
+    assert get_session(joined, SessionKeys.active_family_id()) == family.id
+    assert {:ok, :member} = FamilyMembers.member_role(family.id, user.id)
   end
 
   describe "home chat harness" do

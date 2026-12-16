@@ -32,6 +32,7 @@ Conflicts are flagged inline with `[CONFLICT]`. Unresolved decisions are flagged
 - Scale: ~100–500 people per self-hosted deployment (community, not city)
 - One operator-owned deployment serves one trusted community
 - A trusted community may contain one or more families
+- A person can use the same passkey sign-in across families in a community. A membership holds the person's name and role in that family. Names can repeat. Setup and invitations grant membership by ID. Family-specific names do not prevent correlation through a shared user ID.
 - All families on a deployment trust the operator's server
 - Prefer separate deployments before true shared-instance multitenancy or federation
 - Proposed family roles and recovery options (see [device trust paths](#device-trust-paths) for the current flow)
@@ -633,7 +634,6 @@ Every user-facing `:string` field in an Ecto schema must have `validate_length` 
 - [OPEN] Family tools scope: which home logistics (calendar, tasks, etc.) do we build vs integrate with existing tools (Google Calendar, Gmail, etc.)? Needs dogfooding
 - [OPEN] Ambient/cozy features: which (if any) actually matter to users? Don't build until dogfooding reveals demand
 - [OPEN] Design direction: what aesthetic does dogfooding tell us people actually want? No visual direction committed until then
-- [OPEN] Identity scope across families: is a user's identity global across all families in a deployment, or scoped per family? The research literature on service-scoped pseudonyms (Ford & Strauss) suggests per-space pseudonyms enable abuse resistance without a global real-name layer. This matters once multi-family participation is real. No current design addresses it.
 
 ### Governance & Admission (L5+ — not current scope)
 

@@ -1,81 +1,98 @@
-<div class="ac-canvas ac-page">
+<div class="ac-canvas ac-page ac-family-entry">
   <%= case @step do %>
     <% :loading -> %>
-      <%!-- SSR placeholder — replaced immediately by connected mount. --%>
-      <div aria-busy="true" class="flex flex-col items-center gap-md">
-        <span class="ac-spinner" aria-hidden="true"></span>
-        <.typography tag="p" size="md" color="deemphasized">
-          {gettext("Loading…")}
-        </.typography>
-      </div>
+      <div aria-busy="true"></div>
     <% :accept -> %>
       <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
-          <%= if @payload["inviter_username"] do %>
-            {gettext("%{name} invited you",
-              name: @payload["inviter_username"]
-            )}
-          <% else %>
-            {gettext("You're invited")}
-          <% end %>
+          {gettext("Join %{family}", family: @payload["family_name"])}
         </.typography>
-        <.typography tag="p" size="md" color="deemphasized">
-          <%= if @payload["inviter_username"] do %>
-            {gettext(
-              "%{name} set up a private family space and wants you in it. Choose a name so they know it's you.",
-              name: @payload["inviter_username"]
-            )}
-          <% else %>
-            {gettext(
-              "Someone who loves you set up a private space just for your family. Choose a name so they know it's you."
-            )}
-          <% end %>
+        <.typography
+          :if={@payload["inviter_username"]}
+          tag="p"
+          size="md"
+          color="deemphasized"
+        >
+          {gettext("%{name} invited you", name: @payload["inviter_username"])}
         </.typography>
-        <.typography tag="p" size="2xs" color="deemphasized">
-          {gettext(
-            "%{app_name} is invite-only. There's no public sign-up — that's the point.",
-            app_name: app_name()
-          )}
+        <.typography
+          :if={@payload["role"] == "admin"}
+          tag="p"
+          size="md"
+          color="deemphasized"
+        >
+          {gettext("You’ll join as a family admin.")}
         </.typography>
       </div>
-
-      <form phx-submit="submit-username" class="flex flex-col gap-md">
+      <form
+        action={@account && locale_path(assigns, "/families/join")}
+        method="post"
+        phx-submit={if is_nil(@account), do: "submit-username"}
+        class="flex flex-col gap-md"
+      >
+        <%= if @account do %>
+          <input
+            type="hidden"
+            name="_csrf_token"
+            value={Plug.CSRFProtection.get_csrf_token()}
+          />
+          <input type="hidden" name="account_id" value={@account.id} />
+          <input type="hidden" name="token" value={@registration_token} />
+          <input type="hidden" name="kind" value="invite" />
+          <.typography tag="p" size="1xs" color="deemphasized">
+            {gettext("Signed in as %{name}", name: @account.name)}
+          </.typography>
+        <% end %>
         <div class="flex flex-col gap-2xs">
-          <label for="username" class="sr-only">
-            {gettext("Your name")}
+          <label for="username">
+            <.typography tag="span" size="md" color="main">
+              {gettext("Your name in this family")}
+            </.typography>
           </label>
           <input
             id="username"
             type="text"
             name="username"
-            value={@username}
-            placeholder={gettext("e.g. Mum, Dad, Grandma Rose")}
+            value={if @account, do: @account.name, else: @username}
             autocomplete="nickname"
             autocapitalize="words"
             spellcheck="false"
+            required
+            pattern=".*\S.*"
             maxlength="50"
             class="ac-text-input w-full"
           />
-          <.typography tag="p" size="2xs" color="deemphasized">
-            {gettext(
-              "Just a name your family will see. We don't ask for your real name, phone number, or email."
-            )}
-          </.typography>
-          <%= if @error do %>
-            <div role="alert">
-              <.typography tag="p" size="2xs" color="callout">
-                {error_message(@error)}
-              </.typography>
-            </div>
-          <% end %>
+          <div :if={@error} role="alert">
+            <.typography tag="p" size="2xs" color="callout">
+              {error_message(@error)}
+            </.typography>
+          </div>
         </div>
-
         <button type="submit" class="ac-primary-button w-full">
           <.typography tag="span" size="md" color="main">
-            {gettext("Continue — set up your passkey next")}
+            {if @account, do: gettext("Join family"), else: gettext("Continue")}
           </.typography>
         </button>
       </form>
+      <div :if={is_nil(@account)} class="ac-text-group">
+        <.typography tag="p" size="1xs" color="deemphasized">
+          {gettext("Already use Famichat?")}
+        </.typography>
+        <button
+          id="family-sign-in"
+          type="button"
+          phx-hook="PasskeyLogin"
+          data-resume-family
+          class="ac-chip"
+        >
+          <.typography tag="span" size="md" color="main">
+            {gettext("Sign in")}
+          </.typography>
+        </button>
+        <div hidden role="alert">
+          {gettext("Something went wrong signing in. Try again.")}
+        </div>
+      </div>
     <% :register -> %>
       <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">

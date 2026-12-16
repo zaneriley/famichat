@@ -11,7 +11,7 @@
    - The primary daily-use scope. A family is the unit users live inside: their home, their conversations, their members.
    - Use `family` in all user-facing copy, daily-use surfaces, and product docs.
    - Do not use `household`. The Retired table bans it in code, docs and UI.
-   - **Copy guidance**: "Your families" is the canonical switcher panel header label for multi-family users. "Add a family" is the canonical CTA label for community admin creating a new family.
+   - **Copy guidance**: "Your families" is the canonical switcher panel header label for multi-family users. "Add a new family" opens setup. "Join" is for an invitation to an existing family. A person can have a different display name and role in each family.
 2. `community`
    - The trust/admin scope. A community is the operator-level deployment that may contain one or more families.
    - Use `community` only where the scope genuinely spans families or requires operator-level trust decisions: community admin surfaces, multi-family trust docs, admin recovery.
@@ -38,7 +38,7 @@
 
 1. `family setup link`
    - The canonical term for the URL generated from a `:family_setup` token. Used when a community admin creates a new family and shares the link privately with the intended first family admin. Do not use "family invite link" (which conflates it with the member invite flow).
-   - **Guardrail**: "Set up your family space" is shown on the public front door as a secondary action when `self_service_enabled` is `true` (the default). Self-service auto-generates a `:family_setup` token internally; the token model is the same, but the issuance path differs (`"initiated_by" => "self"` vs `"initiated_by" => <admin_uuid>`). The operator can disable self-service via toggle, reverting the front door to invite-only. See `ia-boundary-guardrails.md` item 5.
+   - When `registration_open` is true, sign-in and conversation details offer "Add a new family". Self-service setup uses `issued_by: "self_service"`. A delegated setup link carries the issuing community admin ID. Both give the first member the family admin role.
 
 ### Engineering Language
 

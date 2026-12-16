@@ -798,12 +798,6 @@ defmodule FamichatWeb.AuthController do
     |> json(%{error: %{code: "invalid_invite"}})
   end
 
-  defp handle_complete_invite_error(conn, {:error, :username_taken}) do
-    conn
-    |> put_status(:conflict)
-    |> json(%{error: %{code: "username_taken"}})
-  end
-
   defp handle_complete_invite_error(conn, {:error, {:rate_limited, retry_in}}) do
     conn
     |> put_status(:too_many_requests)

@@ -2,6 +2,7 @@ defmodule FamichatWeb.API.ConversationController do
   use FamichatWeb, :controller
 
   alias Famichat.Accounts.FamilyContext
+  alias Famichat.Auth.FamilyMembers
   alias Famichat.Auth.Identity
   alias Famichat.Chat
 
@@ -37,7 +38,7 @@ defmodule FamichatWeb.API.ConversationController do
     end
   end
 
-  def create(conn, %{"participant_id" => raw_id}) do
+  def create(conn, %{"participant_id" => raw_id} = params) do
     current_user_id = conn.assigns[:current_user_id]
 
     # Cast first: the cast id is the canonical (lower case) form, so an id
@@ -67,7 +68,12 @@ defmodule FamichatWeb.API.ConversationController do
             |> json(%{error: %{code: "participant_not_found"}})
 
           {:ok, _participant} ->
-            create_direct(conn, current_user_id, participant_id)
+            create_direct(
+              conn,
+              current_user_id,
+              participant_id,
+              params["family_id"]
+            )
         end
     end
   end
@@ -169,6 +175,14 @@ defmodule FamichatWeb.API.ConversationController do
 
   defp present(%Conversation{} = conversation, user_id) do
     members = Membership.list(conversation)
+
+    names =
+      Map.get(
+        FamilyMembers.family_names([conversation.family_id]),
+        conversation.family_id,
+        %{}
+      )
+
     me = Enum.find(members, &(&1.user_id == user_id))
 
     %{
@@ -181,7 +195,7 @@ defmodule FamichatWeb.API.ConversationController do
       my_settings: me && ConversationMember.settings(me),
       members:
         Enum.map(members, fn m ->
-          %{id: m.user_id, username: m.user.username, role: m.role}
+          %{id: m.user_id, username: names[m.user_id], role: m.role}
         end)
     }
   end
@@ -206,16 +220,21 @@ defmodule FamichatWeb.API.ConversationController do
     |> json(%{error: %{code: code}})
   end
 
-  defp create_direct(conn, current_user_id, participant_id) do
-    case Chat.create_direct_conversation(current_user_id, participant_id) do
-      {:ok, conversation} ->
-        conn
-        |> put_status(:created)
-        |> json(%{
-          conversation_id: conversation.id,
-          conversation_type: Atom.to_string(conversation.conversation_type)
-        })
-
+  defp create_direct(conn, current_user_id, participant_id, family_id) do
+    with {:ok, scope} <- direct_scope(family_id),
+         {:ok, conversation} <-
+           Chat.create_direct_conversation(
+             current_user_id,
+             participant_id,
+             scope
+           ) do
+      conn
+      |> put_status(:created)
+      |> json(%{
+        conversation_id: conversation.id,
+        conversation_type: Atom.to_string(conversation.conversation_type)
+      })
+    else
       {:error, reason} ->
         Logger.warning(
           "[ConversationController] create failed: #{inspect(reason)}"
@@ -224,6 +243,12 @@ defmodule FamichatWeb.API.ConversationController do
         conn
         |> put_status(:unprocessable_entity)
         |> json(%{error: %{code: "create_failed"}})
+
+      :error ->
+        refuse(conn, :invalid)
     end
   end
+
+  defp direct_scope(nil), do: {:ok, nil}
+  defp direct_scope(id), do: Ecto.UUID.cast(id)
 end

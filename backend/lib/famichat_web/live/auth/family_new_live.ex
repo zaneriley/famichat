@@ -28,7 +28,7 @@ defmodule FamichatWeb.AuthLive.FamilyNewLive do
        |> assign(:family_name, "")
        |> assign(:error, nil)
        |> assign(:remote_ip, remote_ip)
-       |> assign_page_metadata(gettext("Set up your family space"))}
+       |> assign_page_metadata(gettext("Add a new family"))}
     else
       {:ok, push_navigate(socket, to: locale_path(socket, "/login"))}
     end
@@ -48,7 +48,7 @@ defmodule FamichatWeb.AuthLive.FamilyNewLive do
         # steps 2-4 (username, passkey, success) and survives reconnects
         # because the token is in the URL.
         {:noreply,
-         push_navigate(socket,
+         redirect(socket,
            to: locale_path(socket, "/families/start/#{raw_token}")
          )}
 
@@ -60,17 +60,6 @@ defmodule FamichatWeb.AuthLive.FamilyNewLive do
 
       {:error, {:rate_limited, _retry_in}} ->
         {:noreply, assign(socket, :error, :rate_limited)}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        if family_name_taken?(changeset) do
-          {:noreply, assign(socket, :error, :family_name_taken)}
-        else
-          Logger.warning(
-            "[FamilyNewLive] create_family_self_service changeset error: #{inspect(changeset)}"
-          )
-
-          {:noreply, assign(socket, :error, :unexpected)}
-        end
 
       {:error, reason} ->
         Logger.warning(
@@ -89,9 +78,6 @@ defmodule FamichatWeb.AuthLive.FamilyNewLive do
   defp error_message(:family_name_too_long),
     do: gettext("Family name must be 100 characters or fewer.")
 
-  defp error_message(:family_name_taken),
-    do: gettext("That family name is already taken. Try something else.")
-
   defp error_message(:rate_limited),
     do:
       gettext(
@@ -102,13 +88,4 @@ defmodule FamichatWeb.AuthLive.FamilyNewLive do
     do: gettext("Something went wrong. Please try again.")
 
   defp error_message(_), do: gettext("Something went wrong.")
-
-  # -- Helpers ---------------------------------------------------------------
-
-  defp family_name_taken?(%Ecto.Changeset{} = cs) do
-    cs
-    |> Ecto.Changeset.traverse_errors(fn {_msg, opts} -> opts end)
-    |> Map.get(:name, [])
-    |> Enum.any?(&(Keyword.get(&1, :constraint) == :unique))
-  end
 end

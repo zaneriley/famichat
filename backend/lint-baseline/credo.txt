@@ -18,15 +18,12 @@ lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboardi
 lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.create_family_self_service|Famichat.Chat.Family|1
 lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.create_family_with_setup_link|Famichat.Chat.Family|1
 lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.family_setup_already_completed?|Famichat.Accounts.FamilyMember|1
-lib/famichat/auth/onboarding.ex|Custom.NoCrossContextRepo|Famichat.Auth.Onboarding.fetch_family|Famichat.Chat.Family|1
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.bootstrap_admin|Famichat.Chat.Family|1
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.create_family_self_service|Famichat.Accounts.CommunityScope|1
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.create_family_with_setup_link|Famichat.Accounts.CommunityScope|1
-lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.create_pending_family_admin|Famichat.Accounts.CommunityScope|1
 lib/famichat/auth/onboarding.ex|Design.AliasUsage|Famichat.Auth.Onboarding.issue_family_setup_link_for_existing_family|Famichat.Accounts.CommunityScope|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.accept_invite|accept_invite|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.bootstrap_admin|bootstrap_admin|1
-lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.complete_registration|complete_registration|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.create_family_self_service|create_family_self_service|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.create_family_with_setup_link|create_family_with_setup_link|1
 lib/famichat/auth/onboarding.ex|Refactor.ABCSize|Famichat.Auth.Onboarding.do_issue_invite|do_issue_invite|1
@@ -61,8 +58,6 @@ lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.create_family|Famic
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.create_user|Famichat.Accounts.User|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.get_family|Famichat.Chat.Family|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_families_with_member_counts|Famichat.Chat.Family|1
-lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_other_family_members|Famichat.Accounts.FamilyMember|1
-lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.list_other_family_members|Famichat.Accounts.User|1
 lib/famichat/chat.ex|Custom.NoCrossContextRepo|Famichat.Chat.resolve_user_community_id|Famichat.Chat.Family|1
 lib/famichat/chat.ex|Readability.AliasOrder|Famichat.Chat|Famichat.Repo|1
 lib/famichat/chat.ex|Readability.Specs|Famichat.Chat.create_family|create_family|1
@@ -120,7 +115,6 @@ lib/famichat_web/controllers/root_redirect_controller.ex|Design.AliasUsage|Famic
 lib/famichat_web/controllers/session_controller.ex|Readability.StrictModuleLayout|FamichatWeb.SessionController|FamichatWeb.SessionController|1
 lib/famichat_web/live/admin/community_admin_live.ex|Readability.AliasOrder|FamichatWeb.AdminLive.CommunityAdminLive|Famichat.Auth.Onboarding|1
 lib/famichat_web/live/admin/community_admin_live.ex|Readability.StrictModuleLayout|FamichatWeb.AdminLive.CommunityAdminLive|FamichatWeb.AdminLive.CommunityAdminLive|1
-lib/famichat_web/live/admin/community_admin_live.ex|Refactor.ABCSize|FamichatWeb.AdminLive.CommunityAdminLive.handle_event|handle_event|1
 lib/famichat_web/live/admin/setup_live.ex|Readability.AliasOrder|FamichatWeb.AdminLive.SetupLive|Famichat.Auth.Onboarding|1
 lib/famichat_web/live/admin/setup_live.ex|Readability.StrictModuleLayout|FamichatWeb.AdminLive.SetupLive|FamichatWeb.AdminLive.SetupLive|1
 lib/famichat_web/live/admin/setup_live.ex|Refactor.ABCSize|FamichatWeb.AdminLive.SetupLive.handle_event|handle_event|1
@@ -135,7 +129,6 @@ lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.Ho
 lib/famichat_web/live/home_live.ex|Readability.StrictModuleLayout|FamichatWeb.HomeLive|FamichatWeb.HomeLive|2
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.mount|mount|1
 lib/famichat_web/live/home_live.ex|Refactor.ABCSize|FamichatWeb.HomeLive.sync_incremental_messages|sync_incremental_messages|1
-lib/famichat_web/live/live_helpers.ex|Design.AliasUsage|FamichatWeb.LiveHelpers.on_mount|Famichat.Auth.Sessions|1
 lib/famichat_web/live/live_helpers.ex|Readability.StrictModuleLayout|FamichatWeb.LiveHelpers|FamichatWeb.LiveHelpers|1
 lib/famichat_web/plugs/bearer_auth.ex|Readability.StrictModuleLayout|FamichatWeb.Plugs.BearerAuth|FamichatWeb.Plugs.BearerAuth|1
 lib/famichat_web/plugs/ensure_trusted.ex|Readability.StrictModuleLayout|FamichatWeb.Plugs.EnsureTrusted|FamichatWeb.Plugs.EnsureTrusted|1

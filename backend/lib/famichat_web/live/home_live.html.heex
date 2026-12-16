@@ -13,6 +13,11 @@
         app_name: app_name()
       )}
     </.typography>
+    <.family_navigation
+      memberships={@all_memberships}
+      active={@active_family_id}
+      user_locale={@user_locale}
+    />
     <.pill_button
       kind="secondary"
       size="2xs"
@@ -31,42 +36,11 @@
         {if @family, do: @family.name, else: gettext("Your family")}
       </.typography>
 
-      <%!-- Family switcher (multi-family users only) --%>
-      <%= if @show_family_switcher do %>
-        <div class="flex flex-col items-center gap-2xs">
-          <.typography tag="p" size="2xs" color="deemphasized">
-            {gettext("Your families")}
-          </.typography>
-          <div class="flex gap-1xs flex-wrap justify-center">
-            <%= for %{family: f, role: _role} <- @all_memberships do %>
-              <%= if f.id == @active_family_id do %>
-                <span class="ac-chip" aria-current="true">
-                  <.typography tag="span" size="1xs" color="main">
-                    {f.name}
-                  </.typography>
-                </span>
-              <% else %>
-                <form
-                  method="post"
-                  action={"/" <> (@user_locale || "en") <> "/families/switch"}
-                >
-                  <input
-                    type="hidden"
-                    name="_csrf_token"
-                    value={Plug.CSRFProtection.get_csrf_token()}
-                  />
-                  <input type="hidden" name="family_id" value={f.id} />
-                  <button type="submit" class="ac-chip">
-                    <.typography tag="span" size="1xs" color="deemphasized">
-                      {f.name}
-                    </.typography>
-                  </button>
-                </form>
-              <% end %>
-            <% end %>
-          </div>
-        </div>
-      <% end %>
+      <.family_navigation
+        memberships={@all_memberships}
+        active={@active_family_id}
+        user_locale={@user_locale}
+      />
 
       <%!-- Status message --%>
       <%= if @is_admin do %>
@@ -99,7 +73,7 @@
         <div class="flex gap-1xs">
           <%!-- Current user always first --%>
           <.typography tag="span" size="1xs" color="main">
-            {gettext("%{name} (you)", name: @current_user.username)}
+            {gettext("%{name} (you)", name: @family_names[@current_user.id])}
           </.typography>
           <%= for member <- @family_members do %>
             <.typography tag="span" size="1xs" color="main">
@@ -232,7 +206,7 @@
             do: gettext("Direct chat"),
             else: @chat_title
         }
-        me={@current_user.username}
+        me={@family_names[@current_user.id]}
         others={@chat_members}
       >
         <.pill_button
@@ -253,6 +227,11 @@
         >
           {gettext("Open direct chat")}
         </.pill_button>
+        <.family_navigation
+          memberships={@all_memberships}
+          active={@active_family_id}
+          user_locale={@user_locale}
+        />
       </.chat_details>
 
       <div class="ac-chat-notices">

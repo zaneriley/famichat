@@ -245,6 +245,7 @@ defmodule FamichatWeb.Router do
     pipe_through [:browser, :browser_authenticated, :locale]
 
     # Family context switch — form POST from LiveView to update session cookie.
+    post "/families/join", FamilyContextController, :join
     post "/families/switch", FamilyContextController, :switch
 
     # HomeLive defers renewal until the browser checks its local device.
