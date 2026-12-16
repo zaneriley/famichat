@@ -1,0 +1,37 @@
+name: Attribution guard
+
+# The last of four gates for the project rule "commits and PRs are authored as
+# zaneriley, with no AI attribution". The earlier gates run on the writer's
+# machine: Claude Code hooks (.claude/settings.json) and git hooks
+# (.claude/hooks/git/, and .lefthook.yml where lefthook is installed). This job runs the same rules from .claude/hooks/attribution.py on
+# what GitHub holds: the PR title and body, every commit of the PR, and the
+# rule that the guard's own files change in a PR of their own.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: attribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: No AI attribution in PR text or commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The guard's own tests, with a planted-fault control for each rule.
+      - name: Guard tests
+        run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
+
+      - name: Check this PR
+        run: python3 .claude/hooks/attribution.py ci
