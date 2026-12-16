@@ -264,6 +264,7 @@ const MessageChannelHook = {
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
+      otherTab: this.linking?.otherTab,
       missingKeys: this.linking?.missingKeys,
       waiting: this.linking?.waiting,
       enrolled: this.linking?.enrolled,
@@ -1158,6 +1159,7 @@ const MessageChannelHook = {
   },
 
   disconnected() {
+    this.linking?.disconnected?.();
     this.draft?.save();
   },
 

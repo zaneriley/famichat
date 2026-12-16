@@ -1,9 +1,10 @@
 defmodule Famichat.Chat.DeviceLinkTest do
   # Serial because the feature switch is application-wide.
   use Famichat.DataCase, async: false
+  import Famichat.MlsFixtures
+
   alias Famichat.Chat.DeviceLink
   alias Famichat.ChatFixtures
-  import Famichat.MlsFixtures
 
   setup do
     previous = Application.fetch_env!(:famichat, :number_link)
@@ -40,7 +41,7 @@ defmodule Famichat.Chat.DeviceLinkTest do
 
     assert send.(trusted, start(id)) == :closed
     assert send.(new, start(id)) == :ok
-    assert send.(later, start(id())) == :closed
+    assert send.(later, start(id())) == :occupied
     assert send.(later, request("answer", id)) == :closed
     assert send.(trusted, %{"op" => "peek"}) == :pending
     assert send.(outsider, %{"op" => "peek"}) == :closed
@@ -97,7 +98,10 @@ defmodule Famichat.Chat.DeviceLinkTest do
       assert send.(new, request("cancel", fresh)) == :ok
     end
 
-    assert send.(new, start(id())) == :closed
+    assert %{status: :limited, retry_ms: ms} =
+             DeviceLink.exchange(user.id, new, start(id()))
+
+    assert ms in 1..180_000
     Application.put_env(:famichat, :number_link, false)
     assert send.(trusted, %{"op" => "peek"}) == :closed
   end

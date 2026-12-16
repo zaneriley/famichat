@@ -1,4 +1,4 @@
-import { startComparison, answerComparison } from "./link_comparison";
+import { answerComparison, startComparison } from "./link_comparison";
 
 // PubSub is a wake-up only. Read the same attempt on foreground or missed
 // delivery. Keep keys, comparisons and local decisions in this page alone.
@@ -6,6 +6,7 @@ export function numberLink({
   root,
   dialog,
   show,
+  onOffer,
   send,
   me,
   approve,
@@ -53,7 +54,7 @@ export function numberLink({
     return reply;
   }
   function display(value = "") {
-    digits.textContent = value ? value.slice(0, 3) + " " + value.slice(3) : "";
+    digits.textContent = value ? `${value.slice(0, 3)} ${value.slice(3)}` : "";
     if (value) digits.setAttribute("aria-label", value.split("").join(" "));
     else digits.removeAttribute("aria-label");
   }
@@ -65,13 +66,14 @@ export function numberLink({
     receipt = null;
     seeking = false;
     display();
-    if (prior?.id && cancel && !prior.sent)
+    if (prior?.id && (prior.joining || prior.initial) && cancel && !prior.sent)
       call("cancel", prior.id).catch(() => {});
   }
-  function fail(link) {
+  function fail(link, stage = "stopped") {
     if (active !== link || destroyed || !dialog.open) return;
     stop();
-    show("stopped");
+    show(stage);
+    if (!link.joining) wake();
   }
   function create(joining) {
     stop();
@@ -90,7 +92,23 @@ export function numberLink({
     try {
       const initial = await startComparison(JSON.parse(request));
       link.id = initial.id;
-      await exchange(link, "start", initial.commitment);
+      if (!current(link)) return;
+      const reply = await call("start", link.id, initial.commitment);
+      if (!current(link)) return;
+      if (reply.status === "occupied") return fail(link, "occupied");
+      if (reply.status === "limited") {
+        fail(link, "limited");
+        const retry = find("[data-number-retry]");
+        retry.hidden = true;
+        timer = setTimeout(
+          () => {
+            retry.hidden = false;
+          },
+          Math.min(180000, reply.retry_ms),
+        );
+        return;
+      }
+      if (reply.status !== "ok") return fail(link);
       link.initial = initial;
       wake();
     } catch {
@@ -104,7 +122,14 @@ export function numberLink({
     try {
       const initial = await answerComparison(await me(), selected);
       link.id = selected.id;
-      await exchange(link, "answer", initial.answer);
+      if (!current(link)) return;
+      const result = await call("answer", link.id, initial.answer);
+      // A losing tab on the same device must never cancel the winner.
+      if (result.status !== "ok") return fail(link);
+      if (!current(link)) {
+        call("cancel", link.id).catch(() => {});
+        return;
+      }
       link.initial = initial;
       wake();
     } catch {
@@ -117,12 +142,7 @@ export function numberLink({
     const previous = offer;
     offer = result?.status === "pending" ? result : null;
     review.hidden = !offer;
-    if (seeking && dialog.open && previous?.id !== offer?.id) {
-      if (previous) {
-        stop();
-        show("stopped");
-      } else show("found");
-    }
+    if (dialog.open) onOffer(offer, previous);
   }
   async function sync(link) {
     if (!link.initial || link.completing || link.sent) return;
@@ -233,7 +253,7 @@ export function numberLink({
       .finally(wake)
       .catch(() => {});
   };
-  review.onclick = answer;
+
   function visibility() {
     display();
     if (!document.hidden) {
@@ -248,6 +268,11 @@ export function numberLink({
     start,
     stop,
     wake,
+    disconnected() {
+      offer = null;
+      review.hidden = true;
+      if (dialog.open) onOffer(null, null);
+    },
     enrolled() {
       if (!trusted) {
         trusted = true;
@@ -255,10 +280,11 @@ export function numberLink({
       }
     },
     seek() {
+      stop();
       trusted = true;
       seeking = true;
       interval = setInterval(wake, 2500);
-      show(offer ? "found" : "seeking");
+      show(offer ? "found" : "approve");
       wake();
     },
     destroy() {

@@ -6,8 +6,15 @@ import { draw, readPhoto, scanCamera } from "./qr";
 // based on a UI flag.
 function returnStep(key, value) {
   try {
-    if (value === undefined) return sessionStorage.getItem(key) === "return";
-    if (value) sessionStorage.setItem(key, "return");
+    if (value === undefined) {
+      const saved = sessionStorage.getItem(key);
+      return saved === "clipboard" ? saved : saved === "return" ? "qr" : null;
+    }
+    if (value)
+      sessionStorage.setItem(
+        key,
+        value === "clipboard" ? "clipboard" : "return",
+      );
     else sessionStorage.removeItem(key);
   } catch {
     // A private session can still use the in-memory flow.
@@ -21,7 +28,10 @@ export function deviceLink(root, approve, refresh, send, me) {
   const warning = root.querySelector("#device-warning");
   const entry = root.querySelector("#device-entry");
   const needed = root.querySelector("#link-needed");
-  const launch = root.querySelector("#link-device");
+  const devices = root.querySelector("#open-devices");
+  const review = root.querySelector("#review-device");
+  const again = find("[data-number-review]");
+  let opener;
   const field = find("[data-link-code]");
   const file = find("input");
   const manual = find("[data-manual]");
@@ -33,6 +43,7 @@ export function deviceLink(root, approve, refresh, send, me) {
   const back = find("[data-link-back]");
   const canvas = find("canvas");
   const progress = `link-step:${root.dataset.deviceId}`;
+  let returnMethod = returnStep(progress);
   let pending;
   let step;
   let scan;
@@ -127,7 +138,8 @@ export function deviceLink(root, approve, refresh, send, me) {
       "data-comparison",
       [
         "starting",
-        "seeking",
+        "occupied",
+        "limited",
         "found",
         "answering",
         "compare-new",
@@ -137,12 +149,18 @@ export function deviceLink(root, approve, refresh, send, me) {
         "stopped",
       ].includes(step),
     );
+    again.hidden = true;
+    if (!pending && step === "stopped") {
+      find("[data-show-qr]").hidden = true;
+      find("[data-link-copy]").hidden = true;
+      find("[data-help]").hidden = true;
+    }
     if (step === "approve" || step === "return") showMethods();
     find("[data-have-approval]").hidden = step !== "qr";
     if (qr) {
       draw(canvas, output());
       find("[data-show-qr]").hidden = true;
-      find("[data-link-copy]").hidden = true;
+      find("[data-link-copy]").hidden = step !== "response";
     }
     if (step === "review") {
       const canCopy =
@@ -150,8 +168,14 @@ export function deviceLink(root, approve, refresh, send, me) {
       find("[data-sign-copy]").hidden = !canCopy;
       find("[data-sign]").hidden = canCopy;
     }
-    back.hidden = !qr && !["help", "return", "review", "scan"].includes(step);
-    if (pending && step !== "scan") returnStep(progress, step === "return");
+    back.hidden =
+      !qr &&
+      !["help", "return", "review", "scan"].includes(step) &&
+      !(numbers && step === "request");
+    if (step === "approve") select("request-guide", "start");
+    if (step === "return") select("return-guide", returnMethod || "qr");
+    if (pending && step !== "scan")
+      returnStep(progress, step === "return" && returnMethod);
     if (!dialog.open) dialog.showModal();
     if (target) {
       (target.hidden ? image : target).focus();
@@ -184,6 +208,24 @@ export function deviceLink(root, approve, refresh, send, me) {
     root,
     dialog,
     show,
+    // Only the trusted landing screen follows discovery. Never replace a
+    // camera, manual entry, signed reply or comparison with a different peer.
+    onOffer(offer, previous) {
+      if (pending || sending) return;
+      if (step === "found") {
+        if (!offer) {
+          show("approve");
+          select("request-guide", "receive");
+        } else if (previous?.id !== offer.id) {
+          show("stopped");
+          again.hidden = false;
+        }
+      } else if (step === "approve" && offer && !scan && manual.hidden) {
+        show("found");
+      } else if (["stopped", "approved"].includes(step)) {
+        again.hidden = !offer;
+      }
+    },
     send,
     me,
     approve,
@@ -191,39 +233,52 @@ export function deviceLink(root, approve, refresh, send, me) {
     refresh,
   });
   if (numbers) {
-    find("[data-number-other]").onclick = () => {
-      numbers.stop();
-      show(pending ? "request" : "approve");
-    };
     find("[data-number-retry]").onclick = enter;
     find("[data-number-done]").onclick = () => dialog.close();
+    again.onclick = enter;
+    review.onclick = enter;
   }
-  function enter() {
+
+  function enter(event) {
     if (sending) return;
+    if (!dialog.open) opener = event?.currentTarget;
     root.querySelector("#chat-details").close();
-    if (pending && returnStep(progress)) show("return");
-    else if (numbers) pending ? numbers.start(pending.request) : numbers.seek();
+    if (pending && returnMethod) show("return");
+    else home();
+  }
+  function home() {
+    returnMethod = null;
+    if (numbers) pending ? numbers.start(pending.request) : numbers.seek();
     else show(pending ? "request" : "approve");
   }
-  launch.onclick = enter;
+  devices.onclick = enter;
+  root.querySelector("#link-device").onclick = enter;
   needed.querySelector("button").onclick = enter;
   find("[data-link-close]").onclick = () => dialog.close();
   find("[data-done]").onclick = () => dialog.close();
-  find("[data-help]").onclick = () => show("help");
-  find("[data-resume]").onclick = () => show("request");
+  find("[data-help]").onclick = () => {
+    numbers?.stop();
+    show("help");
+  };
+  find("[data-resume]").onclick = home;
   find("[data-save-qr]").onclick = () => {
     const link = document.createElement("a");
     link.download = pending ? "famichat-request.png" : "famichat-approval.png";
     link.href = canvas.toDataURL();
     link.click();
   };
-  find("[data-have-approval]").onclick = () => show("return");
-  find("[data-show-qr]").onclick = () => show(step, true);
+  find("[data-have-approval]").onclick = () => {
+    returnMethod = step === "qr" ? "qr" : "clipboard";
+    show("return");
+  };
+  find("[data-show-qr]").onclick = () => {
+    if (pending) numbers?.stop();
+    show(pending ? "request" : "response", true);
+  };
   back.onclick = () => {
     if (step === "scan") show(pending ? "return" : "approve", false, camera);
-    else if (!find("[data-link-output]").hidden)
-      show(pending ? "request" : "response");
-    else show(step === "review" ? "approve" : "request");
+    else if (step === "response") show("response");
+    else home();
   };
 
   find("[data-other-methods]").onclick = () => show(step, false, paste);
@@ -261,6 +316,7 @@ export function deviceLink(root, approve, refresh, send, me) {
       await navigator.clipboard.writeText(output());
       if (version !== current) return;
       if (step === "request") {
+        returnMethod = "clipboard";
         show("return");
         feedback("request");
       } else feedback("copied");
@@ -268,7 +324,13 @@ export function deviceLink(root, approve, refresh, send, me) {
       if (current === version) fallback(true);
     }
   }
-  find("[data-link-copy]").onclick = copyOutput;
+  find("[data-link-copy]").onclick = () => {
+    if (pending && step !== "request") {
+      numbers?.stop();
+      show("request");
+    }
+    return copyOutput();
+  };
 
   // Parsing only routes the UI. The core checks both identities and the
   // signature. A scan or a paste on the trusted browser never signs anything.
@@ -430,11 +492,18 @@ export function deviceLink(root, approve, refresh, send, me) {
     const target = pending
       ? needed.querySelector("button")
       : root.dataset.entry === "ready"
-        ? root.querySelector(".ac-chat-details-trigger")
+        ? opener?.getClientRects().length
+          ? opener
+          : devices
         : entry;
     target?.focus({ preventScroll: true });
   };
   return {
+    otherTab: () => {
+      if (gone || root.dataset.entry !== "checking") return;
+      entry.querySelector("[data-local-check]").hidden = true;
+      entry.querySelector("[data-other-tab]").hidden = false;
+    },
     pair: (identity, finish) =>
       new Promise((resolve) => {
         if (gone) return;
@@ -447,6 +516,7 @@ export function deviceLink(root, approve, refresh, send, me) {
     },
     waiting,
     changed: numbers?.wake,
+    disconnected: numbers?.disconnected,
     enrolled: () => {
       numbers?.enrolled();
       if (!gone && root.dataset.entry === "checking")
@@ -454,6 +524,7 @@ export function deviceLink(root, approve, refresh, send, me) {
     },
     admitted: () => {
       if (gone || pending) return;
+      numbers?.enrolled();
       const opening = root.dataset.entry === "waiting";
       root.dataset.entry = "ready";
       warning.hidden = true;

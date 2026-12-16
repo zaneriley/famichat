@@ -567,7 +567,8 @@
 
   & :is([data-number-no], [data-number-decline], [data-number-other]) {
     background: var(--link-wash);
-    box-shadow: inset 0 0 0 0.08rem color-mix(in srgb, currentcolor 30%, transparent);
+    box-shadow: inset 0 0 0 0.08rem
+      color-mix(in srgb, currentcolor 30%, transparent);
     min-block-size: 3rem;
   }
 
@@ -633,7 +634,7 @@
     background:
       linear-gradient(transparent, var(--link-paper) 44%),
       radial-gradient(circle, var(--link-wash) 0.075rem, transparent 0.0938rem)
-        center / 0.45rem 0.45rem,
+      center / 0.45rem 0.45rem,
       var(--link-paper);
   }
 
@@ -721,18 +722,18 @@
   & [data-digits]:not([hidden]) {
     background:
       radial-gradient(ellipse 68% 48% at 43% 122%, #00d9ff8c, transparent)
-        padding-box,
+      padding-box,
       linear-gradient(160deg, #044976, #031c4b 58%, #043262) padding-box,
       linear-gradient(
-          165deg,
-          #76c6ff,
-          white 22%,
-          #6da0c2 49%,
-          #cefaff 73%,
-          #5c9acf 87%,
-          white
-        )
-        border-box;
+        165deg,
+        #76c6ff,
+        white 22%,
+        #6da0c2 49%,
+        #cefaff 73%,
+        #5c9acf 87%,
+        white
+      )
+      border-box;
     border: 0.1em solid transparent;
     color: #f3fdff;
     border-radius: 0.7em 0.32em;
@@ -781,4 +782,38 @@
   45% {
     transform: translateY(-0.32rem) scale(1.035);
   }
+}
+
+#open-devices {
+  min-block-size: var(--ac-control-size);
+  padding-inline: var(--space-1xs);
+  border-radius: var(--plate);
+  background: var(--surface-primary);
+  box-shadow: var(--relief);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+#chat-details [phx-click="sign-out"] {
+  min-block-size: var(--ac-control-size);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+#device-link:is(
+  [data-stage="starting"],
+  [data-stage="occupied"],
+  [data-stage="limited"],
+  [data-stage="stopped"],
+  [data-stage="approve"]
+) {
+  & :is([data-link-copy], [data-link-paste]) {
+    background: var(--link-wash);
+    color: var(--text-base);
+    box-shadow: none;
+  }
+}
+
+#device-link [data-number-review] {
+  background: var(--link-wash);
 }

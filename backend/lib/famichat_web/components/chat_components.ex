@@ -109,6 +109,11 @@ defmodule FamichatWeb.ChatComponents do
           <.typography tag="span" size="md" color="main">
             <bdi>{gettext("%{name} (you)", name: @me)}</bdi>
           </.typography>
+          <button type="button" phx-click="sign-out">
+            <.typography tag="span" size="1xs" color="main">
+              {gettext("Sign out")}
+            </.typography>
+          </button>
         </li>
       </ul>
       {render_slot(@inner_block)}
@@ -341,10 +346,7 @@ defmodule FamichatWeb.ChatComponents do
             aria-describedby="link-guide"
           >
             <.typography tag="h2" id="link-title" size="1xl" color="main">
-              <span data-link-step="starting" hidden>{gettext(
-                "Bring your chats here"
-              )}</span>
-              <span data-link-step="seeking" hidden>{gettext("Link another device")}</span>
+              <span data-link-step="starting" hidden>{gettext("Link this device")}</span>
               <span data-link-step="found" hidden>{gettext("Did you just sign in?")}</span>
               <span data-link-step="answering" hidden>{gettext(
                 "Check the new screen"
@@ -356,6 +358,12 @@ defmodule FamichatWeb.ChatComponents do
                 "Approve on your other device"
               )}</span>
               <span data-link-step="approved" hidden>{gettext("Device approved")}</span>
+              <span data-link-step="occupied" hidden>{gettext(
+                "Another request is open"
+              )}</span>
+              <span data-link-step="limited" hidden>{gettext(
+                "Number comparison is paused"
+              )}</span>
               <span data-link-step="stopped" hidden>{gettext("Linking stopped")}</span>
               <span data-link-step="scan">{gettext("Scan QR code")}</span>
               <span data-link-step="request">{gettext("Link this browser")}</span>
@@ -375,14 +383,17 @@ defmodule FamichatWeb.ChatComponents do
                   "Paste the approval from your other browser."
                 )}</span>
                 <span data-instructions>
-                  <span data-link-step="starting" hidden>{gettext(
-                    "Open FamiChat where you already chat and tap “Review device” above your messages."
+                  <span data-link-step="limited">{gettext(
+                    "Too many requests. You can still show a QR code or copy your request. “Try again” will appear within three minutes."
                   )}</span>
-                  <span data-link-step="seeking" hidden>{gettext(
-                    "Sign in to FamiChat on your new device. Its request will appear here."
+                  <span data-link-step="occupied" hidden>{gettext(
+                    "Finish or close the other request first. If that screen is gone, wait up to three minutes, or use QR or paste below."
                   )}</span>
-                  <span data-link-step="found" hidden>{gettext(
-                    "Only continue if you have the new screen in front of you."
+                  <span data-link-step="starting">{gettext(
+                    "On the device where you already chat, tap “Devices” at the top of the chat, then “Compare numbers”."
+                  )}</span>
+                  <span data-link-step="found">{gettext(
+                    "Only compare with your own device. For another method, choose “Show QR code” or “Copy request” on the new device."
                   )}</span>
                   <span data-link-step="answering" hidden>{gettext(
                     "Open FamiChat on the new device to get the number. Then come back here."
@@ -396,33 +407,43 @@ defmodule FamichatWeb.ChatComponents do
                   <span data-link-step="confirmed" hidden>{gettext(
                     "Keep this screen open until you approve the matching number where you already chat."
                   )}</span>
-                  <span data-link-step="approved" hidden>{gettext(
-                    "Go back to your new device. Keep this chat open until your messages arrive there."
+                  <span data-link-step="approved">{gettext(
+                    "Go back to the new device. Keep this chat open until the chat opens there."
                   )}</span>
-                  <span data-link-step="stopped" hidden>{gettext(
-                    "Start again when both screens are ready. A previous request can take up to three minutes to expire."
+                  <span data-link-step="stopped">{gettext(
+                    "Start again to compare a fresh number."
                   )}</span>
 
                   <span data-link-step="scan">{gettext(
                     "Center the code on the other screen in the frame."
                   )}</span>
                   <span data-link-step="qr">{gettext(
-                    "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+                    "On your original device, tap “Devices” and scan this code or choose its saved image. Keep the code private."
                   )}</span>
                   <span data-link-step="request">{gettext(
-                    "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
+                    "Show this device’s QR code or copy its request. On your original device, tap “Devices” at the top of the chat."
                   )}</span>
-                  <span data-link-step="return">{gettext(
-                    "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
-                  )}</span>
-                  <span data-link-step="approve">{gettext(
-                    "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
-                  )}</span>
+                  <span data-link-step="return">
+                    <span data-return-guide="clipboard" hidden>{gettext(
+                      "On your original device, tap “Devices”, then “Paste request”. Approve and copy there, then paste the approval here."
+                    )}</span>
+                    <span data-return-guide="qr">{gettext(
+                      "Scan the approval on your original device, choose its image or paste the approval here."
+                    )}</span>
+                  </span>
+                  <span data-link-step="approve">
+                    <span data-request-guide="start">{gettext(
+                      "Sign in to FamiChat on the new device with your passkey. If you already see your chat there, it’s linked."
+                    )}</span>
+                    <span data-request-guide="receive" hidden>{gettext(
+                      "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
+                    )}</span>
+                  </span>
                   <span data-link-step="review">{gettext(
                     "Only approve a request you made yourself. The new browser will receive future messages, not your history."
                   )}</span>
                   <span data-link-step="response">{gettext(
-                    "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+                    "On the new device, tap “Continue after approval” if its QR code is still visible. Scan or paste this approval there. Keep it private."
                   )}</span>
                   <span data-link-step="help">{gettext(
                     "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
@@ -497,16 +518,12 @@ defmodule FamichatWeb.ChatComponents do
               type="button"
               class="link-primary"
               data-number-retry
-              data-link-step="stopped"
+              data-link-step="stopped occupied limited"
               hidden
             >{gettext("Try again")}</button>
-            <button
-              type="button"
-              data-number-other
-              data-link-step="starting seeking found stopped"
-              hidden
-            >{gettext("Use QR or paste instead")}</button>
-
+            <button type="button" data-number-review hidden>{gettext(
+              "Review new sign-in"
+            )}</button>
             <div id="link-problem">
               <.recovery>
                 <:problem name="photo" icon={:photo}>
@@ -541,14 +558,33 @@ defmodule FamichatWeb.ChatComponents do
             </div>
             <button
               type="button"
+              data-link-step="request response starting occupied limited stopped"
+              data-show-qr
+            >
+              <Heroicons.qr_code class="ac-icon" />
+              {gettext("Show QR code")}
+            </button>
+            <button
+              type="button"
               class="link-primary"
               data-link-copy
-              data-link-step="request response"
+              data-link-step="request response starting occupied limited stopped"
             >
               <Heroicons.document_duplicate class="ac-icon" />
-              <span data-link-step="request">{gettext("Copy request")}</span>
+              <span data-link-step="request starting occupied limited stopped">{gettext(
+                "Copy request"
+              )}</span>
               <span data-link-step="response">{gettext("Copy approval")}</span>
             </button>
+            <div data-link-step="approve">
+              <div data-request-guide="start">
+                <.typography size="1xs" color="deemphasized">
+                  {gettext(
+                    "For QR or paste, choose “Show QR code” or “Copy request” on the new device."
+                  )}
+                </.typography>
+              </div>
+            </div>
             <button
               type="button"
               class="link-primary"
@@ -568,10 +604,6 @@ defmodule FamichatWeb.ChatComponents do
               <span data-sign>{gettext("Approve device")}</span>
               <span data-sign-copy>{gettext("Approve and copy")}</span>
             </button>
-            <button type="button" data-link-step="request response" data-show-qr>
-              <Heroicons.qr_code class="ac-icon" />
-              {gettext("Show QR code")}
-            </button>
             <button type="button" data-link-step="request qr" data-have-approval>
               {gettext("Continue after approval")}
             </button>
@@ -586,7 +618,11 @@ defmodule FamichatWeb.ChatComponents do
               <span data-image-retry hidden>{gettext("Choose another image")}</span>
             </button>
             <input type="file" accept="image/*" hidden />
-            <button type="button" data-link-step="request" data-help>
+            <button
+              type="button"
+              data-link-step="request starting occupied limited stopped"
+              data-help
+            >
               {gettext("Can’t use your other device?")}
             </button>
             <button type="button" data-link-step="response" data-done>{gettext(

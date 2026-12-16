@@ -45,7 +45,19 @@ preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-11
 
 A new family member opens an invitation, chooses a name and sets up a
 passkey. The invitation opens the shared conversation.
-Use **Link another device** only to add a browser for yourself.
+To add a browser for yourself, keep the original browser signed in.
+Sign in with your passkey in the new browser. **Link this device** appears
+there only if approval is needed. If both already show chat, neither needs
+a QR code. Two tabs sharing one browser profile count as one device.
+
+On the original browser, **Devices** stays at the top of chat. You can
+also tap the chat name and choose **Link another device**. A temporary
+**New sign-in · Review device** notice appears only while a number request
+awaits review. You can always start from **Devices**.
+
+In the [private experiment](decisions/016-device-linking.md#linking-state-machine-in-the-app),
+choose **Compare numbers** on the original browser. Compare all six digits
+yourself. Confirm on both screens if they match. Otherwise stop linking.
 
 Sign-in establishes a session. When an active device is already enrolled,
 it must approve the new browser before that browser can publish its first
@@ -73,8 +85,8 @@ passkey verification. Keep the original browser signed in for approval.
 browser where you already chat. Use the phone clipboard directly.
 
 1. In the new browser choose **Copy request**.
-2. In the browser you already use, tap the chat name, choose **Link another
-   device** and paste the request. Review it before approving.
+2. In the browser you already use, tap **Devices**, then **Paste request**.
+   Review the request and choose **Approve and copy**.
 3. Return to the new browser and choose **Paste approval**. Keep the
    original device online until the chat opens.
 
@@ -83,8 +95,7 @@ If clipboard access fails, use the browser’s copy or paste menu.
 **On two screens** keep both browsers open.
 
 1. In the new browser choose **Show QR code**.
-2. Where you already chat, tap the chat name, **Link another device**,
-   then **Scan QR code**. Point the camera at the new screen. Review the
+2. Where you already chat, tap **Devices**, then **Scan QR code**. Point the camera at the new screen. Review the
    request and choose **Approve device**.
 3. The original browser now displays the approval. In the new browser
    choose **Continue after approval**, then **Scan QR code**. Aim at the

@@ -275,6 +275,8 @@ async function pasteRequest(next, first) {
   await next.waitForSelector('[data-feedback="request"]:visible');
   await next.reload({ waitUntil: "networkidle" });
   await next.waitForSelector('#device-link[open][data-stage="return"]');
+  assert.ok(await next.locator("[data-return-guide=clipboard]").isVisible());
+  assert.equal(await next.locator("[data-return-guide=qr]").isVisible(), false);
   await next.click("[data-link-paste]");
   await next.waitForSelector('[data-problem="return"]:visible');
   // A denied clipboard read must still leave the native paste path usable.
@@ -656,7 +658,12 @@ async function check(browser) {
   await peer.keyboard.press("Escape");
   console.log("ok   message time and chat details toggle the same setting");
   const numbers = process.argv.includes("--numbers");
-  if (!numbers) {
+  if (numbers) {
+    await first.setViewportSize({width: 390, height: 700});
+    await first.getByRole("button", { name: "Devices", exact: true }).click();
+    await first.waitForSelector('#device-link[data-stage="approve"]');
+    assert.equal(await first.locator("[data-number-found]").isVisible(), false);
+  } else {
     await first.click(".ac-chat-details-trigger");
     await first.click("#link-device");
   }
@@ -698,8 +705,11 @@ async function check(browser) {
   let other;
   if (numbers) {
     const number = page => page.locator("#device-link [data-digits]:visible");
-    async function compareNumbers() {
-      await first.click("#review-device");
+    async function compareNumbers(entry) {
+      await first.click(entry);
+      await first.waitForSelector('#device-link[data-stage="found"]');
+      assert.equal(await number(first).count(), 0, "review cannot claim the request");
+      await first.getByRole("button", {name: "Compare numbers"}).click();
       await first.waitForSelector('#device-link[data-stage="compare-trusted"]');
       await next.waitForSelector('#device-link[data-stage="compare-new"]');
       const digits = await number(first).innerText();
@@ -708,13 +718,38 @@ async function check(browser) {
       assert.equal(await chatControls.count(), 0);
     }
     await next.setViewportSize({width: 320, height: 568});
-    await first.setViewportSize({width: 390, height: 700});
-    await first.click(".ac-chat-details-trigger");
-    await first.click("#link-device");
+    // The old screen is already open. It has to follow the new device
+    // into QR and back without relying on a banner behind its modal.
+    const stage = (page, name) => page.waitForSelector('#device-link[open][data-stage="' + name + '"]');
+    await stage(first, "found");
+    await stage(next, "starting");
+    const secondTab = await next.context().newPage();
+    await secondTab.goto(base + "/en/");
+    await secondTab.waitForSelector("[data-other-tab]:visible");
+    assert.equal(await secondTab.locator("#device-link[open], #message-input:visible").count(), 0);
+    await secondTab.close();
+    assert.ok(await next.getByRole("button", {name:"Copy request"}).isVisible());
+    assert.ok(await next.locator("[data-help]").isVisible());
+    assert.equal(await first.locator("[data-show-qr]").isVisible(), false);
+    await next.getByRole("button", {name:"Show QR code"}).click();
+    await stage(next, "qr");
+    await stage(first, "approve");
+    assert.ok(await first.locator("[data-request-guide=receive]").isVisible());
+    assert.equal(await first.locator("[data-request-guide=start]:visible").count(), 0);
+    assert.ok(await first.getByRole("button", {name:"Choose a QR image"}).isVisible());
+    assert.ok(await first.getByRole("button", {name:"Paste request"}).isVisible());
+    await photograph(next, first);
+    await stage(first, "review");
+    await first.click("[data-link-back]");
+    await next.click("[data-link-back]");
+    await stage(next, "starting");
+    await stage(first, "found");
+    assert.equal(await chatControls.count(), 0);
+    console.log("ok   Devices opened first, QR and Back synchronise both screens");
     await first.click("[data-number-decline]");
     await next.waitForSelector('#device-link[data-stage="stopped"]');
     await next.click("[data-number-retry]");
-    await compareNumbers();
+    await compareNumbers("#review-device");
     await next.click("[data-number-match]");
     await next.waitForSelector('#device-link[data-stage="confirmed"]');
     assert.equal(await chatControls.count(), 0);
@@ -722,12 +757,12 @@ async function check(browser) {
     await next.waitForSelector('#device-link[data-stage="stopped"]');
     assert.equal(await chatControls.count(), 0);
     assert.equal(await first.locator("[data-digits]").textContent(), "");
-    await first.click("[data-link-close]");
     await next.click("[data-number-retry]");
-    await compareNumbers();
+    await compareNumbers("[data-number-review]");
     ({ page: other } = await open(browser, await readNextPasskey()));
     await pendingLogin(other);
-    await other.waitForSelector('#device-link[data-stage="stopped"]');
+    await stage(other, "occupied");
+    assert.ok(await other.locator("[data-show-qr]").isVisible());
     assert.equal(await number(first).innerText(), await number(next).innerText());
     console.log("ok   same six digits, cancellation clears both screens, fresh retry");
     await first.click("[data-number-match]");

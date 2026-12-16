@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { startComparison, answerComparison } from "../../js/link_comparison";
+import { answerComparison, startComparison } from "../../js/link_comparison";
 
 const user_id = crypto.randomUUID();
 const device = () => ({
@@ -35,7 +35,7 @@ it("binds the compared identities to a private reply and accepts only one openin
   await expect(answer.reveal(join.reveal)).rejects.toThrow();
   await expect((await setup()).join.open(grant)).rejects.toThrow();
   await expect(
-    join.open(grant.slice(0, 8) + "AAAA" + grant.slice(16)),
+    join.open(`${grant.slice(0, 8)}AAAA${grant.slice(16)}`),
   ).rejects.toThrow();
 });
 

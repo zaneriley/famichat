@@ -10,13 +10,19 @@ defmodule Famichat.Chat.DeviceLink do
   @ttl 180_000
   @limit 512
 
+  @spec enabled?() :: boolean()
   def enabled?, do: Application.get_env(:famichat, :number_link, false)
 
-  def subscribe(user),
-    do: Phoenix.PubSub.subscribe(Famichat.PubSub, topic(user))
+  @spec subscribe(String.t()) :: :ok | {:error, term()}
+  def subscribe(user) do
+    if enabled?(),
+      do: Phoenix.PubSub.subscribe(Famichat.PubSub, topic(user)),
+      else: :ok
+  end
 
   defp topic(user), do: "device-link:" <> user
 
+  @spec exchange(String.t(), String.t(), map()) :: map()
   def exchange(user, device, message) do
     with true <- enabled?(),
          {:ok, current} <- Roster.active_device(user, device),
@@ -38,6 +44,7 @@ defmodule Famichat.Chat.DeviceLink do
   defp valid?(%{"op" => "peek"} = msg), do: map_size(msg) == 1
   defp valid?(_), do: false
 
+  @spec start_link(term()) :: GenServer.on_start()
   def start_link(_), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
 
   @impl true
@@ -73,58 +80,46 @@ defmodule Famichat.Chat.DeviceLink do
   def handle_call({user, actor, msg}, _from, state) do
     now = System.monotonic_time(:millisecond)
 
-    slot =
-      case state[user] do
-        %{until: deadline} = slot when deadline > now -> slot
-        _ -> %{until: now + @ttl, seen: []}
-      end
-
-    case step(slot, actor, msg) do
-      {:write, next} when map_size(state) < @limit or is_map_key(state, user) ->
-        notify(user)
-
-        next =
-          if msg["op"] == "start", do: %{next | until: now + @ttl}, else: next
-
-        {:reply, %{status: :ok}, Map.put(state, user, next)}
-
-      {:read, reply} ->
-        {:reply, reply, state}
-
-      _ ->
-        {:reply, %{status: :closed}, state}
-    end
+    slot = current(state[user], now)
+    result = step(slot, actor, msg)
+    reply(result, user, state, now)
   end
 
-  # A cancellation leaves a tombstone. A delayed start cannot resurrect it.
-  defp step(%{new: _} = slot, actor, %{"op" => op, "id" => id} = msg) do
-    cond do
-      slot.id != id ->
-        :closed
+  defp current(%{until: deadline} = slot, now) when deadline > now, do: slot
+  defp current(_, now), do: %{until: now + @ttl, seen: []}
 
-      op == "complete" and actor == {:trusted, slot.new} and
-          not is_nil(slot.grant) ->
-        {:write, Map.take(slot, [:seen, :until])}
+  defp reply({:write, next}, user, state, now)
+       when map_size(state) < @limit or is_map_key(state, user) do
+    notify(user)
 
-      op == "decline" and elem(actor, 0) == :trusted and is_nil(slot.trusted) ->
-        {:write, Map.take(slot, [:seen, :until])}
-
-      op == "cancel" and owns_link?(slot, actor) ->
-        {:write, Map.take(slot, [:seen, :until])}
-
-      actor == {:new, slot.new} ->
-        join(slot, op, msg["body"])
-
-      elem(actor, 0) == :trusted ->
-        review(slot, elem(actor, 1), op, msg["body"])
-
-      true ->
-        :closed
-    end
+    {:reply, %{status: :ok},
+     Map.put(state, user, Map.put_new(next, :until, now + @ttl))}
   end
+
+  defp reply({:read, data}, _, state, _), do: {:reply, data, state}
+  defp reply(_, _, state, _), do: {:reply, %{status: :closed}, state}
+
+  # Only the exact attempt can advance. A cancellation leaves a tombstone
+  # so an old start cannot resurrect a declined comparison.
+  defp step(%{new: _}, {:new, _}, %{"op" => "start"}),
+    do: {:read, %{status: :occupied}}
+
+  defp step(%{id: id} = slot, actor, %{"op" => op, "id" => id, "body" => body}),
+    do: advance(slot, actor, op, body)
+
+  defp step(%{id: _}, _, %{"id" => _}), do: :closed
 
   defp step(%{trusted: nil} = slot, {:trusted, _}, %{"op" => "peek"}) do
     {:read, %{status: :pending, id: slot.id, commitment: slot.commitment}}
+  end
+
+  defp step(%{seen: seen, until: deadline}, {:new, _}, %{"op" => "start"})
+       when length(seen) >= 6 do
+    {:read,
+     %{
+       status: :limited,
+       retry_ms: max(1, deadline - System.monotonic_time(:millisecond))
+     }}
   end
 
   defp step(slot, {:new, device}, %{
@@ -132,7 +127,7 @@ defmodule Famichat.Chat.DeviceLink do
          "id" => id,
          "body" => commitment
        })
-       when length(slot.seen) < 6 and byte_size(commitment) == 44 do
+       when byte_size(commitment) == 44 do
     if id in slot.seen do
       :closed
     else
@@ -145,22 +140,45 @@ defmodule Famichat.Chat.DeviceLink do
          answer: nil,
          reveal: nil,
          grant: nil,
-         seen: [id | slot.seen],
-         until: slot.until
+         seen: [id | slot.seen]
        }}
     end
   end
 
   defp step(_, _, _), do: :closed
 
-  defp owns_link?(slot, {:new, id}), do: slot.new == id
-  defp owns_link?(slot, {:trusted, id}), do: slot.trusted == id
+  defp advance(
+         %{new: device, grant: grant} = slot,
+         {:trusted, device},
+         "complete",
+         _
+       )
+       when is_binary(grant), do: close(slot)
+
+  defp advance(%{trusted: nil} = slot, {:trusted, _}, "decline", _),
+    do: close(slot)
+
+  defp advance(%{new: device} = slot, {:new, device}, "cancel", _),
+    do: close(slot)
+
+  defp advance(%{trusted: device} = slot, {:trusted, device}, "cancel", _),
+    do: close(slot)
+
+  defp advance(%{new: device} = slot, {:new, device}, op, body),
+    do: join(slot, op, body)
+
+  defp advance(slot, {:trusted, device}, op, body),
+    do: review(slot, device, op, body)
+
+  defp advance(_, _, _, _), do: :closed
+
+  defp close(slot), do: {:write, Map.take(slot, [:seen, :until])}
 
   defp join(slot, "read", _),
     do: {:read, %{status: :ok, answer: slot.answer, grant: slot.grant}}
 
   defp join(%{trusted: peer, reveal: nil} = slot, "reveal", body)
-       when not is_nil(peer),
+       when is_binary(peer),
        do: {:write, %{slot | reveal: body}}
 
   defp join(_, _, _), do: :closed
@@ -178,7 +196,7 @@ defmodule Famichat.Chat.DeviceLink do
          "grant",
          body
        )
-       when not is_nil(reveal), do: {:write, %{slot | grant: body}}
+       when is_binary(reveal), do: {:write, %{slot | grant: body}}
 
   defp review(_, _, _, _), do: :closed
 end

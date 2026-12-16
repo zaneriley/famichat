@@ -52,6 +52,41 @@ one-tap study below. Both screens require a decision, in either order.
   Independent review of this protocol, human comparison accuracy and
   physical phone testing remain open. The models below do not prove these.
 
+### Linking state machine in the app
+
+The device that needs access starts the request. The device where chat
+works reviews it. **Devices** stays in the chat header. **New sign-in ·
+Review device** is a shortcut that appears only for an unclaimed number
+request. Both controls open the same review. Opening it grants no access.
+
+| State and event | New browser | Original browser |
+| --- | --- | --- |
+| Already enrolled with working local keys | Open chat. No request or QR code. | Chat stays available. |
+| Session copied without keys | **Link with passkey** starts a separate sign-in. | Stay signed in. |
+| Original opens **Devices** first | Sign in with the same person's passkey. | Wait here. An incoming number request updates this screen in place. |
+| Approval required | **Link this device** offers **Show QR code** and **Copy request**. In the experiment it also starts a number request. | Open **Devices**. For numbers, answer **Did you just sign in?** with **Compare numbers** or **Not me**. |
+| Compare numbers | Check all six digits. Tap **All six digits match** only if they agree. | Check the same six digits. Tap **Match and approve** only if they agree. Either screen can go first. |
+| Show QR code | Display the request. After approval choose **Continue after approval** and scan the original screen. | **Scan QR code** or **Choose a QR image**, review, then **Approve device**. Display the approval QR code. |
+| Copy request | Switch back after approval. **Paste approval** completes the exchange. | **Paste request**, review, then **Approve and copy**. |
+| Valid approval received | Wait for admission, then open chat. Only future messages arrive. | Stay online for admission. |
+
+Switching to QR or paste cancels number comparison. Back on the new
+browser starts a fresh comparison. A second tab sharing the same local
+keys points to the first tab. It cannot act as the other device.
+
+Choose **Stop linking** on a mismatch. Cancellation or expiry clears the
+comparison. A later request needs a new review. A competing request waits
+for the current attempt to close or expire. A rate limit delays retry.
+Both cases still allow QR or paste. Without a working original browser,
+**Can’t use your other device?** explains the limit. Keep existing data.
+
+[Navigation](../../backend/assets/js/device_link.js) and
+[number comparison](../../backend/assets/js/number_link.js) implement these
+transitions. The [browser test](../../verification/device-approval/browser/link.js)
+runs the three paths with separate browser profiles.
+
+## Earlier one-approval study
+
 ### Walk through the proposed screens
 
 Run these commands from the repository root. Open the resulting HTML file

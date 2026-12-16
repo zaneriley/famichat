@@ -120,7 +120,10 @@ defmodule FamichatWeb.HomeLive do
         <.typography tag="h1" size="2xl">{app_name()}</.typography>
         <div role="status">
           <.typography id="entry-check">
-            {gettext("Checking this device…")}
+            <span data-local-check>{gettext("Checking this device…")}</span>
+            <span data-other-tab hidden>{gettext(
+              "Finish linking in the other FamiChat tab. This tab will open your chat automatically."
+            )}</span>
           </.typography>
           <.typography id="entry-error">
             {gettext("We couldn’t verify this browser. Try again.")}
@@ -163,15 +166,7 @@ defmodule FamichatWeb.HomeLive do
     is_admin = load_is_admin(user.id, family.id)
     all_memberships = FamilyContext.all_memberships(user.id)
 
-    if connected?(socket) do
-      Phoenix.PubSub.subscribe(
-        Famichat.PubSub,
-        "family:#{family.id}:member_joined"
-      )
-
-      if Chat.DeviceLink.enabled?(), do: Chat.DeviceLink.subscribe(user.id)
-      schedule_catch_up()
-    end
+    if connected?(socket), do: subscribe_to_updates(family.id, user.id)
 
     {:ok, conversations} = get_user_conversations(user.id, family.id)
 
@@ -215,6 +210,16 @@ defmodule FamichatWeb.HomeLive do
          |> assign_page_metadata(family.name)
          |> stream(:messages, [], reset: true)}
     end
+  end
+
+  defp subscribe_to_updates(family_id, user_id) do
+    Phoenix.PubSub.subscribe(
+      Famichat.PubSub,
+      "family:#{family_id}:member_joined"
+    )
+
+    Chat.DeviceLink.subscribe(user_id)
+    schedule_catch_up()
   end
 
   # An invitation can create a newer direct chat. Resolve the shared

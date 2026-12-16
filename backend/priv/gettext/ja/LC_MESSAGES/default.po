@@ -1578,8 +1578,6 @@ msgstr "もう一方の端末が使えませんか？"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
-msgstr "もう一方の端末でチャット名をタップし、「別の端末を連携」を選んで読み取ってください。コードは他の人に見せないでください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1588,8 +1586,6 @@ msgstr "ご自身のリクエストだけを承認してください。新しい
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
-msgstr "新しいブラウザで承認コードを貼り付けるか読み取ってください。他の人に見せず、チャットが開くまでオンラインにしておいてください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1703,18 +1699,12 @@ msgstr "もう一方の画面のQRコードを枠の中央に合わせてくだ�
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
-msgstr "このスマホの別のブラウザでチャット中なら、リクエストをコピーしてそちらに切り替えてください。画面が2つある場合はQRコードを表示します。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
-msgstr "いつものチャットでチャット名をタップし、「別のデバイスをリンク」を選びます。承認したら、ここで承認コードを使ってください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
-msgstr "新しいブラウザで「QRコードを表示」または「リクエストをコピー」を選び、こちらで読み取ってください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1940,9 +1930,6 @@ msgstr "すでにFamichatをお使いですか？"
 msgid "New sign-in · Review device"
 msgstr "新しいログイン · 端末を確認"
 
-msgid "Bring your chats here"
-msgstr "この端末でもチャットを"
-
 msgid "Did you just sign in?"
 msgstr "今ログインしましたか？"
 
@@ -1958,15 +1945,6 @@ msgstr "いつもの端末で承認"
 msgid "Linking stopped"
 msgstr "リンクを中止しました"
 
-msgid "Open FamiChat where you already chat and tap “Review device” above your messages."
-msgstr "いつも使っているFamiChatを開き、メッセージの上の「端末を確認」をタップしてください。"
-
-msgid "Sign in to FamiChat on your new device. Its request will appear here."
-msgstr "新しい端末でFamiChatにログインすると、ここにリクエストが表示されます。"
-
-msgid "Only continue if you have the new screen in front of you."
-msgstr "新しい端末の画面を確認できる場合のみ続けてください。"
-
 msgid "Open FamiChat on the new device to get the number. Then come back here."
 msgstr "新しい端末でFamiChatを開き、番号を確認してここに戻ってください。"
 
@@ -1978,12 +1956,6 @@ msgstr "新しい画面と見比べてください。承認すると今後のメ
 
 msgid "Keep this screen open until you approve the matching number where you already chat."
 msgstr "いつもの端末で同じ番号を確認して承認するまで、この画面を開いたままにしてください。"
-
-msgid "Go back to your new device. Keep this chat open until your messages arrive there."
-msgstr "新しい端末に戻ってください。新しいチャットが開くまで、このチャットを閉じないでください。"
-
-msgid "Start again when both screens are ready. A previous request can take up to three minutes to expire."
-msgstr "両方の画面がそろったらやり直してください。前のリクエストは最長3分で期限が切れます。"
 
 msgid "Compare numbers"
 msgstr "番号を比べる"
@@ -1997,8 +1969,65 @@ msgstr "一致したので承認"
 msgid "Stop linking"
 msgstr "リンクを中止"
 
-msgid "Use QR or paste instead"
-msgstr "QRコードまたは貼り付けを使う"
-
 msgid "Not me"
 msgstr "私ではありません"
+
+msgid "Devices"
+msgstr "端末"
+
+msgid "On the device where you already chat, tap “Devices” at the top of the chat, then “Compare numbers”."
+msgstr "いつもの端末でチャット上部の「端末」を開き、「番号を比べる」をタップしてください。"
+
+msgid "Sign in to FamiChat on the new device with your passkey. If you already see your chat there, it’s linked."
+msgstr "新しい端末でパスキーを使ってログインしてください。チャットが開いていればリンク済みです。"
+
+msgid "Go back to the new device. Keep this chat open until the chat opens there."
+msgstr "新しい端末に戻ってください。そちらでチャットが開くまで、この画面を閉じないでください。"
+
+msgid "Scan the approval on your original device, choose its image or paste the approval here."
+msgstr "いつもの端末の承認コードをスキャンするか、画像を選ぶか、ここに貼り付けてください。"
+
+msgid "Start again to compare a fresh number."
+msgstr "新しい番号でやり直してください。"
+
+msgid "Show this device’s QR code or copy its request. On your original device, tap “Devices” at the top of the chat."
+msgstr "この端末のQRコードを表示するか、リクエストをコピーしてください。いつもの端末ではチャット上部の「端末」を開いてください。"
+
+msgid "Review new sign-in"
+msgstr "新しいログインを確認"
+
+msgid "Link this device"
+msgstr "この端末をリンク"
+
+msgid "Another request is open"
+msgstr "別のリクエストがあります"
+
+msgid "Finish or close the other request first. If that screen is gone, wait up to three minutes, or use QR or paste below."
+msgstr "先にもう一方のリクエストを完了するか閉じてください。画面がない場合は最長3分待つか、下の方法をお使いください。"
+
+msgid "Number comparison is paused"
+msgstr "番号の照合を一時停止中"
+
+msgid "For QR or paste, choose “Show QR code” or “Copy request” on the new device."
+msgstr "QRコードまたは貼り付けを使う場合は、新しい端末で「QRコードを表示」または「リクエストをコピー」を選んでください。"
+
+msgid "On your original device, tap “Devices” and scan this code or choose its saved image. Keep the code private."
+msgstr "いつもの端末で「端末」を開き、このコードをスキャンするか、保存した画像を選んでください。コードは他の人に見せないでください。"
+
+msgid "Only compare with your own device. For another method, choose “Show QR code” or “Copy request” on the new device."
+msgstr "ご自分の端末とだけ比べてください。別の方法を使う場合は、新しい端末で「QRコードを表示」または「リクエストをコピー」を選んでください。"
+
+msgid "On the new device, tap “Continue after approval” if its QR code is still visible. Scan or paste this approval there. Keep it private."
+msgstr "新しい端末にQRコードが表示されている場合は「承認後に進む」をタップし、この承認コードをスキャンするか貼り付けてください。他の人に見せないでください。"
+
+msgid "Too many requests. You can still show a QR code or copy your request. “Try again” will appear within three minutes."
+msgstr "リクエスト回数が上限に達しました。QRコードまたはコピーは使えます。最長3分で再試行できます。"
+
+msgid "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
+msgstr "新しい端末のQRコードをスキャンするか、リクエストをここに貼り付けてください。閉じた場合は、新しい端末でもう一度開いてください。"
+
+msgid "On your original device, tap “Devices”, then “Paste request”. Approve and copy there, then paste the approval here."
+msgstr "いつもの端末で「端末」を開き、「リクエストを貼り付ける」をタップしてください。承認してコピーし、ここに承認コードを貼り付けてください。"
+
+msgid "Finish linking in the other FamiChat tab. This tab will open your chat automatically."
+msgstr "別のタブでFamiChatのリンクを完了してください。このタブでも自動的にチャットが開きます。"

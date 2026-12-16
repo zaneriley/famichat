@@ -335,6 +335,10 @@ export async function startEncryptedChat(page) {
     markReady = resolve;
   });
   const hear = (message) => {
+    if (message.type === "link_in_another_tab") {
+      page.otherTab?.();
+      return;
+    }
     if (message.type === "leader_ready") {
       for (const pending of transfers.values()) pending.post();
       return;
@@ -376,7 +380,21 @@ export async function startEncryptedChat(page) {
       deviceId: page.deviceId,
       userId: page.userId,
       on: {
-        pair: page.pair,
+        // Only the lock owner can link. Other tabs get a presentation
+        // hint, never a request, a comparison value or an approval.
+        pair:
+          page.pair &&
+          (async (...args) => {
+            const hint = () => tell({ type: "link_in_another_tab" });
+            self.addEventListener("message", hint);
+            try {
+              const pending = page.pair(...args);
+              hint();
+              await pending;
+            } finally {
+              self.removeEventListener("message", hint);
+            }
+          }),
         conversationId: id,
         missingKeys: page.missingKeys,
         waiting: page.waiting,
@@ -592,7 +610,7 @@ export async function startEncryptedChat(page) {
       } finally {
         clearTimeout(timer);
       }
-      return withLocalDevice(async (device, me) => {
+      return withLocalDevice(async (_device, me) => {
         return await contactCheck(store, me, user, async () => {
           const reply = await tabApi()(
             "GET",
@@ -604,7 +622,8 @@ export async function startEncryptedChat(page) {
       });
     },
     linkIdentity: () => withLocalDevice((_device, me) => me),
-    approve: (code) => withLocalDevice((device) => approveRequest(device, code)),
+    approve: (code) =>
+      withLocalDevice((device) => approveRequest(device, code)),
     pendingFiles: () => store.pending(pendingKey),
     pendingFile: (cid) => store.getFile(pendingKey + cid),
     savePending: async (entry, updateOnly) => {
