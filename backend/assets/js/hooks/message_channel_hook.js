@@ -121,7 +121,13 @@ const MessageChannelHook = {
     // Other pages (the developer test page) ask the hook to send a text.
     this.handleEvent("send_message", ({ body }) => this.submitText(body));
 
+    if (history.state?.renewing)
+      history.replaceState({ ...history.state, renewing: false }, "");
     this.draft = chatDraft(this.el);
+    this.onPageHide = (event) => {
+      if (event.persisted) this.el.hidden = true;
+    };
+    window.addEventListener("pagehide", this.onPageHide);
     this.voice = dictation(this.el);
     this.mountFiles();
     // Keep the keyboard open when jumping or sending mid-draft. Tab and keyboard
@@ -1143,7 +1149,12 @@ const MessageChannelHook = {
     }
   },
 
+  disconnected() {
+    this.draft?.save();
+  },
+
   destroyed() {
+    window.removeEventListener("pagehide", this.onPageHide);
     this.progress?.destroy();
     this.progress = null;
     this.messages = undefined;

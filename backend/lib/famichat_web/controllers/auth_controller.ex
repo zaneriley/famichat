@@ -587,6 +587,8 @@ defmodule FamichatWeb.AuthController do
 
   defp put_signed_in(conn, user, session) do
     conn
+    |> delete_session(:login_tag)
+    |> put_session(:live_socket_id, "browser:" <> Ecto.UUID.generate())
     |> ConnHelpers.put_session_from_issued(session)
     |> DeviceCookie.remember(user.id, session.device_id)
     |> enrich_session(user)

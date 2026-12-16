@@ -156,25 +156,32 @@ defmodule Famichat.Auth.Sessions do
   def end_session(_user_id, _device_id), do: {:error, :not_found}
 
   @doc """
-  Ends the session on a device for a caller that holds the current refresh
-  token of that session. This lets a sign-out work after the access token
+  Ends this login even if a concurrent renewal just replaced its cookie.
+  Starting another login clears both hashes. This lets a sign-out work after the access token
   has expired. A token that does not match changes nothing.
   """
   @spec end_session_with_refresh_token(String.t(), String.t()) ::
           {:ok, :ended} | {:error, :not_found}
   def end_session_with_refresh_token(device_id, raw_refresh)
       when is_binary(device_id) and is_binary(raw_refresh) do
-    with {:ok, %UserDevice{refresh_token_hash: current} = device}
-         when is_binary(current) <- DeviceStore.fetch(device_id),
-         true <- Plug.Crypto.secure_compare(current, Tokens.hash(raw_refresh)) do
-      do_end_session(device)
-    else
-      _ -> {:error, :not_found}
+    case DeviceStore.with_lock(
+           device_id,
+           &end_matching_session(&1, raw_refresh)
+         ) do
+      {:error, :device_not_found} -> {:error, :not_found}
+      result -> result
     end
   end
 
   def end_session_with_refresh_token(_device_id, _raw_refresh),
     do: {:error, :not_found}
+
+  defp end_matching_session(device, raw) do
+    case RefreshRotation.match_token(device, raw) do
+      :invalid -> {:error, :not_found}
+      _ -> do_end_session(device)
+    end
+  end
 
   defp do_end_session(%UserDevice{} = device) do
     {:ok, _device} = DeviceStore.end_session(device)
@@ -211,26 +218,39 @@ defmodule Famichat.Auth.Sessions do
   @spec refresh_session(String.t(), String.t()) ::
           {:ok, map()} | {:error, term()}
   def refresh_session(device_id, raw_refresh) do
-    with :ok <- rate_limit_refresh(device_id),
-         {:ok, device} <- DeviceStore.fetch(device_id),
-         :ok <- ensure_not_revoked(device),
-         :ok <- ensure_session_active(device),
-         :ok <- ensure_trust_active(device, []),
-         result <-
-           RefreshRotation.verify_and_rotate(
-             device,
-             raw_refresh,
-             &issue_session_tokens/2
-           ) do
-      handle_rotation_result(device_id, result)
-    else
-      {:error, reason} = error ->
-        emit_refresh_metric(:invalid, %{
-          device_id: device_id,
-          reason: reason
-        })
+    result =
+      with :ok <- rate_limit_refresh(device_id) do
+        DeviceStore.with_lock(device_id, &rotate(&1, raw_refresh))
+      end
 
-        error
+    handle_rotation_result(device_id, result)
+  end
+
+  defp rotate(device, raw) do
+    with :ok <- renewable(device) do
+      RefreshRotation.verify_and_rotate(device, raw, &issue_session_tokens/2)
+    end
+  end
+
+  # An interrupted HTTP response may have spent the cookie already. Check
+  # without presenting it for a second rotation. This never grants access.
+  @spec can_resume?(String.t() | nil, String.t() | nil) :: boolean()
+  def can_resume?(device_id, raw)
+      when is_binary(device_id) and is_binary(raw) do
+    with {:ok, device} <- DeviceStore.fetch(device_id),
+         :ok <- renewable(device) do
+      RefreshRotation.match_token(device, raw) == :current
+    else
+      _ -> false
+    end
+  end
+
+  def can_resume?(_, _), do: false
+
+  defp renewable(device) do
+    with :ok <- ensure_not_revoked(device),
+         :ok <- ensure_session_active(device) do
+      ensure_trust_active(device, [])
     end
   end
 
@@ -459,7 +479,7 @@ defmodule Famichat.Auth.Sessions do
     }
 
     {:ok, %IssuedToken{raw: access}} =
-      Tokens.issue(@access_kind, access_payload)
+      Tokens.issue(@access_kind, access_payload, access_clock())
 
     {:ok,
      %{
@@ -469,6 +489,19 @@ defmodule Famichat.Auth.Sessions do
        device_id: device.device_id,
        trusted_until: trusted_until
      }, user.id, device}
+  end
+
+  # The browser restart fixture can issue a nearly expired token.
+  # Only test builds have a configurable clock. Validation always uses real time.
+  if Application.compile_env(:famichat, :environment) == :test do
+    defp access_clock do
+      case Application.get_env(:famichat, :test_access_age) do
+        nil -> []
+        age -> [signed_at: System.system_time(:second) - age]
+      end
+    end
+  else
+    defp access_clock, do: []
   end
 
   defp ensure_not_revoked(%UserDevice{revoked_at: nil}), do: :ok
@@ -506,7 +539,7 @@ defmodule Famichat.Auth.Sessions do
   end
 
   defp ensure_trust_active(%UserDevice{trusted_until: trusted_until}, _opts) do
-    if DateTime.compare(trusted_until, DateTime.utc_now()) == :lt do
+    if DateTime.compare(trusted_until, DateTime.utc_now()) != :gt do
       {:error, :trust_expired}
     else
       :ok
