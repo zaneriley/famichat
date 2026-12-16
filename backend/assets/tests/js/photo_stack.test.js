@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { bindStack } from "../../js/photo_stack";
 
-function fixture(dir = "ltr", motion = false) {
+function fixture(dir = "ltr", motion = false, total = 4) {
   const el = document.createElement("span");
   el.dir = dir;
   el.innerHTML = '<span class="ac-slides"></span><span></span>';
   const track = el.firstElementChild;
   const count = el.lastElementChild;
-  const cards = Array.from({ length: 4 }, () => {
+  const cards = Array.from({ length: total }, () => {
     const card = document.createElement("button");
     card.className = "ac-slide";
     track.append(card);
@@ -116,28 +116,80 @@ describe("photo stack", () => {
     expect(stack.index).toBe(1);
   });
 
-  function movingStack() {
-    const { cards, stack, swipe, track, event, gesture } = fixture("ltr", true);
-    stack.el.dataset.grew = "";
-    const active = new Set();
-    for (const card of cards)
-      card.animate = (frames, options) => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function movingStack(total = 4, dir = "ltr") {
+    const view = fixture(dir, true, total);
+    const active = new Map();
+    const callbacks = new Set();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.stubGlobal("requestAnimationFrame", (callback) => {
+      callbacks.add(callback);
+      return callback;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (callback) =>
+      callbacks.delete(callback),
+    );
+    const advance = (ms) => {
+      now += ms;
+      for (const run of [...callbacks]) {
+        callbacks.delete(run);
+        run(now);
+      }
+    };
+    for (const [i, card] of view.cards.entries())
+      card.animate = (frames) => {
         const animation = {
           frames,
-          options,
-          card,
-          pause: vi.fn(),
-          cancel: () => active.delete(animation),
+          pause() {},
+          cancel: () => active.delete(i),
         };
-        active.add(animation);
+        active.set(i, animation);
         return animation;
       };
-    return { active, track, stack, swipe, event, gesture };
+    const positions = () =>
+      view.cards.map((_, i) => active.get(i)?.currentTime);
+    return { ...view, active, advance, positions };
   }
 
-  it("carries release speed into the turn and passes behind at clearance", () => {
-    const release = (time) => {
-      const { active, gesture } = movingStack();
+  it.each([2, 3, 4, 7])(
+    "retraces the same path with %i photos in both reading directions",
+    (n) => {
+      for (const dir of ["ltr", "rtl"]) {
+        const { stack, swipe, active, advance, positions } = movingStack(
+          n,
+          dir,
+        );
+        const sign = dir === "ltr" ? 1 : -1;
+        swipe(-120 * sign);
+        const forward = positions();
+        expect(stack.index).toBe(1);
+        advance(500);
+        expect(active.size).toBe(0);
+        swipe(80 * sign);
+        expect(stack.index).toBe(0);
+        expect(positions()).toEqual(forward);
+        const frames = active.get(0).frames;
+        const incoming = frames.at(-2);
+        expect(incoming.transform.startsWith("translate(-")).toBe(
+          dir === "ltr",
+        );
+        expect(incoming.zIndex).toBeGreaterThan(frames[0].zIndex);
+        expect(frames.at(-3).opacity).toBe(0);
+        expect(frames.at(-4).opacity).toBe(0);
+        advance(500);
+        expect(active.size).toBe(0);
+      }
+    },
+  );
+
+  it("carries release speed into the remaining travel", () => {
+    const travel = (time) => {
+      const { gesture, advance, positions } = movingStack();
       gesture(
         [
           [-40, time / 2],
@@ -145,39 +197,49 @@ describe("photo stack", () => {
         ],
         time,
       );
-      return [...active].find((a) => a.id === "photo-flight");
+      advance(50);
+      return positions()[0];
     };
-    const fast = release(60);
-    const slow = release(350);
-    expect(fast.options.duration).toBeLessThan(slow.options.duration);
-    const [start, out, back, end] = fast.frames;
-    expect(start.easing).not.toBe(slow.frames[0].easing);
-    expect(out.transform).toBe(back.transform);
-    expect(out.offset).toBe(back.offset);
-    expect(out.zIndex).toBeGreaterThan(back.zIndex);
-    expect(end.visibility).toBe("visible");
-    expect(end.transform).toBeUndefined();
+    expect(travel(60)).toBeLessThan(travel(350));
   });
 
-  it("lets the first card finish moving during a second swipe", () => {
-    const { active, swipe } = movingStack();
+  it("regrabs at the visible position and cancels every pending frame on teardown", () => {
+    const { swipe, stack, advance, positions, active } = movingStack();
+    stack.el.dataset.grew = "";
     swipe(-80);
-    const first = [...active].find((a) => a.id === "photo-flight");
-    swipe(-80);
-    expect(active.has(first)).toBe(true);
-    expect([...active].filter((a) => a.id === "photo-flight")).toHaveLength(2);
-  });
-
-  it("keeps a turn in flight on retouch and does not replay photo arrival", () => {
-    const { active, track, stack, swipe, event } = movingStack();
-    swipe(-80);
+    advance(70);
+    const at = positions()[0];
+    swipe(80);
+    expect(positions()[0]).toBeCloseTo(at + 400);
+    expect(stack.index).toBe(0);
     expect(stack.el.dataset.grew).toBeUndefined();
-    const turning = active.size;
-    expect(turning).toBeGreaterThan(0);
-    track.onpointerdown(event);
-    expect(active.size).toBe(turning);
     stack.cancel();
+    advance(500);
     expect(active.size).toBe(0);
+  });
+
+  it("retains a new press across the last frame of the previous swipe", () => {
+    const { track, swipe, event, stack, advance } = movingStack();
+    swipe(-80);
+    track.onpointerdown(event);
+    advance(500);
+    const move = { ...event, clientX: 180, timeStamp: 80 };
+    track.onpointermove(move);
+    track.onpointerup({ ...move, type: "pointerup" });
+    expect(stack.index).toBe(0);
+  });
+
+  it("keeps the same previous photo when a download arrives mid-turn", () => {
+    const { swipe, track, stack, count, advance } = movingStack();
+    swipe(80);
+    const photo = document.createElement("button");
+    track.append(photo);
+    stack.grow(true);
+    expect(photo.tabIndex).toBe(-1);
+    advance(500);
+    expect(stack.index).toBe(3);
+    expect(photo.dataset.depth).toBe("1");
+    expect(count.textContent).toBe("4 / 5");
   });
 
   it("mirrors touch and keyboard navigation in RTL", () => {

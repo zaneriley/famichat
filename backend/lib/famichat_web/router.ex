@@ -171,6 +171,7 @@ defmodule FamichatWeb.Router do
   scope "/", FamichatWeb do
     pipe_through :browser
     get "/", RootRedirectController, :index
+    post "/session/resume", SessionController, :resume
     get "/up", UpController, :index
     get "/up/databases", UpController, :databases
   end
@@ -247,7 +248,7 @@ defmodule FamichatWeb.Router do
     post "/families/join", FamilyContextController, :join
     post "/families/switch", FamilyContextController, :switch
 
-    # HomeLive is the only browser route that needs silent session refresh.
+    # HomeLive defers renewal until the browser checks its local device.
     live_session :home_session, on_mount: FamichatWeb.LiveHelpers do
       live "/", HomeLive, :index
     end

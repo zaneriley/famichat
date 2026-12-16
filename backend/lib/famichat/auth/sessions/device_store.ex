@@ -1,6 +1,8 @@
 defmodule Famichat.Auth.Sessions.DeviceStore do
   @moduledoc false
 
+  import Ecto.Query
+
   alias Famichat.Accounts.{User, UserDevice}
   alias Famichat.Repo
 
@@ -47,7 +49,7 @@ defmodule Famichat.Auth.Sessions.DeviceStore do
       last_active_at: DateTime.utc_now()
     }
 
-    case Repo.get_by(UserDevice, device_id: id) do
+    case locked_device(id) do
       nil ->
         insert_attrs =
           Map.merge(attrs, %{
@@ -73,6 +75,27 @@ defmodule Famichat.Auth.Sessions.DeviceStore do
       %UserDevice{} ->
         {:error, :device_owner_mismatch}
     end
+  end
+
+  # The caller holds this lock from the authorization decision through
+  # commit. A struct fetched before the transaction may represent an ended login.
+  @spec with_lock(String.t(), (UserDevice.t() -> term())) :: term()
+  def with_lock(id, fun) do
+    {:ok, result} =
+      Repo.transact(fn ->
+        case locked_device(id) do
+          nil -> {:ok, {:error, :device_not_found}}
+          device -> {:ok, fun.(device)}
+        end
+      end)
+
+    result
+  end
+
+  defp locked_device(id) do
+    Repo.one(
+      from d in UserDevice, where: d.device_id == ^id, lock: "FOR UPDATE"
+    )
   end
 
   @spec fetch(String.t()) :: {:ok, UserDevice.t()} | {:error, :device_not_found}
