@@ -93,10 +93,7 @@ defmodule Famichat.Chat.JoinCutoffTest do
 
     # 1 Ann joined, 2 the first commit, 3 and 4 the messages, 5 Ben joined.
     # Ben's read position starts at the row before his join.
-    # lexicon:allow read_cursor the function's name today
-    cursor = Famichat.Chat.read_cursors(ben.id, [group.id])[group.id]
-    # lexicon:allow last_acked_seq the column's name today
-    assert cursor.last_acked_seq == 4
+    assert Famichat.Chat.read_position(ben.id, group.id) == 4
   end
 
   @tag req: ["MEM-06", "MEM-07"]

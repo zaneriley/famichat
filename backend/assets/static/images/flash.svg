@@ -1,11 +1,11 @@
 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68 32">
   <path fill="#eb1738" d="M0 2L37 11L50 7L46 14L68 17L27 21L31 16ZM5 29L28 23L20 29Z"/>
-  <path fill="#fffaf0" d="M20 1L40 7L35 9ZM24 27L56 19L40 27L44 23Z"/>
+  <path fill="#fff" d="M20 1L40 7L35 9ZM24 27L56 19L40 27L44 23Z"/>
   <g transform="translate(53 16) rotate(12)">
     <defs>
       <polygon id="star" points="0,-15 4,-5 15,-5 6,2 9,12 0,6 -9,12 -6,2 -15,-5 -4,-5"/>
     </defs>
-    <use href="#star" fill="#fffaf0" stroke="#110e14" stroke-width="1.5" stroke-linejoin="round"/>
+    <use href="#star" fill="#fff" stroke="#110e14" stroke-width="1.5" stroke-linejoin="round"/>
     <use href="#star" fill="#ed1831" transform="scale(.51)"/>
   </g>
 </svg>

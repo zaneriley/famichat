@@ -6,10 +6,11 @@
  * 2. POST /api/v1/auth/passkeys/assert/challenge (with CSRF token)
  * 3. Decode challenge options, call navigator.credentials.get(options)
  * 4. POST /api/v1/auth/passkeys/assert with the credential
- * 5. On success: pushEvent("passkey-result", { token: data.access_token })
+ * 5. On success: navigate using the authenticated session cookie
  * 6. On error:  pushEvent("passkey-error",  { code: "ErrorName", message: "..." })
  */
 
+import { clearChatDrafts } from "../chat_draft";
 import {
   base64urlToBuffer,
   bufferToBase64url,
@@ -27,6 +28,8 @@ const PasskeyLoginHook = {
   mounted() {
     DEBUG && console.log("[PasskeyLogin] Hook mounted", { el: this.el.id });
 
+    // The linking button also mounts during silent session recovery.
+    if (!this.el.hasAttribute("data-link-new")) clearChatDrafts();
     this.el.addEventListener("click", () => this._startFlow());
   },
 
@@ -53,6 +56,19 @@ const PasskeyLoginHook = {
     return { code: code || "server_error", message: code || "server_error" };
   },
 
+  _report(event, data) {
+    if (!this.el.hasAttribute("data-link-new"))
+      return this.pushEvent(event, data);
+    if (event === "passkey-result") {
+      window.location.reload();
+      return;
+    }
+    const busy = event === "passkey-loading";
+    this.el.disabled = busy;
+    this.el.setAttribute("aria-busy", String(busy));
+    this.el.parentElement.querySelector('[role="alert"]').hidden = busy;
+  },
+
   // ── Main flow ──────────────────────────────────────────────────────────────
 
   async _startFlow() {
@@ -62,14 +78,14 @@ const PasskeyLoginHook = {
       typeof navigator.credentials === "undefined" ||
       typeof navigator.credentials.get !== "function"
     ) {
-      this.pushEvent("passkey-error", {
+      this._report("passkey-error", {
         code: "NotSupportedError",
         message: "WebAuthn API not available",
       });
       return;
     }
 
-    this.pushEvent("passkey-loading", {});
+    this._report("passkey-loading", {});
 
     try {
       // Step 1: obtain an assertion challenge from the server
@@ -77,7 +93,7 @@ const PasskeyLoginHook = {
       if (!challengeResponse.ok) {
         const body = await challengeResponse.json().catch(() => ({}));
         const code = body?.error?.code ?? "challenge_failed";
-        this.pushEvent("passkey-error", this._serverErrorPayload(code));
+        this._report("passkey-error", this._serverErrorPayload(code));
         return;
       }
 
@@ -88,7 +104,7 @@ const PasskeyLoginHook = {
       const challengeHandle = challengeData.challenge_handle;
 
       if (!publicKeyOptions || !challengeHandle) {
-        this.pushEvent(
+        this._report(
           "passkey-error",
           this._serverErrorPayload("challenge_failed"),
         );
@@ -118,12 +134,12 @@ const PasskeyLoginHook = {
           navigator.credentials.get(getOptions),
         );
       } catch (err) {
-        this.pushEvent("passkey-error", this._errorPayload(err));
+        this._report("passkey-error", this._errorPayload(err));
         return;
       }
 
       if (!credential) {
-        this.pushEvent("passkey-error", {
+        this._report("passkey-error", {
           code: "UnknownError",
           message: "navigator.credentials.get returned null",
         });
@@ -151,11 +167,13 @@ const PasskeyLoginHook = {
       }
 
       // Step 5: verify the assertion on the server
+      if (this.el.hasAttribute("data-link-new"))
+        assertionPayload.link_new_device = true;
       const assertResponse = await this._postAssert(assertionPayload);
       if (!assertResponse.ok) {
         const body = await assertResponse.json().catch(() => ({}));
         const code = body?.error?.code ?? "assert_failed";
-        this.pushEvent("passkey-error", this._serverErrorPayload(code));
+        this._report("passkey-error", this._serverErrorPayload(code));
         return;
       }
 
@@ -163,7 +181,7 @@ const PasskeyLoginHook = {
       const token = sessionData.access_token;
 
       if (!token) {
-        this.pushEvent(
+        this._report(
           "passkey-error",
           this._serverErrorPayload("assert_failed"),
         );
@@ -171,10 +189,10 @@ const PasskeyLoginHook = {
       }
 
       // Step 6: notify the LiveView — it will navigate to HomeLive
-      this.pushEvent("passkey-result", { token });
+      this._report("passkey-result", {});
     } catch (err) {
       DEBUG && console.error("[PasskeyLogin] Error during flow:", err);
-      this.pushEvent("passkey-error", this._errorPayload(err));
+      this._report("passkey-error", this._errorPayload(err));
     }
   },
 

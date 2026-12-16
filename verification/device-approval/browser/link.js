@@ -6,19 +6,7 @@ const assert = require("node:assert/strict");
 const checkHomeScreen = require("./home-screen");
 const base = process.argv[2] || "http://localhost:8101";
 
-async function open(browser, credential) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 760 } });
-  const page = await context.newPage();
-  page.setDefaultTimeout(30000);
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true,
-      hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-  });
-  if (credential) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
-  return { page, credentials: () => cdp.send("WebAuthn.getCredentials", { authenticatorId }) };
-}
+const open = require("./passkey");
 
 // A valid code can occupy only part of a phone photo. Exercise the actual
 // signed payload with surrounding pixels, rotation and JPEG compression.
@@ -52,7 +40,15 @@ async function returnApproval(first, next, clipboard) {
   if (clipboard) {
     await first.waitForSelector('[data-feedback="copied"]:visible');
     await transfer(first, next);
+    // Block programmatic clipboard reads. One native paste must finish
+    // the return, without requiring a second confirmation.
+    await next.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+      value: undefined, configurable: true,
+    }));
     await next.click("[data-link-paste]");
+    const field = next.locator("[data-link-code]");
+    await field.waitFor({ state: "visible" });
+    await field.press("ControlOrMeta+v");
   } else {
     await next.click("[data-have-approval]");
     await photograph(first, next);
@@ -98,24 +94,78 @@ async function rejectOtherApproval(page, first) {
 async function checkPhotoRetry(page) {
   const input = page.locator("#device-link input");
   await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("unreadable") });
-  await page.waitForSelector('[data-problem="image"]:visible');
+  await page.waitForSelector('[data-problem="reader"]:visible');
   const blank = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
   await input.setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: Buffer.from(blank, "base64") });
   await page.waitForSelector('[data-problem="photo"]:visible');
   assert.equal(await page.locator("[data-link-submit]").isVisible(), false);
 }
 
+// The notice follows its parent's alignment, including on browsers that
+// ignore justify-self in block layout. Measure the whole notice, not the text.
+async function checkNotice(page) {
+  const positions = await page.locator("#link-problem").evaluate(guide => {
+    const notice = guide.querySelector(".ac-recovery");
+    const mid = el => {
+      const box = el.getBoundingClientRect();
+      return box.x + box.width / 2;
+    };
+    const delta = () => mid(notice) - mid(document.querySelector("#link-title"));
+    const center = delta();
+    const align = guide.style.textAlign;
+    guide.style.textAlign = "start";
+    const start = delta();
+    guide.style.textAlign = "end";
+    const end = delta();
+    guide.style.textAlign = align;
+    return { center, start, end };
+  });
+  assert.ok(Math.abs(positions.center) < 1, "notice centered under the heading");
+  assert.ok(positions.start < -1 && positions.end > 1, "notice follows its parent");
+  const icon = page.locator('#link-problem [data-problem="missing"] [aria-hidden="true"] svg');
+  assert.ok(await icon.isVisible(), "missing camera has an icon beside the label");
+}
+
 // Use the real video element and worker without granting the test runner
 // access to a physical camera. Only the synthetic request crosses contexts.
 async function scanLive(from, to) {
   const button = to.locator("#device-link [data-camera]");
+  const heading = to.locator("#link-title");
+  const top = (await heading.boundingBox()).y;
   await to.evaluate(() => {
     // WebKit can replace the native wrapper between interactions.
     Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); };
   });
   await button.click();
+  await to.waitForSelector('[data-problem="permission"]:visible');
+  assert.ok(await to.locator("[data-retry-label]").isVisible());
+  assert.equal(await to.locator("#link-guide [data-link-step]:visible").count(), 1);
+  await to.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Missing", "NotFoundError"); };
+  });
+  await button.click();
+  await to.waitForSelector('[data-problem="missing"]:visible');
+  await checkNotice(to);
+  assert.ok(Math.abs((await heading.boundingBox()).y - top) < 1, "heading remains in place");
+  assert.ok(await to.locator("[data-read-qr]:focus").count());
+  await checkPhotoRetry(to);
+  assert.ok(await to.locator("[data-read-qr]:focus + #link-problem [data-problem=photo]").isVisible());
+  assert.ok(await to.locator("[data-image-retry]").isVisible());
+  assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 1);
+  assert.ok(await button.isHidden());
+  assert.ok(await to.locator("[data-link-paste]").isVisible());
+  assert.ok(await to.locator("[data-read-qr]").isVisible());
+  await to.click("[data-link-close]");
+  await to.click(".ac-chat-details-trigger");
+  await to.click("#link-device");
+  assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
+  await to.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Interrupted", "AbortError"); };
+  });
+  await button.click();
   await to.waitForSelector('[data-problem="camera"]:visible');
+  console.log("ok   permission denial and camera interruption give different recovery options");
   assert.ok(await to.locator("[data-link-paste]").isVisible());
   assert.ok(await to.locator("[data-read-qr]").isVisible());
 
@@ -153,6 +203,7 @@ async function scanLive(from, to) {
   async function stopped() {
     await to.waitForFunction(() => window.testStream.getVideoTracks()[0].readyState === "ended");
     assert.equal(await preview.evaluate(v => v.srcObject), null);
+    assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
   }
   await start();
   await to.click("[data-link-back]");
@@ -206,6 +257,20 @@ async function pasteRequest(next, first) {
   for (const page of [next, first]) {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   }
+  // If the browser blocks writing, the selected request remains copyable.
+  await next.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: undefined, configurable: true,
+  }));
+  await next.click("[data-link-copy]");
+  const output = next.locator("[data-link-code]");
+  await output.waitFor({ state: "visible" });
+  assert.ok(await output.evaluate(el => el.readOnly && el.value.length > 0 &&
+    el.selectionStart === 0 && el.selectionEnd === el.value.length));
+  assert.ok(await next.locator("[data-use-code]").isHidden());
+  assert.ok(await next.locator("[data-have-approval]").isVisible());
+  await next.evaluate(() => { delete navigator.clipboard; });
+  await next.click("[data-show-qr]");
+  await next.click("[data-link-back]");
   await next.click("[data-link-copy]");
   await next.waitForSelector('[data-feedback="request"]:visible');
   await next.reload({ waitUntil: "networkidle" });
@@ -219,7 +284,33 @@ async function pasteRequest(next, first) {
   await first.click("[data-link-paste]");
   const field = first.locator("[data-link-code]");
   await field.waitFor({ state: "visible" });
+  assert.ok(await first.locator(".link-actions").isHidden());
+  await first.click("[data-other-methods]");
+  assert.ok(await first.locator("[data-link-paste]:focus").count());
+  const originalSize = first.viewportSize();
+  await first.setViewportSize({ width: 390, height: 350 });
+  await first.click("[data-link-paste]");
+  const continueFits = () => first.locator("[data-use-code]").evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= window.innerHeight;
+  });
+  await first.waitForFunction(() => document.querySelector("#device-link").clientHeight <= 350);
+  assert.ok(await continueFits(), "manual entry fits with a keyboard-sized viewport");
+  assert.ok(await field.evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "wrong");
+    return el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }), "native paste leaves the code editable");
+  await field.fill("wrong");
+  await first.click("[data-use-code]");
+  assert.ok(await field.evaluate(el => document.activeElement === el && el.selectionStart === 0 &&
+    el.selectionEnd === el.value.length && el.getAttribute("aria-invalid") === "true" &&
+    el.getAttribute("aria-describedby") === el.nextElementSibling.id));
+  assert.ok(await first.locator('[data-manual] [data-problem="request"]').isVisible());
+  assert.ok(await continueFits(), "the correction keeps Continue in view");
+  await first.setViewportSize(originalSize);
   await field.fill(await next.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(await field.getAttribute("aria-invalid"), null);
   await first.click("[data-use-code]");
   await first.evaluate(() => { delete navigator.clipboard; });
   await first.waitForSelector('#device-link[data-stage="review"]');
@@ -261,9 +352,25 @@ async function comparePair(first, peer) {
   for (const page of [first, peer]) await page.click("[data-call] summary");
   const png = await peer.locator("#contact-check canvas").evaluate(async canvas =>
     Array.from(new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve))).arrayBuffer())));
-  await first.locator("#contact-check input").setInputFiles({
+  const photo = first.locator("#contact-check input");
+  const check = () => photo.setInputFiles({
     name: "contact.png", mimeType: "image/png", buffer: Buffer.from(png),
   });
+  await check();
+  await first.waitForSelector('[data-result="matched"]:visible');
+  // Hide the page after the replacement read starts, before any worker reply.
+  await photo.evaluate(input => input.addEventListener("change", () => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  }, { once: true }));
+  await check();
+  await first.waitForSelector('[data-result="unchecked"]:visible');
+  assert.equal(await first.locator('[data-result="matched"]').isVisible(), false);
+  assert.equal(await first.locator("[data-match]").isVisible(), false);
+  assert.ok(await photo.isEnabled());
+  console.log("ok   cancelling a replacement photo clears the previous match");
+  await check();
   await first.waitForSelector('[data-result="matched"]:visible');
   await first.click("[data-match]");
   await first.waitForSelector('[data-result="checked"]:visible');
@@ -287,24 +394,141 @@ async function comparePair(first, peer) {
 
 // iOS can copy Safari cookies at install without copying IndexedDB. A session
 // by itself must never grant access to messages or replace the original keys.
-async function checkCookieOnlyLaunch(browser, original) {
-  const installed = await browser.newContext();
-  try {
-    await installed.addCookies(await original.context().cookies());
-    const page = await installed.newPage();
-    await page.goto(base, { waitUntil: "networkidle" });
-    await page.locator("#device-warning:visible, #link-waiting:visible").first().waitFor();
-    assert.equal(await page.getByText("Before linking", { exact: true }).count(), 0);
-  } finally {
-    await installed.close();
-  }
+async function checkCookieOnlyLaunch(page, original) {
+  await page.context().addCookies(await original.context().cookies());
+  await page.goto(base, { waitUntil: "networkidle" });
+  await page.waitForSelector("#link-passkey");
+  assert.equal(await page.locator("#message-input").isVisible(), false);
+  assert.equal(await page.locator('[href$="/logout"]:visible').count(), 0);
+  await page.click("#entry-actions a:first-child");
+  await page.waitForSelector("#link-passkey");
+  assert.equal(await page.getByText("Before linking", { exact: true }).count(), 0);
   await original.reload({ waitUntil: "networkidle" });
   await original.locator("#messages-list").getByText("Before linking").waitFor();
-  console.log("ok   copied cookies without device keys leave history on the original browser");
+  console.log("ok   copied cookies without keys offer separate sign-in, even on retry");
+}
+
+async function checkFirstPaint(page) {
+  const chat = page.locator("#kitchen-table-chat");
+  const theme = await chat.getAttribute("data-appearance") === "cutout" ? "meadow" : "cutout";
+  await page.click('[aria-controls="appearance-picker"]');
+  await page.locator('#appearance-picker input[name=style][value="' + theme + '"]').check();
+  await page.click('#appearance-picker button[type="submit"]');
+  assert.equal(await chat.getAttribute("data-appearance"), theme);
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  const hold = async route => { await ready; await route.continue(); };
+  await page.route("**/js/app.js*", hold);
+  try {
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForSelector("#entry-check");
+    const visible = await page.locator(".ac-chat-header:visible, #message-input:visible, #passkey-login-btn:visible").count();
+    assert.equal(visible, 0, "server paint leaked a theme, composer or sign-in");
+    await page.evaluate(() => {
+      window.paints = [];
+      const sample = () => {
+        const chat = document.querySelector("#kitchen-table-chat");
+        if (document.querySelector(".ac-chat-header")?.getClientRects().length)
+          window.paints.push(chat.dataset.appearance);
+        if (window.paints.length < 3) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+  } finally {
+    release();
+  }
+  await page.waitForFunction(() => window.paints.length === 3);
+  await page.unroute("**/js/app.js*", hold);
+  assert.deepEqual(await page.evaluate(() => window.paints), [theme, theme, theme]);
+  await page.click('[aria-controls="appearance-picker"]');
+  assert.equal(await page.locator("#appearance-picker input[name=style]:checked").inputValue(), theme);
+  await page.keyboard.press("Escape");
+  console.log("ok   deferred script, saved picker choice on the first visible chat frame");
+}
+
+// UX-14. Compare rendered relationships in root lines so locale and text
+// enlargement can change the absolute gaps without changing the grouping.
+async function checkSignIn(page) {
+  for (const lang of ["en", "ja"]) {
+    await page.goto(base + "/" + lang + "/login");
+    await page.waitForSelector("#passkey-login-btn");
+    for (const [width, scale] of [[360, 1], [320, 2]]) {
+      await page.setViewportSize({width, height: 660});
+      const result = await page.locator(".ac-page").evaluate((card, scale) => {
+        const root = document.documentElement;
+        root.style.fontSize = scale * 100 + "%";
+        const line = parseFloat(getComputedStyle(root).lineHeight);
+        const blocks = [...card.querySelectorAll("h1, p, button")];
+        const rects = blocks.map(el => el.getBoundingClientRect());
+        return {
+          gaps: rects.slice(1).map((r, i) => (r.top - rects[i].bottom) / line),
+          fits: root.scrollWidth <= root.clientWidth &&
+            blocks.every(el => el.scrollWidth <= el.clientWidth + 1),
+        };
+      }, scale);
+      const label = lang + " sign-in at " + width + " × " + scale;
+      assert.ok(result.fits, label + " overflow");
+      // Public registration adds a setup link under the help text.
+      const expected = result.gaps.length === 4 ? [0.25, 1, 1, 0.25] : [0.25, 1, 1];
+      assert.equal(result.gaps.length, expected.length, label);
+      result.gaps.forEach((gap, i) => {
+        assert.ok(Math.abs(gap - expected[i]) < 0.05, label + " gaps " + result.gaps);
+      });
+    }
+  }
+}
+
+async function checkTypography(page) {
+  for (const lang of ["en", "ja"]) {
+    await page.goto(base + "/" + lang, { waitUntil: "networkidle" });
+    await page.locator("#messages-list").getByText("From my new device").waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), lang);
+    for (const [width, scale] of [[320, 1], [390, 1.5], [768, 2], [320, 2]]) {
+      await page.setViewportSize({width, height: 740});
+      await page.evaluate(size => {
+        document.documentElement.style.fontSize = size * 100 + "%";
+      }, scale);
+      const errors = await page.locator(".ac-chat").evaluate(chat => {
+        const errors = [];
+        const saved = chat.dataset.appearance;
+        const read = node => {
+          const style = getComputedStyle(node);
+          return [parseFloat(style.fontSize), parseFloat(style.lineHeight)];
+        };
+        const root = read(document.documentElement);
+        for (const theme of ["meadow", "cutout", "homelab", "plain"]) {
+          chat.dataset.appearance = theme;
+          const check = (pass, detail) => { if (!pass) errors.push(theme + " " + detail); };
+          const input = chat.querySelector("#message-input");
+          const body = [...chat.querySelectorAll("#messages-list .ac-chat-bubble .text-md")].find(el => el.clientHeight);
+          const [size, line] = read(body);
+          const draft = read(input);
+          const [meta, subline] = read(chat.querySelector(".ac-chat-heading p"));
+          check(size === draft[0] && line === draft[1], "draft and message differ");
+          check(size >= root[0] && meta >= root[0] * 0.81 && meta < size, "type scale");
+          check(Math.abs(line / size - root[1] / root[0]) < 0.01, "body leading");
+          check(subline > meta * 1.3 && subline < line, "metadata leading");
+          check(input.clientHeight >= line - 1 && input.clientWidth > 0, "clipped input");
+          const control = chat.querySelector("#send-message-button");
+          check(input.clientHeight <= Math.max(line, control.offsetHeight) + 1, "empty prompt wrapped");
+          check(input.scrollWidth <= input.clientWidth + 1, "empty prompt clipped");
+          check(body.scrollWidth <= body.clientWidth + 1, "message overflow");
+          for (const selector of [".ac-chat-header", "#message-form"]) {
+            const el = chat.querySelector(selector);
+            check(el.scrollWidth <= el.clientWidth + 1, selector + " overflow");
+          }
+        }
+        chat.dataset.appearance = saved;
+        return errors;
+      });
+      assert.deepEqual(errors, [], lang + " at " + width + " × " + scale + " " + errors.join(", "));
+    }
+  }
+  console.log("ok   English and Japanese type, four appearances, up to 200% text at 320px");
 }
 
 async function check(browser) {
-  const { page: first, credentials } = await open(browser);
+  const { page: first, readPasskey } = await open(browser);
   const upload = page => page.waitForResponse(r =>
     r.url().endsWith("/me/key_packages") && r.request().method() === "POST");
   const firstUpload = upload(first);
@@ -321,8 +545,6 @@ async function check(browser) {
   await checkHomeScreen(peer);
   await peer.locator("#username").fill("Grandpa");
   await peer.locator("form button").first().click();
-  // The composer renders before key enrollment finishes. Navigating away
-  // then can cancel it. Confirm both real uploads before comparing identities.
   const [firstResponse, peerResponse] = await Promise.all([
     firstUpload,
     upload(peer),
@@ -332,6 +554,9 @@ async function check(browser) {
   assert.equal(peerResponse.status(), 201, "peer device enrollment");
   console.log("ok   both initial devices enrolled");
   await peer.goto(base + "/en", { waitUntil: "networkidle" });
+  // The invitation creates a new conversation. Save the preference for that thread.
+  await first.reload({waitUntil:"networkidle"});
+  await checkFirstPaint(first);
   // Open the comparison while the initial roster is still in flight.
   let release;
   const ready = new Promise(resolve => { release = resolve; });
@@ -348,7 +573,6 @@ async function check(browser) {
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
   await peer.reload({waitUntil:"networkidle"});
   await peer.locator("#messages-list").getByText("Before linking").waitFor();
-  await checkCookieOnlyLaunch(browser, first);
   await peer.click(".ac-chat-time:visible");
   await peer.waitForSelector('#chat-times[aria-pressed=true]', {state:"attached",timeout:5000});
   await peer.click(".ac-chat-details-trigger");
@@ -359,16 +583,55 @@ async function check(browser) {
   // Opening the trusted screen initiates review. It cannot select a peer.
   await first.click(".ac-chat-details-trigger");
   await first.click("#link-device");
-  const { page: next, credentials: nextCredentials } = await open(browser, (await credentials()).credentials[0]);
+  const { page: next, readPasskey: readNextPasskey } = await open(browser, await readPasskey());
   const decoderRequests = [];
   next.on("request", request => {
     if (/\/js\/qr(?:_worker\.js|\/)/.test(request.url())) decoderRequests.push(request.url());
   });
-  await pendingLogin(next);
+  const clipboard = process.argv.includes("--clipboard");
+  if (clipboard) await checkCookieOnlyLaunch(next, first);
+  else await next.goto(base + "/en/login", { waitUntil: "networkidle" });
+  // Hold the actual approval decision. A passkey and a joined channel
+  // must never put the chat on screen while enrollment is unresolved.
+  let resume;
+  const decision = new Promise(resolve => { resume = resolve; });
+  const endpoint = "**/me/key_packages";
+  const hold = async route => {
+    if (route.request().method() === "POST") await decision;
+    await route.continue();
+  };
+  await next.route(endpoint, hold);
+  const requested = next.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/me/key_packages"));
+  const refusal = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
+  await next.click(clipboard ? "#link-passkey" : "#passkey-login-btn");
+  await requested;
+  const chatControls = next.locator(".ac-chat-header:visible, #messages-list:visible, #message-input:visible");
+  const exposed = await chatControls.count();
+  resume();
+  assert.equal((await (await refusal).json()).error.code, "approval_required");
+  await next.unroute(endpoint, hold);
+  assert.equal(exposed, 0, "chat flashed before approval");
+  await next.waitForSelector("#device-link[open]");
+  if (clipboard) {
+    const device = page => page.locator("#kitchen-table-chat").getAttribute("data-device-id");
+    assert.notEqual(await device(next), await device(first));
+    await first.reload({waitUntil: "networkidle"});
+    await first.locator("#messages-list").getByText("Before linking").waitFor();
+  }
+  await next.keyboard.press("Escape");
+  await next.waitForSelector("#link-needed button");
+  assert.equal(await chatControls.count(), 0, "cancel exposed the chat");
+  await next.click("#link-needed button");
+  await next.waitForSelector('#device-link[open][data-stage="request"]');
+  console.log("ok   no chat before approval, dismiss and resume linking");
+  // The cookie-only launch reloaded the trusted browser above.
+  if (clipboard) {
+    await first.click(".ac-chat-details-trigger");
+    await first.click("#link-device");
+  }
   assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "approve");
   assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
   console.log("ok   opening the trusted screen and signing in grant no access");
-  const clipboard = process.argv.includes("--clipboard");
   if (clipboard) {
     await pasteRequest(next, first);
   } else {
@@ -388,13 +651,18 @@ async function check(browser) {
   assert.equal(await first.locator("[data-link-output]").isVisible(), false);
   let other;
   if (!clipboard) {
-    ({ page: other } = await open(browser, (await nextCredentials()).credentials[0]));
+    ({ page: other } = await open(browser, await readNextPasskey()));
     await pendingLogin(other);
     assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "review");
   }
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
   if (other) await rejectOtherApproval(other, first);
+  // The trusted browser may go offline after signing. Hold delivery of
+  // the group invitation independently of the successful HTTP response.
+  const welcomes = "**/welcomes?*";
+  const offline = route => route.abort();
+  if (clipboard) await next.route(welcomes, offline);
   await Promise.all([
     next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
     returnApproval(first, next, clipboard),
@@ -402,9 +670,29 @@ async function check(browser) {
   await first.click("[data-link-close]");
   await next.waitForSelector("#device-link[open]", { state: "detached" });
   console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
+  if (clipboard) {
+    await next.waitForSelector("#link-waiting");
+    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
+      "a successful approval offered retry or sign-out");
+    assert.equal(await chatControls.count(), 0, "approval alone revealed the chat");
+    assert.ok(await next.getByRole("heading", { name: "Device approved" }).isVisible());
+    assert.equal(await next.locator("#link-waiting a:visible").count(), 0);
+    await next.reload({waitUntil:"domcontentloaded"});
+    await next.waitForSelector("#link-waiting");
+    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
+      "a successful approval offered retry or sign-out");
+    assert.equal(await chatControls.count(), 0, "reload bypassed group admission");
+    await next.waitForSelector("#link-waiting summary");
+    await next.click("#link-waiting summary");
+    assert.equal(await chatControls.count(), 0);
+    assert.ok(await next.locator("#link-waiting details a").isVisible());
+    await next.unroute(welcomes, offline);
+    console.log("ok   waiting for group access survives a reload");
+  }
   // Approval authorizes the next group commit. The new browser's first
   // successful send proves that the group has actually admitted it.
   await next.waitForSelector("#link-waiting", { state: "hidden" });
+  if (clipboard) await next.waitForSelector(".ac-chat-details-trigger:focus");
   await send(next, "Joined");
   await peer.locator("#messages-list").getByText("Joined", { exact: true }).waitFor();
   // A linked device changes the verified set. A fresh comparison is needed.
@@ -437,6 +725,13 @@ async function check(browser) {
     console.log("ok   the later request stayed unapproved across a reload");
   }
   console.log("ok   new messages only, three browsers agree after restart");
+  if (clipboard) {
+    await checkTypography(next);
+    const guest = await browser.newPage();
+    await checkSignIn(guest);
+    await guest.close();
+    console.log("ok   sign-in groups in English and Japanese up to 200%");
+  }
 }
 
 (async () => {

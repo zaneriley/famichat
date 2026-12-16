@@ -9,7 +9,7 @@ The test independently computes the SHA-256 schedule from the supplied secrets.
 It does not check the external public key, exporter output, KEM or signatures
 against external vectors.
 
-Run the commands in the lint workflow after `scripts/build-core-wasm.sh --check`,
+Run the commands in the lint workflow after `./run core:wasm:check`,
 passing `$(git rev-parse HEAD)` in place of the CI revision. Both senders and
 the public validator use the same OpenMLS release. The native hash identifies
 the test executable. This is a build compatibility check only. Independent

@@ -339,10 +339,16 @@ defmodule FamichatWeb.AuthController do
 
   def passkey_assert(conn, params) do
     remember? = Map.get(params, "trust_device", true)
+    link? = params["link_new_device"] === true
 
     with {:ok, %{user: user}} <- Passkeys.assert_passkey(params),
          {:ok, session} <-
-           start_browser_session(conn, user, remember_device?: remember?) do
+           start_browser_session(
+             conn,
+             user,
+             [remember_device?: remember?],
+             link?
+           ) do
       conn
       |> put_status(:created)
       |> put_signed_in(user, session)
@@ -558,22 +564,31 @@ defmodule FamichatWeb.AuthController do
   # Every sign-in route starts its session here. The device id comes from the
   # signed device cookie of this browser, or is minted by the server. It is
   # never read from request params, so a client cannot choose a device id.
-  defp start_browser_session(conn, user, opts) do
+  defp start_browser_session(conn, user, opts, link? \\ false) do
     device_info = %{
       user_agent: get_req_header(conn, "user-agent") |> List.first(),
       ip: maybe_ip(conn)
     }
 
-    Sessions.start_session_for_browser(
-      user,
-      DeviceCookie.device_id_for(conn, user.id),
-      device_info,
-      opts
-    )
+    # An installed app can have the browser cookies but none of its keys.
+    # Only a fresh passkey assertion can request a separate server-minted
+    # identity. Do not rotate the session needed to approve this device.
+    remembered = DeviceCookie.device_id_for(conn, user.id)
+
+    if link? and
+         (is_nil(remembered) or
+            remembered != get_session(conn, SessionKeys.device_id())) do
+      {:error, :invalid_credentials}
+    else
+      device_id = if link?, do: nil, else: remembered
+      Sessions.start_session_for_browser(user, device_id, device_info, opts)
+    end
   end
 
   defp put_signed_in(conn, user, session) do
     conn
+    |> delete_session(:login_tag)
+    |> put_session(:live_socket_id, "browser:" <> Ecto.UUID.generate())
     |> ConnHelpers.put_session_from_issued(session)
     |> DeviceCookie.remember(user.id, session.device_id)
     |> enrich_session(user)

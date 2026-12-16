@@ -229,7 +229,7 @@ read sequence cannot finish linking.
   starts with a trusted device. A fresh browser has no trusted signer.
   The [negative control](../../verification/device-approval/tla/MC.tla)
   shows why approving the only visible request can select the wrong browser.
-- In the [Chromium experiment](../../verification/device-approval/browser/passkey.js),
+- In the [Chromium experiment](../../verification/device-approval/browser/passkey_study.js),
   two requests passed the same [passkey PRF](https://www.w3.org/TR/webauthn-3/#prf-extension)
   check across isolated test contexts. Changing a proven target failed.
   A test-only fingerprint identified the original signer given authentic,

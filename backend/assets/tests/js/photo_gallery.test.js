@@ -3,23 +3,26 @@ import { PhotoGallery, photoRuns } from "../../js/photo_gallery";
 
 function chat(...types) {
   const root = document.createElement("div");
+  root.dataset.appearance = "plain";
   root.innerHTML =
     '<div id="attach-status"></div><div id="messages-list"></div>';
   const list = root.lastElementChild;
   for (const type of types) {
     const row = document.createElement("div");
     row.className = "ac-chat-item";
-    if (type === "sender" || type === "boundary") row.dataset.groupStart = "";
+    if (type === "sender" || type === "boundary" || type === "day")
+      row.dataset.groupStart = "";
     if (type === "follow" || type === "boundary") row.hidden = true;
     const slot = document.createElement("span");
     slot.dataset.filled = "1";
     if (!["follow", "boundary", "text"].includes(type)) {
-      slot.innerHTML = '<img class="ac-attachment-picture" alt="Photo">';
+      slot.innerHTML =
+        '<img data-attachment-picture class="ac-attachment-picture" alt="Photo">';
       if (type === "movie") slot.firstElementChild.dataset.movie = "";
       if (type === "caption")
         slot.insertAdjacentHTML(
           "beforeend",
-          '<span class="ac-attachment-caption">Words</span>',
+          '<span data-attachment-caption class="ac-attachment-caption">Words</span>',
         );
       if (type === "day")
         row.innerHTML = '<span class="ac-chat-day">Today</span>';
@@ -31,6 +34,22 @@ function chat(...types) {
 }
 
 describe("conversation photos", () => {
+  it("preserves media boundaries without presentation classes", () => {
+    const { list } = chat(
+      "photo",
+      "photo",
+      "caption",
+      "photo",
+      "day",
+      "photo",
+      "movie",
+      "photo",
+    );
+    for (const element of list.querySelectorAll("[class]"))
+      element.removeAttribute("class");
+    expect(photoRuns(list).map((run) => run.length)).toEqual([2, 2, 2, 1]);
+  });
+
   it("ignores hidden delivery parts within a sender group", () => {
     const { list } = chat("caption", "follow", "photo", "photo");
     expect(photoRuns(list).map((run) => run.length)).toEqual([3]);
@@ -44,6 +63,64 @@ describe("conversation photos", () => {
       expect(photoRuns(list).map((run) => run.length)).toEqual([2, last]);
     },
   );
+
+  it("appends a photo without replacing a held stack or changing the swipe destination", async () => {
+    const { root, list } = chat("photo", "photo");
+    document.body.append(root);
+    const gallery = new PhotoGallery(root);
+    try {
+      const held = root.querySelector(".ac-slides");
+      const front = held.firstElementChild;
+      const event = {
+        isPrimary: true,
+        pointerId: 2,
+        button: 0,
+        clientY: 0,
+        clientX: 0,
+        timeStamp: 0,
+      };
+      held.setPointerCapture = () => {};
+      held.onpointerdown(event);
+      held.onpointermove({ ...event, clientX: 80, timeStamp: 120 });
+      list.append(chat("photo").list.firstElementChild);
+      await Promise.resolve();
+      expect(held.firstElementChild).toBe(front);
+      expect(root.querySelector(".ac-slides")).toBe(held);
+      expect(held.children).toHaveLength(3);
+      held.onpointerup({
+        ...event,
+        clientX: 80,
+        timeStamp: 150,
+        type: "pointerup",
+      });
+      expect(held.children[1].dataset.depth).toBe("0");
+      expect(root.querySelector(".ac-photo-count").textContent).toBe("2 / 3");
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+  });
+
+  it("splits and rejoins a photo stack as a caption changes", async () => {
+    const { root, list } = chat("photo", "photo");
+    document.body.append(root);
+    const gallery = new PhotoGallery(root);
+    try {
+      const slot = list.lastElementChild.querySelector("[data-filled]");
+      const caption = document.createElement("span");
+      caption.dataset.attachmentCaption = "";
+      caption.textContent = "Beach";
+      slot.append(caption);
+      await Promise.resolve();
+      expect(root.querySelector(".ac-stack")).toBeNull();
+      caption.remove();
+      await Promise.resolve();
+      expect(root.querySelectorAll(".ac-slide")).toHaveLength(2);
+    } finally {
+      gallery.destroy();
+      root.remove();
+    }
+  });
 
   it("restores individual photos after a removal, even across a late follow", async () => {
     const { root, list } = chat("photo", "text", "photo");

@@ -9,7 +9,7 @@
         </.typography>
       </div>
     <% :accept -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           <%= if @payload["inviter_username"] do %>
             {gettext("%{name} invited you",
@@ -77,7 +77,7 @@
         </button>
       </form>
     <% :register -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           {gettext("Set up your passkey")}
         </.typography>
@@ -185,7 +185,7 @@
           </div>
       <% end %>
     <% :success -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           {gettext("You're in!")}
         </.typography>
@@ -194,7 +194,7 @@
         </.typography>
       </div>
     <% :invalid -> %>
-      <div class="flex flex-col gap-md">
+      <div class="ac-text-group">
         <.typography tag="h1" size="2xl" color="main">
           {gettext("This invite link didn't work")}
         </.typography>
@@ -208,16 +208,17 @@
             "Ask the person who invited you to send a new link, or reply to the message you received."
           )}
         </.typography>
-        <%= if @error != :used do %>
-          <a
-            href={locale_path(assigns, "/login")}
-            class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
-          >
-            <.typography tag="span" size="md" color="deemphasized">
-              {gettext("Already have an account? Sign in")}
-            </.typography>
-          </a>
-        <% end %>
       </div>
+
+      <%= if @error != :used do %>
+        <a
+          href={locale_path(assigns, "/login")}
+          class="ac-secondary-button w-full text-center rounded-full px-md py-2xs"
+        >
+          <.typography tag="span" size="md" color="deemphasized">
+            {gettext("Already have an account? Sign in")}
+          </.typography>
+        </a>
+      <% end %>
   <% end %>
 </div>

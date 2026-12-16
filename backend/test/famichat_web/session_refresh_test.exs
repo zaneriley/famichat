@@ -1,11 +1,14 @@
 defmodule FamichatWeb.SessionRefreshTest do
   use FamichatWeb.ConnCase, async: false
 
+  import Phoenix.LiveViewTest, only: [live: 1]
+
   alias Famichat.Accounts.FirstRun
   alias Famichat.Auth.{Onboarding, Sessions}
+  alias Famichat.Auth.Tokens
   alias Famichat.ChatFixtures
   alias Famichat.TestSupport.TelemetryHelpers
-  alias FamichatWeb.ConnHelpers
+  alias FamichatWeb.{ConnHelpers, SessionKeys}
 
   @event [:famichat, :plug, :session_refresh, :call]
 
@@ -153,6 +156,102 @@ defmodule FamichatWeb.SessionRefreshTest do
     assert second_metadata[:result] == :verified
     assert second_metadata[:cache_status] == :hit
     assert duration_ms < 50
+  end
+
+  describe "chat resume" do
+    test "the cold and connected mounts stay private and spend nothing until POST" do
+      session = issued_session()
+      conn = stale_conn(session)
+      tag = ConnHelpers.login_tag(get_session(conn))
+      page = get(conn, "/ja/")
+      assert html_response(page, 200) =~ "session-resume"
+      refute page.resp_body =~ "kitchen-table-chat"
+      refute page.resp_body =~ "session_refresh_test_user"
+      refute page.resp_body =~ session.refresh_token
+      assert {:ok, _view, html} = live(page)
+      assert html =~ "session-resume"
+      refute html =~ "message-input"
+      assert Sessions.can_resume?(session.device_id, session.refresh_token)
+
+      winner = post(conn, "/session/resume", %{"login" => tag})
+      assert response(winner, 204) == ""
+      renewed = get_session(winner)
+      assert ConnHelpers.login_tag(renewed) == tag
+      refute renewed["refresh_token"] == session.refresh_token
+      assert {:ok, _} = Sessions.verify_access_token(renewed["access_token"])
+
+      # A queued tab uses the current browser cookie. A delayed request
+      # bearing the old cookie cannot spend it or revoke the winner.
+      second = post(recycle(winner), "/session/resume", %{"login" => tag})
+      assert response(second, 204) == ""
+
+      assert get_session(second, SessionKeys.refresh_token()) ==
+               renewed["refresh_token"]
+
+      assert response(post(conn, "/session/resume", %{"login" => tag}), 401) ==
+               ""
+
+      assert Sessions.can_resume?(session.device_id, renewed["refresh_token"])
+    end
+
+    test "a probe, wrong login, logout or revocation cannot renew" do
+      session = issued_session()
+      conn = stale_conn(session)
+      tag = ConnHelpers.login_tag(get_session(conn))
+
+      assert response(post(conn, "/session/resume", %{"login" => "other"}), 401) ==
+               ""
+
+      assert response(
+               post(conn, "/session/resume", %{
+                 "login" => tag,
+                 "check" => "only"
+               }),
+               409
+             ) == ""
+
+      assert Sessions.can_resume?(session.device_id, session.refresh_token)
+
+      assert {:ok, :revoked} =
+               Sessions.revoke_device(session.user_id, session.device_id)
+
+      assert response(post(conn, "/session/resume", %{"login" => tag}), 401) ==
+               ""
+    end
+
+    test "logout wins whether it commits before or after rotation" do
+      session = issued_session()
+      conn = stale_conn(session)
+      tag = ConnHelpers.login_tag(get_session(conn))
+      winner = post(conn, "/session/resume", %{"login" => tag})
+      assert winner.status == 204
+      assert get(conn, "/en/logout").status == 302
+
+      refute Sessions.can_resume?(
+               session.device_id,
+               get_session(winner, SessionKeys.refresh_token())
+             )
+
+      assert {:error, _} =
+               Sessions.verify_access_token(
+                 get_session(winner, SessionKeys.access_token())
+               )
+
+      assert response(post(conn, "/session/resume", %{"login" => tag}), 401) ==
+               ""
+    end
+  end
+
+  defp stale_conn(session) do
+    {:ok, payload} = Tokens.verify(:access, session.access_token)
+
+    {:ok, aged} =
+      Tokens.issue(:access, payload,
+        signed_at: System.system_time(:second) - 901
+      )
+
+    assert {:error, :expired} = Sessions.verify_access_token(aged.raw)
+    session_conn(%{session | access_token: aged.raw})
   end
 
   defp issued_session do

@@ -1,7 +1,6 @@
 import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
-import topbar from "topbar";
 import { trackFocusInput } from "./focus";
 import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
@@ -10,6 +9,7 @@ import MessageChannelHook from "./hooks/message_channel_hook";
 import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
 import PasskeyRegisterHook from "./hooks/passkey_register_hook";
+import SessionResumeHook from "./hooks/session_resume_hook";
 import { readStorage } from "./safe_storage";
 
 trackFocusInput(document);
@@ -47,6 +47,7 @@ window.addEventListener("error", (event) => {
 
 // Define hooks before using them
 const Hooks = {
+  SessionResume: SessionResumeHook,
   Appearance: AppearanceHook,
   ChatScroll: ChatScrollHook,
   MessageChannel: MessageChannelHook,
@@ -92,39 +93,6 @@ if (isDev) {
     hooksCount: Object.keys(Hooks).length,
   });
 }
-
-// Topbar loader during page loading
-topbar.config({
-  barColors: { 0: "#C4FB50" },
-  shadowColor: "rgba(0, 0, 0, .3)",
-});
-
-let topBarScheduled;
-window.addEventListener("phx:page-loading-start", () => {
-  if (!topBarScheduled) {
-    topBarScheduled = setTimeout(() => topbar.show(), 200);
-  }
-});
-window.addEventListener("phx:page-loading-stop", () => {
-  clearTimeout(topBarScheduled);
-  topBarScheduled = undefined;
-  topbar.hide();
-});
-
-// Page transition animations
-window.addEventListener("phx:page-loading-start", (info) => {
-  if (info.detail.kind === "redirect") {
-    document
-      .querySelector("[data-main-view]")
-      ?.classList.add("phx-page-loading");
-  }
-});
-
-window.addEventListener("phx:page-loading-stop", (_info) => {
-  document
-    .querySelector("[data-main-view]")
-    ?.classList.remove("phx-page-loading");
-});
 
 // Connect to the LiveSocket
 liveSocket.connect();

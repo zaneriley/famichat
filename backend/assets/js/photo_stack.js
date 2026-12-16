@@ -1,37 +1,93 @@
-// All photos occupy the same footprint. The front photo follows the hand,
-// while the next one straightens up underneath it. Read geometry only at
-// pointer down and scrub paused transform animations until release.
+// Each photo follows the same loop, one slot apart. Increasing depth moves
+// the front into the fan. The last segment brings the previous photo back
+// OVER the fan. Playing that same segment backwards sends the front away.
 const rest = ["none", "var(--peek-one)", "var(--peek-two)"];
-const settle = "cubic-bezier(.2,.85,.22,1)";
-const pose = (x) => `translateX(${x * 100}%) rotate(${x * 10}deg)`;
+const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+
+function path(total, rtl) {
+  const frame = (slot, transform, zIndex, opacity = 1) => ({
+    offset: slot / total,
+    transform,
+    zIndex,
+    opacity,
+    visibility: "visible",
+  });
+  const frames = [frame(0, rest[0], 4), frame(1, rest[1], 2)];
+  if (total >= 3) frames.push(frame(2, rest[2], 1));
+  if (total >= 4) frames.push(frame(3, rest[2], 0, 0));
+
+  // Small stacks have no hidden slot. Fade the last peek under the other
+  // cards before changing sides. No visible photo ever changes layers here.
+  const last = total - 1;
+  const crossing = last + (total <= 3 ? 0.08 : 0);
+  if (total <= 3) frames.push(frame(crossing, rest[last], 0, 0));
+  const exit = (x) =>
+    `translate(${-rtl * x * 100}%, ${-5 * x}%) rotate(${-rtl * x * 9}deg)`;
+  frames.push(
+    frame(crossing, exit(total - crossing), 5, 0),
+    frame(last + 0.32, exit(0.68), 5),
+    frame(total, rest[0], 5),
+  );
+  return frames;
+}
 
 export function bindStack(stack, track, count, canMove) {
   const cards = Array.from(track.children);
-  const total = cards.length;
-  const wrap = (i) => (i + total) % total;
+  let total = cards.length;
+  const wrap = (i) => ((i % total) + total) % total;
   const rtl = stack.el.dir === "rtl" ? -1 : 1;
   let drag;
   let moved = false;
-  const motions = new Set();
+  let cursor = stack.index;
+  let target = cursor;
+  let frame;
+  const motions = new Map();
 
-  function play(card, frames, duration) {
-    const animation = card.animate(frames, { duration, easing: settle });
-    motions.add(animation);
-    animation.onfinish = animation.oncancel = () => motions.delete(animation);
-    return animation;
+  let base;
+  let timeline;
+
+  // Animate the four slots crossing the fan. A rapid second swipe can
+  // advance the resting CSS before the hand catches up. Keep those cards
+  // on the same clock too, so no extra peek shows through.
+  function bindMotions(first) {
+    base = first;
+    const active = new Set();
+    for (let d = 0; d <= 3; d++) active.add(wrap(first + d));
+    for (let d = 0; d < 3; d++) active.add(wrap(stack.index + d));
+    for (const [i, motion] of motions) {
+      if (!active.has(i)) {
+        motion.cancel();
+        motions.delete(i);
+      }
+    }
+    timeline ??= path(total, rtl);
+    for (const i of active) {
+      if (motions.has(i)) continue;
+      const motion = cards[i].animate(timeline, {
+        duration: total * 1000,
+        fill: "both",
+      });
+      motion.pause();
+      motions.set(i, motion);
+    }
   }
 
-  function stop() {
-    for (const animation of motions) animation.cancel();
-    motions.clear();
-    drag = null;
+  function paint(position) {
+    cursor = position;
+    const first = Math.floor(position);
+    if (base !== first) bindMotions(first);
+    for (const [i, motion] of motions)
+      motion.currentTime = wrap(i - position) * 1000;
   }
 
   function select(index) {
     const followFocus = track.contains(document.activeElement);
+    delete stack.el.dataset.grew;
+    base = undefined;
     stack.index = index;
     count.textContent = `${index + 1} / ${total}`;
-    for (const [i, card] of cards.entries()) {
+    for (let i = 0; i < total; i++) {
+      const card = cards[i];
       const depth = wrap(i - index);
       if (depth < 3) card.dataset.depth = depth;
       else delete card.dataset.depth;
@@ -41,64 +97,66 @@ export function bindStack(stack, track, count, canMove) {
     if (followFocus) cards[index].focus({ preventScroll: true });
   }
 
-  function turn(index, direction, x = 0) {
-    const front = cards[stack.index];
-    const next = cards[index];
-    const from = next.dataset.depth;
-    stop();
-    select(index);
-    if (!canMove()) return;
-
-    // Once the top print clears the stack it slips behind the others.
-    const edge = direction * Math.max(0.97, Math.abs(x));
-    const duration = 135 + 75 * (1 - Math.abs(x));
-    const leave = play(
-      front,
-      [
-        { transform: pose(x), zIndex: 5, visibility: "visible" },
-        { transform: pose(edge), zIndex: 5, visibility: "visible" },
-      ],
-      duration,
-    );
-    leave.onfinish = () => {
-      motions.delete(leave);
-      if (front.dataset.depth) {
-        play(
-          front,
-          [{ transform: pose(edge) }, { transform: rest[front.dataset.depth] }],
-          190,
-        );
-      }
-    };
-    const start = x ? "var(--peek-one)" : (rest[from] ?? "var(--peek-one)");
-    const promote = play(
-      next,
-      [{ transform: start }, { transform: "none" }],
-      260,
-    );
-    promote.currentTime = Math.abs(x) * 260;
-    const behind = cards[wrap(index + 1)];
-    if (behind !== front)
-      play(
-        behind,
-        [{ transform: "var(--peek-two)" }, { transform: "var(--peek-one)" }],
-        280,
-      );
+  function flushGrowth() {
+    if (!drag && frame === undefined && cards.length > total) {
+      total = cards.length;
+      timeline = undefined;
+      select(stack.index);
+    }
   }
 
-  function advance(step) {
-    turn(wrap(stack.index + step), -step * rtl);
+  function finish() {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    for (const motion of motions.values()) motion.cancel();
+    motions.clear();
+    base = undefined;
+    target = cursor = stack.index;
+    flushGrowth();
+  }
+
+  // Match the velocity at release, then come to rest at the selected slot.
+  // Time is elapsed milliseconds, independent of display refresh rate.
+  function settle(destination, velocity = 0) {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    drag = null;
+    target = destination;
+    const start = cursor;
+    const distance = target - start;
+    if (stack.index !== wrap(target)) select(wrap(target));
+    if (!canMove() || Math.abs(distance) < 0.001) {
+      finish();
+      return;
+    }
+    const speed = Math.max(0, velocity * Math.sign(distance));
+    const duration = clamp(
+      (320 * Math.sqrt(Math.abs(distance))) / (1 + 65 * speed),
+      140,
+      380,
+    );
+    const slope = Math.min(3, (speed * duration) / Math.abs(distance));
+    const at = performance.now();
+    function tick(now) {
+      const t = clamp((now - at) / duration, 0, 1);
+      if (t === 1) {
+        finish();
+        return;
+      }
+      const progress = t * t * (3 - 2 * t) + slope * t * (1 - t) * (1 - t);
+      paint(start + distance * progress);
+      frame = requestAnimationFrame(tick);
+    }
+    paint(start);
+    frame = requestAnimationFrame(tick);
   }
 
   track.onkeydown = (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    advance((e.key === "ArrowRight" ? 1 : -1) * rtl);
+    settle(target + (e.key === "ArrowRight" ? 1 : -1) * rtl);
   };
   track.onclick = (event) => {
-    // Some browsers synthesize a click after a drag. Keyboard activation
-    // has no pointer detail and is always available.
     if (moved && event.detail) {
       event.preventDefault();
       return;
@@ -106,11 +164,10 @@ export function bindStack(stack, track, count, canMove) {
     const card = event.target.closest(".ac-slide");
     if (!card || card.dataset.depth === "0") return;
     event.preventDefault();
-    turn(cards.indexOf(card), -rtl);
+    if (card.dataset.depth) settle(target + Number(card.dataset.depth));
   };
   track.onpointerdown = (e) => {
-    if (!e.isPrimary || e.button !== 0) return;
-    stop();
+    if (!e.isPrimary || e.button !== 0 || drag?.horizontal) return;
     moved = false;
     drag = {
       id: e.pointerId,
@@ -124,97 +181,97 @@ export function bindStack(stack, track, count, canMove) {
       move: canMove(),
     };
   };
+
+  function follow(e) {
+    const dt = e.timeStamp - drag.time;
+    if (dt > 0) {
+      const weight = 1 - Math.exp(-dt / 32);
+      drag.speed += weight * ((e.clientX - drag.last) / dt - drag.speed);
+      drag.last = e.clientX;
+      drag.time = e.timeStamp;
+    }
+    drag.x = clamp((e.clientX - drag.start) / drag.width, -1, 1);
+    if (drag.move) paint(drag.origin - drag.x * rtl);
+  }
+
   track.onpointermove = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.start;
-    if (!drag.step) {
-      const dy = e.clientY - drag.top;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+    if (!drag.horizontal) {
+      const dx = Math.abs(e.clientX - drag.start);
+      const dy = Math.abs(e.clientY - drag.top);
+      if (Math.max(dx, dy) < 6) return;
       moved = true;
-      if (Math.abs(dy) > Math.abs(dx)) {
+      if (dy > dx) {
         drag = null;
+        flushGrowth();
         return;
       }
-      // Capture on the track only after intent is clear. A tap still
-      // reaches the photo, and the browser owns vertical scrolling.
       track.setPointerCapture(e.pointerId);
-      drag.step = -Math.sign(dx) * rtl;
-      drag.next = wrap(stack.index + drag.step);
-      if (drag.move) {
-        const front = cards[stack.index];
-        const next = cards[drag.next];
-        drag.topMotion = front.animate(
-          [{ transform: pose(0) }, { transform: pose(Math.sign(dx)) }],
-          { duration: 1000, fill: "both" },
-        );
-        drag.underMotion = next.animate(
-          [
-            { transform: "var(--peek-one)", visibility: "visible", zIndex: 3 },
-            { transform: "none", visibility: "visible", zIndex: 3 },
-          ],
-          { duration: 260, easing: settle, fill: "both" },
-        );
-        for (const a of [drag.topMotion, drag.underMotion]) {
-          a.pause();
-          motions.add(a);
-        }
-      }
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      drag.origin = cursor;
+      drag.horizontal = true;
+      delete stack.el.dataset.grew;
     }
-    const dt = e.timeStamp - drag.time;
-    if (dt > 0) drag.speed = (e.clientX - drag.last) / dt;
-    drag.last = e.clientX;
-    drag.time = e.timeStamp;
-    const direction = -drag.step * rtl;
-    const distance = Math.max(0, Math.min(1, (dx * direction) / drag.width));
-    drag.x = distance * direction;
-    if (drag.move) {
-      drag.topMotion.currentTime = distance * 1000;
-      drag.underMotion.currentTime = distance * 260;
-    }
+    follow(e);
   };
 
   function release(e) {
     if (!drag || e.pointerId !== drag.id) return;
-    const { step, x, speed, time, next, move } = drag;
-    if (!step) {
+    if (!drag.horizontal) {
       drag = null;
+      flushGrowth();
       return;
     }
-    const direction = -step * rtl;
-    const flick =
-      e.timeStamp - time < 85 && speed * direction > 0.48 && Math.abs(x) > 0.06;
-    if (e.type === "pointerup" && (Math.abs(x) > 0.26 || flick)) {
-      turn(next, direction, x);
-    } else {
-      const under = drag.underMotion;
-      if (under && x) {
-        motions.delete(under);
-        under.reverse();
-        under.onfinish = () => {
-          under.cancel();
-          motions.delete(under);
-        };
-      }
-      stop();
-      if (under && x) motions.add(under);
-      if (move && x)
-        play(
-          cards[stack.index],
-          [{ transform: pose(x) }, { transform: "none" }],
-          190,
-        );
-    }
+    const lifted = e.type === "pointerup";
+    if (lifted && e.clientX !== drag.last) follow(e);
+    const { x, width } = drag;
+    const direction = Math.sign(x);
+    const speed = lifted
+      ? drag.speed * Math.exp(-Math.max(0, e.timeStamp - drag.time) / 50)
+      : 0;
+    const commit =
+      lifted &&
+      Math.abs(x) > 0.06 &&
+      Math.abs(x) + (speed * direction * 84) / width > 0.26;
+    const step = commit ? -direction * rtl : 0;
+    settle(target + step, (-speed * rtl) / width);
   }
   track.onpointerup = track.onpointercancel = release;
-  // Touch initially captures the button. Its loss of capture bubbles
-  // here when the track takes over and must not cancel the swipe.
   track.onlostpointercapture = (event) => {
     if (event.target === track) release(event);
   };
-  stack.go = (index) => {
-    stop();
-    select(index);
+  stack.grow = (animate) => {
+    const previous = total;
+    while (cards.length < track.children.length)
+      cards.push(track.children[cards.length]);
+    // A new download must not change the wrap point under the hand.
+    if (drag || frame !== undefined) {
+      for (const card of cards.slice(previous)) {
+        card.tabIndex = -1;
+        card.setAttribute("aria-hidden", "true");
+      }
+      return;
+    }
+    flushGrowth();
+    if (!animate || !canMove()) return;
+    for (const card of cards.slice(previous)) {
+      const depth = card.dataset.depth;
+      if (depth)
+        card.animate([{ transform: "none" }, { transform: rest[depth] }], {
+          duration: 250,
+          easing: "ease-out",
+        });
+    }
   };
-  stack.cancel = stop;
+  stack.cancel = () => {
+    drag = null;
+    finish();
+  };
+  stack.go = (index) => {
+    stack.cancel();
+    select(index);
+    target = cursor = index;
+  };
   select(stack.index);
 }

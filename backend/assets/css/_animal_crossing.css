@@ -15,11 +15,6 @@
   --border-thick: 0.1875rem;
   --easing-bouncy: cubic-bezier(0.175, 0.885, 0.32, 1.275);
 
-  /* Existing spacing tokens mapped if needed, or direct values for MVP */
-  --gap-sm: 0.5rem;
-  --gap-md: 1rem;
-  --gap-xl: 2rem;
-
   /* Layer 2: Semantic */
   --canvas-base: var(--color-cream-50);
   --surface-primary: #fff;
@@ -131,7 +126,9 @@ html[data-theme="light"] {
 .ac-primary-button,
 .ac-secondary-button {
   display: inline-block;
-  padding: var(--space-1xs) var(--space-md);
+  padding: 0.4lh var(--space-md);
+  min-block-size: var(--ac-control-size);
+  line-height: var(--leading-label);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   font-weight: 600;
@@ -222,8 +219,8 @@ html[data-theme="light"] {
 .ac-bottom-nav {
   background-color: var(--color-cream-100);
   border-top: var(--border-tactile);
-  border-top-left-radius: var(--radius-xl);
-  border-top-right-radius: var(--radius-xl);
+  border-start-start-radius: var(--radius-xl);
+  border-start-end-radius: var(--radius-xl);
   box-shadow: 0 -0.25rem 0 0 var(--color-brown-100);
 }
 

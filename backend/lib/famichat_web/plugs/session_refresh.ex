@@ -3,8 +3,10 @@ defmodule FamichatWeb.Plugs.SessionRefresh do
   Transparently refreshes an expired access token using the refresh token
   stored in the Plug session.
 
-  When the access_token in the session is expired (or missing) but a valid
-  refresh_token + device_id pair exists, this plug calls
+  Chat defers renewal to the browser so a copied cookie can be checked
+  against local device state first. For the other protected routes, when
+  access is expired (or missing) but the session contains a valid
+  refresh_token + device_id pair, this plug calls
   `Sessions.refresh_session/2` and writes the new tokens back into the
   session cookie. Downstream LiveViews then see a valid access_token on
   mount without needing to redirect to login.
@@ -69,6 +71,15 @@ defmodule FamichatWeb.Plugs.SessionRefresh do
     end
   end
 
+  # The browser must check its local device and coordinate tabs before
+  # spending a rotating credential. A GET also runs on Home Screen install.
+  defp maybe_refresh(
+         %{private: %{phoenix_live_view: {FamichatWeb.HomeLive, _, _}}} = conn,
+         cache_status
+       ) do
+    {conn, %{cache_status: cache_status, refreshed?: false, result: :deferred}}
+  end
+
   defp maybe_refresh(conn, cache_status) do
     refresh_token = get_session(conn, SessionKeys.refresh_token())
     device_id = get_session(conn, SessionKeys.device_id())
@@ -76,10 +87,6 @@ defmodule FamichatWeb.Plugs.SessionRefresh do
     if is_binary(refresh_token) and is_binary(device_id) do
       case Sessions.refresh_session(device_id, refresh_token) do
         {:ok, new_tokens} ->
-          Logger.info(
-            "[SessionRefresh] Auto-refreshed session for device #{device_id}"
-          )
-
           :ok = TokenVerifyCache.cache(new_tokens.access_token)
 
           refreshed_conn =

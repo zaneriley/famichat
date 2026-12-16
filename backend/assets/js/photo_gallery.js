@@ -24,8 +24,8 @@ THE SOFTWARE.
 import PhotoSwipe from "photoswipe";
 import { bindStack } from "./photo_stack";
 
-const picture = "img.ac-attachment-picture:not([data-movie])";
-const rowSelector = ".ac-chat-item";
+const picture = "img[data-attachment-picture]:not([data-movie])";
+const rowSelector = "#messages-list > *";
 
 function create(tag, className) {
   const el = document.createElement(tag);
@@ -34,21 +34,29 @@ function create(tag, className) {
   return el;
 }
 
+function appendSlide(stack, img) {
+  const slide = create("button", "ac-slide");
+  slide.setAttribute("aria-haspopup", "dialog");
+  const copy = create("img", "ac-snapshot");
+  copy.alt = img.alt;
+  copy.src = img.src;
+  copy.draggable = false;
+  stack.copies.push(copy);
+  slide.append(copy);
+  stack.track.append(slide);
+}
+
 // Only adjacent pictures from one sender can share a stack. A caption
 // belongs to the first photo. A second caption starts another stack.
 export function photoRuns(list) {
   const runs = [];
   let run;
   for (const row of list.children) {
+    // LiveView marks sender changes, pauses and day boundaries.
     if (row.hasAttribute("data-group-start")) run = null;
     if (row.hidden) continue;
     const img = row.querySelector(picture);
-    if (
-      !img ||
-      row.querySelector(".ac-chat-day") ||
-      row.querySelector(".ac-attachment-caption")
-    )
-      run = null;
+    if (!img || row.querySelector("[data-attachment-caption]")) run = null;
     if (!img) continue;
     if (!run) {
       run = [];
@@ -108,6 +116,7 @@ export class PhotoGallery {
         !records.some(
           (r) =>
             (r.type === "attributes" && r.target.matches(rowSelector)) ||
+            r.target.matches?.("[data-attachment-caption]") ||
             (r.target === this.list &&
               (r.removedNodes.length || r.nextSibling)) ||
             [...r.addedNodes, ...r.removedNodes].some(
@@ -115,7 +124,7 @@ export class PhotoGallery {
                 n.nodeType === 1 &&
                 (n.matches(picture) ||
                   n.querySelector(picture) ||
-                  n.matches("[data-buried]")),
+                  n.matches("[data-buried], [data-attachment-caption]")),
             ),
         )
       )
@@ -144,7 +153,7 @@ export class PhotoGallery {
         if (img.parentElement.matches(".ac-photo-trigger")) continue;
         const slot = img.closest("[data-filled]");
         const side = slot.closest("[data-side]")?.dataset.side;
-        const caption = slot.querySelector(".ac-attachment-caption");
+        const caption = slot.querySelector("[data-attachment-caption]");
         if (caption && side)
           caption.classList.add("ac-chat-bubble", `ac-chat-bubble-${side}`);
         let trigger = img.closest("a");
@@ -162,10 +171,31 @@ export class PhotoGallery {
       const old = this.stacks.get(first);
       if (
         old?.el.isConnected &&
-        old.images.length === images.length &&
-        old.images.every((img, i) => img === images[i])
-      )
+        old.images.length <= images.length &&
+        old.rows.every((row, i) => row === images[i + 1].closest(rowSelector))
+      ) {
+        // A download can replace its source image mid-drag. Keep the
+        // buttons, animation timelines and pointer capture on the same rows.
+        for (const [i, img] of images.entries()) {
+          if (old.images[i] === img) continue;
+          if (i >= old.images.length) {
+            const row = img.closest(rowSelector);
+            row.dataset.buried = "";
+            old.rows.push(row);
+            appendSlide(old, img);
+            continue;
+          }
+          const copy = old.copies[i];
+          copy.alt = img.alt;
+          copy.src = img.src;
+        }
+        if (images.length > old.images.length)
+          old.grow(
+            animate && !this.root.querySelector("[data-reading-history]"),
+          );
+        old.images = images;
         continue;
+      }
       const current = old?.index ?? 0;
       const focused = old?.el.contains(document.activeElement);
       this.removeStack(first);
@@ -207,18 +237,9 @@ export class PhotoGallery {
     count.setAttribute("aria-live", "polite");
     el.setAttribute("role", "group");
     el.setAttribute("aria-label", this.labels.photos ?? "");
-    const stack = { el, images, rows, index };
+    const stack = { el, track, images, rows, index, copies: [] };
     this.stacks.set(first, stack);
-    for (const img of images) {
-      const slide = create("button", "ac-slide");
-      slide.setAttribute("aria-haspopup", "dialog");
-      const copy = create("img", "ac-snapshot");
-      copy.alt = img.alt;
-      copy.src = img.src;
-      copy.draggable = false;
-      slide.append(copy);
-      track.append(slide);
-    }
+    for (const img of images) appendSlide(stack, img);
     el.append(track, count);
     first.prepend(el);
     bindStack(stack, track, count, () => canMove(this.root));
@@ -374,7 +395,7 @@ export class PhotoGallery {
         save.download = link.download;
       }
       caption.textContent =
-        item.slot.querySelector(".ac-attachment-caption")?.textContent ?? "";
+        item.slot.querySelector("[data-attachment-caption]")?.textContent ?? "";
       const current = this.stacks.get(
         dataSource[rtl ? dataSource.length - 1 : 0].slot,
       );

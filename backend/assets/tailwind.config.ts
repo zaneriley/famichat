@@ -8,12 +8,6 @@ console.log("Building Tailwind CSS with the following configuration:");
 
 const config: Config = {
   plugins: [
-    ({ addVariant }) => {
-      addVariant("phx-page-loading", [
-        ".phx-page-loading&",
-        ".phx-page-loading &",
-      ]);
-    },
     ({ addUtilities }) => {
       const newUtilities = {
         ".font-cardinal-fruit": {
@@ -53,8 +47,6 @@ const config: Config = {
             "Hina Mincho",
             "serif",
           ].join(", "),
-          transform: "scaleX(0.7)",
-          "transform-origin": "left",
           "font-size-adjust": "ic-height from-font",
           "font-weight": "480",
         },
@@ -68,24 +60,19 @@ const config: Config = {
           "font-size-adjust": "ic-height from-font",
           "font-weight": "480",
         },
-        ".text-trim": {
-          "leading-trim": "both",
-          "text-box-trim": "both",
-          "text-box-edge": "cap alphabetic",
-        },
       };
       addUtilities(newUtilities);
     },
   ],
   theme: {
     fontSize: {
-      "2xs": ["var(--fs-2xs)", { lineHeight: "1.2" }],
-      "1xs": ["var(--fs-1xs)", { lineHeight: "1.2" }],
-      md: ["var(--fs-md)", { lineHeight: "1.5" }],
-      "1xl": ["var(--fs-1xl)", { lineHeight: "1.3" }],
-      "2xl": ["var(--fs-2xl)", { lineHeight: "1" }],
-      "3xl": ["var(--fs-3xl)", { lineHeight: "1" }],
-      "4xl": ["var(--fs-4xl)", { lineHeight: "1" }],
+      "2xs": ["var(--fs-2xs)", { lineHeight: "var(--leading-label)" }],
+      "1xs": ["var(--fs-1xs)", { lineHeight: "var(--leading-label)" }],
+      md: ["var(--fs-md)", { lineHeight: "var(--leading-body)" }],
+      "1xl": ["var(--fs-1xl)", { lineHeight: "var(--leading-title)" }],
+      "2xl": ["var(--fs-2xl)", { lineHeight: "var(--leading-title)" }],
+      "3xl": ["var(--fs-3xl)", { lineHeight: "var(--leading-title)" }],
+      "4xl": ["var(--fs-4xl)", { lineHeight: "var(--leading-title)" }],
     },
     textColor: {
       main: "var(--text-color-main)",

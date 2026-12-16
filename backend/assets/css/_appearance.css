@@ -1,8 +1,32 @@
 /* The conversation owns the palette. Neither the reader nor a shared
-   setting can supply CSS, an image URL, or change the message layout. */
+   setting can supply CSS, an image URL, or change the message layout.
+   The visible canvas includes the space outside the 48rem chat pane.
+   Only the canvas travels to the page. Art and type stay in the pane. */
+body:has(.ac-chat) {
+  color-scheme: light dark;
+  background: var(--canvas-base);
+}
+
+body:has(.ac-chat[data-appearance="plain"]) {
+  --canvas-base: light-dark(#fff, #11151a);
+}
+
+body:has(.ac-chat[data-appearance="meadow"]) {
+  --canvas-base: light-dark(#f8f2dc, #1b302b);
+}
+
+body:has(.ac-chat[data-appearance="cutout"]) {
+  --canvas-base: light-dark(#f2f2f4, #1b1a1f);
+}
+
+body:has(.ac-chat[data-appearance="homelab"]) {
+  --canvas-base: light-dark(#edf4fa, #101928);
+}
+
 .ac-chat[data-appearance] {
   --ac-control-size: 2.75rem;
   --ac-hairline: var(--text-muted);
+  --ac-hairline-strong: color-mix(in srgb, var(--text-base) 32%, transparent);
   --ac-header: var(--surface-primary);
   --text-color-callout: white;
   --signal-primary: var(--text-base);
@@ -10,13 +34,26 @@
   --ac-bubble-radius: 1.3rem;
   --plate: 1.25rem;
   --scene: none;
-  --canvas-base: #fff;
   --surface-primary: #eef1f4;
+  --well: #dce1e4;
   --text-base: #132332;
   --text-muted: #394b5a;
   --ac-accent: #193751;
 
+  /* The site shell defaults to dark. The conversation and its native
+     controls follow the device, independently of the shared style. */
+  color-scheme: light dark;
   container: chat / size;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ac-chat[data-appearance="plain"] {
+    --surface-primary: #27313c;
+    --well: #333d48;
+    --text-base: #fff;
+    --text-muted: #cdd6df;
+    --ac-accent: #24528e;
+  }
 }
 
 /* Meadow uses the same woven check in the menu and its swatch. */
@@ -29,65 +66,70 @@
 }
 
 .ac-chat[data-appearance="meadow"] {
-  --canvas-base: #f8f2dc;
+  --rounded-face:
+    ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", system-ui,
+    sans-serif;
   --surface-primary: #fffcf0;
+  --well: #ffebad;
   --text-base: #382e20;
   --text-muted: #756142;
   --ac-accent: #176d5a;
   --plate: 1.6rem 2rem 1.7rem 1.35rem;
   --relief: 0 0.14rem #795c282e;
+
+  @media (prefers-color-scheme: dark) {
+    --surface-primary: #30463d;
+    --well: #223b33;
+    --text-base: #fffcec;
+    --text-muted: #d5ddbc;
+    --ac-accent: #176547;
+  }
 }
 
 .ac-chat[data-appearance="cutout"] {
   --scene: url("/images/cutout.svg");
   --banner: #ed1831;
-  --badge-shadow: 0.24rem 0.18rem #fffaf0, 0.4rem 0.32rem #100f12;
-  --canvas-base: #1b1a1f;
-  --surface-primary: #100f12;
-  --text-base: #fffdf4;
-  --text-muted: #c3bcc1;
+  --radius-xl: 0.2rem;
+  --radius-pill: var(--plate);
+  --badge-shadow: 0.24rem 0.18rem #100f12, 0.4rem 0.32rem #fff;
+  --surface-primary: #fff;
+  --well: #e7e7eb;
+  --text-base: #100f12;
+  --text-muted: #514d56;
   --ac-accent: #c10e28;
   --plate: 0.2rem;
   --ac-bubble-radius: 0.2rem;
   --ac-bubble-tail-radius: 0.2rem;
   --relief: 0.18rem 0.18rem #000;
+
+  @media (prefers-color-scheme: dark) {
+    --badge-shadow: 0.24rem 0.18rem #fff, 0.4rem 0.32rem #100f12;
+    --surface-primary: #100f12;
+    --well: #25242a;
+    --text-base: #fff;
+    --text-muted: #c3bcc1;
+  }
 }
 
 .ac-chat[data-appearance="homelab"] {
   --scene: url("/images/homelab.svg");
   --banner: linear-gradient(#04124b, #005cba 54%, #00caee);
   --badge-shadow: 0 0 0 0.08rem #c7faff, inset 0 0.12rem 0.25rem #55cdff55;
-  --canvas-base: #edf4fa;
   --surface-primary: white;
+  --well: #dceaf7;
   --text-base: #132846;
   --text-muted: #475f7c;
   --ac-accent: #004eb4;
   --glass: linear-gradient(#0065c3, #003b9d 68%, #005cbe);
   --plate: 1.6rem 0.9rem;
   --relief: 0 0.15rem 0.4rem #0048920c;
-}
 
-[data-theme="dark"] .ac-chat[data-appearance="plain"] {
-  --canvas-base: #11151a;
-  --surface-primary: #27313c;
-  --text-base: #fff;
-  --text-muted: #cdd6df;
-  --ac-accent: #24528e;
-}
-
-[data-theme="dark"] .ac-chat[data-appearance="meadow"] {
-  --canvas-base: #1b302b;
-  --surface-primary: #30463d;
-  --text-base: #fffcec;
-  --text-muted: #d5ddbc;
-  --ac-accent: #176547;
-}
-
-[data-theme="dark"] .ac-chat[data-appearance="homelab"] {
-  --canvas-base: #101928;
-  --surface-primary: #1c3049;
-  --text-base: #f1fbff;
-  --text-muted: #acc6dd;
+  @media (prefers-color-scheme: dark) {
+    --surface-primary: #1c3049;
+    --well: #091e37;
+    --text-base: #f1fbff;
+    --text-muted: #acc6dd;
+  }
 }
 
 .ac-chat-header {
@@ -302,69 +344,197 @@
   }
 }
 
-/* A native modal keeps its own focus order and returns to the swatch. */
+/* The active conversation paints the picker. Each swatch previews its
+   candidate. Only the native radio determines which row is selected. */
 #appearance-picker {
-  --canvas-base: #fff;
-  --surface-primary: #fff;
-  --text-base: #122439;
-  --text-muted: #425467;
+  --selection-surface: var(--ac-accent);
+  --selection-text: white;
+  --edge: color-mix(in srgb, var(--text-base) 35%, var(--surface-primary));
+  --limit: min(92dvh, var(--chat-height, 100dvh));
 
   inset: 50% auto auto 50%;
   translate: -50% -50%;
-  inline-size: min(25rem, 94vi);
-  max-inline-size: 94vi;
+  inline-size: min(26rem, 94vi);
+  max-inline-size: 100vi;
+  max-block-size: var(--limit);
   container: picker / inline-size;
-  max-block-size: 92dvh;
   overflow: hidden;
-  border-radius: 1.25rem;
+  border-radius: var(--plate);
   background: var(--surface-primary);
   color: var(--text-base);
-  color-scheme: light;
+  overscroll-behavior: contain;
 }
 
 #appearance-picker::backdrop {
   background: #09182899;
 }
 
-.appearance-form,
-.appearance-body,
-.appearance-options {
-  display: grid;
-  gap: var(--space-1xs);
-  min-inline-size: 0;
+@media (width <= 30rem) {
+  #appearance-picker {
+    inset: auto 0 0;
+    translate: none;
+    inline-size: 100%;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
 }
 
 .appearance-form {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: 0;
-  max-block-size: 92dvh;
-  accent-color: #164b75;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-block-size: var(--limit);
+  accent-color: var(--ac-accent);
+  overflow-wrap: anywhere;
 }
 
 .appearance-body {
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
   padding: var(--space-md);
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-block: var(--space-1xs);
 }
 
-.appearance-form [role="alert"] {
-  padding-inline: var(--space-md);
+.appearance-body > * {
+  flex: none;
+}
+
+.appearance-body [role="alert"] {
+  border-inline-start: 0.2rem solid currentcolor;
+  padding-inline: var(--space-1xs);
 }
 
 .appearance-target {
+  /* Keep WebKit's single-line select inside its wrapping visible label. */
   position: relative;
-  border-radius: 0.75rem;
+  overflow: clip;
+  border-radius: var(--plate);
+}
+
+.appearance-target-label,
+.appearance-reader,
+.appearance-actions,
+.appearance-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1xs);
+  min-block-size: 2.75rem;
 }
 
 .appearance-target-label {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-2xs);
-  overflow-wrap: anywhere;
+  padding-inline: var(--space-1xs);
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: var(--plate);
+}
+
+.appearance-target-label > :last-child {
+  flex: none;
+}
+
+.appearance-target select,
+.appearance-options input {
+  position: absolute;
+  inset: 0;
+  min-inline-size: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.appearance-options {
+  min-inline-size: 0;
+  padding: var(--space-3xs);
+  border-radius: var(--plate);
+  background: var(--well);
+}
+
+.appearance-options label {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  isolation: isolate;
+  padding: var(--space-2xs) var(--space-1xs);
+  border-radius: var(--plate);
+  cursor: pointer;
+  min-block-size: 3rem;
+}
+
+.appearance-options label[data-style=""] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.appearance-options label > span {
+  justify-self: start;
+  min-inline-size: 0;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.appearance-options input {
+  z-index: 1;
+}
+
+.appearance-check {
+  visibility: hidden;
+  flex: none;
+  inline-size: 1.15rem;
+  stroke-width: 3;
+}
+
+.appearance-options input:checked ~ .appearance-check {
+  visibility: visible;
+}
+
+.appearance-options label:has(:checked) {
+  --text-base: var(--selection-text);
+
+  background: var(--selection-surface);
+  color: var(--selection-text);
+}
+
+.appearance-options label:not([data-style=""])::before {
+  content: "";
+  flex: none;
+  inline-size: min(3.25rem, 16cqi);
+  block-size: 1.75rem;
+  border-radius: 0.6rem;
+  background:
+    var(--preview-base, #e6eaef) var(--preview, none) 100% 50% / cover;
+  box-shadow: inset 0 0 0 0.06rem #0002;
+}
+
+.appearance-options label[data-style="meadow"]::before {
+  background-color: var(--cloth);
+  background-image: var(--weave);
+  background-size: 1rem 1rem;
+}
+
+.appearance-options [data-style="cutout"] {
+  --preview: url("/images/cutout.svg");
+  --preview-base: #ed1831;
+}
+
+.appearance-options [data-style="homelab"] {
+  --preview: url("/images/homelab.svg");
+}
+
+.appearance-options [data-style="plain"] {
+  --preview: linear-gradient(120deg, #eee 50%, #26394b 50%);
+}
+
+.appearance-reader {
+  cursor: pointer;
+}
+
+.appearance-reader input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
 }
 
 #appearance-picker nav ul {
@@ -384,116 +554,207 @@
   text-underline-offset: 0.25em;
 }
 
-.appearance-target-label > :last-child {
-  flex: none;
-}
-
-.appearance-target select {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.appearance-target-label,
-.appearance-actions button {
-  min-block-size: 2.75rem;
-  padding-inline: var(--space-1xs);
-  border: 1px solid #647689;
-  border-radius: 0.75rem;
-}
-
-.appearance-options {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.appearance-options label,
-.appearance-reader,
 .appearance-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-block-size: 2.75rem;
-  cursor: pointer;
-}
-
-.appearance-options label {
-  flex-wrap: wrap;
-  padding: var(--space-2xs);
-  border: 1px solid #647689;
-  border-radius: 0.75rem;
-  overflow-wrap: anywhere;
-}
-
-.appearance-options label:has(:checked) {
-  background-color: #e6f4ff;
-  box-shadow: 0 0 0 0.1rem #164b75;
-}
-
-.appearance-options label:not([data-style=""])::before {
-  content: "";
-  inline-size: 100%;
-  block-size: 3rem;
-  border-radius: 0.5rem;
-  background:
-    var(--preview-base, #e6eaef) var(--preview, none) 100% 50% / cover;
-}
-
-.appearance-options label[data-style="meadow"]::before {
-  background-color: var(--cloth);
-  background-image: var(--weave);
-  background-size: 1.2rem 1.2rem;
-}
-
-.appearance-options [data-style="cutout"] {
-  --preview: url("/images/cutout.svg");
-  --preview-base: #ed1831;
-}
-
-.appearance-options [data-style="homelab"] {
-  --preview: url("/images/homelab.svg");
-}
-
-.appearance-options [data-style="plain"] {
-  --preview: linear-gradient(120deg, #eee 50%, #26394b 50%);
-  --preview-base: #f2f5f8;
-}
-
-.appearance-options [data-style=""] {
-  grid-column: 1 / -1;
-}
-
-.appearance-actions {
-  justify-content: flex-end;
   padding: var(--space-1xs) var(--space-md);
-  border-block-start: 1px solid #cbd4de;
+  padding-block-end: max(var(--space-1xs), env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--edge);
+}
+
+.appearance-actions button {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  cursor: pointer;
+  font-weight: 700;
+  border-radius: var(--plate);
 }
 
 .appearance-actions button[type="submit"] {
-  background: #164b75;
+  background: var(--ac-accent);
+  box-shadow: var(--relief, none);
+}
+
+.appearance-actions button:disabled {
+  opacity: 0.65;
 }
 
 @container picker (inline-size < 18rem) {
   .appearance-body,
+  .appearance-options label,
   .appearance-actions {
-    padding: var(--space-2xs);
-  }
-
-  .appearance-actions button {
-    min-inline-size: 0;
+    gap: var(--space-2xs);
     padding-inline: var(--space-2xs);
-    overflow-wrap: anywhere;
+  }
+}
+
+@media (forced-colors: none) {
+  .ac-chat:not([data-appearance="plain"]) .appearance-reader input {
+    appearance: none;
+    inline-size: 2.75rem;
+    block-size: 1.65rem;
+    border-radius: var(--plate);
+    background: var(--text-muted);
+    display: grid;
+    align-items: center;
+    padding-inline: 0.2rem;
+    cursor: pointer;
+
+    &::before {
+      content: "";
+      inline-size: 1.25rem;
+      block-size: 1.25rem;
+      border-radius: var(--plate);
+      background: var(--surface-primary);
+    }
+
+    &:checked {
+      background: var(--ac-accent);
+      box-shadow: inset 0 0 0 0.08rem currentcolor;
+    }
+
+    &:checked::before {
+      justify-self: end;
+      background: white;
+    }
   }
 
-  .appearance-options {
-    grid-template-columns: minmax(0, 1fr);
+  [data-appearance="cutout"] #appearance-picker {
+    --selection-text: var(--surface-primary);
+    --selection-surface: var(--text-base);
+
+    border-block-start: 0.3rem solid var(--banner);
+
+    & .appearance-options label:has(:checked) {
+      background: none;
+    }
+
+    & .appearance-options label:has(:checked)::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      background: var(--selection-surface);
+      border-inline-end: 0.26rem solid var(--banner);
+      clip-path: polygon(2% 5%, 100% 0, 98% 95%, 0 100%);
+    }
+
+    & .appearance-options label > span {
+      font-style: italic;
+      font-weight: 800;
+    }
   }
 
-  .appearance-options label:not([data-style=""])::before {
-    block-size: 2rem;
-    inline-size: 28%;
+  [data-appearance="meadow"] #appearance-picker {
+    --selection-surface: #ffce61;
+    --selection-text: #493017;
+
+    & :is(.font-gt-flexa, .font-noto-sans-jp) {
+      font-family: var(--rounded-face);
+    }
+
+    & #appearance-title {
+      align-self: start;
+      background: var(--ac-accent);
+      border-radius: 42% 54% 45% 46% / 59% 46% 52% 44%;
+      color: white;
+      padding: var(--space-2xs) var(--space-md);
+      font-weight: 800;
+      rotate: -2deg;
+      box-shadow: var(--relief);
+    }
+
+    & .appearance-options label:has(:checked) {
+      --text-base: inherit;
+
+      background: none;
+      color: var(--text-base);
+    }
+
+    & .appearance-options input:checked + span {
+      position: relative;
+      isolation: isolate;
+      color: var(--selection-text);
+    }
+
+    & .appearance-options input:checked + span::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0 calc(-1 * var(--space-2xs));
+      background: var(--selection-surface);
+      border-radius: 1em 1.35em 1em 0.9em / 0.7em;
+      rotate: -1deg;
+    }
+  }
+
+  [data-appearance="homelab"] #appearance-picker {
+    --selection-surface: linear-gradient(
+      #6edaff,
+      #016ccd 14%,
+      #004991 49%,
+      #003c85 51%,
+      #0050a2 88%,
+      #1282d4
+    );
+
+    border-block-start: 0.18rem solid #72d5ff;
+
+    & .appearance-options,
+    & .appearance-target-label {
+      box-shadow:
+        inset 0 0.12rem 0.3rem #00143440,
+        inset 0 -0.06rem #93dfff59;
+    }
+
+    & .appearance-options label:has(:checked),
+    & .appearance-actions button[type="submit"] {
+      background: var(--selection-surface);
+      box-shadow: inset 0 0 0 0.075rem #9adaff;
+    }
+  }
+}
+
+@container picker (inline-size < 14rem) {
+  #appearance-picker #appearance-title {
+    font-size: 1rem;
+    padding-inline: var(--space-2xs);
+    rotate: none;
+  }
+
+  .appearance-reader input {
+    max-inline-size: max(1.75rem, 20cqi);
+  }
+}
+
+@media (forced-colors: active) {
+  .appearance-options label:has(:checked),
+  .appearance-actions button {
+    outline: 0.0625rem solid ButtonText;
+    outline-offset: -0.1rem;
+  }
+}
+
+/* Labels inherit the control weight even when the language changes
+   the typeface. Display styling never extends to message text. */
+.ac-chat
+  :is(
+    .ac-monogram,
+    .ac-primary-button,
+    .ac-secondary-button,
+    .appearance-actions button
+  )
+  > span {
+  font-weight: inherit;
+}
+
+@media (forced-colors: none) {
+  .ac-chat[data-appearance="cutout"] dialog h2 {
+    font-style: italic;
+    font-weight: 850;
+  }
+
+  .ac-chat[data-appearance="meadow"] :is(dialog h2, .ac-monogram > span) {
+    font-family: var(--rounded-face);
   }
 }
 
@@ -637,10 +898,24 @@
   flex: none;
 }
 
+/* The conversation switch is optional. Let the dialog separate the
+   groups so the divider clears either the switch or the member list. */
+#chat-details[open] {
+  /* WebKit stretches the grid to the dialog's height limit with fit-content. */
+  block-size: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+#chat-details[open] > a {
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
+
 #chat-details > ul[aria-label] {
   display: grid;
   gap: var(--space-1xs);
-  padding-block: var(--space-md);
 }
 
 #chat-times {
@@ -682,7 +957,35 @@
   }
 }
 
+/* Preserve the button targets. At 200% text the control boxes already
+   provide the inset around the icons. */
+@container chat (inline-size < 14rem) {
+  .ac-composer {
+    gap: 0;
+  }
+
+  .ac-composer-input {
+    padding-inline: 0;
+  }
+}
+
 @container chat (inline-size < 18rem) {
+  #chat-details li {
+    flex-wrap: wrap;
+    row-gap: var(--space-3xs);
+  }
+
+  #chat-details li > span:not(.ac-monogram) {
+    flex: 1 1 45%;
+    min-inline-size: 0;
+  }
+
+  #chat-details li [data-check-person] {
+    flex-basis: 100%;
+    justify-content: start;
+    text-align: start;
+  }
+
   .ac-chat .ac-chat-heading p,
   .ac-chat-chevron {
     display: none;
@@ -816,8 +1119,13 @@
   text-align: end;
 }
 
+#chat-mark-read[hidden] {
+  display: none;
+}
+
 #chat-details [data-check-person],
 #contact-warning button,
+#chat-mark-read,
 #link-device,
 #link-needed button {
   min-block-size: 2.75rem;

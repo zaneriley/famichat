@@ -25,6 +25,9 @@ jobs:
         with:
           node-version: "26"
 
+      - name: Compare notification decisions without sending push
+        run: node --test verification/notifications/decision.test.js
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
@@ -52,6 +55,9 @@ jobs:
           path: verification/.cache/tla2tools-*.jar
           key: tlc-${{ hashFiles('verification/tla-run.sh') }}
 
+      - name: Check notification ownership and progress
+        run: verification/notifications/tla/check.sh
+
       - name: Run reliable-send checks
         run: verification/reliable-send/check.sh
 
@@ -62,6 +68,9 @@ jobs:
       # DEV-07, DEV-08: no hidden device under a hostile server and admin.
       - name: Device approval design model (TLA+)
         run: verification/device-approval/tla/check.sh
+
+      - name: Check browser session recovery and privacy (TLA+)
+        run: verification/session/tla/check.sh
 
       # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
       # metadata and keeps its pixels and samples; exiftool, Pillow and
@@ -220,14 +229,14 @@ jobs:
       - name: Build assets
         working-directory: backend/assets
         run: |
-          NODE_ENV=production node esbuild.config.mjs
+          FAMICHAT_QR_READER=jsqr NODE_ENV=production node esbuild.config.mjs
           npx tailwindcss -i css/app.css -o ../priv/static/css/app.css
 
       - name: Check the isolated linking simulation in WebKit and Chromium
         run: node --test verification/device-approval/study/browser.test.cjs
 
       - name: Check what a shared passkey proves across separate browser stores
-        run: node verification/device-approval/browser/passkey.js
+        run: node verification/device-approval/browser/passkey_study.js
 
       - name: Link a second browser with approval from the first
         run: |
@@ -239,6 +248,11 @@ jobs:
         run: |
           "$RESET"
           node verification/device-approval/browser/link.js http://localhost:8101 --clipboard
+
+      - name: Resume an open conversation after a Phoenix restart
+        run: |
+          "$RESET"
+          node verification/session/browser/resume.js http://localhost:8101
 
       - name: Send before the first family invitation
         run: |
@@ -285,6 +299,8 @@ jobs:
             "$RESET"
             node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
           done
+          "$RESET"
+          (cd backend && node scripts/preview/check.cjs "https://localhost:$PORT" --exercise)
 
       - name: Repeat device approval with the Rust QR reader
         run: |

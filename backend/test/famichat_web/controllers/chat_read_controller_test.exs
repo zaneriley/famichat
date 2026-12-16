@@ -374,13 +374,14 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     conversation: conversation,
     first: first
   } do
-    # Every row counts today, the commit too (SIG-05 is PR 3).
-    assert unread_count(authed_conn, conversation.id) == first.message_seq
+    # The first application entry follows a group commit.
+    assert first.message_seq == 2
+    assert unread_count(authed_conn, conversation.id) == 1
 
     {:ok, second} =
       MlsFixtures.send_encrypted(conversation.id, partner)
 
-    assert unread_count(authed_conn, conversation.id) == second.message_seq
+    assert unread_count(authed_conn, conversation.id) == 2
 
     # lexicon:allow read_cursor the function name today; renamed in PR 3
     advance = &Famichat.Chat.advance_read_cursor/3
@@ -426,22 +427,21 @@ defmodule FamichatWeb.API.ChatReadControllerTest do
     assert unread_count(authed_conn, conversation.id) == 1
   end
 
-  # SIG-05 says my own messages never count as unread. Today they do: the
-  # unread count is latest seq minus my read position, and sending does not
-  # move my read position. This test records the gap until PR 3 fixes it.
   @tag req: "SIG-05"
-  @tag :known_failure
-  test "my own message does not count as unread", %{
+  test "my send neither adds to unread nor clears earlier incoming messages", %{
     authed_conn: authed_conn,
     user: user,
+    first: first,
     conversation: conversation
   } do
-    # lexicon:allow read_cursor the function name today; renamed in PR 3
-    :ok = Famichat.Chat.advance_read_cursor(user.id, conversation.id, 1)
+    MlsFixtures.send_encrypted!(conversation.id, user)
+    assert unread_count(authed_conn, conversation.id) == 1
 
-    {:ok, _mine} =
-      MlsFixtures.send_encrypted(conversation.id, user)
+    # lexicon:allow read_cursor existing persistence function
+    advance = &Famichat.Chat.advance_read_cursor/3
+    :ok = advance.(user.id, conversation.id, first.message_seq)
 
+    MlsFixtures.send_encrypted!(conversation.id, user)
     assert unread_count(authed_conn, conversation.id) == 0
   end
 

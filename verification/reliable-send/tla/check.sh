@@ -27,6 +27,18 @@ TodaySubmit|submit_fixed|PASS|
 TodaySubmit|submit_today|Invariant SentWhatWasMeant is violated|
 ReceiveSave|receive_atomic|PASS|
 ReceiveSave|bug_split_receive|Invariant NoSkippedText is violated|
+Progress|progress_fixed|PASS|
+Progress|bug_progress_ackReads|Invariant ReadHasEvidence is violated|
+Progress|bug_progress_jump|Invariant ReadHasEvidence is violated|
+Progress|bug_progress_gap|Invariant DeliveryIsRecoverable is violated|
+Progress|bug_progress_preview|Invariant DeliveryIsRecoverable is violated|
+Progress|bug_progress_shared|Invariant DeliveryIsRecoverable is violated|
+Progress|bug_progress_readConfirms|Invariant DeliveryIsRecoverable is violated|
+Progress|bug_progress_oneDevice|Invariant EveryCopySafe is violated|
+Progress|progress_losePhone|PASS|
+Progress|loss_progress_both|Invariant PhotoSurvives is violated|
+Progress|progress_fixedLive|PASS|
+Progress|bug_progress_stuck|Temporal property Completes was violated|
 '
 [ "${1:-}" = "--big" ] && table="$table
 ReliableSend|fixed_safety_big|PASS|

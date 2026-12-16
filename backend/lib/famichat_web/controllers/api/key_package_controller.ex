@@ -45,8 +45,11 @@ defmodule FamichatWeb.API.KeyPackageController do
   """
   def show(conn, _params) do
     case KeyPackages.supply(sender(conn)) do
-      {:ok, supply} -> json(conn, %{data: supply})
-      {:error, reason} -> error(conn, reason)
+      {:ok, %{signature_key: key} = supply} ->
+        json(conn, %{data: %{supply | signature_key: key && Base.encode64(key)}})
+
+      {:error, reason} ->
+        error(conn, reason)
     end
   end
 

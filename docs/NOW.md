@@ -23,8 +23,13 @@ end-to-end encryption to users.
 - Use the English or Japanese interface. Try a narrow window, a long name,
   a multiline draft and keyboard navigation.
 
-The mixed media viewer, branded audio player and dictation are design
-studies. Sending a file does not establish that the browser can play or
+The microphone appears only when the browser reports an audio input and
+installed on-device recognition for the interface language. Dictation
+edits a draft. The person still presses Send. Other browsers keep the
+ordinary text field and any dictation their keyboard provides.
+
+The mixed media viewer and branded audio player are design studies.
+Sending a file does not establish that the browser can play or
 preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-113).
 
 ## Next checks
@@ -45,6 +50,24 @@ Use **Link another device** only to add a browser for yourself.
 Sign-in establishes a session. When an active device is already enrolled,
 it must approve the new browser before that browser can publish its first
 KeyPackage. Keep the request and approval private.
+
+If the Home Screen app inherited a session but has no local keys, choose
+**Link with passkey** in the app. This creates a separate device after
+passkey verification. Keep the original browser signed in for approval.
+
+### What can appear during sign-in
+
+| Condition | Screen | Check |
+| --- | --- | --- |
+| Missing or invalid session | Sign in | Home redirects before rendering any chat. |
+| App script or device check pending | Neutral device check | Hold the script and the enrollment response separately. No chat header, messages or composer can appear. |
+| Personal style differs from the shared style | Personal style | Sample the first three frames with a visible header after reload. |
+| Session copied without keys | Link with passkey | A retry keeps both the original session and its history intact. |
+| Approval required | Link this device | Dismissing the dialog returns to the link action. |
+| Approval accepted, waiting for group access | Keep the other device online | The composer stays hidden until the group admits the new device. |
+| Startup failed | Retry | A failed check cannot open the chat. |
+
+### Transfer a request and approval
 
 **On one phone** you can switch between the Home Screen app and the
 browser where you already chat. Use the phone clipboard directly.

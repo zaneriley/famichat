@@ -4,9 +4,48 @@ const assert = require("node:assert/strict");
 const interruptReceive = require("./interrupt");
 
 function faults() {
+  // Joining a chat is not consent to a notification permission prompt.
+  window.permissionRequests = 0;
+  window.Notification = class {
+    static permission = "default";
+    static requestPermission() { window.permissionRequests++; return Promise.resolve("default"); }
+  };
+  // Change appearance between the live push and its asynchronous fill.
+  // Restore it before paint so a different font cannot affect the scroll check.
+  window.WebSocket = class extends window.WebSocket {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener("open", () => {
+        this.addEventListener("message", ({data}) => {
+          if (!window.switchOnArrival || typeof data !== "string") return;
+          const frame = JSON.parse(data);
+          if (frame[3] !== "new_msg" || frame[4]?.kind !== "application") return;
+          const chat = document.querySelector("#kitchen-table-chat");
+          const previous = chat.dataset.appearance;
+          chat.dataset.appearance = previous === "meadow" ? "plain" : "meadow";
+          window.switchOnArrival = false;
+          queueMicrotask(() => { chat.dataset.appearance = previous; });
+        });
+      }, {once:true});
+    }
+  };
   const send = window.fetch.bind(window);
   window.fetch = async (url, options) => {
     if (options?.method === "POST" && typeof url === "string") {
+      if (window.testUnsend && url.endsWith("/messages") &&
+          JSON.parse(options.body).kind === "application") {
+        window.testUnsend = false;
+        const response = await send(url, options);
+        const { message_seq } = (await response.clone().json()).data.payload;
+        window.unsendTestMessage = async () => {
+          delete window.unsendTestMessage;
+          const removed = await send(url + "/" + message_seq, {
+            method: "DELETE", headers: options.headers, credentials: "omit",
+          });
+          return removed.status;
+        };
+        return response;
+      }
       if (window.pauseText && url.endsWith("/messages") &&
           JSON.parse(options.body).kind === "application") {
         window.pauseText = false;
@@ -84,6 +123,79 @@ async function checkFocus(page) {
   console.log("ok   touch, keyboard and mouse focus in the composer and appearance dialog");
 }
 
+// Exercise the OS preference while the picker stays open. A layout-only
+// check cannot distinguish two identical schemes or a nearly invisible well.
+async function checkSchemes(page) {
+  const chat = page.locator(".ac-chat");
+  const trigger = chat.locator('[aria-controls="appearance-picker"]');
+  const picker = chat.locator("#appearance-picker[open]");
+  const selected = picker.locator("input[name=style]:checked");
+  const apply = async theme => {
+    await picker.locator('input[name=style][value="' + theme + '"]').check();
+    await picker.locator('button[type="submit"]').press("Enter");
+    await picker.waitFor({state: "detached"});
+  };
+  await trigger.press("Enter");
+  const original = await selected.inputValue();
+  try {
+    const themes = await chat.locator(".appearance-options input").evaluateAll(inputs =>
+      inputs.map(input => input.value).filter(Boolean));
+    for (const theme of themes) {
+      const separation = [];
+      await apply(theme);
+      assert.equal(await chat.getAttribute("data-appearance"), theme);
+      await trigger.press("Enter");
+      assert.equal(await selected.inputValue(), theme, "picker differs from the active chat");
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.waitForFunction(expected =>
+          matchMedia("(prefers-color-scheme: dark)").matches === (expected === "dark"), colorScheme);
+        const { paper, well, canvas, ink, gutters, texture, art, rounded } = await chat.evaluate(el => {
+          const ctx = document.createElement("canvas").getContext("2d");
+          const luminance = color => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const linear = x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+            const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, x => linear(x / 255));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const dialog = getComputedStyle(el.querySelector("#appearance-picker"));
+          return {
+            gutters: getComputedStyle(document.body).backgroundColor === getComputedStyle(el).backgroundColor,
+            texture: getComputedStyle(el.querySelector(".ac-chat-scroll")).backgroundImage,
+            art: getComputedStyle(el.querySelector(".link-heart")).backgroundImage,
+            rounded: getComputedStyle(el.querySelector(".ac-composer-input")).fontFamily.includes("ui-rounded"),
+            canvas: luminance(getComputedStyle(el).backgroundColor),
+            paper: luminance(dialog.backgroundColor),
+            well: luminance(getComputedStyle(el.querySelector(".appearance-options")).backgroundColor),
+            ink: luminance(dialog.color),
+          };
+        });
+        const name = theme + " " + colorScheme;
+        assert.ok(gutters, name + " page and chat disagree");
+        assert.equal(texture.includes("grass.svg"), theme === "meadow", name + " grass");
+        assert.equal(texture.includes("ink.svg"), theme === "cutout", name + " ink");
+        assert.equal(rounded, theme === "meadow", name + " composer face");
+        assert.equal(art.includes("heart-homelab.svg"), theme === "homelab", name + " device art");
+        const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        for (const surface of [canvas, paper, well]) {
+          assert.equal(surface > ink, colorScheme === "light", name + " polarity");
+          assert.ok(contrast(surface, ink) >= 4.5, name + " text contrast");
+        }
+        // Product targets for the two decorative layers, separate from text contrast.
+        separation.push(contrast(paper, well));
+        assert.ok(separation.at(-1) >= 1.1, name + " control separation");
+      }
+      assert.ok(Math.abs(separation[0] - separation[1]) <= 0.1,
+        theme + " control separation differs between schemes: " + separation.join(" vs "));
+    }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
+    if (await picker.count()) await apply(original);
+  }
+  console.log("ok   live color scheme changes and readable picker surfaces");
+}
+
 // Keep the chevron in the title layout even when the illustrated header
 // limits the space for the label. The entire title opens the same dialog.
 async function checkHeading(page) {
@@ -110,6 +222,14 @@ async function checkHeading(page) {
     return gaps;
   });
   assert.ok(gaps.every(gap => gap >= 8), "the chevron touches the chat label: " + gaps);
+  // UX-14. A short member list must not stretch the title row to fill the screen.
+  await page.click(".ac-chat-details-trigger");
+  const header = page.locator("#chat-details[open] > form");
+  await header.waitFor();
+  const extra = await header.evaluate(row =>
+    row.clientHeight - Math.max(...Array.from(row.children, child => child.offsetHeight)));
+  assert.ok(extra <= 1, "chat details added " + extra + "px of empty space to the title row");
+  await header.locator("button").click();
   await page.setViewportSize(original);
 }
 
@@ -242,10 +362,12 @@ async function checkFlow(a, b) {
   const label = await arrow.getAttribute("aria-label");
   assert.equal(await arrow.getAttribute("data-new"), null);
   const before = await pane.evaluate(el => el.scrollTop);
+  await a.evaluate(() => { window.switchOnArrival = true; });
   await b.fill("#message-input", "Still reading");
   await b.press("#message-input", "Enter");
   await a.locator("#messages-list").getByText("Still reading", { exact: true }).waitFor();
   assert.ok(Math.abs(before - await pane.evaluate(el => el.scrollTop)) <= 1, "arrival moved the reader");
+  assert.equal(await a.evaluate(() => window.switchOnArrival), false, "no live push exercised the appearance change");
   await a.locator("#chat-latest[data-new]").waitFor();
   assert.notEqual(await arrow.getAttribute("aria-label"), label);
   await arrow.click();
@@ -322,7 +444,113 @@ async function checkFlow(a, b) {
   console.log("ok   typing focus, reading position, handoff, attachment strip and draft isolation");
 }
 
+// Exercise the Phoenix composer and delivery with synthetic recognition
+// events. No permissions, real microphones or speech services in CI.
+async function checkDictation(a, b) {
+  await a.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true,
+      value: { enumerateDevices: async () => [{ kind: "audioinput" }] } });
+    class LocalSpeech {
+      static async available(options) { return options.processLocally ? "available" : "unavailable"; }
+      start() {
+        if (!this.processLocally) throw new Error("Expected local recognition");
+        window.speechTest = this;
+        this.onstart();
+      }
+      stop() { this.onend(); }
+      abort() {}
+    }
+    LocalSpeech.prototype.processLocally = false;
+    Object.defineProperty(window, "SpeechRecognition", { value: LocalSpeech, configurable: true });
+  });
+  await a.reload({ waitUntil: "networkidle" });
+  await a.waitForSelector('[data-conversation-type="direct"][data-channel-state="joined"]');
+  const input = a.locator("#message-input");
+  await input.fill("Meet at noon");
+  await input.evaluate(el => el.setSelectionRange(8, 12));
+  await a.click("[data-mic]");
+  await a.evaluate(() => {
+    window.speechTest.onresult({ results: [{ 0: { transcript: "tomorrow" }, isFinal: false }] });
+    window.speechTest.onend();
+  });
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await a.reload({ waitUntil: "networkidle" });
+  await a.waitForSelector('[data-conversation-type="direct"][data-channel-state="joined"]');
+  assert.equal(await input.inputValue(), "Meet at noon", "interim speech entered the saved draft");
+  await input.evaluate(el => el.setSelectionRange(8, 12));
+  await a.click("[data-mic]");
+  await a.evaluate(() => window.speechTest.onerror({ error: "not-allowed" }));
+  await a.waitForSelector('#dictation-status [data-problem="permission"]:visible');
+  assert.ok(await a.locator('#dictation-status [data-problem="permission"] [aria-hidden="true"] svg').isVisible());
+  assert.ok(await a.locator("#dictation-status").evaluate(host => {
+    const notice = host.querySelector(".ac-recovery");
+    const action = notice.querySelector("button");
+    const original = host.dir;
+    const aligned = ["ltr", "rtl"].every(dir => {
+      host.dir = dir;
+      const edge = dir === "rtl" ? "right" : "left";
+      return Math.abs(host.getBoundingClientRect()[edge] - notice.getBoundingClientRect()[edge]) < 1 &&
+        action.getBoundingClientRect().width >= 44;
+    });
+    if (original) host.dir = original;
+    else host.removeAttribute("dir");
+    return aligned;
+  }), "the mic notice starts at the leading edge and keeps a full dismiss target");
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await input.evaluate(el => el.setSelectionRange(8, 12));
+  await a.click("[data-mic]");
+  await a.evaluate(() => {
+    window.speechTest.onresult({ results: [
+      { 0: { transcript: "the park" }, isFinal: true },
+      { 0: { transcript: "tomorrow" }, isFinal: false },
+    ] });
+    window.speechTest.onerror({ error: "aborted" });
+    window.speechTest.onend();
+    document.querySelector("#message-form").requestSubmit();
+  });
+  assert.ok(await a.locator('#dictation-status [data-problem="review"]').isVisible());
+  assert.equal(await input.inputValue(), "Meet at noon");
+  assert.equal(await a.locator("#dictation [data-stable]").textContent(), "Meet at the park");
+  assert.equal(await a.locator("#dictation [data-partial]").textContent(), "");
+  assert.ok(await a.locator("#send-message-button").isHidden());
+  await a.click("#dictation [data-finish]");
+  assert.equal(await input.inputValue(), "Meet at the park");
+  await a.click("#dictation [data-undo]");
+  assert.equal(await input.inputValue(), "Meet at noon");
+  await a.click("[data-mic]");
+  await a.evaluate(() => {
+    window.speechTest.onresult({ results: [{ 0: { transcript: "ten" }, isFinal: true }] });
+    document.querySelector("#message-form").requestSubmit();
+  });
+  assert.equal(await input.inputValue(), "Meet at noon");
+  assert.ok(await a.locator("#send-message-button").isHidden());
+  await a.click("#dictation [data-finish]");
+  assert.equal(await input.inputValue(), "Meet at ten");
+  await input.fill("Meet at ten tomorrow");
+  await a.waitForTimeout(450);
+  assert.equal(await b.locator("#messages-list").getByText(/^Meet at/).count(), 0);
+  // Fail the pending bubble once. Check the actual receiving client as
+  // well as the fault, so a missing renderer cannot make this test pass.
+  await a.evaluate(() => {
+    const template = document.querySelector("#outbox-entry-template").content.firstElementChild;
+    window.testUnsend = true;
+    window.failedPendingBubble = false;
+    template.cloneNode = () => {
+      delete template.cloneNode;
+      window.failedPendingBubble = true;
+      throw new Error("test pending bubble failure");
+    };
+  });
+  await a.click("#send-message-button");
+  assert.ok(await a.evaluate(() => window.failedPendingBubble));
+  await b.locator("#messages-list").getByText("Meet at ten tomorrow", { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  console.log("ok   the message arrived despite a failed pending bubble");
+  console.log("ok   denied mic kept the draft and only the edited, explicitly sent message arrived");
+}
+
 async function run(a, b, sql, checkDelivery) {
+  const verifyAlerts = require("../../notifications/browser").observe(a, b);
   await a.addInitScript(faults);
   await a.reload({ waitUntil: "networkidle" });
   for (const page of [a, b]) {
@@ -337,27 +565,40 @@ async function run(a, b, sql, checkDelivery) {
   assert.equal((await a.locator("#empty-state").innerText()).trim(), "");
   await checkFocus(a);
   await checkHeading(a);
+  await checkSchemes(a);
   await checkComposer(a);
+  const positions = require("./progress");
+  const ann = await positions(a, sql);
+  const ben = await positions(b, sql);
+  await ben.hide();
   await send(a, "hi from ann", b);
+  await ben.deliveredInBackground();
   for (const page of [a, b]) {
     await page.locator("#messages-list .ac-chat-day time").first().waitFor();
     assert.equal(await page.locator("#empty-state").count(), 0);
   }
+  await a.click(".ac-chat-details-trigger");
+  await a.waitForSelector("#chat-details[open]");
   await send(b, "hi from ben", a);
+  await ann.markBehindDialog();
+  assert.equal(await a.evaluate(() => window.permissionRequests), 0);
   await a.evaluate(() => { window.repeatPost = true; });
   await send(a, "one reply", b);
   await a.waitForFunction(() => !!window.replies);
   assert.deepEqual(await a.evaluate(() => window.replies), [201, 200, true, true]);
   console.log("ok   repeated POST acknowledged the same message");
 
+  await ben.pauseDownloadsOnReload();
   await b.evaluate(interruptReceive);
   await send(a, "across a restart");
   await b.waitForFunction(() => window.receiveAborted === true);
   await b.reload({ waitUntil: "networkidle" });
   await b.locator("#messages-list").getByText("across a restart", { exact: true }).waitFor();
+  await ben.caughtUp();
   console.log("ok   recovered the interrupted receive");
 
-  await checkDelivery(a, b);
+  await ben.holdOriginal(() => checkDelivery(a, b));
+  await verifyAlerts({ retry: true });
   const texts = ["hi from ann", "hi from ben", "one reply", "across a restart",
     "the file first", "then this text", "small text after refusal"];
   const stored = JSON.parse(sql("select json_agg(json_build_object('seq',message_seq,'id',client_message_id) order by message_seq) from messages where kind='application'"));
@@ -381,6 +622,23 @@ async function run(a, b, sql, checkDelivery) {
   for (const page of [a, b]) await checkTurns(page);
   console.log("ok   text turns on each side of a file, LTR and RTL");
   await checkFlow(a, b);
+  await checkDictation(a, b);
+
+  // MSG-09. Check the original node too: replacing the Phoenix row alone
+  // can hide stale text while a pending read still holds the old slot.
+  const last = b.locator("#messages-list [data-encrypted-seq]").filter({ hasText: "Meet at ten tomorrow" });
+  const original = await last.elementHandle();
+  await a.waitForFunction(() => !!window.unsendTestMessage);
+  assert.equal(await a.evaluate(() => window.unsendTestMessage()), 200);
+  for (const page of [a, b]) {
+    await page.locator("#messages-list").getByText("Message removed", { exact: true }).waitFor();
+    assert.equal(await page.locator("#messages-list").getByText("Meet at ten tomorrow").count(), 0);
+  }
+  assert.equal(await original.textContent(), "");
+  await b.reload({ waitUntil: "networkidle" });
+  await b.locator("#messages-list").getByText("Message removed", { exact: true }).waitFor();
+  assert.equal(await last.count(), 0);
+  console.log("ok   unsend clears the original slot and survives reload");
 }
 
 module.exports = { run, faults };

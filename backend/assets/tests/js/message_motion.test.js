@@ -40,8 +40,8 @@ describe("message entrances", () => {
       el: chat,
       motion,
       seenMessageIds: new Set(),
+      pendingArrivals: new Set(),
       tell: vi.fn(),
-      notify: vi.fn(),
       sendAcknowledgment: vi.fn(),
     });
     const payload = { message_id: "test", message_seq: 7, kind: "application" };
@@ -86,7 +86,7 @@ describe("message entrances", () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
-  it("signals only a newly readable incoming message with motion disabled", () => {
+  it("leaves arrival notification to the channel when motion is disabled", () => {
     const incoming = vi.fn();
     chat.firstElementChild.addEventListener("chat:incoming", incoming);
     media.matches = false;
@@ -98,7 +98,7 @@ describe("message entrances", () => {
     row.dataset.side = "outgoing";
     motion.receiving(7);
     motion.filled(slot);
-    expect(incoming).toHaveBeenCalledOnce();
+    expect(incoming).not.toHaveBeenCalled();
     expect(animate).not.toHaveBeenCalled();
   });
 

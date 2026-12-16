@@ -1111,26 +1111,40 @@ export { base64 };
 export function render(slot, attachment, shown, url, original = null) {
   const doc = slot.ownerDocument;
   frameShape(slot, attachment);
-  slot.replaceChildren();
   const display = attachment.display ?? null;
   const picture = displayOf(display?.mime ?? attachment.mime, shown);
+  // A higher quality copy or its download replaces only this photo's
+  // control. The gallery may be holding pointer capture in the same slot.
+  const previous =
+    picture.kind === "picture" && !isMovie(attachment.mime)
+      ? slot.querySelector("img[data-attachment-picture]:not([data-movie])")
+      : null;
+  if (!previous) slot.replaceChildren();
   if (picture.kind === "picture") {
     const img = doc.createElement("img");
     if (isMovie(attachment.mime)) img.dataset.movie = "";
     img.src = url(shown, picture.type);
     img.alt = attachment.name || "Photo";
     img.className = "ac-attachment-picture";
+    img.dataset.attachmentPicture = "";
     const width = display?.width ?? attachment.width;
     const height = display?.height ?? attachment.height;
     if (width > 0 && height > 0) {
       img.width = width;
       img.height = height;
     }
-    if (!display || original) {
-      slot.append(fileLink(doc, attachment, original ?? shown, url, img));
-    } else {
-      slot.append(img);
+    const control =
+      !display || original
+        ? fileLink(doc, attachment, original ?? shown, url, img)
+        : img;
+    if (previous) {
+      const old =
+        previous.parentElement === slot ? previous : previous.parentElement;
+      old.replaceWith(control);
+      updateCaption(slot, attachment.caption);
+      return;
     }
+    slot.append(control);
   } else {
     // A movie's first frame (its inline copy) stays as the face of the link.
     const frame = attachment.inline ? base64.decode(attachment.inline) : null;
@@ -1143,6 +1157,7 @@ export function render(slot, attachment, shown, url, original = null) {
       still.src = url(frame, "image/jpeg");
       still.alt = attachment.name || "Movie";
       still.className = "ac-attachment-picture";
+      still.dataset.attachmentPicture = "";
       still.dataset.copy = "inline";
       if (isMovie(attachment.mime)) still.dataset.movie = "";
       if (attachment.width > 0 && attachment.height > 0) {
@@ -1202,7 +1217,7 @@ export function appendSaveLink(slot, attachment, bytes, url) {
   const link = fileLink(slot.ownerDocument, attachment, bytes, url, null);
   const waiting = slot.querySelector(".ac-attachment-file[data-waiting]");
   if (waiting) waiting.replaceWith(link);
-  else slot.insertBefore(link, slot.querySelector(".ac-attachment-caption"));
+  else slot.insertBefore(link, slot.querySelector("[data-attachment-caption]"));
 }
 
 // A link that saves the file, as `application/octet-stream`: the browser
@@ -1249,10 +1264,19 @@ function fileText(attachment) {
   return attachment.size > 0 ? `${name} (${sizeText(attachment.size)})` : name;
 }
 
+// Keep the file control, playback and keyboard focus during a revision.
+export function updateCaption(slot, text) {
+  const caption = slot.querySelector("[data-attachment-caption]");
+  if (!text) caption?.remove();
+  else if (caption) caption.textContent = text;
+  else appendCaption(slot.ownerDocument, slot, { caption: text });
+}
+
 function appendCaption(doc, slot, attachment) {
   if (!attachment.caption) return;
   const caption = doc.createElement("span");
   caption.className = "ac-attachment-caption";
+  caption.dataset.attachmentCaption = "";
   caption.dir = "auto";
   caption.textContent = attachment.caption;
   slot.append(caption);

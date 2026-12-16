@@ -55,7 +55,6 @@ export async function openDevice({
   const saveKey = `famichat:core:${deviceId}`;
   const saved = await store.get(saveKey);
   let device = saved ? core.Core.load(saved) : new core.Core(deviceId, userId);
-  if (!saved) await store.put(saveKey, device.save());
 
   const me = JSON.parse(device.identity());
   if (me.device_id !== deviceId || me.user_id !== userId)
@@ -311,12 +310,22 @@ export async function openDevice({
   }
 
   const supply = await api("GET", "/api/v1/me/key_packages");
-  if (supply.status === 200) {
-    const { available, last_resort } = supply.body.data;
-    if (available < 2 || !last_resort) {
-      await uploadKeyPackages(KEY_PACKAGES, !last_resort);
-    }
+  if (supply.status !== 200) throw new Error(`key packages: ${supply.status}`);
+  const { available, last_resort, signature_key, linked } = supply.body.data;
+  if (signature_key && !saved) {
+    // Do not write a replacement identity into a copied browser profile.
+    if (!store.volatile) on.missingKeys?.();
+    throw new UnverifiedDevice();
   }
+  if (signature_key && signature_key !== me.signature_key)
+    throw new UnverifiedDevice();
+  if (available < 2 || !last_resort) {
+    await uploadKeyPackages(KEY_PACKAGES, !last_resort);
+  }
+  // Presentation only. The roster and MLS checks still guard every send.
+  if (linked && on.waiting && !trust.check(device, on.conversationId, false))
+    on.waiting();
+  else on.enrolled?.();
 
   return {
     /** Starts the group of a conversation that has none. */

@@ -10,6 +10,8 @@ defmodule FamichatWeb.HomeLive do
   alias Famichat.Chat
   alias Famichat.Chat.{Appearance, Membership}
 
+  alias FamichatWeb.ConnHelpers
+
   import FamichatWeb.ChatComponents
 
   # Messages from one person that come within this time of each other are
@@ -22,6 +24,7 @@ defmodule FamichatWeb.HomeLive do
     # The access token is read from the server-side session only. It must
     # never be accepted from the query string: URLs end up in browser history,
     # proxy logs and Referer headers.
+    socket = assign(socket, :login_tag, ConnHelpers.login_tag(session))
     token = session["access_token"]
     candidate_family_id = params["switch_family"] || session["active_family_id"]
 
@@ -42,8 +45,116 @@ defmodule FamichatWeb.HomeLive do
           mount_without_family(socket, user, device_id)
       end
     else
-      {:error, reason} -> assign_auth_error(socket, reason)
+      {:error, reason} when reason in [:expired, :missing_token] ->
+        resume_or_sign_in(socket, session)
+
+      {:error, _reason} ->
+        sign_in(socket)
     end
+  end
+
+  defp sign_in(socket) do
+    {:ok,
+     push_navigate(socket, to: locale_path(socket, "/login"), replace: true)}
+  end
+
+  # Socket remounts skip plugs. Never mount any chat or accept its events
+  # while waiting for the browser to check storage and refresh over HTTP.
+  defp resume_or_sign_in(socket, session) do
+    device = session["device_id"]
+
+    if is_binary(device) and is_binary(session["refresh_token"]) do
+      {:ok,
+       socket
+       |> assign(:device_id, device)
+       |> attach_hook(:pending, :handle_event, fn _, _, socket ->
+         {:halt, socket}
+       end)
+       |> render_with(&resume/1)}
+    else
+      sign_in(socket)
+    end
+  end
+
+  defp resume(assigns) do
+    ~H"""
+    <div
+      id="session-resume"
+      class="ac-canvas ac-chat"
+      phx-hook="SessionResume"
+      data-entry="checking"
+      data-login={@login_tag}
+      data-device-id={@device_id}
+      data-sign-in={locale_path(assigns, "/login")}
+      data-resume={~p"/session/resume"}
+    >
+      <.device_entry user_locale={@user_locale} />
+    </div>
+    """
+  end
+
+  defp device_entry(assigns) do
+    ~H"""
+    <section id="device-entry" phx-update="ignore" tabindex="-1">
+      <div id="link-waiting" class="ac-text-group">
+        <div class="link-confirmation" aria-hidden="true">
+          <Heroicons.check solid class="ac-icon" />
+        </div>
+        <div role="status" aria-atomic="true">
+          <.typography tag="h1" size="2xl">
+            {gettext("Device approved")}
+          </.typography>
+          <.typography>{gettext("Opening your chat…")}</.typography>
+        </div>
+        <details hidden>
+          <summary>{gettext("Taking too long?")}</summary>
+          <.typography>
+            {gettext(
+              "Keep FamiChat open on your other device. This chat will open automatically."
+            )}
+          </.typography>
+          <a href={locale_path(assigns, "/logout")}>{gettext("Sign out")}</a>
+        </details>
+      </div>
+      <div id="entry-prompt" class="ac-text-group">
+        <.typography tag="h1" size="2xl">{app_name()}</.typography>
+        <div role="status">
+          <.typography id="entry-check">
+            {gettext("Checking this device…")}
+          </.typography>
+          <.typography id="entry-error">
+            {gettext("We couldn’t verify this browser. Try again.")}
+          </.typography>
+          <.typography id="entry-intro">
+            {gettext(
+              "Use your passkey here, then approve this app from the browser where you already chat."
+            )}
+          </.typography>
+        </div>
+      </div>
+      <div id="link-new" class="ac-text-group">
+        <button
+          id="link-passkey"
+          type="button"
+          class="ac-primary-button"
+          phx-hook="PasskeyLogin"
+          data-link-new
+        >
+          {gettext("Link with passkey")}
+        </button>
+        <div hidden role="alert">
+          {gettext("Something went wrong signing in. Try again.")}
+        </div>
+      </div>
+      <div id="link-needed">
+        <button type="button">{gettext("Link this device to start messaging")}</button>
+      </div>
+      <div id="entry-actions">
+        <a href={locale_path(assigns, "/")}>{gettext("Try again")}</a>
+        <a href={locale_path(assigns, "/logout")}>{gettext("Sign out")}</a>
+      </div>
+    </section>
+    """
   end
 
   defp mount_with_family(socket, user, device_id, family, source, chat) do
@@ -139,9 +250,6 @@ defmodule FamichatWeb.HomeLive do
      |> stream(:messages, [], reset: true)}
   end
 
-  # Sets all common socket assigns shared across every mount path (success and
-  # empty-conversations). Keeping this in one place means adding a new assign
-  # only requires touching this function and assign_auth_error/2.
   defp assign_socket_state(socket, user, device_id) do
     assign(socket,
       channel_joined: false,
@@ -150,7 +258,6 @@ defmodule FamichatWeb.HomeLive do
       device_id: device_id,
       test_username: nil,
       error_message: nil,
-      auth_error: nil,
       # auth_token is intentionally NOT assigned — it must not appear in the DOM.
       # The channel bootstrap token is issued on demand via handle_event("connect-channel").
       topic: nil,
@@ -195,44 +302,6 @@ defmodule FamichatWeb.HomeLive do
       {:error, :db_error}
   end
 
-  defp assign_auth_error(socket, reason) do
-    {:ok,
-     socket
-     |> assign(
-       current_user: nil,
-       user_id: nil,
-       device_id: nil,
-       auth_error: reason,
-       error_message: nil,
-       family: nil,
-       active_family_id: nil,
-       family_members: [],
-       is_admin: false,
-       all_memberships: [],
-       show_family_switcher: false,
-       family_source: nil,
-       conversations: [],
-       conversation_id: nil,
-       invite_url: nil,
-       no_family: true,
-       channel_joined: false,
-       conversation_type: nil,
-       topic: nil,
-       security_reason: nil,
-       security_action: nil,
-       last_seen_message_id: nil,
-       last_shown: nil,
-       time_zone: nil,
-       dev_mode: false,
-       show_welcome_prompt: false,
-       welcome_message: "",
-       pending_welcome_message: nil,
-       welcome_saved: false
-     )
-     |> stream(:messages, [], reset: true)
-     |> push_navigate(to: locale_path(socket, "/login"))}
-  end
-
   @impl true
   def handle_event(
         "save-appearance",
@@ -246,8 +315,13 @@ defmodule FamichatWeb.HomeLive do
            style
          ) do
       {:ok, choices} ->
-        {:reply, %{choices: choices, shared: Appearance.resolve(choices)},
-         assign(socket, :appearance, choices)}
+        reply = %{
+          choices: choices,
+          shared: Appearance.resolve(choices),
+          inherited: Appearance.inherited(choices)
+        }
+
+        {:reply, reply, assign(socket, :appearance, choices)}
 
       {:error, _} ->
         {:reply, %{error: true}, socket}
