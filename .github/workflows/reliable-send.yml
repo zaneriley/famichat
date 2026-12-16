@@ -69,6 +69,9 @@ jobs:
       - name: Device approval design model (TLA+)
         run: verification/device-approval/tla/check.sh
 
+      - name: Check browser session recovery and privacy (TLA+)
+        run: verification/session/tla/check.sh
+
       # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
       # metadata and keeps its pixels and samples; exiftool, Pillow and
       # ffmpeg judge it; size ratchet.
