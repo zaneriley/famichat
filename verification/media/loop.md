@@ -192,11 +192,441 @@ check.py). Offsets stay 32-bit (`stco`) below 4 GiB; 64-bit (`co64`)
 tables made the Android file 6.5 kB larger. A first try cleaned the movie
 before the message: the frame on B went from 250 to 348 ms (Android), so the
 page now cleans it after the message. A movie the core refuses (fragmented,
-or samples in another file) still goes with its place boxes blanked.
+or samples in another file) went with its place boxes blanked until
+2026-12-09; it is now refused (see "Ratchet rounds", defect D2).
 
 V2 gives no speed by itself: the receiver still waits for the whole file.
 It is the base for playing while the file comes (V3, V4): a player needs
 `moov` first.
+
+## Ratchet rounds (from 2026-12-09)
+
+Z, 2026-12-09: send high-resolution media as fast and with as little loss
+as possible, and hold as little memory at one time as possible. Each round
+uses a different technique and gives one row: size, sender time, receiver
+time, same pixels or not, peak memory, kept or not. A defect found on the
+way gets a check that fails if it comes back.
+
+Peak memory is measured by `backend/infra/famichat_mls_core/tests/memory.rs`:
+a counting allocator gives the most bytes a step holds at one time above its
+input (the result is counted), as a multiple of the input size. Each step
+has a limit in that file; the test fails above it. The allocator refuses
+any single request above 256 MiB, so a file that claims a length that
+nothing checks stops the test at once.
+
+Start (main 2e800be with the D1 fix; `cargo test --release --test memory -- --nocapture`):
+
+| step | input (bytes) | peak above input (bytes) | times the input | limit |
+|---|---|---|---|---|
+| movie: 8 MiB, table of sizes | 8,462,765 | 8,668,534 | 1.02 | 1.03 |
+| movie: 8 MiB, PCM 4-byte samples | 8,397,229 | 16,918,359 | 2.01 | 2.02 |
+| movie: corpus phone | 8,919 | 10,533 | 1.18 | 1.19 |
+| pieces: corpus, one piece | 9,240 | 14,048 | 1.52 | 1.53 |
+| jpeg: corpus phone | 86,569 | 158,687 | 1.83 | 1.84 |
+| png: corpus screenshot | 330,160 | 524,648 | 1.58 | 1.59 |
+| seal: 8 MiB | 8,388,608 | 10,485,904 | 1.25 | 1.26 |
+| open: 8 MiB | 8,388,608 | 9,437,200 | 1.12 | 1.13 |
+
+A step that only changes a file cannot be below 1.00 while it gives its
+result as one new buffer. Below that needs a step that works in place or
+in a stream.
+
+Defects fixed in this start (2026-12-08 review):
+
+| defect | before | after | check that fails if it comes back |
+|---|---|---|---|
+| D1: a movie that claims 2^32 one-byte samples (6,324 bytes; the review's 449 bytes of boxes) | `movie()` took 8 bytes for each claimed sample: malloc of 4 GiB, abort. The nightly fuzz run on main failed on 2026-12-08 and nobody was told | the claimed count is checked against the file (one size for all) or against `stsz` (a table) before any memory is taken: refused (`Cut`), 0 bytes taken | `tests/memory.rs` (aborts in 15 s without the fix); corpus/refused/movie-claims-2e32-samples.mp4 is a fuzz seed; the fuzzer has -malloc_limit_mb=256 (it found the defect again in under 20 s without the fix) |
+| D2: a movie the core refuses (fragmented, or samples in another file) | the page sent it with only its place boxes blanked: make, model, serial number and encoder text stayed | the page refuses it (`cannot_prepare`); `stripPlace` and its 120 lines are gone | attachments.test.js "a movie the core refuses is refused, never sent as it was picked" |
+| Fuzz failures not seen | a failed nightly run was only a red mark in the Actions list; the crashing input was only in a zip | the script prints each crashing input as base64 in the log; a failed nightly run opens an issue (or adds to the open one) with the run's link; the pull request run starts on any change of the core's media files; new targets `pieces` and `seal` | fuzz.sh without the fix prints the input and exits 1 |
+
+Rounds. Sender and receiver times are the core's own steps for a movie of
+64 MiB in Node (`node verification/media/bench/memory.mjs 64`, the same
+WebAssembly file as the page; 2 runs, cloud machine). "Core peak" is the
+size of the core's memory after the sender's steps, as a multiple of the
+file; "page" is what the page's own code holds on top of that.
+
+| round | change | size | sender | receiver | same bytes | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| start | main 2e800be with the D1 fix | blob 69,207,072 B for a file of 67,699,117 B (+2.2%, padding and tags) | clean 115 to 132 ms, seal 2,903 to 3,075 ms, blob out 67 to 74 ms | open 1,601 to 1,641 ms | yes | core 3.12x the file, page 3.02x; per step: seal 1.25x, open 1.12x, JPEG 1.83x, PNG 1.58x | |
+| M1 | no temporary copies: each segment is sealed and opened where it stays (`encrypt_inout_detached`), the page takes the blob out of the core (`takeBlob`, no clone), JPEG and PNG results are written into one buffer of the right size | same bytes (0%) | clean 135 to 138 ms, seal 2,771 to 3,188 ms (no change beyond noise), blob out 37 to 41 ms (-45%) | open 1,531 to 1,746 ms (no change beyond noise) | yes (opened file compared with the clean file in the bench; seal, open and metadata tests; fuzz target `seal`) | core 2.09x (-33%), page 3.02x; per step: seal 1.00x, open 1.00x, JPEG 1.00x, PNG 1.00x; limits in `tests/memory.rs` moved down to these | kept |
+
+| M2a (measured, not kept) | the core built for speed, not size (`opt-level = 3`), same AES-GCM inside the core | same bytes; core file 2,387 kB to 2,579 kB (+8%) | seal 2,229 to 2,340 ms (-22%) | open 1,070 to 1,140 ms (-31%) | yes | no change | not kept: M2 is 5 times faster than this |
+| M2b (measured, not kept) | M2a with WebAssembly SIMD (`+simd128`) | same bytes; core file 2,502 kB (+5%) | seal 1,765 to 1,843 ms (-39%) | open 941 to 1,062 ms (-37%) | yes | no change | not kept: same reason; AES in WebAssembly has no hardware instructions with or without SIMD |
+| M2 | the browser's own AES-256-GCM (WebCrypto, hardware AES) does each segment; the core still makes the key, gives each segment's nonce and additional data once and in order, says which file bytes and zeros it holds, and keeps the SHA-256 of the blob (`seal.rs` `Sealer`, `Checker`; page `seal.js`). The blob format does not change | same bytes on the wire (the core's own AES-GCM opens what the page sealed, and the page opens what the core sealed: `seal.test.js`) | seal 415 to 432 ms (-86%); 256 MiB: 1,442 ms (was 11,376 to 11,890) | open 368 to 396 ms (-77%); 256 MiB: 1,605 ms (was 6,023 to 6,305) | yes | core 2.09x (no change: sealing takes no core memory now, cleaning the movie sets the peak), page 3.02x | kept |
+
+| M3 | movie tables: the sample sizes of a chunk are one entry when all samples have one size (PCM sound), else 4 bytes for each sample (was 8); the chunk table (`stsc`) is read once, not once for each chunk | same bytes: old and new code give the same file for the 3 corpus movies and 3 made ones (PCM, table of sizes, 1,999 chunk entries), compared with `cmp` | clean 148 to 167 ms (no change) | no change | yes | movie with PCM sound 2.01x to 1.01x; corpus phone movie 1.18x to 1.17x; limits moved down | kept |
+
+| M4 | the sender never holds the movie. The core cleans it from parts of the file (`movie.rs` `Cleaner`: `want` says which bytes, `give` takes them and gives the next bytes of the new file); the seal worker reads the picked file 1 MiB at a time and seals segment by segment (`seal.js` `cleanedMovie`, `sealTwice`). The message needs the SHA-256 of the blob before the first segment goes, so the movie is sealed two times with one key: first for the SHA-256, then each segment for its upload. The core lets a segment of the second time out only when it has the tag of the first time (`seal.rs` `Repeat`): a nonce never seals two texts, also when the file changes on the disk in between. The device keeps its own movie as a Blob, not as bytes in the page | same bytes on the wire and in the file: the clean movie's SHA-256 is the same for the two ways (bench), old and new `movie()` give the same file for 6 movies (`cmp`), and the fuzz target compares parts with the whole | 258 MiB movie, until the message can go: 2,576 to 1,966 ms (-24%); all: 2,815 to 2,978 ms (+6%: the second sealing, which runs while the segments upload, so the uplink hides it). 65 MiB: 620 to 612 ms; all 691 to 883 ms | no change | yes | the whole process for a 258 MiB movie: 1,361 MiB to 126 MiB (-91%; an idle Node with the core is about 60 MiB); 65 MiB movie: 382 to 103 MiB. Core memory: 539 to 25 MiB (the movie's tables, about 0.1x; 0.07x in `tests/memory.rs`, limit 0.08x) | kept |
+
+M4 is measured with `verification/media/bench/sender.mjs` (one process
+for each way, so the most memory of the process is of that way only):
+
+    node verification/media/bench/memory.mjs 256 make /tmp/m.mp4
+    node verification/media/bench/sender.mjs whole /tmp/m.mp4
+    node verification/media/bench/sender.mjs parts /tmp/m.mp4
+
+Correction to M2 (peer review 2026-12-11): the start row's seal time of
+2,903 to 3,075 ms was the first run of a new process. The review measured
+the core's own cipher at 1,364 to 1,769 ms once warm. So the gain of M2 is
+about 4 times, not 7. The rows of `tests/memory.rs` for seal and open
+measure the core's cipher, which the page has not used since M2; the page
+that seals a whole file (not a movie) holds 3.02 times the file, and no
+test guards that number.
+
+Not measured yet for M4: the browser itself with a phone movie on the
+phone network (the page still holds the display copy, and the receiver
+still holds the whole original: next candidates).
+
+One number went up in M4: the 9 kB corpus movie takes 1.24x (was 1.17x),
+because the cleaner holds the file's index beside the new one while it
+makes it (624 bytes here; nothing that grows with the file). Limit 1.25x.
+
+Checks added with M4:
+
+- `movie/tests.rs`: the movie from parts is the same as from the whole
+  file for parts of 0, 1, 7, 64, 4,096 bytes and the whole file, with and
+  without user data units in the samples, and the second time too; for
+  every cut and every one-byte change of two movies, parts and whole
+  agree (both refuse, or both give the same bytes); fewer bytes than
+  asked for are refused for good.
+- Fuzz target `metadata`: for any bytes, the movie from parts (part size
+  picked by the fuzzer) is refused when the whole is refused, else the
+  same bytes, two times. 168,580 runs in 121 s, no finding.
+- `tests/memory.rs`: an 8 MiB movie from parts of 64 KiB holds at most
+  0.08x (table of sizes) and 0.04x (PCM) and gives the whole-file bytes.
+- `seal.rs` test `a_second_sealing_passes_only_the_segments_of_the_first`:
+  a changed byte in segment 0, 1 or the last stops the second time at
+  that segment for good; a segment out of order, cut or longer is not
+  passed. (The first form of `done()` said true after a refusal: this
+  test found it before it was used.)
+- `seal.test.js`: the blob from two sealings opens with the core's own
+  AES-GCM; with a file changed in between, exactly the segments before
+  the change come out; a movie read 1, 7, 500 bytes at a time is the
+  core's whole-file movie; a refused or cut movie rejects.
+
+| M5 | the receiver does not hold a movie or a document whole in the page: each opened segment goes into a Blob (the browser holds it), the Blob is used only after the hash of the whole blob passed, and the device keeps the Blob. A picture is still bytes (the page reads its type and size). A file with a display copy is not given to the player's list of parts | same bytes (`fetch_file.test.js`; the bench reads the saved file's length and a byte) | no change | 100 MiB: 1,801 to 2,022 ms (one run each; within noise of the other runs) | yes | all browser processes above idle, 64 MiB: 505 to 221 MiB (-56%); 100 MiB: 724 to 314 MiB (-57%). The page's process: 406 to 166 MiB and 639 to 208 MiB. 128 MiB and more: the old code never finished (D10); 256 MiB now 520 MiB | kept |
+| M6 | where the browser can, each opened segment goes to a file in the browser's private file system for the site (`<blob id>.part`), and the file gets the blob's id as its name only after the whole blob's hash passed. The device store finds it there the next time. Else the Blob of M5 | same bytes | no change | 100 MiB: 1,873 to 1,935 ms; 256 MiB: 4,042 to 5,069 ms (against M5's 2,022 and 4,502: no clear change) | yes | all browser processes, 64 MiB: 221 to 163 MiB; 100 MiB: 314 to 216 MiB; 256 MiB: 520 to 289 MiB; 500 MiB: 293 MiB. The browser's own process: 263 to 9 MiB for 256 MiB. From 256 to 500 MiB the memory does not grow | kept |
+
+M5 and M6 are measured with `node verification/media/bench/receiver.mjs SIZE [ASSETS]`:
+the page's own `fetchFile` and `openStore` in headless Chromium with a
+profile on the disk; resident memory of the browser's processes from
+/proc each 50 ms, by kind of process. ASSETS can be another commit's
+`backend/assets`, so old and new run under one script. One or two runs
+for each number, cloud machine with 16 GB.
+
+Two faults of the bench itself, found and fixed before these numbers: it
+read the whole saved file back to compare it (that was 1x of the file in
+the browser's process, not the page's doing), and it ran without a
+profile, where Chromium keeps IndexedDB, files and the HTTP cache in
+memory (a private window does the same: there M6 gains nothing).
+
+Still held after M6: 160 to 285 MiB in the page's process while a large
+file comes, and it does not grow past that. It is the downloaded and the
+opened segments (2 MiB for each MiB of file) that the collector has not
+freed yet. Not yet tried: fewer or reused buffers.
+
+Defect found in M5 (D10): Chrome refuses a value of bytes over
+133,169,152 bytes (127 MiB) in IndexedDB, and tells the transaction's
+`onabort`. The device store listened only to `onerror`, so the write
+never ended: with a file of 128 MiB the receiver waited for ever and the
+save link never came (the sender's own copy the same before M4). No
+movie was that large yet (limit 100 MB); the approved 500 MB limit would
+have met it. Now the store rejects such a write, a file that cannot be
+kept is still shown (it is here and checked), and movies and documents
+are kept as Blobs, which have no such limit.
+Checks: `fetch_file.test.js` (a store whose write the browser stops
+rejects within 200 ms; a file is given when the store has no room; a
+changed, missing or swapped segment or another hash gives and keeps
+nothing); the bench at 128 MiB (old code: error from the store; new: the
+file).
+
+Checks added with M6 (`fetch_file.test.js`, a stand-in file system): the
+file on the disk has the same bytes and is found again without a
+download; when a segment or the whole hash fails, no file is left under
+any name; a blob id that is not a plain name (`../up`, a dot, empty), a
+browser without the writer or without rename, and a picture do not use
+the disk.
+
+Defect found by the fuzzer in CI on 2026-12-09 (D9, in the code since
+the HEIC round; not from M3 or M4): a HEIF file whose metadata item
+(EXIF) says that its data is at the file's first boxes. `heif()` filled
+those bytes with zeros and said "clean, 2 items": the result was not a
+HEIF file any more (a second pass said "not this format"). The same way,
+two items with one id, or a metadata item that points at the picture's
+bytes, could fill the picture with zeros. A phone does not make such a
+file; a person who gets one from somewhere and sends it would send a
+broken picture. Now zeros go only inside `idat` or a top-level `mdat`,
+never over bytes that another item also has, and an id that comes twice
+(in the item list or in the place list) is refused. The 3 real phone HEIC
+files and the corpus file clean as before (same sizes).
+Checks: `metadata.rs` test `heif_refuses_left_over_metadata_and_broken_files`
+(for every one-byte change that passes: the picture's bytes are the same
+and a second pass changes nothing; an EXIF item aimed at byte 0, 8, 40 or
+at the picture is refused and nothing is changed); the fuzzer's input is
+a seed (`corpus/refused/heif-metadata-item-over-the-file-boxes.heic`).
+Also fixed: the fuzz script printed only the first 200 lines of a crash
+input (11 kB of this one's 36 kB); it now prints all of it, gzip then
+base64.
+
+Defect found in M3 (D8): the core read the whole chunk table again for
+each chunk. A movie of 588 kB with 24,000 table entries and 60,000 chunks
+took 4.0 s to clean in a test build (1,150 million steps). Now one pass.
+Check: `tests/memory.rs` cleans that movie and fails above 2 s (the old
+code fails it with 3.97 s) and above 16 times its size in memory (9.5
+times now: about 100 bytes of lists for each chunk, open).
+
+Found in M1: the core sealed at about 22 MB/s and opened at about 40 MB/s
+in WebAssembly (AES-GCM without the processor's AES instructions; the
+core is also built for small size). For a 46 MB phone movie that was about
+2 s of the sender's time. Measured apart for 64 MiB: the browser's AES-GCM
+89 to 96 ms to seal and 69 to 71 ms to open, the browser's SHA-256 95 ms
+(one call, not in parts), the core's SHA-256 in WebAssembly 270 to 300 ms.
+After M2 the SHA-256 in the core is most of what is left (WebCrypto cannot
+hash in parts, and the receiver needs that).
+
+Checks added with M2: Kani proof `segments_hold_each_file_byte_once`
+(blob.rs: each segment holds file bytes inside the file, then zeros; the
+segments touch; first at 0, last at the end; 11 s; fails when `held` cuts
+at the padded size); unit tests for the sealer's and checker's rules
+(a nonce is given for one segment only, a wrong length is not taken, a
+refusal is final); `seal.test.js` (each side opens the other's blob; a
+changed bit, a swap, a cut, one segment more, another hash, key or size
+are refused; after a refused segment the right ones fail too).
+
+### Formats that had no rule (2026-12-11)
+
+Before these rounds a WebP and a BMP were drawn again by the browser as a
+JPEG of quality 0.85, at most 2,560 pixels long (lossy, and smaller in
+pixels), and a GIF and an MP3 were sent with everything in them.
+
+| round | change | size | sender | receiver | same picture or sound | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| M7 | WebP: the core makes the file again from its picture chunks, byte for byte (`VP8 `, `VP8L`, `ALPH`, colour profile, animation frames); EXIF, XMP, unknown chunks and bytes after the end are dropped; an orientation from 2 to 8 is written again as the only EXIF field | corpus: 19,288 to 15,770 (photo), 18,896 to 15,382 (drawing), 9,768 to 6,254 (animation). Phone size (3,992 x 2,992, 2.99 MB): 2,986,990 bytes sent; the old way sent 1,172,264 bytes of a 2,560 x 1,919 JPEG | 268 to 303 ms with its display copy of 278 kB (old way 275 to 279 ms, no display copy) | shows the display copy first, as for a JPEG | yes: every pixel (Pillow; Chromium); every frame, each frame's time and the loop count of an animation. Old way: no | core 1.00 x file | kept |
+| M8 | GIF: the core keeps the header, colours, pictures, control blocks (time, transparent colour), the loop count and a colour profile; comments, text blocks, XMP and other application blocks, and bytes after the end are dropped | corpus animation: 44,218 to 40,844 | core step only (under 1 ms for 44 kB) | no change | yes: 4 of 4 frames, times, loop count 3 (Pillow; Chromium) | core 1.00 x file + 1 byte | kept |
+| M9 | BMP and any other picture that the browser draws: sent as a PNG of the same size (was: JPEG 0.85, at most 2,560 long), then the PNG rule of round 4 | corpus: 9,270 to 7,782. Phone size (3,992 x 2,992, 35.8 MB BMP): 22,491,089 bytes (-37%); the old way sent 1,184,035 bytes, lossy and smaller in pixels | 863 to 873 ms with the display copy (old way 158 to 161 ms) | shows the display copy (279 kB) first | yes: every pixel as Chromium draws it. Old way: no | browser's drawing: one canvas of the picture | kept |
+| M9b (measured, not kept) | the same as lossless WebP from the browser's canvas (quality 1) | 12,530,372 bytes (-65% of the BMP, -44% of the PNG) | encode alone 4,546 ms (PNG: 443 ms) | no change | yes | not measured | not kept: 4.1 s more on the sender, and Safari's canvas writes no WebP. On a 10 Mbit/s uplink the 10 MB less would win 8 s: a candidate for slow networks |
+| M10 | MP3: the core keeps the sound frames, byte for byte, and nothing else: ID3v2 before the sound (text, cover picture), and ID3v1, APE, Lyrics3 and ID3v2 after it are dropped. Bytes that are no frame and no such tag: refused | corpus voice note: 7,539 to 4,466 | core step only | no change | yes: ffmpeg decodes the same samples and reads the same packets; Chromium decodes the same 44,100 samples | core 1.00 x file | kept |
+
+How it is checked:
+
+- `metadata/webp.rs`, `metadata/gif.rs`, `metadata/mp3.rs` (pure, in the
+  purity lint). Each has a check written apart from it, on the rule only
+  (`webp_clean`, `gif_clean`, `mp3_clean`), and tests: the exact bytes
+  kept; every cut and a set of one-byte changes at every place is refused
+  or gives a clean file that a second pass does not change; each thing
+  the rule forbids fails the check.
+- Fuzzer (`metadata` target): for any bytes, what each gives passes its
+  check, is not longer than the file (GIF: one byte, the end byte) and a
+  second pass gives the same bytes.
+- `check.sh` on the corpus (6 new files with planted place, camera, names,
+  a cover picture, tags and bytes after the end): exiftool finds no field
+  outside the allowed ones, no planted word is in the bytes, Pillow gives
+  the same frames, ffmpeg the same sound; controls fail on the originals,
+  on a lossy copy and on a changed byte; sizes are in `sizes.json`.
+- `browser/prepare.mjs` (new, in CI): the page's own `prepare` in
+  Chromium. The file to send draws to the same pixels (WebP, BMP), decodes
+  to the same frames, times and loop count (WebP and GIF animations) and
+  to the same samples (MP3). Controls: a JPEG 0.9 copy, an animation less
+  its last frame and the sound less one frame must differ.
+- `tests/memory.rs`: one buffer of the file's size for each.
+
+What is not done, and why:
+
+- Orientation of a WebP: Chromium does not turn a WebP by its EXIF field
+  (measured: 640 x 480 with orientation 6 draws 640 x 480). The field is
+  kept, so each reader shows the file as it showed the picked one.
+- The first frame of an MP3 can be the encoder's index of the file. It
+  has the encoder's name and version (for example `LAME3.100`), no
+  person's data. Players use it for the length and for jumps: it stays.
+- A GIF's picture data and a WebP's coded data are not decoded: bytes
+  that a decoder skips inside them stay.
+- A colour profile stays byte for byte (it has a creation time): the same
+  open point as for JPEG (review D7).
+- PDF: done in M13 (below). Office files still go with their metadata.
+- An animation gets no preview and no still display copy (as a GIF
+  before).
+- These rounds were not run through the real app between two browsers:
+  the way from `prepare` to the receiver is the one of JPEG and PNG.
+
+### The 500 MB movie, and what the sender holds (2026-12-11)
+
+The approved limit for a movie is 500 MB; the page and the server stopped
+at 100 MB. Before the limit could go up, the page had to hold a 500 MB
+movie on both sides. Movie for these rounds: 484,249,403 bytes, 264 s,
+1,080 lines, H.264 at 14.5 Mbit/s. All browser runs: headless Chromium,
+software only, on the cloud box (no graphics card).
+
+| round | change | size | sender | receiver | same picture or sound | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| M11 | The display copy's frames are made smaller from their own planes (area filter in `scale.js`, given to Mediabunny as its frame step) and no longer drawn on a canvas | copy: no change in rate (2 Mbit/s) | copy of a 30 s movie made in 3,445 ms (was 3,373); noise clip 8,204 (was 8,466); 4K 6,647 (was 6,269) | no change | the copy is the named lossy exception. SSIM of the copy's luma to the source at the copy's size: 0.831 (was 0.809), noise 0.9758 (was 0.9753), 4K 0.808 (was 0.788). Turned movies (90, 180, 270): same way up as before | copy worker's process, 1,080 lines: 682 to 176 MiB; noise 737 to 229; 4K 804 to 293; turned 682 to 684 before, 202 to 211 now | kept |
+| M12 (measured, not kept) | Empty each array of bytes when its use ends (`transfer(0)`): the worker's read, plain and sealed bytes, and the page's segment after its PUT | no change | no change (12.1 to 12.3 s for the 484 MB movie's two sealings with no network) | not measured | not touched | page's process during the original's upload (`bench/upload.mjs`): 373 to 389 MiB before; worker only: 373 to 385; worker and page: 625 to 633, and growing by 1.04 MiB for each MiB sent | not kept |
+| limit | Movies up to 500 MB (page `MAX_MOVIE_BYTES`, server `max_file_bytes`); other files stay at 100 MB. A movie over 100 MB goes only the way that never holds it whole: seal worker, a first frame and a display copy. Else it is refused (`too_large`) | - | 484 MB, no network limit: whole on the receiver about 49 s after the pick; display copy done at 91 s; 0 stalls | as left | original: byte-identical samples (M4's rule) | see below | kept |
+
+What M12 shows: the browser frees an array of bytes when it next collects,
+and it decides when to collect from the bytes it counts. An emptied array
+is no longer counted, but the browser's own request still holds the body
+of the PUT until a collection. So the page collected never, and grew
+without end. With no emptying the page goes up and down between 170 and
+390 MiB. The round is out of the code; `upload.mjs MOVIE ASSETS release`
+shows it again.
+
+What the two sides hold for the 484 MB movie:
+
+| what | MiB | how measured |
+|---|---|---|
+| sender, page's process, original's upload only | 373 to 389 | `bench/upload.mjs`: the real seal worker, no test driver, PUT to a local sink |
+| sender, copy worker | 176 to 293 | the worker alone (M11 row) |
+| sender, all processes, real app under Playwright | 1,607 to 1,634 (page's process 1,064 to 1,089, browser's main process 490 to 492) | `bench/video.js --memory` |
+| receiver, all processes, real app under Playwright | 543 to 558 (page's process 482 to 485) | the same |
+
+The real-app number for the sender is too high, and by how much is known
+only in part. A browser that Playwright drives keeps request bodies for
+the driver: a bare page that PUTs 1 MiB bodies holds 290 MiB more under
+Playwright than alone (alone: flat at 125 to 170 MiB). A forced collection
+on the page does not lower the 1,064. The browser's main process holds the
+sender's kept copy of the movie as a Blob (490 MiB; 19 MiB with no kept
+copy at 165 MB).
+
+Defects found by the peer review of 2026-12-11, fixed the same day:
+
+| defect | what was wrong | fix | check that fails if it comes back |
+|---|---|---|---|
+| R1 | M9 was not lossless for a BMP with see-through pixels: the canvas keeps colours times alpha. 3,041 of 4,096 pixels of `bmp-alpha.bmp` differ (Pillow). CI compared the browser with itself and saw nothing | a BMP with 32 bits for each pixel goes as it is (a BMP has no place for a camera or a place); receivers show its display copy | `browser/prepare.mjs`: the sent bytes are the picked bytes; every still picture is also read by Pillow; control: Pillow must see the 3,041 pixels in a PNG from the canvas. `attachments.test.js` |
+| R2 | `mp3` refused files that every player plays: a last frame cut by the end of the file, zero bytes before the sound or after it | zeros between tags are dropped; a cut last frame stays byte for byte; the walk back over the tags tries each tag that fits (an APE tag's name has `TAG` in it, which read as an ID3v1 tag once zeros came after) | unit tests in `mp3.rs`; the review's three files give the same decoded packets (ffmpeg). With zeros before the sound ffmpeg does not find the encoder's index, so it plays 1,105 samples more at the start of the picked file: the cleaned file plays as the encoder meant |
+| R3 | an unfinished file on the disk stayed for ever when the tab closed | at start, each `.part` file older than a day is removed | `fetch_file.test.js` |
+| limit test | `blobs_test.exs` passed with any limit over 500 MB | the test names the exact largest size | the test |
+
+Still open from the review: any other picture with see-through pixels
+that goes through the canvas (AVIF, TIFF, ICO where the browser draws
+them) loses the same way, and has metadata, so it cannot go as it is; the
+device never deletes files it kept; a colour profile passes byte for byte.
+
+Not done, and what follows:
+
+- No run on a real phone or on the Mac. The cloud browser has no graphics
+  card and never feels short of memory, so it collects late. M11 reads
+  each frame back from the decoder (`copyTo`); with a hardware decoder
+  that cost is not measured.
+- The sender's kept copy should go to a file on the disk (as the
+  receiver's in M6), not into a Blob: next candidate.
+- `photo.js` in CI does not make a copy smaller (its movies are 360 lines
+  high), so M11 is covered by `scale.test.js` (weights sum to 256, exact
+  values, turns, both plane layouts) and by the bench only.
+- The server's side of the limit: `blobs_test.exs` (the largest sealed
+  size takes a 500 MB file with its padding; one byte more is refused).
+  The family limit stays 5 GB of sealed bytes: about nine such movies.
+
+### PDF without its metadata and old versions (M13, 2026-12-11)
+
+Z's choice of 2026-12-11: a Rust PDF library in a worker, not a parser in
+the pure core. The library is lopdf 0.48.0 (MIT). `backend/infra/pdf` is
+its own crate and its own WebAssembly module (1,122,326 bytes, loaded
+when the first PDF is picked), and runs in its own worker
+(`/js/pdf/worker.js`): bad bytes that stop it do not touch the client
+core. `cargo deny` lets only this crate use lopdf.
+
+Before this round a PDF went as it was: title, author, program, dates,
+XMP, each earlier saved version, and the EXIF of each photo inside.
+
+| round | change | size | sender | receiver | same document | peak memory | kept |
+|---|---|---|---|---|---|---|---|
+| M13 | PDF: read to its newest version and written again from the objects that this version uses. Gone: document information and identifier, XMP streams, program-private data, dates, the author and time of notes, old versions, and EXIF, XMP, Photoshop data, comments and bytes after the end of each camera JPEG inside (coded picture byte for byte). Written with packed object tables | corpus: 93,306 to 73,218 (report with a photo, a note, a form field, an attached file and one old version), 88,857 to 73,237 (the same report saved the compact way). 1,021 real PDFs: 137,383,347 to 119,542,604 bytes (-13.0%); 15 of them grow, by at most 34 bytes (and one file with Brotli streams, which no tool here reads back to compare, by 2,605). A scan of 18 photo pages, 90,659,509 bytes: 90,652,191 (only its metadata goes; the photos are not coded again) | module step in WebAssembly: 9 to 15 ms for the 93 kB report, 77 ms for 8.1 MB, 315 to 358 ms for the 90.7 MB scan; real set (native): median under 1 ms, slowest 1,450 ms | no change | every page of the corpus files draws to the same pixels at 100 dots an inch (poppler), same text, same attached file, same form field and note text. Real set: of 1,021 cleaned files, 1,014 draw the same (first 5 pages, 50 dots an inch), 0 draw differently, 0 lose or gain a page, 7 cannot be compared (poppler does not draw the picked file, or draws it differently each time); text the same in 1,020 (the other one is the Brotli file: poppler reads no text from the picked file) | WebAssembly memory 2.02 x the file (175 MiB for the 90.7 MB scan); first version of the round 5.52 x (477 MiB) | kept |
+
+What is not cleaned, by name:
+
+- A PDF with a password or other protection (26 of the 1,127 real
+  files) cannot be read without the password. It goes as it is, with its
+  metadata. The same for a PDF that only an owner password protects (it
+  opens without a password): not opened and written again here.
+- A PDF with a digital signature (6 of 1,127) goes as it is: any change
+  breaks the signature.
+- A PDF that the library does not read whole is refused (74 of 1,127:
+  the person sees "cannot be prepared"). The set is the test files of
+  pdf.js, many made to break readers; a normal office PDF is read. The
+  first version of this round let the library repair damaged files: 7 of
+  them lost pages or page content with no word (one went from 1.15 MB to
+  342 kB). Now the file must be read with no repair, every object that
+  its table names must be there, every stream must have the length it
+  says, and no object may point at nothing. Else: refused.
+- JPEG 2000 and other pictures inside a PDF are not opened: metadata
+  inside them stays. Text that the person wrote on a page stays, and so
+  does the name inside an attached file. A form field keeps its name.
+- Colour profiles stay byte for byte (as for a JPEG).
+
+One more thing goes that the rule did not name at first: what the file's
+trailer holds beside the document itself. LibreOffice can put the whole
+source document into the PDF there ("hybrid PDF": 410 kB of the 918 kB
+of one real file, with the source's own metadata). It draws nothing. The
+written file keeps only the document's root, so that copy is gone, and
+LibreOffice can no longer open such a PDF for editing.
+
+How it is checked:
+
+- `pdf/src/lib.rs` `problems`: reads a file and names each thing the rule
+  forbids. 7 unit tests; one changes a clean file in 10 ways (among them
+  Info, XMP, a date, a note's time and author, an unused object, a JPEG
+  part) and each must be named.
+- `verification/media/pdf_check.py` (in `check.sh`, in CI), written apart
+  from the module, with other tools: exiftool must name no field outside
+  a short list (version, page count, page layout, language); the planted
+  words must not be in the bytes, in the bytes that qpdf opens, or in any
+  picture that poppler takes out; every page must draw to the same pixels
+  and give the same text; the attached file must be the same bytes.
+  Controls: the picked files must fail the first part, and a file with a
+  changed page must fail the second.
+- `browser/prepare.mjs` (in CI): Chromium's page gives the corpus PDF to
+  its worker and gets the bytes that the module writes; a locked and a
+  signed PDF come back byte for byte.
+- Fuzz target `pdf` (nightly, and on each change of the crate): any
+  bytes; a written file must pass `problems` and must not change on a
+  second pass. It found four defects in this round, each now a test:
+  1. A clean file with the word `/Encrypt` inside a stream near its end
+     was named locked on a second pass (a search in the bytes). Now the
+     library's view says if a file that it read is locked.
+  2. A metadata stream under a changed name (`Metada|a`) was taken out
+     but still pointed at: the written file did not pass the module's own
+     reading. Now the stream is made empty, and goes only when nothing
+     points at it.
+  3. A note with a changed `Subtype` name kept its author and time. Now
+     every object that a page lists as an annotation is cleaned, whatever
+     it says it is.
+  4. The document information under a changed name in the trailer
+     (`Inf0`) stayed in the file, with the author. Now only the root
+     stays in the trailer.
+  The last run on the final code: 648,995 runs in 501 s, no finding.
+- `verification/media/real/pdfs.py` (not in CI, about 15 minutes): the
+  run over the 1,127 real files above. It found the loss on repaired
+  files, and that the library writes its table of objects with no
+  compression (one file of 65,000 objects grew from 1,535,205 to
+  1,870,186 bytes; with the table packed it is 1,354,805).
+
+Not done:
+
+- No run through the real app between two browsers (the page step and
+  the worker ran in Chromium with no server), and no phone.
+- The page holds the picked PDF and the cleaned one (2 x the file), and
+  the module 2 x in its worker, at the same time: about 4 x a 100 MB PDF
+  at the peak. Not measured in a browser.
+- Office files (Word, Excel, PowerPoint) still go with their metadata.
+- A PDF gets no preview picture.
+- No test holds the module's 2.02 x memory: the number is from one run
+  by hand (Node, the module's own memory size after the call).
+
+Next candidates, by what the numbers say:
+
+1. Done for the sender's original in M4. Left: the receiver holds the
+   whole original (the opened bytes, then the store, then the save link);
+   the sender holds the display copy whole; a movie without a first frame
+   and every photo still go the whole-file way.
+2. Speed: hash each sealed segment with WebCrypto and put the SHA-256 of
+   those hashes in the message (a format change): about 190 ms for 64 MiB.
+3. Done in M3.
+4. Spec gaps of the review: WebP, BMP, GIF and MP3 done in M7 to M10.
+   PDF done in M13. Left: Office metadata, other sound files
+   (WAV, FLAC, OGG go as they are), and M9b for slow networks. The video
+   limit is 500 MB since 2026-12-11. Left from it: the sender's kept copy
+   on the disk, and a run on a real phone.
+5. A fragmented MP4 is refused (D2): clean it in the core instead.
 
 ## To run a round again
 

@@ -1,0 +1,25 @@
+# Coverage-guided fuzzing of the PDF module, which reads a file that a
+# person picked. Not part of the workspace (cargo-fuzz needs nightly).
+# Run: verification/media/fuzz.sh.
+[package]
+name = "famichat_pdf_fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+famichat_pdf = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "pdf"
+path = "fuzz_targets/pdf.rs"
+test = false
+doc = false
+bench = false

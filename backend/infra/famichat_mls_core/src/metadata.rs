@@ -20,6 +20,10 @@
 //!   palette, transparency, data, colour and animation chunks), byte for
 //!   byte. It drops every other ancillary chunk (text, EXIF, time) and
 //!   anything after the end chunk. An unknown critical chunk is refused.
+//! - `webp`, `gif` and `mp3` (in `metadata/`) make a new file from the
+//!   chunks, blocks or frames that draw the picture or play the sound,
+//!   byte for byte, and drop the rest. `webp_clean`, `gif_clean` and
+//!   `mp3_clean` are the checks on what they give.
 //! - `jpeg_clean` is the check that tests and proofs use on the output of
 //!   `jpeg`. It is written apart from `jpeg`, on the rule only.
 //!
@@ -36,6 +40,14 @@
     clippy::expect_used,
     clippy::panic
 )]
+
+mod gif;
+mod mp3;
+mod webp;
+
+pub use gif::{gif, gif_clean};
+pub use mp3::{mp3, mp3_clean};
+pub use webp::{webp, webp_clean};
 
 /// Why the metadata of a file was not removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +92,10 @@ const ORIENTATION_AT: usize = 29;
 /// original, and no small picture.
 const JFIF_LEN: u16 = 16;
 
+/// The longest head that `jpeg` writes: the start (2), the JFIF block
+/// (2 + 16) and the orientation block (36).
+const HEAD_ROOM: usize = 2 + 2 + JFIF_LEN as usize + ORIENTATION_BLOCK.len();
+
 fn be16(bytes: &[u8], at: usize) -> Option<u16> {
     let pair = bytes.get(at..at.checked_add(2)?)?;
     Some(u16::from_be_bytes([*pair.first()?, *pair.get(1)?]))
@@ -106,7 +122,13 @@ pub fn jpeg(input: &[u8]) -> Result<Vec<u8>, Refusal> {
     if !starts(input, &[0xFF, 0xD8]) {
         return Err(Refusal::NotThisFormat);
     }
-    let mut body: Vec<u8> = Vec::with_capacity(input.len());
+    // One buffer for the result: room for the longest head (start, JFIF
+    // block, orientation block), then the kept parts. The head is known
+    // only at the end (its fields can come after other parts), so it is
+    // written then, and the room it did not use is cut off.
+    let room = HEAD_ROOM;
+    let mut body: Vec<u8> = Vec::with_capacity(input.len().saturating_add(room));
+    body.resize(room, 0);
     let mut jfif: Option<&[u8]> = None;
     let mut orientation: Option<u8> = None;
     let mut frame = false;
@@ -187,24 +209,29 @@ pub fn jpeg(input: &[u8]) -> Result<Vec<u8>, Refusal> {
         at = end;
     }
 
-    let mut out = Vec::with_capacity(body.len().saturating_add(56));
-    out.extend_from_slice(&[0xFF, 0xD8]);
+    let mut head = Vec::with_capacity(room);
+    head.extend_from_slice(&[0xFF, 0xD8]);
     if let Some(fields) = jfif {
-        out.extend_from_slice(&[0xFF, 0xE0]);
-        out.extend_from_slice(&JFIF_LEN.to_be_bytes());
-        out.extend_from_slice(JFIF);
-        out.extend_from_slice(fields);
-        out.extend_from_slice(&[0, 0]);
+        head.extend_from_slice(&[0xFF, 0xE0]);
+        head.extend_from_slice(&JFIF_LEN.to_be_bytes());
+        head.extend_from_slice(JFIF);
+        head.extend_from_slice(fields);
+        head.extend_from_slice(&[0, 0]);
     }
     if let Some(value @ 2..=8) = orientation {
         let mut block = ORIENTATION_BLOCK;
         if let Some(slot) = block.get_mut(ORIENTATION_AT) {
             *slot = value;
         }
-        out.extend_from_slice(&block);
+        head.extend_from_slice(&block);
     }
-    out.extend_from_slice(&body);
-    Ok(out)
+    // The head goes just before the kept parts; the bytes before it go.
+    let from = room.checked_sub(head.len()).ok_or(Refusal::Cut)?;
+    body.get_mut(from..room)
+        .ok_or(Refusal::Cut)?
+        .copy_from_slice(&head);
+    body.drain(..from);
+    Ok(body)
 }
 
 /// Where the coded data of a scan that starts at `start` ends: the place of
@@ -437,28 +464,40 @@ pub fn heif(bytes: &mut [u8]) -> Result<usize, Refusal> {
     if !targets.is_empty() {
         let iloc = child(b"iloc").ok_or(Refusal::CannotRemove)?;
         let idat = child(b"idat");
+        // Where the data of the other items is (the picture).
+        let mut kept: Vec<(usize, usize)> = Vec::new();
+        let mut placed: Vec<u32> = Vec::new();
         for (item, method, base, extents) in locations(bytes, iloc)? {
-            if !targets.contains(&item) {
-                continue;
+            // One place for each item (see `metadata_items`).
+            if placed.contains(&item) {
+                return Err(Refusal::Unknown);
             }
+            placed.push(item);
+            let metadata = targets.contains(&item);
             for (offset, length) in extents {
-                if length == 0 {
-                    return Err(Refusal::CannotRemove);
+                let place = extent(bytes.len(), idat, method, base, offset, length);
+                match (metadata, place) {
+                    (true, Ok(range)) => ranges.push(range),
+                    (true, Err(refusal)) => return Err(refusal),
+                    (false, Ok(range)) => kept.push(range),
+                    // Not this step's: a reader of the picture refuses it.
+                    (false, Err(_)) => {}
                 }
-                let from = base.checked_add(offset).ok_or(Refusal::Cut)?;
-                let from = usize::try_from(from).map_err(|_| Refusal::Cut)?;
-                let length = usize::try_from(length).map_err(|_| Refusal::Cut)?;
-                let (origin, limit) = match (method, idat) {
-                    (0, _) => (0, bytes.len()),
-                    (1, Some(idat)) => (idat.start, idat.end),
-                    _ => return Err(Refusal::CannotRemove),
-                };
-                let start = origin.checked_add(from).ok_or(Refusal::Cut)?;
-                let end = start.checked_add(length).ok_or(Refusal::Cut)?;
-                if end > limit {
-                    return Err(Refusal::Cut);
-                }
-                ranges.push((start, end));
+            }
+        }
+        // Zeros go only where item data is: inside `idat`, or inside a
+        // top-level `mdat`. They never go over the file's boxes, and never
+        // over bytes that another item also has. (2026-12-09: the fuzzer
+        // made a metadata item that pointed at the file's first boxes; the
+        // result was "clean" and was no HEIF file.)
+        for (start, end) in &ranges {
+            let in_idat = idat.is_some_and(|d| d.start <= *start && *end <= d.end);
+            let in_mdat = top
+                .iter()
+                .any(|b| &b.kind == b"mdat" && b.start <= *start && *end <= b.end);
+            let shared = kept.iter().any(|(s, e)| s < end && start < e);
+            if !(in_idat || in_mdat) || shared {
+                return Err(Refusal::CannotRemove);
             }
         }
     }
@@ -474,12 +513,42 @@ pub fn heif(bytes: &mut [u8]) -> Result<usize, Refusal> {
     Ok(targets.len())
 }
 
+/// The bytes of one extent of an item: from the start of the file
+/// (construction method 0) or of `idat` (method 1).
+fn extent(
+    file_len: usize,
+    idat: Option<Box4>,
+    method: u16,
+    base: u64,
+    offset: u64,
+    length: u64,
+) -> Result<(usize, usize), Refusal> {
+    if length == 0 {
+        return Err(Refusal::CannotRemove);
+    }
+    let from = base.checked_add(offset).ok_or(Refusal::Cut)?;
+    let from = usize::try_from(from).map_err(|_| Refusal::Cut)?;
+    let length = usize::try_from(length).map_err(|_| Refusal::Cut)?;
+    let (origin, limit) = match (method, idat) {
+        (0, _) => (0, file_len),
+        (1, Some(idat)) => (idat.start, idat.end),
+        _ => return Err(Refusal::CannotRemove),
+    };
+    let start = origin.checked_add(from).ok_or(Refusal::Cut)?;
+    let end = start.checked_add(length).ok_or(Refusal::Cut)?;
+    if end > limit {
+        return Err(Refusal::Cut);
+    }
+    Ok((start, end))
+}
+
 /// The ids of the metadata items in an "iinf" box.
 fn metadata_items(bytes: &[u8], iinf: Box4) -> Result<Vec<u32>, Refusal> {
     let version = *bytes.get(iinf.start).ok_or(Refusal::Cut)?;
     let mut at = iinf.start.checked_add(4).ok_or(Refusal::Cut)?;
     let _count = read_n(bytes, &mut at, if version == 0 { 2 } else { 4 }).ok_or(Refusal::Cut)?;
     let mut ids = Vec::new();
+    let mut seen = Vec::new();
     for infe in boxes(bytes, at, iinf.end)? {
         if &infe.kind != b"infe" {
             continue;
@@ -497,8 +566,15 @@ fn metadata_items(bytes: &[u8], iinf: Box4) -> Result<Vec<u32>, Refusal> {
         let kind = bytes
             .get(at..at.checked_add(4).ok_or(Refusal::Cut)?)
             .ok_or(Refusal::Cut)?;
+        let id = u32::try_from(id).map_err(|_| Refusal::Cut)?;
+        // One id, one item: with two, a picture could take the id of a
+        // metadata item, and its bytes would be filled with zeros.
+        if seen.contains(&id) {
+            return Err(Refusal::Unknown);
+        }
+        seen.push(id);
         if METADATA_ITEMS.iter().any(|m| m.as_slice() == kind) {
-            ids.push(u32::try_from(id).map_err(|_| Refusal::Cut)?);
+            ids.push(id);
         }
     }
     Ok(ids)
@@ -572,7 +648,9 @@ pub fn png(input: &[u8]) -> Result<Vec<u8>, Refusal> {
     if input.get(..8) != Some(&PNG_SIGNATURE[..]) {
         return Err(Refusal::NotThisFormat);
     }
-    let mut out = PNG_SIGNATURE.to_vec();
+    // The result is never longer than the file: one buffer of that size.
+    let mut out = Vec::with_capacity(input.len());
+    out.extend_from_slice(&PNG_SIGNATURE);
     let mut at = 8_usize;
     let mut first = true;
     let mut data = false;
@@ -956,7 +1034,7 @@ mod tests {
     // req: ATT-07
     #[test]
     fn heif_refuses_left_over_metadata_and_broken_files() {
-        let (file, ..) = heif_sample();
+        let (file, p, ..) = heif_sample();
         // An EXIF header that no item names (here: added at the end of mdat
         // by making the box longer is not possible, so put it in a free box).
         let mut extra = file.clone();
@@ -975,12 +1053,34 @@ mod tests {
             for value in [0x00, 0x01, 0x02, 0x03, 0x7F, 0xFF] {
                 let mut changed = file.clone();
                 changed[i] = value;
+                let before = changed.clone();
                 if heif(&mut changed).is_ok() {
                     for header in LEFT_OVER {
                         assert!(!changed.windows(header.len()).any(|w| w == header));
                     }
+                    // The picture's bytes stay, and the result is still a
+                    // HEIF file that a second pass takes and does not
+                    // change (the 2026-12-09 fuzz finding).
+                    assert_eq!(&changed[p.clone()], &before[p.clone()], "{i} {value}");
+                    let mut twice = changed.clone();
+                    assert!(heif(&mut twice).is_ok(), "{i} {value}");
+                    assert_eq!(twice, changed);
                 }
             }
+        }
+        // A metadata item whose place is the file's first boxes, the
+        // index, or the picture's bytes: refused, and nothing is changed.
+        let offset_of_exif = file
+            .windows(8)
+            .position(|w| w == [0, 2, 0, 0, 0, 0, 0, 1])
+            .unwrap()
+            + 8;
+        for place in [0_u32, 8, 40, u32::try_from(p.start).unwrap() + 2] {
+            let mut aimed = file.clone();
+            aimed[offset_of_exif..offset_of_exif + 4].copy_from_slice(&place.to_be_bytes());
+            let before = aimed.clone();
+            assert_eq!(heif(&mut aimed), Err(Refusal::CannotRemove), "{place}");
+            assert_eq!(aimed, before, "{place}");
         }
         // Not HEIF.
         assert_eq!(

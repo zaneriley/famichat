@@ -27,6 +27,17 @@ const GPS: &[u8] = b"GPS +35.6586+139.7454 SERIAL C333";
 
 /// A track: handler, sample sizes, chunk offsets (one sample per chunk).
 fn trak(handler: &[u8; 4], sizes: &[u32], offsets: &[u32], dref_flags: u32) -> Vec<u8> {
+    trak_with(handler, sizes, offsets, dref_flags, &[])
+}
+
+/// The same, with parts (such as `avcC`) in the sample entry.
+fn trak_with(
+    handler: &[u8; 4],
+    sizes: &[u32],
+    offsets: &[u32],
+    dref_flags: u32,
+    in_entry: &[u8],
+) -> Vec<u8> {
     let tkhd = bx(b"tkhd", &full(0, &[0xAA; 80]));
     let mdhd = bx(b"mdhd", &full(0, &[0xBB; 20]));
     let mut hdlr_body = full(0, b"mhlr");
@@ -44,6 +55,7 @@ fn trak(handler: &[u8; 4], sizes: &[u32], offsets: &[u32], dref_flags: u32) -> V
         // The vendor ("appl" on an iPhone).
         entry.get_mut(12..16).unwrap().copy_from_slice(b"appl");
     }
+    entry.extend_from_slice(in_entry);
     let stsd_entry = bx(b"avc1", &entry);
     let stsd = bx(b"stsd", &cat(&[full(0, &1u32.to_be_bytes()), stsd_entry]));
     let stts = bx(b"stts", &full(0, &[0, 0, 0, 0]));
@@ -85,22 +97,33 @@ fn trak(handler: &[u8; 4], sizes: &[u32], offsets: &[u32], dref_flags: u32) -> V
 
 /// ftyp, free, mdat (video A, GPS, sound, video B), moov at the end, uuid.
 fn phone_movie(dref_flags: u32) -> Vec<u8> {
+    phone_movie_of(dref_flags, VIDEO_A, VIDEO_B, &[])
+}
+
+/// The same, with these two video samples and these sample entry parts.
+fn phone_movie_of(dref_flags: u32, first: &[u8], second: &[u8], in_entry: &[u8]) -> Vec<u8> {
     let ftyp = bx(b"ftyp", b"qt  \0\0\0\0qt  ");
     let free = bx(b"free", b"ACME phone");
     let data = cat(&[
-        VIDEO_A.to_vec(),
+        first.to_vec(),
         GPS.to_vec(),
         SOUND.to_vec(),
-        VIDEO_B.to_vec(),
+        second.to_vec(),
     ]);
     let mdat = bx(b"mdat", &data);
     let base = u32::try_from(ftyp.len() + free.len() + 8).unwrap();
     let len = |b: &[u8]| u32::try_from(b.len()).unwrap();
     let a = base;
-    let g = a + len(VIDEO_A);
+    let g = a + len(first);
     let s = g + len(GPS);
     let b = s + len(SOUND);
-    let video = trak(b"vide", &[len(VIDEO_A), len(VIDEO_B)], &[a, b], dref_flags);
+    let video = trak_with(
+        b"vide",
+        &[len(first), len(second)],
+        &[a, b],
+        dref_flags,
+        in_entry,
+    );
     let gps = trak(b"meta", &[len(GPS)], &[g], 1);
     let sound = trak(b"soun", &[len(SOUND)], &[s], 1);
     let place = bx(
@@ -201,7 +224,7 @@ fn a_small_movie_keeps_32_bit_offsets_and_the_64_bit_form_plays_the_same() {
     let input = phone_movie(1);
     let narrow = movie(&input).unwrap();
     assert!(contains(&narrow, b"stco") && !contains(&narrow, b"co64"));
-    let wide = written(&input, true).unwrap().unwrap();
+    let wide = written(&input, true).unwrap();
     assert!(contains(&wide, b"co64") && !contains(&wide, b"stco"));
     assert_eq!(top_kinds(&wide), vec![*b"ftyp", *b"moov", *b"mdat"]);
     assert_eq!(samples(&wide), samples(&narrow));
@@ -250,4 +273,98 @@ fn every_cut_and_every_one_byte_change_is_refused_or_clean() {
             }
         }
     }
+}
+
+/// The movie made again from parts of the file: each time the bytes that
+/// the cleaner wants, and up to `window` bytes when that is more.
+fn streamed(input: &[u8], window: usize) -> Result<Vec<u8>, Refusal> {
+    let mut cleaner = Cleaner::new(input.len() as u64).unwrap();
+    let mut out = Vec::new();
+    while let Some(want) = cleaner.want() {
+        let from = want.at as usize;
+        let to = (from + (want.len as usize).max(window)).min(input.len());
+        out.extend(cleaner.give(input.get(from..to).ok_or(Refusal::Cut)?)?);
+        if !out.is_empty() {
+            assert!(cleaner.out_len().is_some(), "the length is known first");
+        }
+    }
+    assert_eq!(cleaner.out_len(), Some(out.len() as u64));
+    // A second copy gives the same bytes (the sender seals twice).
+    let mut second = Vec::new();
+    assert!(cleaner.again());
+    while let Some(want) = cleaner.want() {
+        let from = want.at as usize;
+        let to = (from + (want.len as usize).max(window)).min(input.len());
+        second.extend(cleaner.give(&input[from..to])?);
+    }
+    assert_eq!(second, out);
+    Ok(out)
+}
+
+/// A movie whose video samples hold user data units (the new sample sizes
+/// come from the samples), with the chunks of two tracks in turn.
+fn movie_with_user_data() -> Vec<u8> {
+    let unit = |kind: u8, body: &[u8]| {
+        let mut u = u32::try_from(body.len() + 1)
+            .unwrap()
+            .to_be_bytes()
+            .to_vec();
+        u.push(kind);
+        u.extend_from_slice(body);
+        u
+    };
+    // One user data SEI unit, then one picture unit, in each sample.
+    let sei = unit(6, &[5, 4, b'x', b'2', b'6', b'4', 0x80]);
+    let a = [sei.clone(), unit(5, b"PICTURE-A")].concat();
+    let b = [unit(1, b"PICTURE-BB"), sei].concat();
+    // avcC: version, profile, level, then the unit length size less one.
+    let avcc = bx(b"avcC", &[1, 0x64, 0, 0x1f, 0xff, 0xe0, 0]);
+    phone_movie_of(1, &a, &b, &avcc)
+}
+
+// req: ATT-06
+#[test]
+fn a_movie_made_from_parts_of_the_file_is_the_same_for_any_part_sizes() {
+    let marked = movie_with_user_data();
+    assert!(contains(&marked, b"x264"));
+    assert!(!contains(&movie(&marked).unwrap(), b"x264"));
+    assert!(contains(&movie(&marked).unwrap(), b"PICTURE-BB"));
+    for input in [phone_movie(1), marked] {
+        let whole = movie(&input).unwrap();
+        for window in [0, 1, 7, 64, 4096, input.len()] {
+            assert_eq!(streamed(&input, window).as_ref(), Ok(&whole), "{window}");
+        }
+    }
+}
+
+// req: ATT-06
+#[test]
+fn every_cut_and_one_byte_change_gives_the_same_from_parts_as_from_the_whole() {
+    for input in [phone_movie(1), movie_with_user_data()] {
+        for at in 0..input.len() {
+            let cut = &input[..at];
+            assert_eq!(streamed(cut, 16).is_ok(), movie(cut).is_ok(), "cut {at}");
+            for value in [0u8, 0xff] {
+                let mut changed = input.clone();
+                changed[at] = value;
+                match (movie(&changed), streamed(&changed, 5)) {
+                    (Ok(whole), Ok(parts)) => assert_eq!(whole, parts, "{at}"),
+                    (Err(_), Err(_)) => {}
+                    (whole, parts) => panic!("{at}: {whole:?} but {parts:?}"),
+                }
+            }
+        }
+    }
+}
+
+// req: ATT-06
+#[test]
+fn a_cleaner_refuses_fewer_bytes_than_it_wants_and_stays_at_its_end() {
+    let input = phone_movie(1);
+    let mut cleaner = Cleaner::new(input.len() as u64).unwrap();
+    assert!(!cleaner.again(), "nothing to give again yet");
+    assert_eq!(cleaner.want(), Some(Want { at: 0, len: 16 }));
+    assert_eq!(cleaner.give(&input[..7]), Err(Refusal::Cut));
+    assert_eq!(cleaner.want(), None);
+    assert_eq!(cleaner.give(&input), Err(Refusal::Cut));
 }

@@ -13,7 +13,10 @@ vi.mock("../../js/player", () => ({ playWorker: () => {} }));
 vi.mock("../../wasm/core/famichat_mls_core.js", () => ({
   default: async () => {},
   followInto: () => JSON.stringify({ blob: "original" }),
-  sealFile: (bytes) => ({
+}));
+// The page seals with WebCrypto under the core's rules (js/seal.js).
+vi.mock("../../js/seal", () => ({
+  sealFile: async (_core, bytes) => ({
     blob: bytes,
     key: new Uint8Array(32),
     sha256: new Uint8Array(32),

@@ -2,7 +2,7 @@
 
 # Checks that `decide` (backend/infra/famichat_mls_core/src/decide.rs and decide/)
 # and `content` (content.rs and content/) and `blob` (blob.rs) and `metadata`
-# (metadata.rs) and `movie` (movie.rs) stay pure: no OpenMLS, no other
+# (metadata.rs and metadata/) and `movie` (movie.rs) stay pure: no OpenMLS, no other
 # crate, no `execute`, no clock, no random source, no input or output.
 #
 # How: it copies decide into a crate of its own with NO dependencies and a
@@ -52,6 +52,9 @@ if [[ -f "${src_dir}/blob.rs" ]]; then
 fi
 if [[ -f "${src_dir}/metadata.rs" ]]; then
   cp "${src_dir}/metadata.rs" "${crate_dir}/src/metadata.rs"
+  if [[ -d "${src_dir}/metadata" ]]; then
+    cp -R "${src_dir}/metadata" "${crate_dir}/src/metadata"
+  fi
   printf 'pub mod metadata;\n' >>"${crate_dir}/src/lib.rs"
 fi
 if [[ -f "${src_dir}/movie.rs" ]]; then

@@ -88,7 +88,11 @@ jobs:
 
       - name: Compile
         working-directory: backend
-        run: mix compile
+        # priv/native is not in the cache: see reliable-send.yml.
+        run: |
+          mix compile
+          [ -f priv/native/famichat_mls_validator_nif.so ] || mix compile --force
+          test -f priv/native/famichat_mls_validator_nif.so
 
       - name: Set up database
         working-directory: backend

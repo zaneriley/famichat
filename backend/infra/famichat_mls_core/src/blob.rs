@@ -100,6 +100,20 @@ impl Layout {
         Some(start..end)
     }
 
+    /// What segment `i` holds before it is sealed: these file bytes, then
+    /// this many zero bytes (the padding; only at the end of the file).
+    /// `None` for a segment that the blob does not have.
+    pub fn held(&self, i: u32) -> Option<(Range<u64>, u64)> {
+        let plain = self.plain_range(i)?;
+        let start = plain.start.min(self.size);
+        let end = plain.end.min(self.size);
+        let zeros = plain
+            .end
+            .checked_sub(plain.start)?
+            .checked_sub(end.checked_sub(start)?)?;
+        Some((start..end, zeros))
+    }
+
     /// Where segment `i` lies in the server's blob, its tag included.
     pub fn sealed_range(&self, i: u32) -> Option<Range<u64>> {
         let plain = self.plain_range(i)?;
@@ -294,6 +308,38 @@ mod proofs {
                     // A segment before the last always has a next one.
                     assert!(false);
                 }
+            }
+        }
+    }
+
+    /// What the segments hold (`held`, the rule that a host follows when
+    /// it seals with its own AES-GCM): segment `i` holds file bytes inside
+    /// the file, then zeros, together as long as its plain segment; the
+    /// file bytes of segment `i` and segment `i + 1` touch; the first
+    /// starts at 0 and the last ends at the file's end. So every file byte
+    /// is sealed once, in order, and the rest is zeros.
+    #[kani::proof]
+    fn segments_hold_each_file_byte_once() {
+        let size: u64 = kani::any();
+        let i: u32 = kani::any();
+        if let Some(l) = layout(size) {
+            if let (Some((file, zeros)), Some(p)) = (l.held(i), l.plain_range(i)) {
+                assert!(file.start <= file.end && file.end <= size);
+                assert!(file.end - file.start + zeros == p.end - p.start);
+                if i == 0 {
+                    assert!(file.start == 0);
+                }
+                if i + 1 == l.count {
+                    assert!(file.end == size);
+                } else if let Some((next, _)) = l.held(i + 1) {
+                    assert!(file.end == next.start);
+                    // Zeros come only after the last file byte.
+                    assert!(zeros == 0 || next.start == next.end);
+                } else {
+                    assert!(false);
+                }
+            } else {
+                assert!(l.held(i).is_none() && l.plain_range(i).is_none());
             }
         }
     }

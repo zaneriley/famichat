@@ -1,10 +1,15 @@
 {
+  "gif-moving.gif": 40844,
   "jpeg-cmyk.jpg": 97031,
   "jpeg-phone.jpg": 52283,
   "jpeg-progressive.jpg": 26198,
   "movie-phone.mp4": 8074,
   "movie-pieces.mp4": 8298,
   "movie-vp9.mp4": 43175,
+  "mp3-voice.mp3": 4466,
   "photo-phone.heic": 36846,
-  "png-screenshot.png": 328744
+  "png-screenshot.png": 328744,
+  "webp-drawing.webp": 15382,
+  "webp-moving.webp": 6254,
+  "webp-photo.webp": 15770
 }

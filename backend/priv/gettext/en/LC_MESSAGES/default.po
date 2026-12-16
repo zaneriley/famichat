@@ -1306,8 +1306,8 @@ msgstr "Your family’s storage is full."
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
-msgid "Choose a file of 100 MB or less."
-msgstr "Choose a file of 100 MB or less."
+msgid "Choose a video of 500 MB or less, or another file of 100 MB or less."
+msgstr "Choose a video of 500 MB or less, or another file of 100 MB or less."
 
 #: lib/famichat_web/live/home_live.html.heex
 #, elixir-autogen, elixir-format
