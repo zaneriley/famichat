@@ -1,9 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { chatDraft } from "../../js/chat_draft.js";
 
-const open = (conversationId, userId = "one") => {
+const open = (conversationId, userId = "one", login = "initial") => {
   const root = document.createElement("div");
-  Object.assign(root.dataset, { userId, deviceId: "phone", conversationId });
+  Object.assign(root.dataset, {
+    login,
+    userId,
+    deviceId: "phone",
+    conversationId,
+  });
   root.innerHTML =
     '<textarea id="message-input"></textarea><button phx-click="sign-out"></button>';
   const draft = chatDraft(root);
@@ -56,4 +61,13 @@ it("does not break typing when tab storage is blocked", () => {
   chat.input.value = "still here";
   chat.leave();
   expect(chat.input.value).toBe("still here");
+});
+
+it("does not restore a prior login on the same enrolled device", () => {
+  const first = open("direct");
+  first.input.value = "private";
+  first.leave();
+  const next = open("direct", "one", "next");
+  expect(next.input.value).toBe("");
+  next.leave();
 });

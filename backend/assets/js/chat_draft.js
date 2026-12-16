@@ -5,7 +5,9 @@ export function chatDraft(root) {
   const { userId, deviceId, conversationId } = root.dataset;
   if (!input || !userId || !deviceId || !conversationId) return;
   const prefix = `famichat:draft:${userId}:${deviceId}:`;
-  const key = prefix + conversationId;
+  const key =
+    prefix +
+    [root.dataset.login, root.dataset.familyId, conversationId].join(":");
   let leaving = false;
   const save = () => {
     if (leaving) return;
@@ -27,8 +29,7 @@ export function chatDraft(root) {
       // Browsers can block session storage altogether.
     }
   };
-  const signOut = (event) => {
-    if (!event.target.closest('[phx-click="sign-out"]')) return;
+  const clear = () => {
     leaving = true;
     try {
       for (const name of Object.keys(sessionStorage)) {
@@ -38,16 +39,19 @@ export function chatDraft(root) {
       // Signing out must still work with blocked storage.
     }
   };
+  const signOut = (event) => {
+    if (event.target.closest('[phx-click="sign-out"]')) clear();
+  };
   restore();
   window.addEventListener("pagehide", save);
-  window.addEventListener("pageshow", restore);
   root.addEventListener("click", signOut);
   const destroy = () => {
     window.removeEventListener("pagehide", save);
-    window.removeEventListener("pageshow", restore);
     root.removeEventListener("click", signOut);
   };
   return {
+    save,
+    clear,
     destroy,
     leave() {
       save();
