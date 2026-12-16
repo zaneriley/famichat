@@ -25,6 +25,14 @@ ApprovalReturn|bug_return_closed|Invariant StillPending is violated|
 ApprovalReturn|bug_return_exposed|Invariant Authorized is violated|
 ApprovalReturn|bug_return_retry|Invariant Authorized is violated|
 ApprovalReturn|bug_return_scan|Invariant Authorized is violated|
+NumberCheck|fixed_number_mutual|PASS|
+NumberCheck|fixed_number_pinned|PASS|
+NumberCheck|bug_number_one_tap|Invariant OnlyIntendedSigner is violated|
+NumberCheck|bug_number_signer|Invariant OnlyIntendedSigner is violated|
+NumberCheck|bug_number_retry|Invariant CurrentAttempt is violated|
+NumberCheck|bug_number_wrong_match|Invariant OnlyIntendedRequest is violated|
+NumberCheck|bug_number_late|Invariant StillOpen is violated|
+NumberCheck|bug_number_unsigned|Invariant Authorized is violated|
 MC|fixed|PASS|
 MC|fixed_longer|PASS|
 MC|fixed_no_recovery|PASS|

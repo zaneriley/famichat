@@ -164,6 +164,31 @@ approval would a sealed reply travel via a separate routing ID. Keep this
 secret out of downloads, links and clipboard flows. An exposed secret
 invalidates the assumption.
 
+### What does the second confirmation protect?
+
+A new browser has no trusted device list. In the
+[number comparison model](../../verification/device-approval/tla/NumberCheck.tla)
+the service can offer it an approval from a different signer. That
+signature verifies under the supplied key. In the one-tap counterexample
+the intended trusted device never signed. Checking only the signature
+would accept the wrong signer.
+
+Two candidate designs pass the bounded checks.
+
+- For a fresh browser, compare the numbers on the trusted app and approve
+  there. On the normal return to the new app, confirm the match there too.
+  Ask for no typed code. Require the correct signed reply for this attempt.
+- Skip that last decision only if the new app already has independent
+  evidence of the intended signing key. The model assumes that evidence.
+  No source for it has been established for a fresh installation.
+
+The model covers two attempts, one visible app at a time, competing peers,
+a deferred decision and closure observed locally. It treats the comparison
+as exact equality of the attempt and ordered keys. The wrong-match control
+shows why human error matters. These checks do not establish a safe digit
+count, correct cryptography, reliable delivery, remote cancellation, or
+admission to a chat. Neither candidate grants access in the app.
+
 ## Which visual language should we test?
 
 **Start with six digits in two groups of three.** The initial reviewer
