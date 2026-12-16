@@ -140,6 +140,36 @@ async function checkNotice(page) {
 
 // Use the real video element and worker without granting the test runner
 // access to a physical camera. Only the synthetic request crosses contexts.
+async function cameraStream(to) {
+  await to.evaluate(() => {
+    if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", {value:{}, configurable:true});
+    const camera = document.createElement("canvas");
+    camera.width = 960;
+    camera.height = 720;
+    const ctx = camera.getContext("2d");
+    navigator.mediaDevices.getUserMedia = async ({audio, video}) => {
+      if (audio || !video) throw new Error("expected video only");
+      window.testStream = camera.captureStream(10);
+      ctx.fillStyle = "#344";
+      ctx.fillRect(0, 0, 960, 720);
+      return window.testStream;
+    };
+    window.showCode = async src => {
+      const photo = new Image();
+      photo.src = src;
+      await photo.decode();
+      const stream = window.testStream;
+      // Paint each new frame until the scanner releases the track.
+      function paint() {
+        if (!stream.active) return;
+        ctx.drawImage(photo, 250, 130, 460, 460);
+        requestAnimationFrame(paint);
+      }
+      paint();
+    };
+  });
+}
+
 async function scanLive(from, to) {
   const button = to.locator("#device-link [data-camera]");
   const heading = to.locator("#link-title");
@@ -180,32 +210,7 @@ async function scanLive(from, to) {
   assert.ok(await to.locator("[data-link-paste]").isVisible());
   assert.ok(await to.locator("[data-read-qr]").isVisible());
 
-  await to.evaluate(() => {
-    const camera = document.createElement("canvas");
-    camera.width = 960;
-    camera.height = 720;
-    const ctx = camera.getContext("2d");
-    navigator.mediaDevices.getUserMedia = async ({audio, video}) => {
-      if (audio || !video) throw new Error("expected video only");
-      window.testStream = camera.captureStream(10);
-      ctx.fillStyle = "#344";
-      ctx.fillRect(0, 0, 960, 720);
-      return window.testStream;
-    };
-    window.showCode = async src => {
-      const photo = new Image();
-      photo.src = src;
-      await photo.decode();
-      const stream = window.testStream;
-      // Paint each new frame until the scanner releases the track.
-      function paint() {
-        if (!stream.active) return;
-        ctx.drawImage(photo, 250, 130, 460, 460);
-        requestAnimationFrame(paint);
-      }
-      paint();
-    };
-  });
+  await cameraStream(to);
   const preview = to.locator("#device-link video");
   async function start() {
     await button.click();
@@ -780,53 +785,88 @@ async function check(browser) {
     assert.ok(await next.locator("[data-help]").isVisible());
     assert.equal(await first.locator("[data-show-qr]").isVisible(), false);
     await next.getByRole("button", {name:"Show QR code"}).click();
-    await stage(next, "qr");
-    await stage(first, "guide");
-    await first.click("[data-manual-request]");
-    await stage(first, "approve");
-    assert.ok(await first.getByRole("button", {name:"Choose a QR image"}).isVisible());
-    assert.ok(await first.getByRole("button", {name:"Paste request"}).isVisible());
-    await photograph(next, first);
-    await stage(first, "review");
-    await first.click("[data-link-back]");
-    await stage(first, "approve");
-    await first.click("[data-link-back]");
-    await stage(first, "guide");
-    await next.click("[data-link-back]");
-    await stage(next, "starting");
-    await stage(first, "found");
-    assert.equal(await chatControls.count(), 0);
-    console.log("ok   Profile opened first, QR and Back synchronise both screens");
-    await first.click("[data-number-decline]");
-    await next.waitForSelector('#device-link[data-stage="stopped"]');
-    await next.click("[data-number-retry]");
-    await compareNumbers("#review-device");
-    await next.click("[data-number-match]");
-    await next.waitForSelector('#device-link[data-stage="confirmed"]');
-    assert.equal(await chatControls.count(), 0);
-    await first.click("[data-number-no]");
-    await next.waitForSelector('#device-link[data-stage="stopped"]');
-    assert.equal(await chatControls.count(), 0);
-    assert.equal(await first.locator("[data-digits]").textContent(), "");
-    await next.click("[data-number-retry]");
-    await compareNumbers("[data-number-review]");
-    ({ page: other } = await open(browser, await readPasskey()));
-    await pendingLogin(other);
-    await stage(other, "occupied");
-    assert.ok(await other.locator("[data-show-qr]").isVisible());
-    assert.equal(await number(first).innerText(), await number(next).innerText());
-    console.log("ok   same six digits, cancellation clears both screens, fresh retry");
-    await first.click("[data-number-match]");
-    await first.waitForSelector('#device-link[data-stage="approved"]');
-    assert.equal(await chatControls.count(), 0);
-    assert.equal(await number(first).innerText(), await number(next).innerText());
-    await first.click("[data-number-done]");
-    await Promise.all([
-      next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
-      next.click("[data-number-match]"),
-    ]);
-    assert.equal(decoderRequests.length, 0);
-    console.log("ok   both confirmations, no QR or clipboard");
+    await stage(next, "live-qr");
+    await stage(first, "camera-found");
+    assert.equal(await next.locator("[data-save-qr]:visible, [data-link-copy]:visible").count(), 0);
+    assert.equal(await first.locator("[data-read-qr]:visible, [data-link-paste]:visible").count(), 0);
+    const actionStyle = selector => first.locator(selector).evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.color, style.backgroundColor, style.backgroundImage];
+    });
+    assert.deepEqual(await actionStyle("[data-camera]"), await actionStyle("[data-number-found]"));
+    await cameraStream(first);
+    await first.getByRole("button", {name: "Scan QR code"}).click();
+    await first.waitForFunction(() => document.querySelector("#device-link video")?.readyState >= 2);
+    if (process.argv.includes("--scan")) {
+      const canvas = next.locator("#device-link canvas");
+      const src = await canvas.evaluate(el => el.toDataURL());
+      await first.evaluate(code => window.showCode(code), src);
+      await stage(first, "scan-review");
+      await stage(next, "scan-wait");
+      assert.equal(await first.evaluate(() => window.testStream.active), false);
+      assert.equal(await canvas.evaluate(el => el.width), 0);
+      assert.equal(await chatControls.count(), 0);
+      assert.equal(await first.locator("[data-digits]:visible").count(), 0);
+      await Promise.all([
+        next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
+        first.getByRole("button", {name: "Approve device"}).click(),
+      ]);
+      await stage(first, "approved");
+      assert.equal(await first.locator("[data-digits]:visible").count(), 0);
+      await first.click("[data-number-done]");
+      console.log("ok   one live scan, stopped camera, deliberate approval, automatic return");
+    } else {
+      await next.click("[data-saved-image]");
+      await stage(next, "qr");
+      await stage(first, "guide");
+      assert.equal(await first.evaluate(() => window.testStream.active), false);
+      console.log("ok   switching to saved images shuts down live scanning on the other device");
+      await first.click("[data-manual-request]");
+      await stage(first, "approve");
+      assert.ok(await first.getByRole("button", {name:"Choose a QR image"}).isVisible());
+      assert.ok(await first.getByRole("button", {name:"Paste request"}).isVisible());
+      await photograph(next, first);
+      await stage(first, "review");
+      await first.click("[data-link-back]");
+      await stage(first, "approve");
+      await first.click("[data-link-back]");
+      await stage(first, "guide");
+      await next.click("[data-link-back]");
+      await stage(next, "starting");
+      await stage(first, "found");
+      assert.equal(await chatControls.count(), 0);
+      console.log("ok   Profile opened first, QR and Back synchronise both screens");
+      await first.click("[data-number-decline]");
+      await next.waitForSelector('#device-link[data-stage="stopped"]');
+      await next.click("[data-number-retry]");
+      await compareNumbers("#review-device");
+      await next.click("[data-number-match]");
+      await next.waitForSelector('#device-link[data-stage="confirmed"]');
+      assert.equal(await chatControls.count(), 0);
+      await first.click("[data-number-no]");
+      await next.waitForSelector('#device-link[data-stage="stopped"]');
+      assert.equal(await chatControls.count(), 0);
+      assert.equal(await first.locator("[data-digits]").textContent(), "");
+      await next.click("[data-number-retry]");
+      await compareNumbers("[data-number-review]");
+      ({ page: other } = await open(browser, await readPasskey()));
+      await pendingLogin(other);
+      await stage(other, "occupied");
+      assert.ok(await other.locator("[data-show-qr]").isVisible());
+      assert.equal(await number(first).innerText(), await number(next).innerText());
+      console.log("ok   same six digits, cancellation clears both screens, fresh retry");
+      await first.click("[data-number-match]");
+      await first.waitForSelector('#device-link[data-stage="approved"]');
+      assert.equal(await chatControls.count(), 0);
+      assert.equal(await number(first).innerText(), await number(next).innerText());
+      await first.click("[data-number-done]");
+      await Promise.all([
+        next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
+        next.click("[data-number-match]"),
+      ]);
+      assert.equal(decoderRequests.length, 0);
+      console.log("ok   both confirmations, no QR or clipboard");
+    }
   } else {
     other = await directExchange({ browser, first, next, peer, chatControls, decoderRequests, clipboard, readNextPasskey });
   }

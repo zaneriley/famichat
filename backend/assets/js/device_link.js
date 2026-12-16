@@ -48,6 +48,7 @@ export function deviceLink(root, approve, refresh, send, me) {
   let pending;
   let step;
   let scan;
+  let scanOrigin;
   let cameraIssue;
   let version = 0;
   let request;
@@ -99,6 +100,7 @@ export function deviceLink(root, approve, refresh, send, me) {
   }
 
   function showMethods() {
+    camera.classList.toggle("link-primary", step === "camera-found");
     const retry = !!cameraIssue && cameraIssue !== "missing";
     camera.hidden =
       cameraIssue === "missing" ||
@@ -106,9 +108,13 @@ export function deviceLink(root, approve, refresh, send, me) {
       !globalThis.createImageBitmap;
     find("[data-scan-label]").hidden = retry;
     find("[data-retry-label]").hidden = !retry;
-    if (retry) image.after(camera);
+    if (step === "camera-found") find("[data-number-decline]").before(camera);
+    else if (retry) image.after(camera);
     else image.before(camera);
-    if (cameraIssue) problem(cameraIssue, camera.hidden ? image : camera);
+    if (step === "camera-found") {
+      if (camera.hidden || cameraIssue) problem("no-scan", camera);
+    } else if (cameraIssue)
+      problem(cameraIssue, camera.hidden ? image : camera);
   }
 
   function clearInput() {
@@ -132,9 +138,9 @@ export function deviceLink(root, approve, refresh, send, me) {
     step = qr && next === "request" ? "qr" : next;
     dialog.dataset.stage = step;
     select("link-step", step);
-    find("[data-link-output]").hidden = !qr;
+    find("[data-link-output]").hidden = !qr && step !== "live-qr";
     find("[data-save-qr]").hidden = !qr;
-    find(".link-art").hidden = qr || step === "scan";
+    find(".link-art").hidden = qr || step === "scan" || step === "live-qr";
     dialog.toggleAttribute(
       "data-comparison",
       [
@@ -142,6 +148,10 @@ export function deviceLink(root, approve, refresh, send, me) {
         "occupied",
         "limited",
         "found",
+        "camera-found",
+        "scan-check",
+        "scan-wait",
+        "scan-review",
         "answering",
         "compare-new",
         "compare-trusted",
@@ -156,7 +166,7 @@ export function deviceLink(root, approve, refresh, send, me) {
       find("[data-link-copy]").hidden = true;
       find("[data-help]").hidden = true;
     }
-    if (step === "approve" || step === "return") showMethods();
+    if (["approve", "return", "camera-found"].includes(step)) showMethods();
     find("[data-have-approval]").hidden = step !== "qr";
     if (qr) {
       draw(canvas, output());
@@ -171,7 +181,9 @@ export function deviceLink(root, approve, refresh, send, me) {
     }
     back.hidden =
       !qr &&
-      !["help", "return", "review", "scan", "approve"].includes(step) &&
+      !["help", "return", "review", "scan", "approve", "live-qr"].includes(
+        step,
+      ) &&
       !(numbers && step === "request");
     if (step === "return") select("return-guide", returnMethod || "qr");
     if (pending && step !== "scan")
@@ -208,19 +220,36 @@ export function deviceLink(root, approve, refresh, send, me) {
     root,
     dialog,
     show,
+    renderScan(code) {
+      if (!code) canvas.width = 0;
+      else if (!canvas.width && step === "live-qr") draw(canvas, code);
+    },
     // Only the trusted landing screen follows discovery. Never replace a
     // camera, manual entry, signed reply or comparison with a different peer.
     onOffer(offer, previous) {
       if (pending || sending) return;
-      if (step === "found") {
+      if (step === "scan" && scanOrigin === "camera-found") {
+        if (!offer) show("guide");
+        else if (
+          !offer.camera ||
+          offer.id !== previous?.id ||
+          offer.commitment !== previous?.commitment
+        ) {
+          show("stopped");
+          again.hidden = false;
+        }
+        return;
+      }
+      const next = offer?.camera ? "camera-found" : "found";
+      if (step === "found" || step === "camera-found") {
         if (!offer) {
           show("guide");
         } else if (previous?.id !== offer.id) {
           show("stopped");
           again.hidden = false;
-        }
+        } else if (step !== next) show(next);
       } else if (step === "guide" && offer) {
-        show("found");
+        show(next);
       } else if (["stopped", "approved"].includes(step)) {
         again.hidden = !offer;
       }
@@ -265,6 +294,7 @@ export function deviceLink(root, approve, refresh, send, me) {
   };
   find("[data-resume]").onclick = home;
   find("[data-save-qr]").onclick = () => {
+    if (step !== "qr" && step !== "response") return;
     const link = document.createElement("a");
     link.download = pending ? "famichat-request.png" : "famichat-approval.png";
     link.href = canvas.toDataURL();
@@ -274,12 +304,21 @@ export function deviceLink(root, approve, refresh, send, me) {
     returnMethod = step === "qr" ? "qr" : "clipboard";
     show("return");
   };
+  find("[data-use-numbers]").onclick = home;
+  find("[data-saved-image]").onclick = () => {
+    if (step !== "live-qr") return;
+    numbers.stop();
+    show("request", true);
+  };
   find("[data-show-qr]").onclick = () => {
+    if (step === "starting") return numbers.camera();
     if (pending) numbers?.stop();
     show(pending ? "request" : "response", true);
   };
   back.onclick = () => {
-    if (step === "scan") show(pending ? "return" : "approve", false, camera);
+    if (step === "scan" && scanOrigin === "camera-found") numbers.seek();
+    else if (step === "scan")
+      show(pending ? "return" : "approve", false, camera);
     else if (step === "review") {
       request = null;
       show("approve");
@@ -331,6 +370,7 @@ export function deviceLink(root, approve, refresh, send, me) {
     }
   }
   find("[data-link-copy]").onclick = () => {
+    if (step === "live-qr") return;
     if (pending && step !== "request") {
       numbers?.stop();
       show("request");
@@ -425,6 +465,10 @@ export function deviceLink(root, approve, refresh, send, me) {
   };
   async function read(photo) {
     const origin = step;
+    const live = origin === "camera-found";
+    if (live ? photo : !["approve", "return"].includes(origin)) return;
+    const accept = live ? numbers.scanner() : null;
+    scanOrigin = origin;
     if (photo) {
       clearInput();
       feedback("reading");
@@ -438,6 +482,7 @@ export function deviceLink(root, approve, refresh, send, me) {
       ? await readPhoto(photo, signal)
       : await scanCamera(find("video"), signal);
     if (signal.aborted || !dialog.open) return;
+    if (accept && result.kind === "decoded") return accept(result.text);
     const owner = photo ? image : camera;
     if (photo) {
       feedback();
@@ -456,7 +501,7 @@ export function deviceLink(root, approve, refresh, send, me) {
       case "unreadable":
         return problem("photo", owner);
       case "failed":
-        return problem(result.reason, owner);
+        return problem(live ? "camera" : result.reason, owner);
       case "cancelled":
         return;
     }

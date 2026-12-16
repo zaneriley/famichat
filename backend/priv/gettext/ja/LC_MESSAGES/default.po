@@ -2039,3 +2039,39 @@ msgstr "ブラウザでスマートフォンを選びます。QRコードが表�
 
 msgid "Keep your phone nearby with Bluetooth on. If your browser has no phone option, use a passkey on this device."
 msgstr "スマートフォンを近くに置き、Bluetoothをオンにしてください。スマートフォンを選べない場合は、この端末のパスキーをお使いください。"
+
+msgid "Scan with FamiChat"
+msgstr "FamiChatで読み取る"
+
+msgid "Is the new screen yours?"
+msgstr "ご自分の端末ですか？"
+
+msgid "Allow this device?"
+msgstr "この端末を許可しますか？"
+
+msgid "Waiting for approval"
+msgstr "承認を待っています"
+
+msgid "On your other device, open FamiChat and tap “Review device”, then “Scan QR code”. Keep this code private."
+msgstr "もう一方の端末でFamiChatを開き、「端末を確認」→「QRコードを読み取る」の順にタップします。このコードは他の人に見せないでください。"
+
+msgid "Scan only the FamiChat code on your own screen. Never scan a code someone sent you."
+msgstr "ご自分の端末に表示されたFamiChatのコードだけを読み取ってください。人から送られたコードは使わないでください。"
+
+msgid "Only approve if you scanned your own screen. This device will receive future messages only."
+msgstr "ご自分の端末の画面を読み取った場合のみ承認してください。新しい端末には今後のメッセージだけが届きます。"
+
+msgid "Approve on the device you used to scan the code. This screen will open your chat automatically."
+msgstr "コードを読み取った端末で承認してください。承認後、ここにチャットが自動で開きます。"
+
+msgid "Compare numbers instead"
+msgstr "代わりに数字を照合"
+
+msgid "Use a saved image instead"
+msgstr "代わりに画像を使う"
+
+msgid "On the new device, tap “Compare numbers instead”."
+msgstr "新しい端末で「代わりに数字を照合」をタップしてください。"
+
+msgid "Checking the code…"
+msgstr "コードを確認しています…"

@@ -331,6 +331,19 @@ defmodule FamichatWeb.ChatComponents do
             aria-describedby="link-guide"
           >
             <.typography tag="h2" id="link-title" size="1xl" color="main">
+              <span data-link-step="scan-check" hidden>{gettext(
+                "Checking the code…"
+              )}</span>
+              <span data-link-step="live-qr" hidden>{gettext("Scan with FamiChat")}</span>
+              <span data-link-step="camera-found" hidden>{gettext(
+                "Is the new screen yours?"
+              )}</span>
+              <span data-link-step="scan-review" hidden>{gettext(
+                "Allow this device?"
+              )}</span>
+              <span data-link-step="scan-wait" hidden>{gettext(
+                "Waiting for approval"
+              )}</span>
               <span data-link-step="starting" hidden>{gettext("Link this device")}</span>
               <span data-link-step="found" hidden>{gettext("Did you just sign in?")}</span>
               <span data-link-step="answering" hidden>{gettext(
@@ -369,6 +382,18 @@ defmodule FamichatWeb.ChatComponents do
                   "Paste the approval from your other browser."
                 )}</span>
                 <span data-instructions>
+                  <span data-link-step="live-qr" hidden>{gettext(
+                    "On your other device, open FamiChat and tap “Review device”, then “Scan QR code”. Keep this code private."
+                  )}</span>
+                  <span data-link-step="camera-found" hidden>{gettext(
+                    "Scan only the FamiChat code on your own screen. Never scan a code someone sent you."
+                  )}</span>
+                  <span data-link-step="scan-review" hidden>{gettext(
+                    "Only approve if you scanned your own screen. This device will receive future messages only."
+                  )}</span>
+                  <span data-link-step="scan-wait" hidden>{gettext(
+                    "Approve on the device you used to scan the code. This screen will open your chat automatically."
+                  )}</span>
                   <span data-link-step="limited">{gettext(
                     "Too many requests. You can still show a QR code or copy your request. “Try again” will appear within three minutes."
                   )}</span>
@@ -468,16 +493,20 @@ defmodule FamichatWeb.ChatComponents do
               data-link-step="found"
               hidden
             >{gettext("Compare numbers")}</button>
-            <button type="button" data-number-decline data-link-step="found" hidden>{gettext(
-              "Not me"
-            )}</button>
+            <button
+              type="button"
+              data-number-decline
+              data-link-step="found camera-found"
+              hidden
+            >{gettext("Not me")}</button>
             <button
               type="button"
               class="link-primary"
               data-number-match
-              data-link-step="compare-new compare-trusted"
+              data-link-step="compare-new compare-trusted scan-review"
               hidden
             >
+              <span data-link-step="scan-review" hidden>{gettext("Approve device")}</span>
               <span data-link-step="compare-new" hidden>{gettext(
                 "All six digits match"
               )}</span>
@@ -488,7 +517,7 @@ defmodule FamichatWeb.ChatComponents do
             <button
               type="button"
               data-number-no
-              data-link-step="answering compare-new compare-trusted confirmed"
+              data-link-step="answering compare-new compare-trusted confirmed scan-check scan-review scan-wait"
               hidden
             >{gettext("Stop linking")}</button>
             <button
@@ -514,6 +543,9 @@ defmodule FamichatWeb.ChatComponents do
                   {gettext(
                     "Choose a clearer photo with all four corners of the QR code."
                   )}
+                </:problem>
+                <:problem name="no-scan" icon={:camera_off}>
+                  {gettext("On the new device, tap “Compare numbers instead”.")}
                 </:problem>
                 <:problem name="missing" icon={:camera_off}>
                   {gettext("No camera found")}
@@ -586,7 +618,12 @@ defmodule FamichatWeb.ChatComponents do
             <button type="button" data-link-step="request qr" data-have-approval>
               {gettext("Continue after approval")}
             </button>
-            <button type="button" data-link-step="approve return" data-camera hidden>
+            <button
+              type="button"
+              data-link-step="approve return camera-found"
+              data-camera
+              hidden
+            >
               <Heroicons.camera class="ac-icon" />
               <span data-scan-label>{gettext("Scan QR code")}</span>
               <span data-retry-label hidden>{gettext("Try camera again")}</span>
@@ -609,6 +646,12 @@ defmodule FamichatWeb.ChatComponents do
             )}</button>
             <button type="button" data-link-step="help" data-resume>{gettext(
               "Back to linking"
+            )}</button>
+            <button type="button" data-link-step="live-qr" data-use-numbers hidden>{gettext(
+              "Compare numbers instead"
+            )}</button>
+            <button type="button" data-link-step="live-qr" data-saved-image hidden>{gettext(
+              "Use a saved image instead"
             )}</button>
             <button type="button" data-save-qr hidden>
               <Heroicons.arrow_down_tray class="ac-icon" />

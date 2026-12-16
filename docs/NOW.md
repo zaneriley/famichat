@@ -66,6 +66,17 @@ In the [private experiment](decisions/016-device-linking.md#linking-state-machin
 choose **Compare numbers** on the original browser. Compare all six digits
 yourself. Confirm on both screens if they match. Otherwise stop linking.
 
+**One live scan in the private experiment.** Use a test profile. After
+passkey sign-in, choose **Show QR code** on the new browser. Where you
+already chat, tap **New sign-in · Review device**, then **Scan QR code**.
+Scan your own screen in FamiChat. Never scan a code someone sent you.
+Check the request and tap **Approve device**. Keep both screens open.
+The new browser receives the approval automatically. Only new messages arrive.
+
+If the camera is unavailable, choose **Compare numbers instead** on the
+new browser. This starts a fresh request. To use the two-way exchange
+below, choose **Use a saved image instead**. It replaces the live code.
+
 Sign-in establishes a session. When an active device is already enrolled,
 it must approve the new browser before that browser can publish its first
 KeyPackage. Keep the request and approval private.
@@ -105,7 +116,7 @@ If clipboard access fails, use the browser’s copy or paste menu.
 
 **On two screens** keep both browsers open.
 
-1. In the new browser choose **Show QR code**.
+1. In the new browser choose **Show QR code**. If you see **Use a saved image instead**, choose it to switch to the two-way exchange.
 2. Where you already chat, tap **Scan QR code**. Point the camera
    at the new screen. Review the
    request and choose **Approve device**.
@@ -139,7 +150,10 @@ The [Phoenix browser test](../verification/device-approval/browser/link.js)
 uses virtual passkeys in Chromium. In the number run the original test
 authenticator signs the challenge. The new browser has no passkey before
 sign-in or after a reply and reload. The harness simulates the OS
-transport. Hardware QR scanning, proximity and browser support still need
+transport. The one-scan run feeds the new browser’s code to the original
+browser through a simulated camera. It checks that the camera stops,
+chat stays locked before approval and a reply arrives after reload.
+Hardware QR scanning, proximity and browser support still need
 independent checks. The other runs check a saved image, rotated JPEGs,
 a simulated camera stream and clipboard transfer after reload. The trusted
 browser opens linking first. In the QR run a second request arrives between

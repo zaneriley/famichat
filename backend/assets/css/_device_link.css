@@ -146,9 +146,14 @@
     box-shadow: var(--relief, none);
   }
 
-  & :is([data-show-qr], [data-camera]:has([data-scan-label]:not([hidden]))),
+  & [data-show-qr],
+  & [data-camera]:not(.link-primary):has([data-scan-label]:not([hidden])),
   & .link-actions:has([data-retry-label]:not([hidden])) [data-read-qr],
   & .link-actions:has([data-camera][hidden]) [data-read-qr] {
+    background: var(--link-wash);
+  }
+
+  & [data-use-numbers] {
     background: var(--link-wash);
   }
 

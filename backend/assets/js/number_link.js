@@ -7,6 +7,7 @@ export function numberLink({
   dialog,
   show,
   onOffer,
+  renderScan,
   send,
   me,
   approve,
@@ -18,6 +19,7 @@ export function numberLink({
   const find = (selector) => dialog.querySelector(selector);
   const digits = find("[data-digits]");
   const confirm = find("[data-number-match]");
+  const showQR = find("[data-show-qr]");
   let receipt;
   let trusted = false;
   let active;
@@ -63,6 +65,8 @@ export function numberLink({
     clearTimeout(timer);
     clearInterval(interval);
     active = null;
+    showQR.disabled = false;
+    if (prior?.code) renderScan();
     receipt = null;
     seeking = false;
     display();
@@ -75,20 +79,21 @@ export function numberLink({
     show(stage);
     if (!link.joining) wake();
   }
-  function create(joining) {
+  function create(joining, camera = false) {
     stop();
-    active = { joining, until: Date.now() + 180000 };
+    active = { joining, camera, until: Date.now() + 180000 };
     interval = setInterval(wake, 2500);
     review.hidden = true;
     offer = null;
     confirm.disabled = false;
-    show(joining ? "starting" : "answering");
+    show(joining ? "starting" : camera ? "scan-check" : "answering");
     const link = active;
     timer = setTimeout(() => fail(link), 180000);
     return link;
   }
   async function start(request) {
     const link = create(true);
+    showQR.disabled = true;
     try {
       const initial = await startComparison(JSON.parse(request));
       link.id = initial.id;
@@ -110,20 +115,49 @@ export function numberLink({
       }
       if (reply.status !== "ok") return fail(link);
       link.initial = initial;
+      showQR.disabled = false;
       wake();
     } catch {
       fail(link);
     }
   }
-  async function answer() {
-    const selected = offer;
-    if (!selected || active) return;
-    const link = create(false);
+  async function camera() {
+    const link = active;
+    if (
+      !link?.joining ||
+      !link.initial ||
+      link.session ||
+      link.switching ||
+      link.camera
+    )
+      return;
+    link.switching = true;
+    showQR.disabled = true;
     try {
-      const initial = await answerComparison(await me(), selected);
+      await exchange(link, "camera");
+      link.code = link.initial.forCamera();
+      link.camera = true;
+      link.switching = false;
+      show("live-qr");
+      if (!document.hidden) renderScan(link.code);
+      wake();
+    } catch {
+      fail(link);
+    }
+  }
+  async function answer(selected, scan) {
+    if (!selected || active || !trusted || !seeking || !dialog.open) return;
+    const link = create(false, selected.camera);
+    try {
+      if (document.hidden) throw new Error("Paused");
+      const initial = await answerComparison(await me(), selected, scan);
       link.id = selected.id;
       if (!current(link)) return;
-      const result = await call("answer", link.id, initial.answer);
+      const result = await call(
+        link.camera ? "scanned" : "answer",
+        link.id,
+        initial.answer,
+      );
       // A losing tab on the same device must never cancel the winner.
       if (result.status !== "ok") return fail(link);
       if (!current(link)) {
@@ -145,8 +179,10 @@ export function numberLink({
     if (dialog.open) onOffer(offer, previous);
   }
   async function sync(link) {
-    if (!link.initial || link.completing || link.sent) return;
+    if (!link.initial || link.switching || link.completing || link.sent) return;
     const reply = await exchange(link, "read");
+    if (link.switching) return;
+    if (link.code && !document.hidden && !reply.answer) renderScan(link.code);
     const payload = link.joining ? reply.answer : reply.reveal;
     if (!link.session && payload) {
       const session = link.joining
@@ -156,12 +192,28 @@ export function numberLink({
       if (!current(link)) return;
       link.session = session;
       link.payload = payload;
-      show(link.joining ? "compare-new" : "compare-trusted");
+      if (link.camera) {
+        link.code = null;
+        show(link.joining ? "scan-wait" : "scan-review");
+        if (!link.joining) {
+          // Do not let a double tap on the scanner approve the new device.
+          confirm.disabled = true;
+          setTimeout(() => {
+            if (current(link) && !link.confirmed) confirm.disabled = false;
+          }, 450);
+        }
+      } else show(link.joining ? "compare-new" : "compare-trusted");
     }
     if (!link.session) return;
     if (link.payload !== payload) throw new Error("Changed peer");
-    if (!document.hidden && !digits.textContent) display(link.session.digits);
-    if (link.joining && link.confirmed && reply.grant && !document.hidden) {
+    if (!link.camera && !document.hidden && !digits.textContent)
+      display(link.session.digits);
+    if (
+      link.joining &&
+      (link.camera || link.confirmed) &&
+      reply.grant &&
+      !document.hidden
+    ) {
       const signed = await link.session.open(reply.grant);
       if (!current(link) || document.hidden) return;
       link.completing = true;
@@ -203,7 +255,8 @@ export function numberLink({
       link.confirmed ||
       !current(link) ||
       document.hidden ||
-      !digits.textContent
+      confirm.disabled ||
+      (link.camera ? link.joining : !digits.textContent)
     )
       return;
     link.confirmed = true;
@@ -224,6 +277,10 @@ export function numberLink({
       const code = link.session.digits;
       stop(false);
       show("approved");
+      if (!code) {
+        digits.hidden = true;
+        return refresh();
+      }
       receipt = { code, until: link.until };
       if (!document.hidden) display(code);
       timer = setTimeout(
@@ -241,7 +298,7 @@ export function numberLink({
   find("[data-number-no]").onclick = () => {
     if (active) fail(active);
   };
-  find("[data-number-found]").onclick = answer;
+  find("[data-number-found]").onclick = () => answer(offer);
   find("[data-number-decline]").onclick = () => {
     if (!offer || !seeking) return;
     const id = offer.id;
@@ -256,6 +313,7 @@ export function numberLink({
 
   function visibility() {
     display();
+    if (active?.code) renderScan();
     if (!document.hidden) {
       if (receipt && Date.now() < receipt.until) display(receipt.code);
       if (active && !current(active)) fail(active);
@@ -266,6 +324,23 @@ export function numberLink({
   window.addEventListener("pageshow", visibility);
   return {
     start,
+    camera,
+    scanner() {
+      const selected = offer;
+      return (text) => {
+        if (
+          !selected?.camera ||
+          selected.id !== offer?.id ||
+          !offer.camera ||
+          selected.commitment !== offer.commitment
+        ) {
+          stop();
+          show("stopped");
+          return;
+        }
+        return answer(selected, text);
+      };
+    },
     stop,
     wake,
     disconnected() {
@@ -284,7 +359,7 @@ export function numberLink({
       trusted = true;
       seeking = true;
       interval = setInterval(wake, 2500);
-      show(offer ? "found" : "guide");
+      show(offer?.camera ? "camera-found" : offer ? "found" : "guide");
       wake();
     },
     destroy() {

@@ -32,7 +32,21 @@ async function commitment(id, data) {
   );
 }
 
-async function establish(id, local, remote, joining) {
+// The camera path assumes a private, authentic scan of the intended
+// display. The relay sees the id and commitment but never this secret.
+const scanVersion = "famichat-scan-v1";
+
+function readScan(text, id, expected) {
+  check(typeof text === "string" && text.length < 160);
+  const fields = text.split(":");
+  check(fields.length === 4 && fields[0] === scanVersion);
+  check(fields[1] === id && fields[2] === expected);
+  const secret = decode(fields[3]);
+  check(secret.length === 32);
+  return secret;
+}
+
+async function establish(id, local, remote, joining, secret) {
   const [peer, key] = remote;
   const other = [identity(peer), key];
   const [me] = local.data;
@@ -51,12 +65,22 @@ async function establish(id, local, remote, joining) {
     local.privateKey,
     256,
   );
-  const material = await api.importKey("raw", shared, "HKDF", false, [
+  // Fixed-length inputs. Neither the SAS transcript nor a relay-provided
+  // method flag alone can produce a camera-mode proof or reply.
+  const input = secret
+    ? new Uint8Array([...new Uint8Array(shared), ...secret])
+    : shared;
+  const material = await api.importKey("raw", input, "HKDF", false, [
     "deriveBits",
     "deriveKey",
   ]);
   const [target, signer] = joining ? [local.data, other] : [other, local.data];
-  const transcript = bytes([version, id, target, signer]);
+  const transcript = bytes([
+    secret ? scanVersion : version,
+    id,
+    target,
+    signer,
+  ]);
   const salt = await api.digest("SHA-256", transcript);
   const derive = (purpose) => ({
     name: "HKDF",
@@ -64,19 +88,21 @@ async function establish(id, local, remote, joining) {
     salt,
     info: bytes([version, purpose]),
   });
-  const random = new DataView(
-    await api.deriveBits(derive("display"), material, 256),
-  );
-  // Reject the incomplete top range instead of biasing low numbers.
   let digits;
-  for (let i = 0; i < 32; i += 4) {
-    const n = random.getUint32(i);
-    if (n < 4294000000) {
-      digits = String(n % 1000000).padStart(6, "0");
-      break;
+  if (!secret) {
+    const random = new DataView(
+      await api.deriveBits(derive("display"), material, 256),
+    );
+    // Reject the incomplete top range instead of biasing low numbers.
+    for (let i = 0; i < 32; i += 4) {
+      const n = random.getUint32(i);
+      if (n < 4294000000) {
+        digits = String(n % 1000000).padStart(6, "0");
+        break;
+      }
     }
+    check(digits);
   }
-  check(digits);
   const proof = await api.deriveKey(
     derive("new-device"),
     material,
@@ -134,18 +160,31 @@ export async function startComparison(me) {
   const id = crypto.randomUUID().replaceAll("-", "");
   const local = await ephemeral(me);
   let opened = false;
+  let secret;
+  const digest = await commitment(id, local.data);
   return {
     id,
-    commitment: await commitment(id, local.data),
+    commitment: digest,
+    forCamera() {
+      check(!opened && !secret);
+      secret = crypto.getRandomValues(new Uint8Array(32));
+      return [scanVersion, id, digest, encode(secret)].join(":");
+    },
     answer(text) {
       check(!opened);
       opened = true;
-      return establish(id, local, JSON.parse(text), true);
+      return establish(id, local, JSON.parse(text), true, secret);
     },
   };
 }
 
-export async function answerComparison(me, { id, commitment: expected }) {
+export async function answerComparison(
+  me,
+  { id, commitment: expected, camera = false },
+  scan,
+) {
+  check(camera === (scan !== undefined));
+  const secret = camera ? readScan(scan, id, expected) : null;
   const local = await ephemeral(me);
   let opened = false;
   return {
@@ -155,7 +194,7 @@ export async function answerComparison(me, { id, commitment: expected }) {
       opened = true;
       const [data, mac] = JSON.parse(text);
       check((await commitment(id, data)) === expected);
-      const result = await establish(id, local, data, false);
+      const result = await establish(id, local, data, false, secret);
       check(await result.verify(mac));
       return result;
     },

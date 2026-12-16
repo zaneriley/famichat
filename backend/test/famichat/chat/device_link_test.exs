@@ -72,6 +72,31 @@ defmodule Famichat.Chat.DeviceLinkTest do
     assert send.(new, request("read", id)) == :closed
   end
 
+  test "only the requesting browser can select a live scan before review",
+       %{user: user, new: new, trusted: trusted} do
+    id = id()
+    other = device_fixture(user, enrolled: false)
+    send = fn device, msg -> DeviceLink.exchange(user.id, device, msg) end
+    assert %{status: :ok} = send.(new, start(id))
+    assert %{status: :closed} = send.(trusted, request("scanned", id))
+    assert %{status: :closed} = send.(other, request("camera", id))
+    assert %{status: :closed} = send.(trusted, request("camera", id))
+    assert %{status: :ok} = send.(new, request("camera", id))
+    assert %{status: :closed} = send.(new, request("camera", id))
+    assert %{status: :pending, camera: true} = send.(trusted, %{"op" => "peek"})
+    assert %{status: :closed} = send.(trusted, request("answer", id))
+    assert %{status: :ok} = send.(trusted, request("scanned", id))
+    assert %{status: :closed} = send.(trusted, request("scanned", id))
+    assert %{status: :closed} = send.(trusted, request("grant", id))
+    assert %{status: :ok} = send.(new, request("cancel", id))
+    assert %{status: :closed} = send.(trusted, request("read", id))
+
+    next = id()
+    assert %{status: :ok} = send.(new, start(next))
+    assert %{status: :ok} = send.(trusted, request("answer", next))
+    assert %{status: :closed} = send.(new, request("camera", next))
+  end
+
   test "cancellation, stale attempt, limits and disabled switch fail closed", %{
     user: user,
     new: new,

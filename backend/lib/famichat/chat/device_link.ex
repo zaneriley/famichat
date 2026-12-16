@@ -37,7 +37,7 @@ defmodule Famichat.Chat.DeviceLink do
   defp valid?(%{"op" => op, "id" => id, "body" => body} = msg)
        when map_size(msg) == 3 and is_binary(id) and byte_size(id) == 32 and
               is_binary(body) and byte_size(body) in 1..1024 and
-              op in ~w(start answer reveal grant read cancel decline complete) do
+              op in ~w(start camera answer scanned reveal grant read cancel decline complete) do
     String.match?(id, ~r/\A[0-9a-f]{32}\z/)
   end
 
@@ -110,7 +110,13 @@ defmodule Famichat.Chat.DeviceLink do
   defp step(%{id: _}, _, %{"id" => _}), do: :closed
 
   defp step(%{trusted: nil} = slot, {:trusted, _}, %{"op" => "peek"}) do
-    {:read, %{status: :pending, id: slot.id, commitment: slot.commitment}}
+    {:read,
+     %{
+       status: :pending,
+       id: slot.id,
+       commitment: slot.commitment,
+       camera: slot.camera
+     }}
   end
 
   defp step(%{seen: seen, until: deadline}, {:new, _}, %{"op" => "start"})
@@ -136,6 +142,7 @@ defmodule Famichat.Chat.DeviceLink do
          id: id,
          new: device,
          commitment: commitment,
+         camera: false,
          trusted: nil,
          answer: nil,
          reveal: nil,
@@ -174,6 +181,11 @@ defmodule Famichat.Chat.DeviceLink do
 
   defp close(slot), do: {:write, Map.take(slot, [:seen, :until])}
 
+  # A pending request may switch to a private scan once and only before
+  # anyone claims it. Going back to numbers requires a fresh attempt.
+  defp join(%{trusted: nil, camera: false} = slot, "camera", "-"),
+    do: {:write, %{slot | camera: true}}
+
   defp join(slot, "read", _),
     do: {:read, %{status: :ok, answer: slot.answer, grant: slot.grant}}
 
@@ -183,8 +195,9 @@ defmodule Famichat.Chat.DeviceLink do
 
   defp join(_, _, _), do: :closed
 
-  defp review(%{trusted: nil} = slot, peer, "answer", body)
-       when peer != slot.new,
+  defp review(%{trusted: nil, camera: camera} = slot, peer, op, body)
+       when peer != slot.new and
+              ((camera and op == "scanned") or (not camera and op == "answer")),
        do: {:write, %{slot | trusted: peer, answer: body}}
 
   defp review(%{trusted: peer} = slot, peer, "read", _),

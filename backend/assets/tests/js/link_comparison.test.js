@@ -70,3 +70,60 @@ it("refuses a reflected device, another account, and a swapped answer", async ()
   const joined = await request.answer(substituted.answer);
   await expect(answer.reveal(joined.reveal)).rejects.toThrow();
 });
+
+it("requires the exact private scan and delivers the grant to that browser", async () => {
+  const target = device(),
+    signer = device();
+  const request = await startComparison(target);
+  const code = request.forCamera();
+  const offer = {
+    id: request.id,
+    commitment: request.commitment,
+    camera: true,
+  };
+  expect(() => request.forCamera()).toThrow();
+  await expect(answerComparison(signer, offer)).rejects.toThrow();
+  await expect(answerComparison(signer, request, code)).rejects.toThrow();
+  for (const input of [
+    `${code}:`,
+    code.replace(request.id, "other"),
+    code.replace(request.commitment, "other"),
+    "",
+  ]) {
+    await expect(answerComparison(signer, offer, input)).rejects.toThrow();
+  }
+  const answer = await answerComparison(signer, offer, code);
+  const join = await request.answer(answer.answer);
+  const trusted = await answer.reveal(join.reveal);
+  expect(join.digits).toBeUndefined();
+  expect(trusted.digits).toBeUndefined();
+  const response = JSON.stringify({ signer, signature: "example" });
+  const grant = await trusted.seal((text) => {
+    expect(JSON.parse(text)).toEqual(target);
+    return response;
+  });
+  expect(await join.open(grant)).toBe(response);
+  const secret = code.split(":").at(-1);
+  for (const data of [offer, answer.answer, join.reveal, grant])
+    expect(JSON.stringify(data)).not.toContain(secret);
+  await expect((await setup()).join.open(grant)).rejects.toThrow();
+});
+
+it("fails before approval if a peer lacks the scan secret or substitutes numbers", async () => {
+  for (const camera of [true, false]) {
+    const request = await startComparison(device());
+    const code = request.forCamera();
+    const other = (await startComparison(device())).forCamera();
+    const changed = code.replace(
+      code.split(":").at(-1),
+      other.split(":").at(-1),
+    );
+    const answer = await answerComparison(
+      device(),
+      { ...request, camera },
+      camera ? changed : undefined,
+    );
+    const join = await request.answer(answer.answer);
+    await expect(answer.reveal(join.reveal)).rejects.toThrow();
+  }
+});

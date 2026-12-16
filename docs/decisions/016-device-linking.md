@@ -31,7 +31,7 @@ simulates switching apps. It cannot approve a browser.
 Development and test builds can opt into `FAMICHAT_NUMBER_LINK=1`.
 This path can **actually enroll a browser**. Use test users only.
 Production keeps the direct exchange. The experiment differs from the
-one-tap study below. Both screens require a decision, in either order.
+one-tap study below. Number comparison requires a decision on both screens, in either order.
 
 - The [relay](../../backend/lib/famichat/chat/device_link.ex) holds one
   attempt per user in memory for up to three minutes. A failed attempt
@@ -52,12 +52,33 @@ one-tap study below. Both screens require a decision, in either order.
   Independent review of this protocol, human comparison accuracy and
   physical phone testing remain open. The models below do not prove these.
 
+### One live scan in the same private experiment
+
+After sign-in the joining browser can switch an unclaimed attempt to a
+live scan. The relay records the method and rejects number answers for
+that attempt. The browser displays a version, routing ID, commitment and
+fresh 32-byte secret. The secret stays off the relay. Both browsers feed
+the 32-byte ECDH result followed by the secret into HKDF, with the scan
+version in the transcript. The trusted browser checks the commitment
+and key proof before it enables **Approve device**. A scan alone cannot
+sign. The joining browser checks the sealed reply and uses the existing
+Rust approval path. No second scan or number confirmation is required.
+
+This assumes an authentic, private view of the intended display. A camera
+can also scan a forwarded image. It cannot prove proximity. See the
+[threat guidance](https://datatracker.ietf.org/doc/html/rfc10027#section-6.1).
+The [return model](../../verification/device-approval/tla/ApprovalReturn.tla)
+checks delivery and cancellation under that assumption and finds a
+counterexample if the secret leaks. It abstracts the cryptography and
+the user’s choice. Run the browser check with `--numbers --scan` and
+an empty test database. Independent protocol and hardware review remain open.
+
 ### Linking state machine in the app
 
 The device that needs access starts the request. The device where chat
 works reviews it. Tap your initial, then **Sign in on another device**.
 **New sign-in ·
-Review device** is a shortcut that appears only for an unclaimed number
+Review device** is a shortcut that appears only for an unclaimed experiment
 request. Both controls open the same review. Opening it grants no access.
 
 | State and event | New browser | Original browser |
@@ -69,7 +90,9 @@ request. Both controls open the same review. Opening it grants no access.
 | Already signed in with a linking code | Show the request or copy it. | Choose **I have a FamiChat linking code**. |
 | Approval required | **Link this device** offers **Show QR code** and **Copy request**. In the experiment it also starts a number request. | For numbers, answer **Did you just sign in?** with **Compare numbers** or **Not me**. |
 | Compare numbers | Check all six digits. Tap **All six digits match** only if they agree. | Check the same six digits. Tap **Match and approve** only if they agree. Either screen can go first. |
-| Show QR code | Display the request. After approval choose **Continue after approval** and scan the original screen. | **Scan QR code** or **Choose a QR image**, review, then **Approve device**. Display the approval QR code. |
+| Show QR code on a pending experiment request | Keep the live code private. After the scan, wait for approval. | **Scan QR code** opens the camera. Check the request, then **Approve device** or **Stop linking**. |
+| Switch away from live scan | **Compare numbers instead** starts over. **Use a saved image instead** replaces the code with a direct request. | Stop the camera when the request ends. |
+| Direct QR exchange | Display the request. After approval choose **Continue after approval** and scan the original screen. | **Scan QR code** or **Choose a QR image**, review, then **Approve device**. Display the approval QR code. |
 | Copy request | Switch back after approval. **Paste approval** completes the exchange. | **Paste request**, review, then **Approve and copy**. |
 | Valid approval received | Wait for admission, then open chat. Only future messages arrive. | Stay online for admission. |
 
@@ -80,7 +103,7 @@ assertion. Only after sign-in can a separate FamiChat request appear.
 The [test phone](../../verification/device-approval/browser/passkey.js)
 simulates transport between test profiles and omits physical proximity.
 
-Switching to QR or paste cancels number comparison. Back on the new
+Switching to direct QR or paste cancels the experiment request. Back on the new
 browser starts a fresh comparison. A second tab sharing the same local
 keys points to the first tab. It cannot act as the other device.
 
@@ -231,7 +254,7 @@ ends the attempt. Never reuse it with weaker checks.
 **Direct exchange.** Keep QR and paste available today. A separate
 [one-scan candidate](../../verification/device-approval/tla/ApprovalReturn.tla)
 assumes a private, authentic scan of a fresh request secret. Only after
-approval would a sealed reply travel via a separate routing ID. Keep this
+approval does a sealed reply travel via a separate routing ID. Keep this
 secret out of downloads, links and clipboard flows. An exposed secret
 invalidates the assumption.
 
