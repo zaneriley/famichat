@@ -1840,3 +1840,60 @@ msgstr "もう一方のブラウザの承認コードを貼り付けてくださ
 
 msgid "Mark as read"
 msgstr "既読にする"
+
+msgid "Unable to check"
+msgstr "確認できません"
+
+msgid "Mixed build"
+msgstr "ビルドが混在"
+
+msgid "Current"
+msgstr "最新版"
+
+msgid "Update available"
+msgstr "更新があります"
+
+msgid "Preview replaced"
+msgstr "プレビュー更新済み"
+
+msgid "Different build"
+msgstr "別のビルド"
+
+msgid "DEV"
+msgstr "DEV"
+
+msgid "Preview build"
+msgstr "プレビュービルド"
+
+msgid "On this device"
+msgstr "この端末"
+
+msgid "Requested"
+msgstr "指定されたビルド"
+
+msgid "Preview now"
+msgstr "現在のプレビュー"
+
+msgid "JavaScript"
+msgstr "JavaScript"
+
+msgid "Styles"
+msgstr "スタイル"
+
+msgid "Phoenix"
+msgstr "Phoenix"
+
+msgid "Bundled WASM"
+msgstr "同梱のWASM"
+
+msgid "Copied"
+msgstr "コピーしました"
+
+msgid "Copy failed"
+msgstr "コピーできませんでした"
+
+msgid "Copy build info"
+msgstr "ビルド情報をコピー"
+
+msgid "Check again"
+msgstr "再確認"

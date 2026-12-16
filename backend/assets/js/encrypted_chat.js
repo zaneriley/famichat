@@ -188,6 +188,7 @@ export function openStore(
           }
         });
       resolve({
+        close: () => db.close(),
         get: (key) =>
           run(SAVES, "readonly", (s) => s.get(key)).then((v) => v ?? null),
         // One transaction per group, independent of how many people share it.

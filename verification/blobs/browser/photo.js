@@ -196,6 +196,48 @@ function r2(bytes, name) {
   try { return JSON.parse(run.stdout); } catch { return [`check.py: ${run.stdout}${run.stderr}`]; }
 }
 
+// Check the layers while held. A correct final index can mask an exchange
+// of the two peeks on the last frame of a backwards swipe.
+async function checkPhotoStack(a, b) {
+  const photos = await a.evaluate(() => ["red", "blue", "green", "purple"].map(color => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  }));
+  await a.setInputFiles("#attach-input", photos.map((data, i) => ({
+    name: i + ".jpg", mimeType: "image/jpeg", buffer: Buffer.from(data, "base64"),
+  })));
+  await a.click("#send-message-button");
+  await b.setViewportSize({ width: 390, height: 760 });
+  const track = b.locator(".ac-slides");
+  await track.locator(".ac-slide").nth(3).waitFor({ state: "attached" });
+  await track.scrollIntoViewIfNeeded();
+  const idle = () => b.waitForFunction(() =>
+    !document.querySelector(".ac-slides").getAnimations({ subtree: true }).length);
+  await idle();
+  const box = await track.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  for (const direction of [1, -1]) {
+    await b.mouse.move(x, y);
+    await b.mouse.down();
+    await b.mouse.move(x + direction * box.width * 0.4, y, { steps: 5 });
+    const onTop = await track.evaluate(el => {
+      const [one, two, , four] = [...el.children].map(card => getComputedStyle(card));
+      return four.visibility === "visible" && +four.opacity > 0.5 &&
+        new DOMMatrix(four.transform).m41 < -el.clientWidth / 4 &&
+        +four.zIndex > +one.zIndex && +one.zIndex > +two.zIndex;
+    });
+    check(onTop, "photo 4 travels over 1 and 2 on a " + (direction > 0 ? "right" : "left") + " drag");
+    await b.mouse.up();
+    await idle();
+    const order = await track.evaluate(el => [0, 1, 2].map(depth =>
+      [...el.children].findIndex(c => c.dataset.depth === String(depth)) + 1));
+    check(order.join() === (direction > 0 ? "4,1,2" : "1,2,3"), "settled stack order " + order);
+  }
+}
+
 // Keep the sender on a slow upload while they submit a second message.
 // Reload at the point where only the local outbox can recover both.
 async function checkDelivery(a, b) {
@@ -284,6 +326,7 @@ async function checkDelivery(a, b) {
       }
       await Promise.all([a, b].map(p => p.goto(`${base}/en`, { waitUntil: "networkidle" })));
       await delivery.run(a, b, sql, checkDelivery);
+      await checkPhotoStack(a, b);
       if (failures.length) throw new Error("Delivery checks failed");
       console.log(engine + " delivery passed");
     } finally {

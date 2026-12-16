@@ -69,6 +69,9 @@ jobs:
       - name: Device approval design model (TLA+)
         run: verification/device-approval/tla/check.sh
 
+      - name: Check browser session recovery and privacy (TLA+)
+        run: verification/session/tla/check.sh
+
       # Media spec R2, R3 (ATT-07): the photo and movie corpus loses its
       # metadata and keeps its pixels and samples; exiftool, Pillow and
       # ffmpeg judge it; size ratchet.
@@ -240,6 +243,11 @@ jobs:
           "$RESET"
           node verification/device-approval/browser/link.js http://localhost:8101 --clipboard
 
+      - name: Resume an open conversation after a Phoenix restart
+        run: |
+          "$RESET"
+          node verification/session/browser/resume.js http://localhost:8101
+
       - name: Send before the first family invitation
         run: |
           "$RESET"
@@ -294,6 +302,8 @@ jobs:
             "$RESET"
             node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
           done
+          "$RESET"
+          (cd backend && node scripts/preview/check.cjs "https://localhost:$PORT" --exercise)
 
       - name: Repeat device approval with the Rust QR reader
         run: |
