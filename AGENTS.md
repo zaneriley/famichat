@@ -20,6 +20,12 @@ Use [FamiChat messaging](https://linear.app/famichat/project/famichat-messaging-
 - A failure blocks dependent issues. Investigate the failing job, reproduce it locally where possible, then push the verified fix. Keep affected implementation issues In Progress until CI passes.
 - Before marking implementation work Done, run `node verification/ci/status.mjs` from the repo root with GitHub CLI signed in. Require exit zero. Record the exact passing PR head and checks link in Linear alongside the local acceptance evidence. A newer passing head can cover earlier commits it contains. The nightly deep QA job is intentionally skipped on PRs.
 
+## Private preview handoffs
+
+- Keep the preview separate from normal releases. Work from the actual serving snapshot. Preserve other changes on it and check for a concurrent publish before switching it. A checkout revision alone does not identify the preview.
+- After building the assets, run `./run mix run --no-start scripts/preview/publish.exs "Short change label + PR number"` in the preview backend. Use a non-sensitive label. Restart the preview server for backend changes. The publisher snapshots the main JS and CSS, records fingerprints under `.tmp/preview/` and prints the ID. Rebuilding assets alone leaves the previous snapshot active.
+- From the backend with Playwright available, run `node scripts/preview/check.cjs "$PREVIEW_ORIGIN" "$ID"` against the published site. Report the verified ID, what changed and the link `$PREVIEW_ORIGIN/#build=$ID`. If a different build won, report the mismatch. Keep preview links out of commits and Linear.
+
 ## Design System
 
 ### Typography

@@ -1,0 +1,63 @@
+<div
+  id="preview-bar"
+  data-page={@build["id"]}
+  data-phoenix={@build["phoenix"]}
+  data-unknown={gettext("Unable to check")}
+  data-mixed={gettext("Mixed build")}
+  data-current={gettext("Current")}
+  data-update={gettext("Update available")}
+  data-replaced={gettext("Preview replaced")}
+  data-other={gettext("Different build")}
+>
+  <button
+    id="preview-open"
+    type="button"
+    aria-haspopup="dialog"
+    aria-controls="preview-details"
+  >
+    <.typography tag="span" size="2xs">{gettext("DEV")}</.typography>
+    <bdi id="preview-running">—</bdi>
+    <span id="preview-warning"></span>
+    <Heroicons.chevron_down class="ac-icon" />
+  </button>
+</div>
+<dialog id="preview-details" aria-labelledby="preview-title">
+  <div class="preview-panel">
+    <header>
+      <.typography tag="h2" id="preview-title" size="1xl">
+        {gettext("Preview build")}
+      </.typography>
+
+      <button id="preview-close" type="button" aria-label={gettext("Close")}><Heroicons.x_mark class="ac-icon" /></button>
+    </header>
+    <div role="status">
+      <strong id="preview-status"></strong>
+      <bdi id="preview-label"></bdi>
+    </div>
+    <dl>
+      <dt>{gettext("On this device")}</dt><dd id="preview-client"></dd>
+      <dt hidden>{gettext("Requested")}</dt><dd hidden id="preview-requested">
+      </dd>
+      <dt>{gettext("Preview now")}</dt><dd id="preview-available"></dd>
+    </dl>
+    <dl>
+      <dt>{gettext("JavaScript")}</dt><dd id="preview-js"></dd>
+      <dt>{gettext("Styles")}</dt><dd id="preview-css"></dd>
+      <dt>{gettext("Phoenix")}</dt><dd id="preview-server"></dd>
+      <dt>{gettext("Bundled WASM")}</dt><dd id="preview-core"></dd>
+    </dl>
+    <div class="preview-actions">
+      <button
+        id="preview-copy"
+        aria-live="polite"
+        type="button"
+        data-done={gettext("Copied")}
+        data-failed={gettext("Copy failed")}
+      >
+        {gettext("Copy build info")}
+      </button>
+      <button id="preview-check" type="button">{gettext("Check again")}</button>
+      <button id="preview-reload" type="button" hidden>{gettext("Reload")}</button>
+    </div>
+  </div>
+</dialog>
