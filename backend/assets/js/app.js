@@ -2,7 +2,6 @@ import "phoenix_html";
 import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
 import { trackFocusInput } from "./focus";
-import { startGestureTrace, wantsGestureTrace } from "./gesture_trace";
 import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
 import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
@@ -13,8 +12,6 @@ import PasskeyRegisterHook from "./hooks/passkey_register_hook";
 import { readStorage } from "./safe_storage";
 
 trackFocusInput(document);
-// Temporary (FAM-118): ?trace=gesture shows photo stack events on screen.
-if (wantsGestureTrace()) startGestureTrace();
 
 // Dev detection: localhost/127.0.0.1 are dev environments.
 // ?debug=1 enables verbose debug overlay (dev-only, not a production backdoor).
