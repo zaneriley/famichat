@@ -68,27 +68,27 @@ async function rejectContact(peer, first) {
   assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
 }
 
-// The same passkey can start another session. A valid approval still belongs
-// only to the browser whose pending key the trusted device signed.
-async function rejectOtherApproval(browser, passkey, first) {
-  const { page } = await open(browser, passkey);
-  try {
-    await page.goto(base + "/en/login", { waitUntil: "networkidle" });
-    await page.click("#passkey-login-btn");
-    await page.click("[data-show-qr]");
-    await page.click("[data-have-approval]");
-    const enrollments = [];
-    page.on("request", request => {
-      if (request.method() === "POST" && request.url().endsWith("/me/key_packages"))
-        enrollments.push(request.method());
-    });
-    await scan(first, page);
-    await page.waitForSelector('[data-problem="invalid"]:visible');
-    assert.equal(enrollments.length, 0, "rejected before enrollment");
-    console.log("ok   an approval for another pending key stays local and fails");
-  } finally {
-    await page.context().close();
-  }
+async function pendingLogin(page) {
+  await page.goto(base + "/en/login", { waitUntil: "networkidle" });
+  const refusal = page.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
+  await page.click("#passkey-login-btn");
+  assert.equal((await (await refusal).json()).error.code, "approval_required");
+  await page.waitForSelector("#device-link[open]");
+}
+
+// This newer request is already pending when the original one is approved.
+async function rejectOtherApproval(page, first) {
+  await page.click("[data-show-qr]");
+  await page.click("[data-have-approval]");
+  let uploads = 0;
+  const count = request => {
+    if (request.method() === "POST" && request.url().endsWith("/me/key_packages")) uploads++;
+  };
+  page.on("request", count);
+  await scan(first, page);
+  await page.waitForSelector('[data-problem="invalid"]:visible');
+  page.off("request", count);
+  assert.equal(uploads, 0, "rejected before enrollment");
 }
 
 async function checkPhotoRetry(page) {
@@ -580,6 +580,9 @@ async function check(browser) {
   await peer.waitForSelector('#chat-times[aria-pressed=false]', {state:"attached",timeout:5000});
   await peer.keyboard.press("Escape");
   console.log("ok   message time and chat details toggle the same setting");
+  // Opening the trusted screen initiates review. It cannot select a peer.
+  await first.click(".ac-chat-details-trigger");
+  await first.click("#link-device");
   const { page: next, readPasskey: readNextPasskey } = await open(browser, await readPasskey());
   const decoderRequests = [];
   next.on("request", request => {
@@ -621,8 +624,14 @@ async function check(browser) {
   await next.click("#link-needed button");
   await next.waitForSelector('#device-link[open][data-stage="request"]');
   console.log("ok   no chat before approval, dismiss and resume linking");
-  await first.click(".ac-chat-details-trigger");
-  await first.click("#link-device");
+  // The cookie-only launch reloaded the trusted browser above.
+  if (clipboard) {
+    await first.click(".ac-chat-details-trigger");
+    await first.click("#link-device");
+  }
+  assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "approve");
+  assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
+  console.log("ok   opening the trusted screen and signing in grant no access");
   if (clipboard) {
     await pasteRequest(next, first);
   } else {
@@ -640,9 +649,15 @@ async function check(browser) {
   // Neither input method can approve a device until its owner confirms.
   await first.waitForSelector('#device-link[data-stage="review"]');
   assert.equal(await first.locator("[data-link-output]").isVisible(), false);
+  let other;
+  if (!clipboard) {
+    ({ page: other } = await open(browser, await readNextPasskey()));
+    await pendingLogin(other);
+    assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "review");
+  }
   await first.click("[data-link-submit]");
   await first.waitForSelector('#device-link[data-stage="response"]');
-  if (!clipboard) await rejectOtherApproval(browser, await readNextPasskey(), first);
+  if (other) await rejectOtherApproval(other, first);
   // The trusted browser may go offline after signing. Hold delivery of
   // the group invitation independently of the successful HTTP response.
   const welcomes = "**/welcomes?*";
@@ -699,6 +714,16 @@ async function check(browser) {
   await send(next, "From my new device");
   await peer.locator("#messages-list").getByText("From my new device").waitFor();
   await first.locator("#messages-list").getByText("From my new device").waitFor();
+  if (other) {
+    const refused = other.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
+    await other.reload();
+    assert.equal((await (await refused).json()).error.code, "approval_required");
+    await other.waitForSelector("#device-link[open]");
+    for (const text of ["Before linking", "Joined", "After linking", "From my new device"])
+      assert.equal(await other.locator("#messages-list").getByText(text, {exact:true}).count(), 0);
+    await other.context().close();
+    console.log("ok   the later request stayed unapproved across a reload");
+  }
   console.log("ok   new messages only, three browsers agree after restart");
   if (clipboard) {
     await checkTypography(next);

@@ -112,12 +112,24 @@ remains, Phoenix permits a new first enrollment. Contacts with existing
 pins still reject an unsigned replacement. Clearing site data loses local
 comparisons. There is no automatic trust reset or history transfer.
 
-The [three-browser test](../verification/device-approval/browser/link.js)
+The [Phoenix browser test](../verification/device-approval/browser/link.js)
 uses virtual passkeys in Chromium. It checks a saved image, rotated JPEGs,
-a simulated camera stream and clipboard transfer after reload. The independent
-hardware check remains open.
+a simulated camera stream and clipboard transfer after reload. The trusted
+browser opens linking first. In the QR run a second request arrives between
+review and approval. Only the reviewed browser can send. The later browser
+still needs approval after reload. Hardware checks remain open.
 
 See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for the browser and native apps.
+
+### Can I approve once and return to chat?
+
+The app still needs both transfers. A shared passkey and a fresh challenge
+cannot identify which browser you meant to approve. A simulator test found
+no broadcast channel between Safari and the Home Screen app.
+
+[The device linking proposal](decisions/016-device-linking.md) covers
+automatic pairing, a comparison on both screens and a private scan.
+It includes the experiments, their limits and the checks before release.
 
 ## Scope of the alpha
 

@@ -13,9 +13,22 @@ cd "$here"
 
 # module | config | expected result | extra TLC arguments
 table='
+TrustedStart|fixed_start|PASS|
+TrustedStart|bug_start_no_delivery|Temporal property Resumes was violated|
+TrustedStart|bug_start_only|Invariant OnlyIntended is violated|
+TrustedStart|bug_start_late|Invariant OnlyReviewed is violated|
+TrustedStart|bug_start_latest|Invariant OnlyIntended is violated|
+TrustedStart|bug_start_retry|Invariant CurrentApproval is violated|
+ApprovalReturn|fixed_return|PASS|
+ApprovalReturn|bug_return_signature|Invariant Authorized is violated|
+ApprovalReturn|bug_return_closed|Invariant StillPending is violated|
+ApprovalReturn|bug_return_exposed|Invariant Authorized is violated|
+ApprovalReturn|bug_return_retry|Invariant Authorized is violated|
+ApprovalReturn|bug_return_scan|Invariant Authorized is violated|
 MC|fixed|PASS|
 MC|fixed_longer|PASS|
 MC|fixed_no_recovery|PASS|
+MC|bug_shared_passkey|Invariant NoHiddenDevice is violated|
 MC|bug_roster_only|Invariant NoHiddenDevice is violated|
 MC|bug_approver_by_roster|Invariant NoHiddenDevice is violated|
 MC|bug_recovery_no_notice|Invariant NoHiddenDevice is violated|
