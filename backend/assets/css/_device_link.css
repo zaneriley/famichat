@@ -784,20 +784,8 @@
   }
 }
 
-#open-devices {
-  min-block-size: var(--ac-control-size);
-  padding-inline: var(--space-1xs);
-  border-radius: var(--plate);
-  background: var(--surface-primary);
-  box-shadow: var(--relief);
-  cursor: pointer;
-  font-weight: 650;
-}
-
-#chat-details [phx-click="sign-out"] {
-  min-block-size: var(--ac-control-size);
-  cursor: pointer;
-  text-decoration: underline;
+#device-link [data-manual-request] {
+  background: var(--link-wash);
 }
 
 #device-link:is(

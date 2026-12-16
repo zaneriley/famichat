@@ -50,10 +50,17 @@ Sign in with your passkey in the new browser. **Link this device** appears
 there only if approval is needed. If both already show chat, neither needs
 a QR code. Two tabs sharing one browser profile count as one device.
 
-On the original browser, **Devices** stays at the top of chat. You can
-also tap the chat name and choose **Link another device**. A temporary
-**New sign-in · Review device** notice appears only while a number request
-awaits review. You can always start from **Devices**.
+If your passkey is on a phone, choose **Use a nearby phone** on the
+new browser’s sign-in screen. Select the phone in the system prompt.
+Scan a system QR with the phone’s camera. The browser chooses whether
+to offer this method. Keep Bluetooth on and the two devices close.
+An open chat on a phone does not guarantee that it holds your passkey.
+
+For chat approval on the original device, tap your initial, then
+**Sign in on another device**. You can open this screen first. In the
+number experiment it follows the incoming request. A temporary
+**New sign-in · Review device** shortcut also appears in the chat.
+Sign out is in the same profile menu.
 
 In the [private experiment](decisions/016-device-linking.md#linking-state-machine-in-the-app),
 choose **Compare numbers** on the original browser. Compare all six digits
@@ -81,11 +88,15 @@ passkey verification. Keep the original browser signed in for approval.
 
 ### Transfer a request and approval
 
+These are FamiChat linking codes for a browser that has already signed in.
+On the original device, tap your initial, **Sign in on another device**,
+then **I have a FamiChat linking code**. Keep both codes private.
+
 **On one phone** you can switch between the Home Screen app and the
 browser where you already chat. Use the phone clipboard directly.
 
 1. In the new browser choose **Copy request**.
-2. In the browser you already use, tap **Devices**, then **Paste request**.
+2. In the browser you already use, tap **Paste request**.
    Review the request and choose **Approve and copy**.
 3. Return to the new browser and choose **Paste approval**. Keep the
    original device online until the chat opens.
@@ -95,7 +106,8 @@ If clipboard access fails, use the browser’s copy or paste menu.
 **On two screens** keep both browsers open.
 
 1. In the new browser choose **Show QR code**.
-2. Where you already chat, tap **Devices**, then **Scan QR code**. Point the camera at the new screen. Review the
+2. Where you already chat, tap **Scan QR code**. Point the camera
+   at the new screen. Review the
    request and choose **Approve device**.
 3. The original browser now displays the approval. In the new browser
    choose **Continue after approval**, then **Scan QR code**. Aim at the
@@ -124,7 +136,11 @@ pins still reject an unsigned replacement. Clearing site data loses local
 comparisons. There is no automatic trust reset or history transfer.
 
 The [Phoenix browser test](../verification/device-approval/browser/link.js)
-uses virtual passkeys in Chromium. It checks a saved image, rotated JPEGs,
+uses virtual passkeys in Chromium. In the number run the original test
+authenticator signs the challenge. The new browser has no passkey before
+sign-in or after a reply and reload. The harness simulates the OS
+transport. Hardware QR scanning, proximity and browser support still need
+independent checks. The other runs check a saved image, rotated JPEGs,
 a simulated camera stream and clipboard transfer after reload. The trusted
 browser opens linking first. In the QR run a second request arrives between
 review and approval. Only the reviewed browser can send. The later browser
@@ -134,7 +150,8 @@ See the [proposed QR reader design](decisions/015-qr-scanning-on-devices.md) for
 
 ### Can I approve once and return to chat?
 
-The app still needs both transfers. A shared passkey and a fresh challenge
+Direct exchange still needs both transfers. The number experiment needs
+a decision on each device. A shared passkey and a fresh challenge
 cannot identify which browser you meant to approve. A simulator test found
 no broadcast channel between Safari and the Home Screen app.
 

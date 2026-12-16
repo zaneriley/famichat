@@ -44,6 +44,21 @@ defmodule FamichatWeb.FrontDoorLiveTest do
 
       assert has_element?(view, "#passkey-login-btn")
       assert render(view) =~ "Sign in with passkey"
+      assert has_element?(view, "#phone-login-btn", "Use a nearby phone")
+
+      render_hook(view, "passkey-loading", %{"phone" => true})
+      assert has_element?(view, "#phone-login-btn[disabled][aria-busy=true]")
+      assert has_element?(view, "#passkey-login-btn[disabled][aria-busy=false]")
+      assert has_element?(view, "#signin-options [role=status]", "QR code")
+
+      render_hook(view, "passkey-error", %{"code" => "NotAllowedError"})
+      assert has_element?(view, "#signin-options [role=alert]", "Bluetooth")
+      refute has_element?(view, "#signin-options button[disabled]")
+
+      render_hook(view, "passkey-loading", %{})
+      assert has_element?(view, "#passkey-login-btn[aria-busy=true]")
+      refute has_element?(view, "#signin-options [role=status]")
+      refute has_element?(view, "#signin-options [role=alert]")
     end
 
     test "redirects authenticated users away from /login", %{conn: conn} do

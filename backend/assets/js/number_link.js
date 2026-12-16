@@ -284,7 +284,7 @@ export function numberLink({
       trusted = true;
       seeking = true;
       interval = setInterval(wake, 2500);
-      show(offer ? "found" : "approve");
+      show(offer ? "found" : "guide");
       wake();
     },
     destroy() {

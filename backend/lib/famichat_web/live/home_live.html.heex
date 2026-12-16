@@ -188,16 +188,7 @@
               current_path={@current_path}
               user_locale={@user_locale}
             />
-            <button
-              id="open-devices"
-              type="button"
-              aria-controls="device-link"
-              aria-haspopup="dialog"
-            >
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Devices")}
-              </.typography>
-            </button>
+            <.personal_menu me={@family_names[@current_user.id]} />
           </div>
         </div>
       </header>

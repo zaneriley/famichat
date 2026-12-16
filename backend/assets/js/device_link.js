@@ -28,7 +28,8 @@ export function deviceLink(root, approve, refresh, send, me) {
   const warning = root.querySelector("#device-warning");
   const entry = root.querySelector("#device-entry");
   const needed = root.querySelector("#link-needed");
-  const devices = root.querySelector("#open-devices");
+  const avatar = root.querySelector("#open-profile");
+  const menu = root.querySelector("#personal-menu");
   const review = root.querySelector("#review-device");
   const again = find("[data-number-review]");
   let opener;
@@ -170,9 +171,8 @@ export function deviceLink(root, approve, refresh, send, me) {
     }
     back.hidden =
       !qr &&
-      !["help", "return", "review", "scan"].includes(step) &&
+      !["help", "return", "review", "scan", "approve"].includes(step) &&
       !(numbers && step === "request");
-    if (step === "approve") select("request-guide", "start");
     if (step === "return") select("return-guide", returnMethod || "qr");
     if (pending && step !== "scan")
       returnStep(progress, step === "return" && returnMethod);
@@ -214,13 +214,12 @@ export function deviceLink(root, approve, refresh, send, me) {
       if (pending || sending) return;
       if (step === "found") {
         if (!offer) {
-          show("approve");
-          select("request-guide", "receive");
+          show("guide");
         } else if (previous?.id !== offer.id) {
           show("stopped");
           again.hidden = false;
         }
-      } else if (step === "approve" && offer && !scan && manual.hidden) {
+      } else if (step === "guide" && offer) {
         show("found");
       } else if (["stopped", "approved"].includes(step)) {
         again.hidden = !offer;
@@ -242,16 +241,20 @@ export function deviceLink(root, approve, refresh, send, me) {
   function enter(event) {
     if (sending) return;
     if (!dialog.open) opener = event?.currentTarget;
-    root.querySelector("#chat-details").close();
+    menu.close();
     if (pending && returnMethod) show("return");
     else home();
   }
   function home() {
     returnMethod = null;
     if (numbers) pending ? numbers.start(pending.request) : numbers.seek();
-    else show(pending ? "request" : "approve");
+    else show(pending ? "request" : "guide");
   }
-  devices.onclick = enter;
+  avatar.onclick = () => menu.showModal();
+  find("[data-manual-request]").onclick = () => {
+    numbers?.stop();
+    show("approve");
+  };
   root.querySelector("#link-device").onclick = enter;
   needed.querySelector("button").onclick = enter;
   find("[data-link-close]").onclick = () => dialog.close();
@@ -277,7 +280,10 @@ export function deviceLink(root, approve, refresh, send, me) {
   };
   back.onclick = () => {
     if (step === "scan") show(pending ? "return" : "approve", false, camera);
-    else if (step === "response") show("response");
+    else if (step === "review") {
+      request = null;
+      show("approve");
+    } else if (step === "response") show("response");
     else home();
   };
 
@@ -494,7 +500,7 @@ export function deviceLink(root, approve, refresh, send, me) {
       : root.dataset.entry === "ready"
         ? opener?.getClientRects().length
           ? opener
-          : devices
+          : avatar
         : entry;
     target?.focus({ preventScroll: true });
   };

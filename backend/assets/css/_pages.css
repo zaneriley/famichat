@@ -158,3 +158,18 @@ nav[role="banner"] .text-deemphasized {
 body:has(#passkey-login-btn) nav[role="banner"] * {
   color: var(--text-base);
 }
+
+#signin-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1xs);
+  inline-size: 100%;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+#phone-login-btn {
+  background: var(--surface-primary);
+  border-color: color-mix(in srgb, currentcolor 20%, transparent);
+}

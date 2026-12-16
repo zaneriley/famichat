@@ -865,6 +865,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 }
 
 #chat-details,
+#personal-menu,
 #contact-check {
   inset: 50% auto auto 50%;
   translate: -50% -50%;
@@ -880,6 +881,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 }
 
 #chat-details::backdrop,
+#personal-menu::backdrop,
 #contact-check::backdrop {
   background: #09182888;
 }
@@ -1138,9 +1140,42 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 #chat-details [data-check-person],
 #contact-warning button,
 #chat-mark-read,
-#link-device,
 #link-needed button {
   min-block-size: 2.75rem;
   cursor: pointer;
   text-decoration: underline;
+}
+
+#personal-menu[open] {
+  display: grid;
+  gap: var(--space-1xs);
+  text-align: start;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+
+  & :is(form, button) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1xs);
+    min-block-size: var(--ac-control-size);
+    text-align: start;
+  }
+
+  & button {
+    cursor: pointer;
+  }
+
+  & form {
+    padding-block-end: var(--space-1xs);
+    border-block-end: var(--hairline, 0.0625rem) solid var(--ac-hairline);
+  }
+
+  & :is(h2, button > span) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  & .ac-icon-button {
+    justify-content: center;
+  }
 }

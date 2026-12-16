@@ -4,22 +4,19 @@
       {gettext("Sign in to %{app_name}", app_name: app_name())}
     </.typography>
     <.typography tag="p" size="md" color="deemphasized">
-      {gettext(
-        "Your device will ask to confirm it's you — the same way it unlocks your phone."
-      )}
+      {gettext("Use your passkey here or on a phone nearby.")}
     </.typography>
   </div>
 
-  <div class="ac-text-group">
+  <div class="ac-text-group" id="signin-options" phx-hook="PasskeyLogin">
     <button
       id="passkey-login-btn"
-      phx-hook="PasskeyLogin"
       type="button"
-      aria-busy={to_string(@loading)}
+      aria-busy={to_string(@loading && !@phone)}
       disabled={@loading}
-      class="ac-primary-button w-full"
+      class="ac-primary-button"
     >
-      <%= if @loading do %>
+      <%= if @loading && !@phone do %>
         <.typography tag="span" size="md" color="main">
           {gettext("Signing you in…")}
         </.typography>
@@ -30,10 +27,35 @@
       <% end %>
     </button>
 
+    <button
+      type="button"
+      class="ac-secondary-button"
+      id="phone-login-btn"
+      aria-busy={to_string(@loading && @phone)}
+      disabled={@loading}
+    >
+      <Heroicons.device_phone_mobile class="ac-icon" aria-hidden="true" />
+      <.typography tag="span" size="md" color="main">
+        {gettext("Use a nearby phone")}
+      </.typography>
+    </button>
+    <div :if={@phone && @loading} role="status">
+      <.typography size="2xs" color="deemphasized">
+        {gettext(
+          "Choose your phone in the browser. If a QR code appears, scan it with your phone’s camera."
+        )}
+      </.typography>
+    </div>
     <%= if @error do %>
       <div role="alert" class="ac-text-group">
         <.typography tag="p" size="2xs" color="callout">
-          {error_message(@error)}
+          <%= if @phone && @error in [:cancelled, :not_supported] do %>
+            {gettext(
+              "Keep your phone nearby with Bluetooth on. If your browser has no phone option, use a passkey on this device."
+            )}
+          <% else %>
+            {error_message(@error)}
+          <% end %>
         </.typography>
         <%= if @error_count >= 3 do %>
           <.typography tag="p" size="2xs" color="deemphasized">

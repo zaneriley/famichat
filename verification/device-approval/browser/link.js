@@ -1,5 +1,5 @@
-// DEV-07. Run against an empty test database. Copy only the virtual passkey,
-// never the first browser's cookies, local trust view or MLS state.
+// DEV-07. Run against an empty test database. The phone path starts with
+// an empty authenticator. Direct routes separately exercise synced passkeys.
 const { readFile } = require("node:fs/promises");
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -7,6 +7,18 @@ const checkHomeScreen = require("./home-screen");
 const base = process.argv[2] || "http://localhost:8101";
 
 const open = require("./passkey");
+
+async function openProfile(page) {
+  await page.getByRole("button", { name: "My profile" }).click();
+  const menu = page.locator("#personal-menu");
+  await menu.getByRole("button", { name: "Sign out" }).waitFor();
+  await menu.getByRole("button", { name: "Sign in on another device" }).click();
+}
+
+async function openReader(page) {
+  await openProfile(page);
+  await page.getByRole("button", { name: "I have a FamiChat linking code" }).click();
+}
 
 // A valid code can occupy only part of a phone photo. Exercise the actual
 // signed payload with surrounding pixels, rotation and JPEG compression.
@@ -157,8 +169,7 @@ async function scanLive(from, to) {
   assert.ok(await to.locator("[data-link-paste]").isVisible());
   assert.ok(await to.locator("[data-read-qr]").isVisible());
   await to.click("[data-link-close]");
-  await to.click(".ac-chat-details-trigger");
-  await to.click("#link-device");
+  await openReader(to);
   assert.equal(await to.locator("#device-link [data-problem]:visible").count(), 0);
   await to.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Interrupted", "AbortError"); };
@@ -218,8 +229,7 @@ async function scanLive(from, to) {
   await start();
   await to.click("[data-link-close]");
   await stopped();
-  await to.click(".ac-chat-details-trigger");
-  await to.click("#link-device");
+  await openReader(to);
   await start();
   const src = await from.locator("#device-link canvas").evaluate(el => el.toDataURL());
   await to.evaluate(code => window.showCode(code), src);
@@ -317,10 +327,36 @@ async function pasteRequest(next, first) {
   await first.evaluate(() => { delete navigator.clipboard; });
   await first.waitForSelector('#device-link[data-stage="review"]');
   await first.keyboard.press("Escape");
-  await first.click(".ac-chat-details-trigger");
-  await first.click("#link-device");
+  await openReader(first);
   await transfer(next, first);
   await first.click("[data-link-paste]");
+}
+
+// The journey ends when another family member sees the photograph.
+async function sendPhoto(page, peer) {
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#207b62";
+    ctx.fillRect(0, 0, 320, 240);
+    ctx.fillStyle = "#fde599";
+    ctx.fillRect(60, 60, 200, 120);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.setInputFiles("#attach-input", {
+    name: "postcard.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64"),
+  });
+  await page.click("#send-message-button");
+  const image = peer.locator("#messages-list img.ac-attachment-picture");
+  await image.waitFor();
+  const size = await image.evaluate(async img => {
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  });
+  assert.deepEqual(size, [320, 240]);
+  console.log("ok   new browser sent a photo that the other member could open");
 }
 
 async function send(page, text) {
@@ -471,7 +507,7 @@ async function checkSignIn(page) {
       const label = lang + " sign-in at " + width + " × " + scale;
       assert.ok(result.fits, label + " overflow");
       // Public registration adds a setup link under the help text.
-      const expected = result.gaps.length === 4 ? [0.25, 1, 1, 0.25] : [0.25, 1, 1];
+      const expected = result.gaps.length === 5 ? [0.25, 1, 0.25, 1, 0.25] : [0.25, 1, 0.25, 1];
       assert.equal(result.gaps.length, expected.length, label);
       result.gaps.forEach((gap, i) => {
         assert.ok(Math.abs(gap - expected[i]) < 0.05, label + " gaps " + result.gaps);
@@ -538,8 +574,7 @@ async function directExchange({ browser, first, next, peer, chatControls, decode
   console.log("ok   no chat before approval, dismiss and resume linking");
   // The cookie-only launch reloaded the trusted browser above.
   if (clipboard) {
-    await first.click(".ac-chat-details-trigger");
-    await first.click("#link-device");
+    await openReader(first);
   }
   assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "approve");
   assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
@@ -660,14 +695,17 @@ async function check(browser) {
   const numbers = process.argv.includes("--numbers");
   if (numbers) {
     await first.setViewportSize({width: 390, height: 700});
-    await first.getByRole("button", { name: "Devices", exact: true }).click();
-    await first.waitForSelector('#device-link[data-stage="approve"]');
+    assert.equal(await first.getByRole("button", { name: "Devices" }).count(), 0);
+    assert.equal(await first.locator("#chat-details #link-device, #chat-details [phx-click=sign-out]").count(), 0);
+    await openProfile(first);
+    await first.waitForSelector('#device-link[data-stage="guide"]');
+    assert.equal(await first.locator("[data-camera]:visible, [data-link-paste]:visible").count(), 0);
     assert.equal(await first.locator("[data-number-found]").isVisible(), false);
   } else {
-    await first.click(".ac-chat-details-trigger");
-    await first.click("#link-device");
+    await openReader(first);
   }
-  const { page: next, readPasskey: readNextPasskey } = await open(browser, await readPasskey());
+  const fresh = await open(browser, numbers ? undefined : await readPasskey());
+  const { page: next, readPasskey: readNextPasskey } = fresh;
   const decoderRequests = [];
   next.on("request", request => {
     if (/\/js\/qr(?:_worker\.js|\/)/.test(request.url())) decoderRequests.push(request.url());
@@ -675,6 +713,16 @@ async function check(browser) {
   const clipboard = process.argv.includes("--clipboard");
   if (clipboard) await checkCookieOnlyLaunch(next, first);
   else await next.goto(base + "/en/login", { waitUntil: "networkidle" });
+  if (numbers) {
+    await next.setViewportSize({ width: 1180, height: 780 });
+    await fresh.useTestPhone(first);
+    const nearby = next.getByRole("button", { name: "Use a nearby phone" });
+    await nearby.click();
+    await next.locator("#signin-options [role=alert]").getByText(/Bluetooth/).waitFor();
+    assert.equal(await next.locator("#message-input").count(), 0);
+    assert.equal(await first.locator("#review-device:visible").count(), 0);
+    assert.equal(await fresh.passkeyCount(), 0);
+  }
   // Hold the actual approval decision. A passkey and a joined channel
   // must never put the chat on screen while enrollment is unresolved.
   let resume;
@@ -687,7 +735,7 @@ async function check(browser) {
   await next.route(endpoint, hold);
   const requested = next.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/me/key_packages"));
   const refusal = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
-  await next.click(clipboard ? "#link-passkey" : "#passkey-login-btn");
+  await next.click(numbers ? "#phone-login-btn" : clipboard ? "#link-passkey" : "#passkey-login-btn");
   await requested;
   const chatControls = next.locator(".ac-chat-header:visible, #messages-list:visible, #message-input:visible");
   const exposed = await chatControls.count();
@@ -733,19 +781,22 @@ async function check(browser) {
     assert.equal(await first.locator("[data-show-qr]").isVisible(), false);
     await next.getByRole("button", {name:"Show QR code"}).click();
     await stage(next, "qr");
+    await stage(first, "guide");
+    await first.click("[data-manual-request]");
     await stage(first, "approve");
-    assert.ok(await first.locator("[data-request-guide=receive]").isVisible());
-    assert.equal(await first.locator("[data-request-guide=start]:visible").count(), 0);
     assert.ok(await first.getByRole("button", {name:"Choose a QR image"}).isVisible());
     assert.ok(await first.getByRole("button", {name:"Paste request"}).isVisible());
     await photograph(next, first);
     await stage(first, "review");
     await first.click("[data-link-back]");
+    await stage(first, "approve");
+    await first.click("[data-link-back]");
+    await stage(first, "guide");
     await next.click("[data-link-back]");
     await stage(next, "starting");
     await stage(first, "found");
     assert.equal(await chatControls.count(), 0);
-    console.log("ok   Devices opened first, QR and Back synchronise both screens");
+    console.log("ok   Profile opened first, QR and Back synchronise both screens");
     await first.click("[data-number-decline]");
     await next.waitForSelector('#device-link[data-stage="stopped"]');
     await next.click("[data-number-retry]");
@@ -759,7 +810,7 @@ async function check(browser) {
     assert.equal(await first.locator("[data-digits]").textContent(), "");
     await next.click("[data-number-retry]");
     await compareNumbers("[data-number-review]");
-    ({ page: other } = await open(browser, await readNextPasskey()));
+    ({ page: other } = await open(browser, await readPasskey()));
     await pendingLogin(other);
     await stage(other, "occupied");
     assert.ok(await other.locator("[data-show-qr]").isVisible());
@@ -797,6 +848,7 @@ async function check(browser) {
     await page.waitForSelector("#contact-warning",{state:"hidden"});
   }
   console.log("ok   device change required a new comparison on both browsers");
+  if (numbers) await sendPhoto(next, peer);
   await send(peer, "After linking");
   await next.locator("#messages-list").getByText("After linking").waitFor();
   assert.equal(await next.locator("#messages-list").getByText("Before linking").count(), 0);
@@ -804,6 +856,10 @@ async function check(browser) {
   await send(next, "From my new device");
   await peer.locator("#messages-list").getByText("From my new device").waitFor();
   await first.locator("#messages-list").getByText("From my new device").waitFor();
+  if (numbers) {
+    assert.equal(await fresh.passkeyCount(), 0);
+    console.log("ok   nearby phone simulator, no passkey on new browser through reply and reload");
+  }
   if (other) {
     const refused = other.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
     await other.reload();

@@ -109,11 +109,6 @@ defmodule FamichatWeb.ChatComponents do
           <.typography tag="span" size="md" color="main">
             <bdi>{gettext("%{name} (you)", name: @me)}</bdi>
           </.typography>
-          <button type="button" phx-click="sign-out">
-            <.typography tag="span" size="1xs" color="main">
-              {gettext("Sign out")}
-            </.typography>
-          </button>
         </li>
       </ul>
       {render_slot(@inner_block)}
@@ -142,16 +137,6 @@ defmodule FamichatWeb.ChatComponents do
         >
           <.typography tag="span" size="1xs" color="main">
             {gettext("Mark as read")}
-          </.typography>
-        </button>
-        <button
-          id="link-device"
-          type="button"
-          aria-haspopup="dialog"
-          aria-controls="device-link"
-        >
-          <.typography tag="span" size="1xs" color="main">
-            {gettext("Link another device")}
           </.typography>
         </button>
       </div>
@@ -369,7 +354,8 @@ defmodule FamichatWeb.ChatComponents do
               <span data-link-step="request">{gettext("Link this browser")}</span>
               <span data-link-step="qr">{gettext("Scan on your other device")}</span>
               <span data-link-step="return">{gettext("Finish linking")}</span>
-              <span data-link-step="approve">{gettext("Link another device")}</span>
+              <span data-link-step="guide">{gettext("Sign in on another device")}</span>
+              <span data-link-step="approve">{gettext("Read a linking code")}</span>
               <span data-link-step="review">{gettext("Add the new browser?")}</span>
               <span data-link-step="response">{gettext("Return to the new browser")}</span>
               <span data-link-step="help">{gettext("Can’t use your other device?")}</span>
@@ -390,10 +376,10 @@ defmodule FamichatWeb.ChatComponents do
                     "Finish or close the other request first. If that screen is gone, wait up to three minutes, or use QR or paste below."
                   )}</span>
                   <span data-link-step="starting">{gettext(
-                    "On the device where you already chat, tap “Devices” at the top of the chat, then “Compare numbers”."
+                    "Open FamiChat where you already chat. Tap “Review device”, then “Compare numbers”."
                   )}</span>
                   <span data-link-step="found">{gettext(
-                    "Only compare with your own device. For another method, choose “Show QR code” or “Copy request” on the new device."
+                    "Only continue if you just signed in on another device you control."
                   )}</span>
                   <span data-link-step="answering" hidden>{gettext(
                     "Open FamiChat on the new device to get the number. Then come back here."
@@ -418,27 +404,25 @@ defmodule FamichatWeb.ChatComponents do
                     "Center the code on the other screen in the frame."
                   )}</span>
                   <span data-link-step="qr">{gettext(
-                    "On your original device, tap “Devices” and scan this code or choose its saved image. Keep the code private."
+                    "On your other device, open your profile, choose “Sign in on another device”, then “I have a FamiChat linking code”."
                   )}</span>
                   <span data-link-step="request">{gettext(
-                    "Show this device’s QR code or copy its request. On your original device, tap “Devices” at the top of the chat."
+                    "On your other device, open your profile and choose “Sign in on another device”."
                   )}</span>
                   <span data-link-step="return">
                     <span data-return-guide="clipboard" hidden>{gettext(
-                      "On your original device, tap “Devices”, then “Paste request”. Approve and copy there, then paste the approval here."
+                      "In your other profile menu, choose “Sign in on another device”, then “I have a FamiChat linking code”. Paste the request there."
                     )}</span>
                     <span data-return-guide="qr">{gettext(
                       "Scan the approval on your original device, choose its image or paste the approval here."
                     )}</span>
                   </span>
-                  <span data-link-step="approve">
-                    <span data-request-guide="start">{gettext(
-                      "Sign in to FamiChat on the new device with your passkey. If you already see your chat there, it’s linked."
-                    )}</span>
-                    <span data-request-guide="receive" hidden>{gettext(
-                      "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
-                    )}</span>
-                  </span>
+                  <span data-link-step="guide">{gettext(
+                    "On the new screen, choose “Use a nearby phone”. If a code appears, scan it with your phone’s camera, then come back here."
+                  )}</span>
+                  <span data-link-step="approve">{gettext(
+                    "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
+                  )}</span>
                   <span data-link-step="review">{gettext(
                     "Only approve a request you made yourself. The new browser will receive future messages, not your history."
                   )}</span>
@@ -576,15 +560,10 @@ defmodule FamichatWeb.ChatComponents do
               )}</span>
               <span data-link-step="response">{gettext("Copy approval")}</span>
             </button>
-            <div data-link-step="approve">
-              <div data-request-guide="start">
-                <.typography size="1xs" color="deemphasized">
-                  {gettext(
-                    "For QR or paste, choose “Show QR code” or “Copy request” on the new device."
-                  )}
-                </.typography>
-              </div>
-            </div>
+            <button type="button" data-link-step="guide" data-manual-request>
+              <Heroicons.qr_code class="ac-icon" aria-hidden="true" />
+              {gettext("I have a FamiChat linking code")}
+            </button>
             <button
               type="button"
               class="link-primary"
@@ -644,6 +623,60 @@ defmodule FamichatWeb.ChatComponents do
           </div>
         </div>
       </div>
+    </dialog>
+    """
+  end
+
+  attr :me, :string, required: true
+
+  @spec personal_menu(map()) :: Phoenix.LiveView.Rendered.t()
+  def personal_menu(assigns) do
+    ~H"""
+    <button
+      id="open-profile"
+      type="button"
+      class="ac-icon-button"
+      aria-label={gettext("My profile")}
+      aria-controls="personal-menu"
+      aria-haspopup="dialog"
+    >
+      <.monogram name={@me} />
+    </button>
+    <dialog
+      id="personal-menu"
+      aria-labelledby="profile-name"
+      phx-mounted={JS.ignore_attributes("open")}
+    >
+      <form method="dialog">
+        <.monogram name={@me} />
+        <.typography tag="h2" id="profile-name" size="1xl" color="main">
+          <bdi>{@me}</bdi>
+        </.typography>
+        <button type="submit" class="ac-icon-button" aria-label={gettext("Close")}>
+          <Heroicons.x_mark class="ac-icon" />
+        </button>
+      </form>
+      <button
+        id="link-device"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="device-link"
+      >
+        <Heroicons.computer_desktop class="ac-icon" aria-hidden="true" />
+        <.typography tag="span" size="md" color="main">
+          {gettext("Sign in on another device")}
+        </.typography>
+        <Heroicons.chevron_right class="ac-icon" aria-hidden="true" />
+      </button>
+      <button type="button" phx-click="sign-out">
+        <Heroicons.arrow_right_start_on_rectangle
+          class="ac-icon"
+          aria-hidden="true"
+        />
+        <.typography tag="span" size="md" color="main">
+          {gettext("Sign out")}
+        </.typography>
+      </button>
     </dialog>
     """
   end
