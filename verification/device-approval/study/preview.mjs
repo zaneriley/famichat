@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("study.css").replace(/@([a-z-]+)@/g, (_, name) => {
-  const folder = name === "orbit" ? "" : "../../../backend/assets/static/images/";
+  const folder = "../../../backend/assets/static/images/";
   return "data:image/svg+xml;base64," + Buffer.from(read(folder + name + ".svg")).toString("base64");
 });
 const js = read("flow.mjs") + "\n(" + walkthrough.toString() + ")();";

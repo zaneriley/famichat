@@ -2,6 +2,11 @@ import Config
 
 config :famichat, environment: config_env()
 
+# Experimental comparison is unavailable in release builds.
+config :famichat,
+       :number_link,
+       config_env() != :prod and System.get_env("FAMICHAT_NUMBER_LINK") == "1"
+
 # ── Batch missing-var check (production only) ──────────────────────
 # Catches ALL missing required vars in one error so operators fix
 # everything in a single container restart instead of twelve.

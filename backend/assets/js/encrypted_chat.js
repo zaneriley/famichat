@@ -560,6 +560,22 @@ export async function startEncryptedChat(page) {
   }
   ask({ type: "tick" });
 
+  // Always read this tab's own snapshot. No signing request travels over the bus.
+  async function withLocalDevice(read) {
+    const core = await loadCore();
+    const device = core.Core.load(
+      await store.get(`famichat:core:${page.deviceId}`),
+    );
+    try {
+      const me = JSON.parse(device.identity());
+      if (me.user_id !== page.userId || me.device_id !== page.deviceId)
+        throw new Error("Device changed");
+      return await read(device, me);
+    } finally {
+      device.free();
+    }
+  }
+
   return {
     async compare(user) {
       let timer;
@@ -576,14 +592,7 @@ export async function startEncryptedChat(page) {
       } finally {
         clearTimeout(timer);
       }
-      const core = await loadCore();
-      const device = core.Core.load(
-        await store.get(`famichat:core:${page.deviceId}`),
-      );
-      try {
-        const me = JSON.parse(device.identity());
-        if (me.device_id !== page.deviceId || me.user_id !== page.userId)
-          throw new Error("Device changed");
+      return withLocalDevice(async (device, me) => {
         return await contactCheck(store, me, user, async () => {
           const reply = await tabApi()(
             "GET",
@@ -592,22 +601,10 @@ export async function startEncryptedChat(page) {
           if (reply.status !== 200) throw new Error("Roster unavailable");
           return reply.body.data;
         });
-      } finally {
-        device.free();
-      }
+      });
     },
-    // Read a snapshot in this tab. No signing request travels over the bus.
-    approve: async (code) => {
-      const core = await loadCore();
-      const device = core.Core.load(
-        await store.get(`famichat:core:${page.deviceId}`),
-      );
-      try {
-        return approveRequest(device, code);
-      } finally {
-        device.free();
-      }
-    },
+    linkIdentity: () => withLocalDevice((_device, me) => me),
+    approve: (code) => withLocalDevice((device) => approveRequest(device, code)),
     pendingFiles: () => store.pending(pendingKey),
     pendingFile: (cid) => store.getFile(pendingKey + cid),
     savePending: async (entry, updateOnly) => {

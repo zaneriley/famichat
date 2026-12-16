@@ -26,6 +26,32 @@ accepts the approval, the [linking dialog](../../backend/assets/js/device_link.j
 closes and the page waits for admission to the conversation. The study
 simulates switching apps. It cannot approve a browser.
 
+### Private comparison experiment
+
+Development and test builds can opt into `FAMICHAT_NUMBER_LINK=1`.
+This path can **actually enroll a browser**. Use test users only.
+Production keeps the direct exchange. The experiment differs from the
+one-tap study below. Both screens require a decision, in either order.
+
+- The [relay](../../backend/lib/famichat/chat/device_link.ex) holds one
+  attempt per user in memory for up to three minutes. A failed attempt
+  can block the next until expiry. A restart discards pending requests.
+- The [browser](../../backend/assets/js/link_comparison.js) commits to the
+  joining identity and fresh P-256 key, then fixes the answer before
+  revealing its key. Both browsers derive the display, a joining key proof
+  and a reply encryption key from ECDH and the ordered transcript. Compare
+  all six digits directly. The number never goes into the relay.
+- The trusted tap calls the existing Rust signer. The new browser requires
+  its own confirmation, checks the encrypted reply against the compared
+  signer, then passes it through the usual signature and enrollment checks.
+  This second tap protects an honest browser. A modified client could skip
+  its own UI. The signed approval itself retains its existing lifetime.
+- [Browser checks](../../verification/device-approval/browser/link.js)
+  run with `--numbers` against an empty test database. They exercise
+  refusal, cancellation, competing attempts, admission and first delivery.
+  Independent review of this protocol, human comparison accuracy and
+  physical phone testing remain open. The models below do not prove these.
+
 ### Walk through the proposed screens
 
 Run these commands from the repository root. Open the resulting HTML file

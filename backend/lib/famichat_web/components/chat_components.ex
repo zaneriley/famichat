@@ -341,6 +341,22 @@ defmodule FamichatWeb.ChatComponents do
             aria-describedby="link-guide"
           >
             <.typography tag="h2" id="link-title" size="1xl" color="main">
+              <span data-link-step="starting" hidden>{gettext(
+                "Bring your chats here"
+              )}</span>
+              <span data-link-step="seeking" hidden>{gettext("Link another device")}</span>
+              <span data-link-step="found" hidden>{gettext("Did you just sign in?")}</span>
+              <span data-link-step="answering" hidden>{gettext(
+                "Check the new screen"
+              )}</span>
+              <span data-link-step="compare-new compare-trusted" hidden>{gettext(
+                "Do the numbers match?"
+              )}</span>
+              <span data-link-step="confirmed" hidden>{gettext(
+                "Approve on your other device"
+              )}</span>
+              <span data-link-step="approved" hidden>{gettext("Device approved")}</span>
+              <span data-link-step="stopped" hidden>{gettext("Linking stopped")}</span>
               <span data-link-step="scan">{gettext("Scan QR code")}</span>
               <span data-link-step="request">{gettext("Link this browser")}</span>
               <span data-link-step="qr">{gettext("Scan on your other device")}</span>
@@ -359,6 +375,34 @@ defmodule FamichatWeb.ChatComponents do
                   "Paste the approval from your other browser."
                 )}</span>
                 <span data-instructions>
+                  <span data-link-step="starting" hidden>{gettext(
+                    "Open FamiChat where you already chat and tap “Review device” above your messages."
+                  )}</span>
+                  <span data-link-step="seeking" hidden>{gettext(
+                    "Sign in to FamiChat on your new device. Its request will appear here."
+                  )}</span>
+                  <span data-link-step="found" hidden>{gettext(
+                    "Only continue if you have the new screen in front of you."
+                  )}</span>
+                  <span data-link-step="answering" hidden>{gettext(
+                    "Open FamiChat on the new device to get the number. Then come back here."
+                  )}</span>
+                  <span data-link-step="compare-new" hidden>{gettext(
+                    "Check the number on your other screen. Only continue if you see the same six digits."
+                  )}</span>
+                  <span data-link-step="compare-trusted" hidden>{gettext(
+                    "Check the other screen. The new device will receive future messages only."
+                  )}</span>
+                  <span data-link-step="confirmed" hidden>{gettext(
+                    "Keep this screen open until you approve the matching number where you already chat."
+                  )}</span>
+                  <span data-link-step="approved" hidden>{gettext(
+                    "Go back to your new device. Keep this chat open until your messages arrive there."
+                  )}</span>
+                  <span data-link-step="stopped" hidden>{gettext(
+                    "Start again when both screens are ready. A previous request can take up to three minutes to expire."
+                  )}</span>
+
                   <span data-link-step="scan">{gettext(
                     "Center the code on the other screen in the frame."
                   )}</span>
@@ -387,6 +431,14 @@ defmodule FamichatWeb.ChatComponents do
               </.typography>
             </div>
           </div>
+          <div
+            data-digits
+            dir="ltr"
+            role="img"
+            data-link-step="compare-new compare-trusted confirmed approved"
+            hidden
+          >
+          </div>
           <div data-manual hidden>
             <.typography id="link-hint" size="1xs" color="deemphasized">
               {gettext("Use your browser’s copy or paste menu.")}
@@ -404,6 +456,57 @@ defmodule FamichatWeb.ChatComponents do
             <button type="button" data-other-methods>{gettext("Other methods")}</button>
           </div>
           <div class="link-actions">
+            <button
+              type="button"
+              class="link-primary"
+              data-number-found
+              data-link-step="found"
+              hidden
+            >{gettext("Compare numbers")}</button>
+            <button type="button" data-number-decline data-link-step="found" hidden>{gettext(
+              "Not me"
+            )}</button>
+            <button
+              type="button"
+              class="link-primary"
+              data-number-match
+              data-link-step="compare-new compare-trusted"
+              hidden
+            >
+              <span data-link-step="compare-new" hidden>{gettext(
+                "All six digits match"
+              )}</span>
+              <span data-link-step="compare-trusted" hidden>{gettext(
+                "Match and approve"
+              )}</span>
+            </button>
+            <button
+              type="button"
+              data-number-no
+              data-link-step="answering compare-new compare-trusted confirmed"
+              hidden
+            >{gettext("Stop linking")}</button>
+            <button
+              type="button"
+              class="link-primary"
+              data-number-done
+              data-link-step="approved"
+              hidden
+            >{gettext("Done")}</button>
+            <button
+              type="button"
+              class="link-primary"
+              data-number-retry
+              data-link-step="stopped"
+              hidden
+            >{gettext("Try again")}</button>
+            <button
+              type="button"
+              data-number-other
+              data-link-step="starting seeking found stopped"
+              hidden
+            >{gettext("Use QR or paste instead")}</button>
+
             <div id="link-problem">
               <.recovery>
                 <:problem name="photo" icon={:photo}>

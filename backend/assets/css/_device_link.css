@@ -210,7 +210,7 @@
     position: relative;
     inline-size: 12em;
     block-size: 7em;
-    font-size: min(1.12rem, 5cqi, 2.8cqb);
+    font-size: min(1.12rem, 5cqi, 3.2cqb);
     color: var(--link-ink);
     pointer-events: none;
   }
@@ -502,4 +502,283 @@
 .ac-chat:not([data-entry="failed"]) #entry-error,
 .ac-chat[data-entry="link"] #entry-actions a:first-child {
   display: none;
+}
+
+#review-device {
+  min-block-size: var(--ac-control-size);
+  border-radius: var(--plate);
+  background: var(--surface-primary);
+  color: var(--text-base);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+/* Keep the artwork in the upper field. The comparison stays level, with
+   the two groups sharing a single surface, including on a narrow phone. */
+#device-link[data-comparison] {
+  & .link-shell {
+    background: var(--link-paper);
+  }
+
+  & .link-body {
+    gap: clamp(var(--space-2xs), 3.2cqb, var(--space-1xl));
+  }
+
+  & .link-art {
+    font-size: min(1.3rem, 5cqi, 2.4cqb);
+    isolation: isolate;
+  }
+
+  & .link-copy {
+    display: grid;
+    gap: 0.42lh;
+    text-wrap: balance;
+  }
+
+  & #link-title {
+    font-size: min(1.7rem, 7.2cqi);
+    line-height: var(--leading-label);
+    letter-spacing: -0.025em;
+  }
+
+  & #link-guide {
+    text-wrap: balance;
+  }
+
+  & [data-digits]:not([hidden]) {
+    display: grid;
+    place-items: center;
+    position: relative;
+    isolation: isolate;
+    inline-size: min(100%, 20rem);
+    min-block-size: 1.86em;
+    font-size: min(3.3rem, 14cqi);
+    font-weight: 780;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-kerning: none;
+    line-height: 1.15;
+    letter-spacing: 0.04em;
+    word-spacing: 0.14em;
+    white-space: nowrap;
+    border-radius: var(--plate);
+    background: var(--well);
+    color: var(--text-base);
+  }
+
+  & :is([data-number-no], [data-number-decline], [data-number-other]) {
+    background: var(--link-wash);
+    box-shadow: inset 0 0 0 0.08rem color-mix(in srgb, currentcolor 30%, transparent);
+    min-block-size: 3rem;
+  }
+
+  & .link-actions {
+    gap: var(--space-1xs);
+  }
+
+  & [role="status"]:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+
+  &[data-stage="approved"] .link-phone::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--link-heart) center / 82% auto no-repeat;
+  }
+
+  &[data-stage="stopped"] .link-heart {
+    display: none;
+  }
+}
+
+[data-appearance="meadow"] #device-link[data-comparison] {
+  & .link-shell {
+    background:
+      linear-gradient(transparent, var(--link-paper) 49%),
+      url("/images/grass.svg") center top / 7rem,
+      color-mix(in srgb, var(--well) 48%, var(--link-paper));
+  }
+
+  & .link-art::before {
+    content: "";
+    position: absolute;
+    inset: auto -10% -2%;
+    block-size: 13%;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-base) 9%, transparent);
+    z-index: -1;
+  }
+
+  & [data-digits]:not([hidden]) {
+    border-radius: 0.76em 0.6em 0.85em 0.71em / 0.68em 0.8em 0.65em 0.9em;
+    box-shadow: var(--relief);
+    font-family: ui-rounded, system-ui, sans-serif;
+  }
+
+  & [data-digits]::before {
+    content: "";
+    position: absolute;
+    inset: 0.13em;
+    border-radius: inherit;
+    border: 2px dashed color-mix(in srgb, var(--text-muted) 38%, transparent);
+  }
+
+  & .link-actions button {
+    border-radius: 4rem;
+  }
+}
+
+[data-appearance="cutout"] #device-link[data-comparison] {
+  & .link-shell {
+    background:
+      linear-gradient(transparent, var(--link-paper) 44%),
+      radial-gradient(circle, var(--link-wash) 0.075rem, transparent 0.0938rem)
+        center / 0.45rem 0.45rem,
+      var(--link-paper);
+  }
+
+  & .link-art::before {
+    content: "";
+    position: absolute;
+    inset: -0.7em -2.4em;
+    z-index: -1;
+    background: var(--banner) var(--scene) 80% center / cover;
+    clip-path: polygon(
+      0 26%,
+      84% 0,
+      77% 17%,
+      100% 10%,
+      96% 80%,
+      29% 98%,
+      33% 84%,
+      2% 96%,
+      12% 65%
+    );
+  }
+
+  & #link-title {
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: -0.04em;
+  }
+
+  & [data-digits]:not([hidden]) {
+    background: none;
+    color: var(--link-paper);
+    font-style: normal;
+    font-weight: 850;
+  }
+
+  & [data-digits]::before,
+  & [data-digits]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--banner);
+    z-index: -2;
+    clip-path: polygon(0 11%, 96% 0, 100% 88%, 72% 96%, 75% 90%, 3% 100%);
+  }
+
+  & [data-digits]::after {
+    background: var(--text-base);
+    z-index: -1;
+    clip-path: polygon(
+      2% 3%,
+      100% 8%,
+      97% 54%,
+      99% 52%,
+      96% 98%,
+      0 90%,
+      3% 47%,
+      1% 48%
+    );
+  }
+
+  & .link-actions button {
+    border-radius: 0;
+    transform: skew(-5deg);
+  }
+}
+
+[data-appearance="homelab"] #device-link[data-comparison] {
+  & .link-shell {
+    background:
+      radial-gradient(ellipse 90% 43% at 60% 0%, #0bf4, transparent),
+      linear-gradient(162deg, #208cfe24, transparent 47%), var(--link-paper);
+  }
+
+  & .link-art {
+    filter: drop-shadow(0 0.18em 0.32em #0047965e);
+    inline-size: 100%;
+    background: url("/images/orbit.svg") center / contain no-repeat;
+    block-size: 8.1em;
+  }
+
+  & .link-art > * {
+    display: none;
+  }
+
+  & [data-digits]:not([hidden]) {
+    background:
+      radial-gradient(ellipse 68% 48% at 43% 122%, #00d9ff8c, transparent)
+        padding-box,
+      linear-gradient(160deg, #044976, #031c4b 58%, #043262) padding-box,
+      linear-gradient(
+          165deg,
+          #76c6ff,
+          white 22%,
+          #6da0c2 49%,
+          #cefaff 73%,
+          #5c9acf 87%,
+          white
+        )
+        border-box;
+    border: 0.1em solid transparent;
+    color: #f3fdff;
+    border-radius: 0.7em 0.32em;
+    box-shadow:
+      inset 0 0 0 0.0625rem #44d8ff,
+      inset 0 0 0.27em #00cdff80,
+      0 0.05em 0.08em #042e6252;
+    text-shadow: 0 0 0.28em #2ebfff80;
+  }
+
+  & .link-actions button {
+    border-radius: 3rem;
+  }
+}
+
+@container linking (height < 34rem) {
+  #device-link[data-comparison] .link-body {
+    gap: var(--space-1xs);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #device-link[data-comparison] {
+    & .link-art {
+      animation: link-arrive 290ms var(--enter);
+    }
+
+    &[data-stage="approved"] .link-art {
+      animation: link-settle 340ms var(--settle);
+    }
+
+    & .link-phone::before {
+      animation: link-arrive 280ms var(--enter);
+    }
+  }
+}
+
+@keyframes link-arrive {
+  from {
+    opacity: 0.82;
+    transform: translateY(0.48rem) scale(0.96);
+  }
+}
+
+@keyframes link-settle {
+  45% {
+    transform: translateY(-0.32rem) scale(1.035);
+  }
 }

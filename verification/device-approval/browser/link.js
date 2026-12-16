@@ -527,6 +527,81 @@ async function checkTypography(page) {
   console.log("ok   English and Japanese type, four appearances, up to 200% text at 320px");
 }
 
+async function directExchange({ browser, first, next, peer, chatControls, decoderRequests, clipboard, readNextPasskey }) {
+  await next.keyboard.press("Escape");
+  await next.waitForSelector("#link-needed button");
+  assert.equal(await chatControls.count(), 0, "cancel exposed the chat");
+  await next.click("#link-needed button");
+  await next.waitForSelector('#device-link[open][data-stage="request"]');
+  console.log("ok   no chat before approval, dismiss and resume linking");
+  // The cookie-only launch reloaded the trusted browser above.
+  if (clipboard) {
+    await first.click(".ac-chat-details-trigger");
+    await first.click("#link-device");
+  }
+  assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "approve");
+  assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
+  console.log("ok   opening the trusted screen and signing in grant no access");
+  if (clipboard) {
+    await pasteRequest(next, first);
+  } else {
+    await next.click("[data-show-qr]");
+    assert.equal(decoderRequests.length, 0, "displaying a request loads no decoder");
+    await rejectContact(peer, first);
+    await checkPhotoRetry(first);
+    await scan(next, first);
+    await first.waitForSelector('#device-link[data-stage="review"]');
+    await first.click("[data-link-back]");
+    await photograph(next, first);
+    await first.click("[data-link-back]");
+    await scanLive(next, first);
+  }
+  let other;
+  // Neither input method can approve a device until its owner confirms.
+  await first.waitForSelector('#device-link[data-stage="review"]');
+  assert.equal(await first.locator("[data-link-output]").isVisible(), false);
+  if (!clipboard) {
+    ({ page: other } = await open(browser, await readNextPasskey()));
+    await pendingLogin(other);
+    assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "review");
+  }
+  await first.click("[data-link-submit]");
+  await first.waitForSelector('#device-link[data-stage="response"]');
+  if (other) await rejectOtherApproval(other, first);
+  // The trusted browser may go offline after signing. Hold delivery of
+  // the group invitation independently of the successful HTTP response.
+  const welcomes = "**/welcomes?*";
+  const offline = route => route.abort();
+  if (clipboard) await next.route(welcomes, offline);
+  await Promise.all([
+    next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
+    returnApproval(first, next, clipboard),
+  ]);
+  await first.click("[data-link-close]");
+  await next.waitForSelector("#device-link[open]", { state: "detached" });
+  console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
+  if (clipboard) {
+    await next.waitForSelector("#link-waiting");
+    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
+      "a successful approval offered retry or sign-out");
+    assert.equal(await chatControls.count(), 0, "approval alone revealed the chat");
+    assert.ok(await next.getByRole("heading", { name: "Device approved" }).isVisible());
+    assert.equal(await next.locator("#link-waiting a:visible").count(), 0);
+    await next.reload({waitUntil:"domcontentloaded"});
+    await next.waitForSelector("#link-waiting");
+    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
+      "a successful approval offered retry or sign-out");
+    assert.equal(await chatControls.count(), 0, "reload bypassed group admission");
+    await next.waitForSelector("#link-waiting summary");
+    await next.click("#link-waiting summary");
+    assert.equal(await chatControls.count(), 0);
+    assert.ok(await next.locator("#link-waiting details a").isVisible());
+    await next.unroute(welcomes, offline);
+    console.log("ok   waiting for group access survives a reload");
+  }
+  return other;
+}
+
 async function check(browser) {
   const { page: first, readPasskey } = await open(browser);
   const upload = page => page.waitForResponse(r =>
@@ -580,9 +655,11 @@ async function check(browser) {
   await peer.waitForSelector('#chat-times[aria-pressed=false]', {state:"attached",timeout:5000});
   await peer.keyboard.press("Escape");
   console.log("ok   message time and chat details toggle the same setting");
-  // Opening the trusted screen initiates review. It cannot select a peer.
-  await first.click(".ac-chat-details-trigger");
-  await first.click("#link-device");
+  const numbers = process.argv.includes("--numbers");
+  if (!numbers) {
+    await first.click(".ac-chat-details-trigger");
+    await first.click("#link-device");
+  }
   const { page: next, readPasskey: readNextPasskey } = await open(browser, await readPasskey());
   const decoderRequests = [];
   next.on("request", request => {
@@ -618,76 +695,54 @@ async function check(browser) {
     await first.reload({waitUntil: "networkidle"});
     await first.locator("#messages-list").getByText("Before linking").waitFor();
   }
-  await next.keyboard.press("Escape");
-  await next.waitForSelector("#link-needed button");
-  assert.equal(await chatControls.count(), 0, "cancel exposed the chat");
-  await next.click("#link-needed button");
-  await next.waitForSelector('#device-link[open][data-stage="request"]');
-  console.log("ok   no chat before approval, dismiss and resume linking");
-  // The cookie-only launch reloaded the trusted browser above.
-  if (clipboard) {
+  let other;
+  if (numbers) {
+    const number = page => page.locator("#device-link [data-digits]:visible");
+    async function compareNumbers() {
+      await first.click("#review-device");
+      await first.waitForSelector('#device-link[data-stage="compare-trusted"]');
+      await next.waitForSelector('#device-link[data-stage="compare-new"]');
+      const digits = await number(first).innerText();
+      assert.match(digits, /^[0-9]{3} [0-9]{3}$/);
+      assert.equal(await number(next).innerText(), digits);
+      assert.equal(await chatControls.count(), 0);
+    }
+    await next.setViewportSize({width: 320, height: 568});
+    await first.setViewportSize({width: 390, height: 700});
     await first.click(".ac-chat-details-trigger");
     await first.click("#link-device");
-  }
-  assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "approve");
-  assert.equal(await first.locator("[data-link-submit]").isVisible(), false);
-  console.log("ok   opening the trusted screen and signing in grant no access");
-  if (clipboard) {
-    await pasteRequest(next, first);
-  } else {
-    await next.click("[data-show-qr]");
-    assert.equal(decoderRequests.length, 0, "displaying a request loads no decoder");
-    await rejectContact(peer, first);
-    await checkPhotoRetry(first);
-    await scan(next, first);
-    await first.waitForSelector('#device-link[data-stage="review"]');
-    await first.click("[data-link-back]");
-    await photograph(next, first);
-    await first.click("[data-link-back]");
-    await scanLive(next, first);
-  }
-  // Neither input method can approve a device until its owner confirms.
-  await first.waitForSelector('#device-link[data-stage="review"]');
-  assert.equal(await first.locator("[data-link-output]").isVisible(), false);
-  let other;
-  if (!clipboard) {
+    await first.click("[data-number-decline]");
+    await next.waitForSelector('#device-link[data-stage="stopped"]');
+    await next.click("[data-number-retry]");
+    await compareNumbers();
+    await next.click("[data-number-match]");
+    await next.waitForSelector('#device-link[data-stage="confirmed"]');
+    assert.equal(await chatControls.count(), 0);
+    await first.click("[data-number-no]");
+    await next.waitForSelector('#device-link[data-stage="stopped"]');
+    assert.equal(await chatControls.count(), 0);
+    assert.equal(await first.locator("[data-digits]").textContent(), "");
+    await first.click("[data-link-close]");
+    await next.click("[data-number-retry]");
+    await compareNumbers();
     ({ page: other } = await open(browser, await readNextPasskey()));
     await pendingLogin(other);
-    assert.equal(await first.locator("#device-link").getAttribute("data-stage"), "review");
-  }
-  await first.click("[data-link-submit]");
-  await first.waitForSelector('#device-link[data-stage="response"]');
-  if (other) await rejectOtherApproval(other, first);
-  // The trusted browser may go offline after signing. Hold delivery of
-  // the group invitation independently of the successful HTTP response.
-  const welcomes = "**/welcomes?*";
-  const offline = route => route.abort();
-  if (clipboard) await next.route(welcomes, offline);
-  await Promise.all([
-    next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
-    returnApproval(first, next, clipboard),
-  ]);
-  await first.click("[data-link-close]");
-  await next.waitForSelector("#device-link[open]", { state: "detached" });
-  console.log("ok   signed approval via", clipboard ? "clipboard" : "QR");
-  if (clipboard) {
-    await next.waitForSelector("#link-waiting");
-    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
-      "a successful approval offered retry or sign-out");
-    assert.equal(await chatControls.count(), 0, "approval alone revealed the chat");
-    assert.ok(await next.getByRole("heading", { name: "Device approved" }).isVisible());
-    assert.equal(await next.locator("#link-waiting a:visible").count(), 0);
-    await next.reload({waitUntil:"domcontentloaded"});
-    await next.waitForSelector("#link-waiting");
-    assert.equal(await next.locator("#entry-actions a:visible").count(), 0,
-      "a successful approval offered retry or sign-out");
-    assert.equal(await chatControls.count(), 0, "reload bypassed group admission");
-    await next.waitForSelector("#link-waiting summary");
-    await next.click("#link-waiting summary");
+    await other.waitForSelector('#device-link[data-stage="stopped"]');
+    assert.equal(await number(first).innerText(), await number(next).innerText());
+    console.log("ok   same six digits, cancellation clears both screens, fresh retry");
+    await first.click("[data-number-match]");
+    await first.waitForSelector('#device-link[data-stage="approved"]');
     assert.equal(await chatControls.count(), 0);
-    assert.ok(await next.locator("#link-waiting details a").isVisible());
-    await next.unroute(welcomes, offline);
-    console.log("ok   waiting for group access survives a reload");
+    assert.equal(await number(first).innerText(), await number(next).innerText());
+    await first.click("[data-number-done]");
+    await Promise.all([
+      next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 201),
+      next.click("[data-number-match]"),
+    ]);
+    assert.equal(decoderRequests.length, 0);
+    console.log("ok   both confirmations, no QR or clipboard");
+  } else {
+    other = await directExchange({ browser, first, next, peer, chatControls, decoderRequests, clipboard, readNextPasskey });
   }
   // Approval authorizes the next group commit. The new browser's first
   // successful send proves that the group has actually admitted it.

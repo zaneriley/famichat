@@ -249,6 +249,11 @@ jobs:
           "$RESET"
           node verification/device-approval/browser/link.js http://localhost:8101 --clipboard
 
+      - name: Compare both numbers before admitting the new browser
+        run: |
+          FAMICHAT_NUMBER_LINK=1 "$RESET"
+          node verification/device-approval/browser/link.js http://localhost:8101 --numbers
+
       - name: Resume an open conversation after a Phoenix restart
         run: |
           "$RESET"

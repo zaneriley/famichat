@@ -1,3 +1,4 @@
+import { numberLink } from "./number_link";
 import { draw, readPhoto, scanCamera } from "./qr";
 
 // Only the return screen can survive a reload. Rebuild the actual request from
@@ -13,7 +14,7 @@ function returnStep(key, value) {
   }
 }
 
-export function deviceLink(root, approve, refresh) {
+export function deviceLink(root, approve, refresh, send, me) {
   const dialog = root.querySelector("#device-link");
   if (!dialog) return;
   const find = (selector) => dialog.querySelector(selector);
@@ -122,6 +123,20 @@ export function deviceLink(root, approve, refresh) {
     find("[data-link-output]").hidden = !qr;
     find("[data-save-qr]").hidden = !qr;
     find(".link-art").hidden = qr || step === "scan";
+    dialog.toggleAttribute(
+      "data-comparison",
+      [
+        "starting",
+        "seeking",
+        "found",
+        "answering",
+        "compare-new",
+        "compare-trusted",
+        "confirmed",
+        "approved",
+        "stopped",
+      ].includes(step),
+    );
     if (step === "approve" || step === "return") showMethods();
     find("[data-have-approval]").hidden = step !== "qr";
     if (qr) {
@@ -150,10 +165,45 @@ export function deviceLink(root, approve, refresh) {
     return pending ? pending.request : response;
   }
 
+  async function finish(value) {
+    const pair = pending;
+    busy(true);
+    try {
+      await pair.finish(value);
+      if (pending !== pair || gone) return;
+      pending = null;
+      returnStep(progress, false);
+      waiting();
+      dialog.close();
+      pair.resolve();
+    } finally {
+      busy(false);
+    }
+  }
+  const numbers = numberLink({
+    root,
+    dialog,
+    show,
+    send,
+    me,
+    approve,
+    finish,
+    refresh,
+  });
+  if (numbers) {
+    find("[data-number-other]").onclick = () => {
+      numbers.stop();
+      show(pending ? "request" : "approve");
+    };
+    find("[data-number-retry]").onclick = enter;
+    find("[data-number-done]").onclick = () => dialog.close();
+  }
   function enter() {
     if (sending) return;
     root.querySelector("#chat-details").close();
-    show(pending ? (returnStep(progress) ? "return" : "request") : "approve");
+    if (pending && returnStep(progress)) show("return");
+    else if (numbers) pending ? numbers.start(pending.request) : numbers.seek();
+    else show(pending ? "request" : "approve");
   }
   launch.onclick = enter;
   needed.querySelector("button").onclick = enter;
@@ -254,21 +304,11 @@ export function deviceLink(root, approve, refresh) {
       show("review");
     } else if (step === "return" && pending && !sending) {
       if (!data?.signer || !data.signature) return problem("return", owner);
-      const pair = pending;
-      busy(true);
       try {
-        await pair.finish(value);
-        if (pending !== pair || gone) return;
-        pending = null;
-        returnStep(progress, false);
-        waiting();
-        dialog.close();
-        pair.resolve();
+        await finish(value);
       } catch {
-        if (pending === pair && current === version && dialog.open)
+        if (pending && current === version && dialog.open)
           problem("invalid", owner);
-      } finally {
-        busy(false);
       }
     }
   }
@@ -384,6 +424,7 @@ export function deviceLink(root, approve, refresh) {
   dialog.onclose = () => {
     if (dialog.open) return;
     clearInput();
+    numbers?.stop();
     cameraIssue = request = response = null;
     if (gone) return;
     const target = pending
@@ -405,7 +446,9 @@ export function deviceLink(root, approve, refresh) {
       if (!gone) root.dataset.entry = "missing";
     },
     waiting,
+    changed: numbers?.wake,
     enrolled: () => {
+      numbers?.enrolled();
       if (!gone && root.dataset.entry === "checking")
         root.dataset.entry = "ready";
     },
@@ -428,6 +471,7 @@ export function deviceLink(root, approve, refresh) {
     },
     destroy: () => {
       gone = true;
+      numbers?.destroy();
       clearTimeout(helpTimer);
       clearInput();
       dialog.close();

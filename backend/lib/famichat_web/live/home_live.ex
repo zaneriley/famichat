@@ -169,6 +169,7 @@ defmodule FamichatWeb.HomeLive do
         "family:#{family.id}:member_joined"
       )
 
+      if Chat.DeviceLink.enabled?(), do: Chat.DeviceLink.subscribe(user.id)
       schedule_catch_up()
     end
 
@@ -411,6 +412,18 @@ defmodule FamichatWeb.HomeLive do
 
       {:error, _reason} ->
         {:reply, %{}, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("device-link", message, socket) do
+    case socket.assigns do
+      %{user_id: user, device_id: device, conversation_id: chat}
+      when is_binary(chat) ->
+        {:reply, Chat.DeviceLink.exchange(user, device, message), socket}
+
+      _ ->
+        {:reply, %{status: :closed}, socket}
     end
   end
 
@@ -773,6 +786,10 @@ defmodule FamichatWeb.HomeLive do
   end
 
   @impl true
+  def handle_info(:device_link_changed, socket) do
+    {:noreply, push_event(socket, "device-link-changed", %{})}
+  end
+
   def handle_info(_msg, socket) do
     {:noreply, socket}
   end

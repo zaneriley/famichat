@@ -1936,3 +1936,69 @@ msgstr "家族に参加できませんでした。サインインして、もう
 
 msgid "Already use Famichat?"
 msgstr "すでにFamichatをお使いですか？"
+
+msgid "New sign-in · Review device"
+msgstr "新しいログイン · 端末を確認"
+
+msgid "Bring your chats here"
+msgstr "この端末でもチャットを"
+
+msgid "Did you just sign in?"
+msgstr "今ログインしましたか？"
+
+msgid "Check the new screen"
+msgstr "新しい端末を確認"
+
+msgid "Do the numbers match?"
+msgstr "6桁すべて同じですか？"
+
+msgid "Approve on your other device"
+msgstr "いつもの端末で承認"
+
+msgid "Linking stopped"
+msgstr "リンクを中止しました"
+
+msgid "Open FamiChat where you already chat and tap “Review device” above your messages."
+msgstr "いつも使っているFamiChatを開き、メッセージの上の「端末を確認」をタップしてください。"
+
+msgid "Sign in to FamiChat on your new device. Its request will appear here."
+msgstr "新しい端末でFamiChatにログインすると、ここにリクエストが表示されます。"
+
+msgid "Only continue if you have the new screen in front of you."
+msgstr "新しい端末の画面を確認できる場合のみ続けてください。"
+
+msgid "Open FamiChat on the new device to get the number. Then come back here."
+msgstr "新しい端末でFamiChatを開き、番号を確認してここに戻ってください。"
+
+msgid "Check the number on your other screen. Only continue if you see the same six digits."
+msgstr "もう一方の画面と見比べて、6桁すべてが同じときだけ進んでください。"
+
+msgid "Check the other screen. The new device will receive future messages only."
+msgstr "新しい画面と見比べてください。承認すると今後のメッセージのみ共有されます。"
+
+msgid "Keep this screen open until you approve the matching number where you already chat."
+msgstr "いつもの端末で同じ番号を確認して承認するまで、この画面を開いたままにしてください。"
+
+msgid "Go back to your new device. Keep this chat open until your messages arrive there."
+msgstr "新しい端末に戻ってください。新しいチャットが開くまで、このチャットを閉じないでください。"
+
+msgid "Start again when both screens are ready. A previous request can take up to three minutes to expire."
+msgstr "両方の画面がそろったらやり直してください。前のリクエストは最長3分で期限が切れます。"
+
+msgid "Compare numbers"
+msgstr "番号を比べる"
+
+msgid "All six digits match"
+msgstr "6桁すべて同じです"
+
+msgid "Match and approve"
+msgstr "一致したので承認"
+
+msgid "Stop linking"
+msgstr "リンクを中止"
+
+msgid "Use QR or paste instead"
+msgstr "QRコードまたは貼り付けを使う"
+
+msgid "Not me"
+msgstr "私ではありません"

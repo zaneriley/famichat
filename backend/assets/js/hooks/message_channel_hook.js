@@ -101,7 +101,11 @@ const MessageChannelHook = {
       this.el,
       async (code) => (await this.secure).approve(code),
       () => this.refreshLink(),
+      (message) =>
+        new Promise((resolve) => this.tell("device-link", message, resolve)),
+      async () => (await this.secure).linkIdentity(),
     );
+    this.handleEvent("device-link-changed", () => this.linking?.changed?.());
     this.waiting = [];
     this.outboxFailed = false;
     ready.then(
@@ -1147,6 +1151,10 @@ const MessageChannelHook = {
       this.restoreOutbox?.();
       if (reconnect) this.tell("connect-channel", {});
     }
+  },
+
+  reconnected() {
+    this.linking?.changed?.();
   },
 
   disconnected() {

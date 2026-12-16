@@ -235,6 +235,17 @@
       </.chat_details>
 
       <div class="ac-chat-notices">
+        <button
+          :if={Famichat.Chat.DeviceLink.enabled?()}
+          id="review-device"
+          type="button"
+          phx-update="ignore"
+          aria-haspopup="dialog"
+          aria-controls="device-link"
+          hidden
+        >
+          {gettext("New sign-in · Review device")}
+        </button>
         <div id="contact-warning" role="alert" phx-update="ignore" hidden>
           <button type="button">{gettext(
             "Identity check needed. Sending is paused on this device. Open chat details."
