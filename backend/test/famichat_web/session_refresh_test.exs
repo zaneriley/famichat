@@ -8,7 +8,7 @@ defmodule FamichatWeb.SessionRefreshTest do
   alias Famichat.Auth.Tokens
   alias Famichat.ChatFixtures
   alias Famichat.TestSupport.TelemetryHelpers
-  alias FamichatWeb.ConnHelpers
+  alias FamichatWeb.{ConnHelpers, SessionKeys}
 
   @event [:famichat, :plug, :session_refresh, :call]
 
@@ -184,7 +184,9 @@ defmodule FamichatWeb.SessionRefreshTest do
       # bearing the old cookie cannot spend it or revoke the winner.
       second = post(recycle(winner), "/session/resume", %{"login" => tag})
       assert response(second, 204) == ""
-      assert get_session(second, :refresh_token) == renewed["refresh_token"]
+
+      assert get_session(second, SessionKeys.refresh_token()) ==
+               renewed["refresh_token"]
 
       assert response(post(conn, "/session/resume", %{"login" => tag}), 401) ==
                ""
@@ -227,11 +229,13 @@ defmodule FamichatWeb.SessionRefreshTest do
 
       refute Sessions.can_resume?(
                session.device_id,
-               get_session(winner, :refresh_token)
+               get_session(winner, SessionKeys.refresh_token())
              )
 
       assert {:error, _} =
-               Sessions.verify_access_token(get_session(winner, :access_token))
+               Sessions.verify_access_token(
+                 get_session(winner, SessionKeys.access_token())
+               )
 
       assert response(post(conn, "/session/resume", %{"login" => tag}), 401) ==
                ""

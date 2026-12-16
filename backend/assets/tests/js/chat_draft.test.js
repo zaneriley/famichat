@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { chatDraft } from "../../js/chat_draft.js";
+import { chatDraft, clearChatDrafts } from "../../js/chat_draft.js";
 
 const open = (conversationId, userId = "one", login = "initial") => {
   const root = document.createElement("div");
@@ -70,4 +70,15 @@ it("does not restore a prior login on the same enrolled device", () => {
   const next = open("direct", "one", "next");
   expect(next.input.value).toBe("");
   next.leave();
+});
+
+it("removes drafts across logins on return to sign-in without clearing unrelated state", () => {
+  for (const user of ["one", "two"]) {
+    const chat = open("direct", user);
+    chat.input.value = "private";
+    chat.leave();
+  }
+  sessionStorage.setItem("unrelated", "keep");
+  clearChatDrafts();
+  expect(Object.keys(sessionStorage)).toEqual(["unrelated"]);
 });

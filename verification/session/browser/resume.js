@@ -84,6 +84,10 @@ async function verify(browser) {
   await page.goto(base + "/en/logout");
   await page.waitForSelector("#passkey-login-btn");
   await peer.waitForSelector("#passkey-login-btn");
+  for (const tab of [page, peer]) {
+    await tab.waitForFunction(() =>
+      !Object.keys(sessionStorage).some(key => key.startsWith("famichat:draft:")));
+  }
   // The tab that navigated to logout has a chat history entry. The
   // peer was redirected in place and may have only about:blank behind it.
   await page.goBack();

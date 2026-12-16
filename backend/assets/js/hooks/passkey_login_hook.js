@@ -10,6 +10,7 @@
  * 6. On error:  pushEvent("passkey-error",  { code: "ErrorName", message: "..." })
  */
 
+import { clearChatDrafts } from "../chat_draft";
 import {
   base64urlToBuffer,
   bufferToBase64url,
@@ -27,6 +28,8 @@ const PasskeyLoginHook = {
   mounted() {
     DEBUG && console.log("[PasskeyLogin] Hook mounted", { el: this.el.id });
 
+    // The linking button also mounts during silent session recovery.
+    if (!this.el.hasAttribute("data-link-new")) clearChatDrafts();
     this.el.addEventListener("click", () => this._startFlow());
   },
 
