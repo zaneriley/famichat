@@ -293,6 +293,8 @@ jobs:
             "$RESET"
             node verification/blobs/browser/photo.js --delivery "$engine" --base "https://localhost:$PORT"
           done
+          "$RESET"
+          (cd backend && node scripts/preview/check.cjs "https://localhost:$PORT" --exercise)
 
       - name: Repeat device approval with the Rust QR reader
         run: |
