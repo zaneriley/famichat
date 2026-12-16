@@ -70,6 +70,7 @@ defmodule FamichatWeb.ChatComponents do
     ~H"""
     <dialog
       id="chat-details"
+      class="ac-compact-dialog"
       aria-labelledby="chat-details-title"
       phx-mounted={JS.ignore_attributes("open")}
     >
@@ -141,7 +142,12 @@ defmodule FamichatWeb.ChatComponents do
         </button>
       </div>
     </dialog>
-    <dialog id="contact-check" phx-update="ignore" aria-labelledby="contact-title">
+    <dialog
+      id="contact-check"
+      class="ac-compact-dialog"
+      phx-update="ignore"
+      aria-labelledby="contact-title"
+    >
       <div>
         <div data-contact-heading>
           <.typography tag="h2" id="contact-title" size="1xl" color="main">
@@ -687,6 +693,7 @@ defmodule FamichatWeb.ChatComponents do
     </button>
     <dialog
       id="personal-menu"
+      class="ac-compact-dialog"
       aria-labelledby="profile-name"
       phx-mounted={JS.ignore_attributes("open")}
     >

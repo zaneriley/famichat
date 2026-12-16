@@ -864,13 +864,16 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 }
 
-#chat-details,
-#personal-menu,
-#contact-check {
+/* Compact dialogs follow their contents. Only long lists or wrapped
+   text should use the scroll limit. The picker and device-link screen
+   have their own layouts with persistent controls. */
+.ac-compact-dialog {
   inset: 50% auto auto 50%;
   translate: -50% -50%;
   inline-size: min(24rem, 94vi);
   max-inline-size: 94vi;
+  /* Older WebKit resolves the native fit-content height to the limit. */
+  block-size: auto;
   max-block-size: 88dvh;
   overflow: auto;
   overscroll-behavior: contain;
@@ -878,12 +881,22 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   border-radius: var(--plate);
   background: var(--surface-primary);
   color: var(--text-base);
-}
+  overflow-wrap: anywhere;
 
-#chat-details::backdrop,
-#personal-menu::backdrop,
-#contact-check::backdrop {
-  background: #09182888;
+  &[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+
+  & .ac-icon-button {
+    flex: none;
+    justify-content: center;
+  }
+
+  &::backdrop {
+    background: #09182888;
+  }
 }
 
 #chat-details :is(form, li, button) {
@@ -907,18 +920,9 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   text-underline-offset: 0.2em;
 }
 
-#chat-details .ac-icon-button {
-  justify-content: center;
-  flex: none;
-}
-
 /* The conversation switch is optional. Let the dialog separate the
    groups so the divider clears either the switch or the member list. */
 #chat-details[open] {
-  /* WebKit stretches the grid to the dialog's height limit with fit-content. */
-  block-size: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
 
@@ -1086,10 +1090,6 @@ body:has(.ac-chat[data-appearance="homelab"]) {
     overflow-wrap: anywhere;
   }
 
-  & [data-dismiss] {
-    flex: none;
-  }
-
   & [data-scan] {
     position: relative;
     place-items: center;
@@ -1147,11 +1147,8 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 }
 
 #personal-menu[open] {
-  display: grid;
   gap: var(--space-1xs);
   text-align: start;
-  overflow-wrap: anywhere;
-  grid-template-columns: minmax(0, 1fr);
 
   & :is(form, button) {
     display: flex;
@@ -1173,9 +1170,5 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   & :is(h2, button > span) {
     flex: 1;
     min-inline-size: 0;
-  }
-
-  & .ac-icon-button {
-    justify-content: center;
   }
 }

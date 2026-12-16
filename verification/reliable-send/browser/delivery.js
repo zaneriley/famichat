@@ -150,7 +150,7 @@ async function checkSchemes(page) {
         await page.emulateMedia({ colorScheme });
         await page.waitForFunction(expected =>
           matchMedia("(prefers-color-scheme: dark)").matches === (expected === "dark"), colorScheme);
-        const { paper, well, canvas, ink, gutters, texture, art, rounded } = await chat.evaluate(el => {
+        const { paper, well, canvas, ink, panels, gutters, texture, art, rounded } = await chat.evaluate(el => {
           const ctx = document.createElement("canvas").getContext("2d");
           const luminance = color => {
             ctx.fillStyle = color;
@@ -169,6 +169,10 @@ async function checkSchemes(page) {
             paper: luminance(dialog.backgroundColor),
             well: luminance(getComputedStyle(el.querySelector(".appearance-options")).backgroundColor),
             ink: luminance(dialog.color),
+            panels: Array.from(el.querySelectorAll(".ac-compact-dialog"), panel => {
+              const style = getComputedStyle(panel);
+              return [panel.id, luminance(style.backgroundColor), luminance(style.color)];
+            }),
           };
         });
         const name = theme + " " + colorScheme;
@@ -181,6 +185,10 @@ async function checkSchemes(page) {
         for (const surface of [canvas, paper, well]) {
           assert.equal(surface > ink, colorScheme === "light", name + " polarity");
           assert.ok(contrast(surface, ink) >= 4.5, name + " text contrast");
+        }
+        for (const [id, surface, text] of panels) {
+          assert.equal(surface > text, colorScheme === "light", name + " " + id + " polarity");
+          assert.ok(contrast(surface, text) >= 4.5, name + " " + id + " contrast");
         }
         // Product targets for the two decorative layers, separate from text contrast.
         separation.push(contrast(paper, well));
@@ -202,11 +210,14 @@ async function checkHeading(page) {
   const original = page.viewportSize();
   await page.setViewportSize({ width: 375, height: 760 });
   await page.waitForFunction(() => Math.abs(document.querySelector(".ac-chat").clientHeight - innerHeight) <= 1);
-  const gaps = await page.locator(".ac-chat").evaluate(chat => {
+  const themes = await page.locator(".appearance-options input").evaluateAll(inputs =>
+    inputs.map(input => input.value).filter(Boolean));
+  assert.ok(themes.length > 0, "no themes to check");
+  const gaps = await page.locator(".ac-chat").evaluate((chat, themes) => {
     const { appearance } = chat.dataset;
     const dir = chat.dir;
     const gaps = [];
-    for (const theme of ["meadow", "cutout", "homelab", "plain"]) {
+    for (const theme of themes) {
       chat.dataset.appearance = theme;
       for (const direction of ["ltr", "rtl"]) {
         chat.dir = direction;
@@ -220,17 +231,61 @@ async function checkHeading(page) {
     if (dir) chat.dir = dir;
     else chat.removeAttribute("dir");
     return gaps;
-  });
+  }, themes);
   assert.ok(gaps.every(gap => gap >= 8), "the chevron touches the chat label: " + gaps);
-  // UX-14. A short member list must not stretch the title row to fill the screen.
-  await page.click(".ac-chat-details-trigger");
-  const header = page.locator("#chat-details[open] > form");
-  await header.waitFor();
-  const extra = await header.evaluate(row =>
-    row.clientHeight - Math.max(...Array.from(row.children, child => child.offsetHeight)));
-  assert.ok(extra <= 1, "chat details added " + extra + "px of empty space to the title row");
-  await header.locator("button").click();
+  await checkCompactDialogs(page, themes);
   await page.setViewportSize(original);
+}
+
+// UX-14. Measure the same content at the same width. A taller screen should
+// not grow a short menu. Each theme gets its own reference measurements.
+async function checkCompactDialogs(page, themes) {
+  for (const [trigger, id] of [[".ac-chat-details-trigger", "chat-details"], ["#open-profile", "personal-menu"]]) {
+    await page.setViewportSize({ width: 375, height: 650 });
+    await page.click(trigger);
+    const panel = page.locator("#" + id + "[open]");
+    const sizes = () => panel.evaluate(async (dialog, themes) => {
+      const chat = dialog.closest(".ac-chat");
+      const original = chat.dataset.appearance;
+      const heights = {};
+      try {
+        for (const theme of themes) {
+          chat.dataset.appearance = theme;
+          await document.fonts.ready;
+          // Account for intentional divider padding and wrapped titles.
+          const header = dialog.querySelector('form[method="dialog"]');
+          const style = getComputedStyle(header);
+          const content = header.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+          const needed = Math.max(parseFloat(style.minHeight) || 0,
+            ...Array.from(header.children, child => child.offsetHeight));
+          if (content > needed + 1) throw new Error(theme + " " + dialog.id + " stretched its heading");
+          heights[theme] = dialog.offsetHeight;
+        }
+      } finally {
+        chat.dataset.appearance = original;
+      }
+      return heights;
+    }, themes);
+    const compact = await sizes();
+    const compare = (next, reason) => {
+      for (const [theme, height] of Object.entries(compact)) {
+        assert.ok(height > 0 && Math.abs(next[theme] - height) <= 1,
+          theme + " " + id + " grew from " + height + " to " + next[theme] + " with " + reason);
+      }
+    };
+    await page.setViewportSize({ width: 375, height: 900 });
+    compare(await sizes(), "more space");
+    // Simulate older WebKit resolving the default dialog height to the
+    // available space. Any explicit sizing rule can override this default.
+    const fallback = await page.addStyleTag({content: ":where(dialog[open]) { block-size: 100% }"});
+    try {
+      compare(await sizes(), "a stretching browser default");
+    } finally {
+      await fallback.evaluate(node => node.remove());
+    }
+    await panel.locator('form[method="dialog"] button').click();
+    await panel.waitFor({state: "detached"});
+  }
 }
 
 // UX-14. A short viewport leaves the buttons on the last line of the draft.

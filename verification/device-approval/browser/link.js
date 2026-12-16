@@ -521,6 +521,47 @@ async function checkSignIn(page) {
   }
 }
 
+// UX-14. Labels and names can wrap. A short screen may scroll vertically,
+// but each action must still be reachable without sideways scrolling.
+async function checkProfile(page, lang) {
+  await page.setViewportSize({width: 320, height: 400});
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.locator("#open-profile").click();
+  const menu = page.locator("#personal-menu[open]");
+  const errors = await menu.evaluate(async dialog => {
+    const chat = dialog.closest(".ac-chat");
+    const name = dialog.querySelector("#profile-name bdi");
+    const saved = [name.textContent, chat.dataset.appearance, dialog.dir];
+    const errors = [];
+    try {
+      name.textContent = "花子Alexandra".repeat(3);
+      for (const theme of chat.querySelectorAll(".appearance-options input")) {
+        if (!theme.value) continue;
+        chat.dataset.appearance = theme.value;
+        for (const dir of ["ltr", "rtl"]) {
+          dialog.dir = dir;
+          await document.fonts.ready;
+          const label = theme.value + " " + dir;
+          if (dialog.scrollWidth > dialog.clientWidth + 1) errors.push(label + " overflow");
+          for (const button of dialog.querySelectorAll("button")) {
+            button.scrollIntoView({block: "center", behavior: "instant"});
+            const r = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (!button.contains(hit) || Math.min(r.width, r.height) < 44)
+              errors.push(label + " unreachable " + button.outerText);
+          }
+        }
+      }
+    } finally {
+      [name.textContent, chat.dataset.appearance, dialog.dir] = saved;
+      if (!saved[2]) dialog.removeAttribute("dir");
+    }
+    return errors;
+  });
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, [], lang + " profile: " + errors.join(", "));
+}
+
 async function checkTypography(page) {
   for (const lang of ["en", "ja"]) {
     await page.goto(base + "/" + lang, { waitUntil: "networkidle" });
@@ -566,6 +607,7 @@ async function checkTypography(page) {
       });
       assert.deepEqual(errors, [], lang + " at " + width + " × " + scale + " " + errors.join(", "));
     }
+    await checkProfile(page, lang);
   }
   console.log("ok   English and Japanese type, four appearances, up to 200% text at 320px");
 }
