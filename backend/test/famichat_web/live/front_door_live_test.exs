@@ -6,6 +6,7 @@ defmodule FamichatWeb.FrontDoorLiveTest do
   alias Famichat.Accounts.FirstRun
   alias Famichat.Auth.{Onboarding, Sessions}
   alias Famichat.ChatFixtures
+  alias Famichat.TestSupport.TelemetryHelpers
   alias FamichatWeb.SessionKeys
 
   setup do
@@ -233,9 +234,11 @@ defmodule FamichatWeb.FrontDoorLiveTest do
         Onboarding.accept_invite(invite_token)
 
       assert {:ok, %{user: user, passkey_register_token: _token}} =
-               Onboarding.complete_registration(registration_token, %{
-                 "username" => "invite_reuse_member"
-               })
+               TelemetryHelpers.await_invite_chat(admin.id, fn ->
+                 Onboarding.complete_registration(registration_token, %{
+                   "username" => "invite_reuse_member"
+                 })
+               end)
 
       user
       |> Ecto.Changeset.change(
