@@ -137,6 +137,7 @@ async function checkSchemes(page) {
   };
   await trigger.press("Enter");
   const original = await selected.inputValue();
+  const viewport = page.viewportSize();
   try {
     const themes = await chat.locator(".appearance-options input").evaluateAll(inputs =>
       inputs.map(input => input.value).filter(Boolean));
@@ -146,6 +147,32 @@ async function checkSchemes(page) {
       assert.equal(await chat.getAttribute("data-appearance"), theme);
       await trigger.press("Enter");
       assert.equal(await selected.inputValue(), theme, "picker differs from the active chat");
+      // A third, longer action can take another row. The panel has to
+      // budget for its themed borders as well as the pinned footer.
+      await page.setViewportSize({width: 320, height: 420});
+      const fits = await picker.evaluate(dialog => {
+        const root = document.documentElement;
+        const saved = root.style.fontSize;
+        const actions = dialog.querySelector(".appearance-actions");
+        const extra = document.createElement("button");
+        extra.type = "button";
+        extra.textContent = "Apply everywhere";
+        try {
+          root.style.fontSize = "200%";
+          actions.prepend(extra);
+          const box = dialog.getBoundingClientRect();
+          return actions.getBoundingClientRect().bottom <= box.bottom + 1 &&
+            actions.scrollWidth <= actions.clientWidth + 1 &&
+            dialog.querySelector(".appearance-body").clientHeight >= 44 &&
+            Array.from(actions.querySelectorAll("button")).every(button =>
+              button.offsetHeight >= 44 && button.scrollWidth <= button.clientWidth + 1);
+        } finally {
+          extra.remove();
+          root.style.fontSize = saved;
+        }
+      });
+      await page.setViewportSize(viewport);
+      assert.ok(fits, theme + " clipped the picker or its actions");
       for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await page.waitForFunction(expected =>
@@ -313,6 +340,55 @@ async function checkComposer(page) {
     assert.ok(row.buttons.every(bottom => bottom > 0 && bottom <= size.height), "controls stay visible");
   }
   assert.deepEqual(multi.buttons, single.buttons, "typing more lines must not move the controls");
+  await page.fill("#message-input", "家族と話す\n".repeat(24));
+  assert.deepEqual((await measure()).buttons, single.buttons, "long drafts moved Send");
+  assert.ok(await page.locator("#message-input").evaluate(field =>
+    field.scrollHeight > field.clientHeight && field.clientWidth >= field.scrollWidth - 1),
+    "the long draft should scroll inside the field");
+  // Model a future secondary action alongside on-device dictation. The
+  // app must not need a special width for a particular set of controls.
+  for (const [width, height, scale] of [[320, 354, 1], [375, 354, 1.5], [320, 420, 2]]) {
+    await page.setViewportSize({width, height});
+    await page.waitForFunction(() => Math.abs(document.querySelector(".ac-chat").clientHeight - innerHeight) <= 1);
+    const errors = await page.evaluate(scale => {
+      const root = document.documentElement;
+      const chat = document.querySelector(".ac-chat");
+      const input = document.querySelector("#message-input");
+      const mic = document.querySelector("#dictation [data-mic]");
+      const send = document.querySelector("#send-message-button");
+      const extra = document.createElement("button");
+      extra.type = "button";
+      extra.className = mic.className;
+      const original = [root.style.fontSize, chat.dataset.appearance, input.value, mic.hidden];
+      const errors = [];
+      try {
+        root.style.fontSize = scale * 100 + "%";
+        input.value = "";
+        mic.hidden = false;
+        send.before(extra);
+        for (const option of chat.querySelectorAll(".appearance-options input")) {
+          if (!option.value) continue;
+          chat.dataset.appearance = option.value;
+          const check = (ok, detail) => { if (!ok) errors.push(option.value + " " + detail); };
+          const form = input.form;
+          check(input.scrollHeight <= input.clientHeight + 2, "clipped placeholder");
+          check(form.scrollWidth <= form.clientWidth + 1, "action overflow");
+          check(chat.querySelector(".ac-chat-scroll").clientHeight >= parseFloat(getComputedStyle(input).lineHeight),
+            "no room to read");
+          for (const button of [form.querySelector("#attach-button"), mic, extra, send]) {
+            const r = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            check(button.contains(hit) && Math.min(r.width, r.height) >= 44, "unreachable action");
+          }
+        }
+      } finally {
+        extra.remove();
+        [root.style.fontSize, chat.dataset.appearance, input.value, mic.hidden] = original;
+      }
+      return errors;
+    }, scale);
+    assert.deepEqual(errors, [], width + " at " + scale + ": " + errors.join(", "));
+  }
   await page.fill("#message-input", "");
   await page.setViewportSize(original);
 }

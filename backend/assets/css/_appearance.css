@@ -310,7 +310,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 
   .ac-input-area {
-    padding-block: var(--space-3xs)
+    padding-block: var(--space-2xs)
       max(var(--space-3xs), env(safe-area-inset-bottom));
   }
 
@@ -329,10 +329,10 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 }
 
-@container chat (block-size < 24rem) and (inline-size >= 16rem) {
+@container chat (block-size < 24rem) {
   .ac-chat-identity,
   .ac-input-area {
-    --ac-control-size: min(2.75rem, 12cqi);
+    --ac-control-size: min(2.75rem, 14cqi);
   }
 }
 
@@ -555,14 +555,18 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 }
 
 .appearance-actions {
+  flex-wrap: wrap;
   padding: var(--space-1xs) var(--space-md);
   padding-block-end: max(var(--space-1xs), env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--edge);
 }
 
 .appearance-actions button {
-  flex: 1;
-  min-inline-size: 0;
+  flex: 1 1 max-content;
+  min-inline-size: min(100%, 2.75rem);
+  max-inline-size: 100%;
+  padding-inline: var(--space-2xs);
+  overflow-wrap: anywhere;
   min-block-size: 2.75rem;
   cursor: pointer;
   font-weight: 700;
@@ -622,7 +626,9 @@ body:has(.ac-chat[data-appearance="homelab"]) {
     --selection-text: var(--surface-primary);
     --selection-surface: var(--text-base);
 
-    border-block-start: 0.3rem solid var(--banner);
+    & .appearance-form {
+      border-block-start: 0.3rem solid var(--banner);
+    }
 
     & .appearance-options label:has(:checked) {
       background: none;
@@ -697,7 +703,9 @@ body:has(.ac-chat[data-appearance="homelab"]) {
       #1282d4
     );
 
-    border-block-start: 0.18rem solid #72d5ff;
+    & .appearance-form {
+      border-block-start: 0.18rem solid #72d5ff;
+    }
 
     & .appearance-options,
     & .appearance-target-label {
@@ -821,6 +829,11 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   text-transform: uppercase;
   line-height: 1;
   box-shadow: var(--relief, none);
+}
+
+:where(#open-profile) .ac-monogram {
+  max-inline-size: 100%;
+  max-block-size: 100%;
 }
 
 .ac-speaker,
@@ -1012,17 +1025,17 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 
   .ac-chat .ac-chat-actions {
     flex: none;
+  }
+}
+
+/* Reserve the height for the draft when the keyboard opens. */
+@container chat (inline-size < 18rem) and (block-size >= 24rem) {
+  .ac-chat .ac-chat-actions {
     flex-direction: column;
   }
 }
 
-/* Landscape keyboards and large text can leave only a few lines.
-   Scroll a long draft inside the field and keep both header actions on one row. */
 @container chat (block-size < 14rem) {
-  .ac-chat .ac-chat-actions {
-    flex-direction: row;
-  }
-
   .ac-chat-title {
     padding-block: 0;
   }

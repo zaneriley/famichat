@@ -288,9 +288,21 @@
       background: var(--paper);
     }
 
-    & .ac-send-button:where(:not(:focus-visible)) {
+    /* The cut paper is decorative. Keep the full button hit area. */
+    & .ac-send-button {
+      position: relative;
+      isolation: isolate;
       border-radius: 0;
-      clip-path: polygon(12% 5%, 100% 0, 86% 100%, 0 88%);
+      background: none;
+
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--ac-accent);
+        clip-path: polygon(12% 5%, 100% 0, 86% 100%, 0 88%);
+      }
     }
   }
 

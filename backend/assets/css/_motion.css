@@ -20,22 +20,35 @@
       transition: opacity var(--press-time) var(--settle);
     }
 
-    /* Keep the hit area still and independent of the mirrored send icon. */
-    &
-      :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest)
-      .ac-icon {
-      transition: scale var(--press-time) var(--settle);
+    /* The hit area stays still. Both the picker and the composer press
+       the artwork inside it. RTL mirroring stays on the SVG transform. */
+    & :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest) .ac-icon,
+    & .appearance-actions button > span,
+    & .appearance-options label::before {
+      transition:
+        scale var(--press-time) var(--settle),
+        translate var(--press-time) var(--settle);
     }
 
-    &
-      :is(
-        .ac-icon-button,
-        .ac-attach-button,
-        .ac-send-button,
-        #chat-latest
-      ):active:not(:focus-visible)
-      .ac-icon {
-      scale: 0.88;
+    &:where([data-appearance="meadow"]) {
+      --press-offset: 0 0.1rem;
+    }
+
+    &:where([data-appearance="cutout"]) {
+      --press-offset: 0.1rem -0.06rem;
+    }
+
+    &:where([data-appearance="cutout"]):dir(rtl) {
+      --press-offset: -0.1rem -0.06rem;
+    }
+
+    :root[data-pointer-input] & {
+      & :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest):active .ac-icon,
+      & .appearance-actions button:enabled:active > span,
+      & .appearance-options label:active::before {
+        scale: 0.9;
+        translate: var(--press-offset, none);
+      }
     }
 
     /* Fading the native top layer avoids repeated dialog layout on scale. */

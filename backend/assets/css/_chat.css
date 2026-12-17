@@ -458,8 +458,19 @@ body:has(.ac-chat) nav[role="banner"] {
   gap: var(--space-2xs);
 }
 
+/* One trailing group keeps Send on the last line. Secondary actions
+   wrap inside the group before they can squeeze the editor to zero. */
+.ac-composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: end;
+  gap: inherit;
+  min-inline-size: 0;
+}
+
 .ac-composer-input {
-  flex: 1;
+  flex: 1 0 min(8em, 40%);
   field-sizing: content;
   min-block-size: max(1lh, var(--ac-control-size));
   max-block-size: max(2lh, min(6lh, 22cqb));
@@ -473,6 +484,24 @@ body:has(.ac-chat) nav[role="banner"] {
   border: none;
   background: transparent;
   color: var(--text-base);
+}
+
+/* Reserve a line for writing when text is enlarged or the pane narrows.
+   Keep this decision independent of draft length and microphone discovery. */
+@container chat (inline-size < 20rem) {
+  .ac-composer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--space-3xs);
+  }
+
+  .ac-composer > .ac-composer-input {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    inline-size: 100%;
+    min-block-size: 1lh;
+    padding-block: 0;
+  }
 }
 
 .ac-composer-input::placeholder {
