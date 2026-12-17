@@ -30,10 +30,8 @@ const PasskeyLoginHook = {
 
     // The linking button also mounts during silent session recovery.
     if (!this.el.hasAttribute("data-link-new")) clearChatDrafts();
-    this.onSignIn = (event) => {
-      const button = event.target.closest("button");
-      if (button && !this.inFlight)
-        this._startFlow(button.id === "phone-login-btn");
+    this.onSignIn = () => {
+      if (!this.inFlight) this._startFlow();
     };
     this.el.addEventListener("click", this.onSignIn);
   },
@@ -80,7 +78,7 @@ const PasskeyLoginHook = {
 
   // ── Main flow ──────────────────────────────────────────────────────────────
 
-  async _startFlow(phone = false) {
+  async _startFlow() {
     // Guard: WebAuthn requires a secure context (HTTPS or localhost)
     if (
       typeof navigator === "undefined" ||
@@ -96,7 +94,7 @@ const PasskeyLoginHook = {
 
     this.inFlight = true;
     this.attempt = new AbortController();
-    this._report("passkey-loading", { phone });
+    this._report("passkey-loading", {});
 
     try {
       // Step 1: obtain an assertion challenge from the server
@@ -124,12 +122,10 @@ const PasskeyLoginHook = {
 
       // Step 2: decode binary fields for the WebAuthn API
       // The OS owns the nearby authenticator transport, including any QR.
-      // A hint never changes verification requirements or chat enrollment.
       const getOptions = {
         signal: this.attempt.signal,
         publicKey: {
           ...publicKeyOptions,
-          ...(phone ? { hints: ["hybrid"] } : {}),
           // challenge must be an ArrayBuffer
           challenge: base64urlToBuffer(publicKeyOptions.challenge),
           // allowCredentials[].id must be ArrayBuffer

@@ -26,7 +26,7 @@ module.exports = async function open(browser, passkey, options = {}) {
     assert.equal(await passkeyCount(), 0);
     assert.equal(new URL(page.url()).origin, new URL(phone.url()).origin);
     await page.exposeFunction("testPhone", async (options) => {
-      assert.deepEqual(options.hints, ["hybrid"]);
+      assert.equal(options.hints, undefined);
       await phone.bringToFront();
       try {
         return await phone.evaluate(async (options) => {

@@ -23,6 +23,7 @@ export function qrSignIn(root, trusted) {
   if (!dialog) return;
   const role = trusted ? "trusted" : "new";
   const find = (selector) => dialog.querySelector(selector);
+  const lens = find(".qr-lens");
   const video = find("video");
   const canvas = find("canvas");
   const name = find("[data-qr-name]");
@@ -30,6 +31,7 @@ export function qrSignIn(root, trusted) {
   const digits = find("[data-qr-digits]");
   const close = find("[data-qr-close]");
   let active;
+  let returnToScan = false;
 
   function view(step) {
     dialog.dataset.stage = step;
@@ -40,8 +42,10 @@ export function qrSignIn(root, trusted) {
     for (const item of dialog.querySelectorAll("[data-when]"))
       item.hidden = !item.dataset.when.split(" ").includes(step);
     canvas.hidden = step !== "show";
+    if (!canvas.hidden) canvas.setAttribute("aria-busy", "true");
     if (canvas.hidden) canvas.width = 0;
-    video.hidden = step !== "scan";
+    lens.hidden = step !== "scan" && !(returnToScan && step === "show");
+    if (step !== "show") returnToScan = false;
     find("[data-qr-show]").hidden = ![
       "scan",
       "camera",
@@ -52,7 +56,12 @@ export function qrSignIn(root, trusted) {
     ].includes(step);
     close.disabled = step === "finish";
     if (step !== "confirm") name.textContent = title;
-    if (dialog.open && !dialog.contains(document.activeElement)) close.focus();
+    if (
+      dialog.open &&
+      (!dialog.contains(document.activeElement) ||
+        document.activeElement.hidden)
+    )
+      close.focus({ preventScroll: true });
   }
 
   function stop() {
@@ -66,35 +75,41 @@ export function qrSignIn(root, trusted) {
     dialog.close();
     trusted?.back();
   }
+  function dismiss() {
+    if (close.disabled) return;
+    if (returnToScan) start(false);
+    else exit();
+  }
   dialog.oncancel = (event) => {
     event.preventDefault();
-    if (!close.disabled) exit();
+    dismiss();
   };
-  for (const button of dialog.querySelectorAll(
-    "[data-qr-close],[data-qr-deny],[data-qr-done]",
-  ))
-    button.onclick = exit;
-  for (const button of root.querySelectorAll("[data-qr-scan],[data-qr-show]")) {
-    button.onclick = () => {
+  close.onclick = dismiss;
+  find("[data-qr-deny]").onclick = exit;
+  find("[data-qr-done]").onclick = exit;
+  for (const button of root.querySelectorAll("[data-qr-scan],[data-qr-show]"))
+    button.onclick = () => start(button.hasAttribute("data-qr-show"));
+
+  function start(showing) {
+    returnToScan = showing && dialog.open && dialog.dataset.stage === "scan";
+    stop();
+    const controller = new AbortController();
+    active = controller;
+    if (!dialog.open) trusted?.start();
+    view(showing ? "show" : "scan");
+    if (!dialog.open) dialog.showModal();
+    const fail = (reason) => {
+      if (controller.signal.aborted) return;
       stop();
-      const controller = new AbortController();
-      active = controller;
-      if (!dialog.open) trusted?.start();
-      view("opening");
-      if (!dialog.open) dialog.showModal();
-      const fail = (reason) => {
-        if (controller.signal.aborted) return;
-        stop();
-        view(reason);
-      };
-      const timer = setTimeout(() => fail("expired"), 120000);
-      controller.signal.addEventListener("abort", () => clearTimeout(timer), {
-        once: true,
-      });
-      run(controller.signal, button.hasAttribute("data-qr-show"), fail)
-        .catch(() => fail("failed"))
-        .finally(() => clearTimeout(timer));
+      view(reason);
     };
+    const timer = setTimeout(() => fail("expired"), 120000);
+    controller.signal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
+    run(controller.signal, showing, fail)
+      .catch(() => fail("failed"))
+      .finally(() => clearTimeout(timer));
   }
   window.addEventListener("pagehide", exit);
   return {
@@ -144,7 +159,6 @@ export function qrSignIn(root, trusted) {
 
     if (showing) secret = random();
     else {
-      view("scan");
       const input = await scanCamera(video, signal);
       signal.throwIfAborted();
       if (input.kind !== "decoded") return fail("camera");
@@ -174,7 +188,7 @@ export function qrSignIn(root, trusted) {
     if (showing) {
       id = reply.id;
       draw(canvas, [prefix, role, id, encode(secret)].join(":"));
-      view("show");
+      canvas.removeAttribute("aria-busy");
     }
     const direction = showing ? role : trusted ? "new" : "trusted";
     const context = ["signin-v1", direction, id].join("/");

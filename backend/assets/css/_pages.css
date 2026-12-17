@@ -159,6 +159,11 @@ body:has(#passkey-login-btn) nav[role="banner"] * {
   color: var(--text-base);
 }
 
+#signin-options {
+  display: grid;
+  gap: 0.5rlh;
+}
+
 #signin-options button {
   display: flex;
   align-items: center;
@@ -169,7 +174,22 @@ body:has(#passkey-login-btn) nav[role="banner"] * {
   overflow-wrap: anywhere;
 }
 
-#phone-login-btn {
-  background: var(--surface-primary);
+#signin-options .ac-secondary-button {
   border-color: color-mix(in srgb, currentcolor 20%, transparent);
+}
+
+#signin-options .ac-icon {
+  flex: none;
+  inline-size: 1.2rem;
+  block-size: 1.2rem;
+}
+
+#login-intro > p {
+  text-align: center;
+}
+
+#login-intro > p a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--ac-control-size);
 }

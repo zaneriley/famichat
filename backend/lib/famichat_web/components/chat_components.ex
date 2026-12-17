@@ -300,6 +300,7 @@ defmodule FamichatWeb.ChatComponents do
   end
 
   attr :step, :string, default: nil
+  attr :disabled, :boolean, default: false
   @spec qr_shortcut(map()) :: Phoenix.LiveView.Rendered.t()
   def qr_shortcut(assigns) do
     ~H"""
@@ -307,6 +308,7 @@ defmodule FamichatWeb.ChatComponents do
       type="button"
       class="ac-icon-button"
       data-qr-show
+      disabled={@disabled}
       data-link-step={@step}
       aria-label={gettext("Show QR code")}
       title={gettext("Show QR code")}
@@ -328,6 +330,10 @@ defmodule FamichatWeb.ChatComponents do
       data-home={@home}
       aria-labelledby="qr-title"
     >
+      <div class="qr-lens" hidden aria-hidden="true">
+        <video playsinline muted></video>
+        <div class="qr-frame"></div>
+      </div>
       <div class="link-shell">
         <header>
           <button
@@ -343,11 +349,9 @@ defmodule FamichatWeb.ChatComponents do
         </header>
         <div class="link-body">
           <.link_art />
-          <video hidden playsinline muted aria-hidden="true"></video>
           <canvas hidden role="img" aria-label={gettext("Sign-in QR code")}></canvas>
           <div class="link-copy ac-text-group" aria-live="polite" aria-atomic="true">
             <.typography tag="h2" id="qr-title" size="1xl" color="main">
-              <span hidden data-when="opening">{gettext("Getting ready…")}</span>
               <span hidden data-when="show">{gettext("Scan with FamiChat")}</span>
               <span hidden data-when="scan">{gettext("Scan QR code")}</span>
               <span hidden data-when="pair">{gettext("Checking the code…")}</span>
@@ -393,7 +397,7 @@ defmodule FamichatWeb.ChatComponents do
                   ),
                 else:
                   gettext(
-                    "Open your profile on the other device. Choose “Sign in on another device” and tap the QR icon."
+                    "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
                   )}</span>
               <span hidden data-when="review">{gettext(
                 "Only approve if you see this number on your own device. It will receive future messages."

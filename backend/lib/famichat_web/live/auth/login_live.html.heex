@@ -1,84 +1,45 @@
-<div class="ac-canvas ac-page">
-  <% qr_login = Famichat.Chat.DeviceLink.enabled?() %>
-  <div
-    class="ac-text-group qr-login"
-    id="login-intro"
-    phx-hook={if qr_login, do: "QrSignIn"}
-  >
-    <div class="qr-heading">
-      <.typography tag="h1" size="2xl" color="main">
-        {gettext("Sign in to %{app_name}", app_name: app_name())}
+<% qr_login = Famichat.Chat.DeviceLink.enabled?() %>
+<div
+  class="ac-canvas ac-page qr-login"
+  id="login-intro"
+  phx-hook={if qr_login, do: "QrSignIn"}
+>
+  <div class="qr-heading">
+    <.typography tag="h1" size="2xl" color="main">
+      {gettext("Sign in to %{app_name}", app_name: app_name())}
+    </.typography>
+    <FamichatWeb.ChatComponents.qr_shortcut :if={qr_login} disabled={@loading} />
+  </div>
+
+  <div id="signin-options">
+    <button
+      id="passkey-login-btn"
+      type="button"
+      phx-hook="PasskeyLogin"
+      aria-busy={to_string(@loading)}
+      disabled={@loading}
+      class="ac-primary-button"
+    >
+      <.typography tag="span" size="md" color="main">
+        {if @loading, do: gettext("Signing you in…"), else: gettext("Sign in")}
       </.typography>
-      <FamichatWeb.ChatComponents.qr_shortcut :if={qr_login} />
-    </div>
+    </button>
     <button
       :if={qr_login}
       type="button"
       data-qr-scan
-      class="ac-primary-button"
-      disabled={@loading}
-    >
-      <Heroicons.camera class="ac-icon" aria-hidden="true" />{gettext(
-        "Scan QR code"
-      )}
-    </button>
-    <FamichatWeb.ChatComponents.qr_sign_in
-      :if={qr_login}
-      home={locale_path(assigns, "/")}
-    />
-    <.typography :if={!qr_login} tag="p" size="md" color="deemphasized">
-      {gettext("Use your passkey here or on a phone nearby.")}
-    </.typography>
-  </div>
-
-  <div class="ac-text-group" id="signin-options" phx-hook="PasskeyLogin">
-    <button
-      id="passkey-login-btn"
-      type="button"
-      aria-busy={to_string(@loading && !@phone)}
-      disabled={@loading}
-      class={if qr_login, do: "ac-secondary-button", else: "ac-primary-button"}
-    >
-      <%= if @loading && !@phone do %>
-        <.typography tag="span" size="md" color="main">
-          {gettext("Signing you in…")}
-        </.typography>
-      <% else %>
-        <.typography tag="span" size="md" color="main">
-          {gettext("Sign in with passkey")}
-        </.typography>
-      <% end %>
-    </button>
-
-    <button
-      type="button"
       class="ac-secondary-button"
-      id="phone-login-btn"
-      aria-busy={to_string(@loading && @phone)}
       disabled={@loading}
     >
-      <Heroicons.device_phone_mobile class="ac-icon" aria-hidden="true" />
+      <Heroicons.camera class="ac-icon" aria-hidden="true" />
       <.typography tag="span" size="md" color="main">
-        {gettext("Use a nearby phone")}
+        {gettext("Scan QR code")}
       </.typography>
     </button>
-    <div :if={@phone && @loading} role="status">
-      <.typography size="2xs" color="deemphasized">
-        {gettext(
-          "Choose your phone in the browser. If a QR code appears, scan it with your phone’s camera."
-        )}
-      </.typography>
-    </div>
     <%= if @error do %>
       <div role="alert" class="ac-text-group">
-        <.typography tag="p" size="2xs" color="callout">
-          <%= if @phone && @error in [:cancelled, :not_supported] do %>
-            {gettext(
-              "Keep your phone nearby with Bluetooth on. If your browser has no phone option, use a passkey on this device."
-            )}
-          <% else %>
-            {error_message(@error)}
-          <% end %>
+        <.typography tag="p" size="2xs" color="main">
+          {error_message(@error)}
         </.typography>
         <%= if @error_count >= 3 do %>
           <.typography tag="p" size="2xs" color="deemphasized">
@@ -92,20 +53,16 @@
     <% end %>
   </div>
 
-  <div class="ac-text-group">
-    <.typography tag="p" size="1xs" color="deemphasized">
-      {gettext(
-        "Getting started? Ask the person who told you about %{app_name} to send you an invite link.",
-        app_name: app_name()
-      )}
-    </.typography>
-
-    <%= if Application.get_env(:famichat, :registration_open, false) do %>
-      <.typography tag="p" size="2xs" color="deemphasized">
-        <a href={locale_path(assigns, "/families/new")}>
-          {gettext("Add a new family")}
-        </a>
-      </.typography>
-    <% end %>
-  </div>
+  <.typography
+    :if={Application.get_env(:famichat, :registration_open, false)}
+    tag="p"
+    size="1xs"
+    color="deemphasized"
+  >
+    <a href={locale_path(assigns, "/families/new")}>{gettext("Add a new family")}</a>
+  </.typography>
+  <FamichatWeb.ChatComponents.qr_sign_in
+    :if={qr_login}
+    home={locale_path(assigns, "/")}
+  />
 </div>

@@ -75,7 +75,7 @@ an empty test database. Independent protocol and hardware review remain open.
 
 ### Linking state machine in the app
 
-The device that needs access starts the request. The device where chat
+Either device can show a FamiChat sign-in code. The device where chat
 works reviews it. Tap your initial, then **Sign in on another device**.
 **New sign-in ·
 Review device** is a shortcut that appears only for an unclaimed experiment
@@ -86,8 +86,8 @@ request. Both controls open the same review. Opening it grants no access.
 | Already enrolled with working local keys | Open chat. No request or QR code. | Chat stays available. |
 | Session copied without keys | **Link with passkey** starts a separate sign-in. | Stay signed in. |
 | Original opens the profile first | Sign in with the same person's passkey. | Choose **Sign in on another device**. An incoming number request updates this screen in place. |
-| Passkey on a nearby phone | **Use a nearby phone** requests the browser’s phone option. | Use the system camera if prompted. Return to FamiChat after sign-in. |
-| Already signed in with a linking code | Show the request or copy it. | Choose **I have a FamiChat linking code**. |
+| Passkey on a nearby phone | Choose **Sign in** and select the phone if the browser offers it. | Use the system camera if prompted. Return to FamiChat after sign-in. |
+| Already signed in with a linking code | Show the request or copy it. | Choose **Other methods**. |
 | Approval required | **Link this device** offers **Show QR code** and **Copy request**. In the experiment it also starts a number request. | For numbers, answer **Did you just sign in?** with **Compare numbers** or **Not me**. |
 | Compare numbers | Check all six digits. Tap **All six digits match** only if they agree. | Check the same six digits. Tap **Match and approve** only if they agree. Either screen can go first. |
 | Show QR code on a pending experiment request | Keep the live code private. After the scan, wait for approval. | **Scan QR code** opens the camera. Check the request, then **Approve device** or **Stop linking**. |
@@ -96,10 +96,10 @@ request. Both controls open the same review. Opening it grants no access.
 | Copy request | Switch back after approval. **Paste approval** completes the exchange. | **Paste request**, review, then **Approve and copy**. |
 | Valid approval received | Wait for admission, then open chat. Only future messages arrive. | Stay online for admission. |
 
-The [WebAuthn hybrid hint](https://www.w3.org/TR/webauthn-3/#enum-hints)
-is advisory. The browser controls discovery, proximity checks and any
-sign-in QR. The app never receives that QR. It submits a normal passkey
-assertion. Only after sign-in can a separate FamiChat request appear.
+**Sign in** opens the system passkey prompt without a transport hint.
+The browser controls discovery, proximity checks and any system QR.
+FamiChat receives a passkey assertion. Its own QR icon and **Scan QR code**
+start a separate flow that requires approval where chat already works.
 The [test phone](../../verification/device-approval/browser/passkey.js)
 simulates transport between test profiles and omits physical proximity.
 

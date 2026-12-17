@@ -50,7 +50,8 @@ passkey. The invitation opens the shared conversation.
 browser where you already chat open. Tap your initial and **Sign in on
 another device**. Open the sign-in page on the new screen. On either
 screen, tap the QR icon. Choose **Scan QR code** on the other screen.
-Only scan a screen you control.
+Only scan a screen you control. To switch directions, tap the QR icon
+in the scanner. The camera stops. Close the sheet to resume scanning.
 
 Check that the six digits match. Choose **Approve** where you already
 chat or **Deny** to stop. Confirm your name on the new screen with
@@ -67,11 +68,10 @@ review and a physical phone check before release.
 there only if approval is needed. If both already show chat, neither needs
 a QR code. Two tabs sharing one browser profile count as one device.
 
-If your passkey is on a phone, choose **Use a nearby phone** on the
-new browser’s sign-in screen. Select the phone in the system prompt.
-Scan a system QR with the phone’s camera. The browser chooses whether
-to offer this method. Keep Bluetooth on and the two devices close.
-An open chat on a phone does not guarantee that it holds your passkey.
+Choose **Sign in** to open your device’s passkey prompt. If the prompt
+offers a phone, you can choose it there. Use the phone’s system camera
+for a code shown by the browser. The FamiChat scanner reads only
+FamiChat codes.
 
 For chat approval on the original device, tap your initial, then
 **Sign in on another device**. You can open this screen first. In the

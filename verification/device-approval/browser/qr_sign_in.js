@@ -13,7 +13,10 @@ const options = {
   hasTouch: true,
 };
 const stage = (page, name) =>
-  page.waitForSelector('#qr-sign-in[open][data-stage="' + name + '"]');
+  page.waitForSelector(
+    '#qr-sign-in[open][data-stage="' + name + '"]' +
+      (name === "show" ? " canvas:not([aria-busy])" : ""),
+  );
 
 async function verify(browser) {
   const { page: first } = await open(browser, undefined, options);
@@ -52,6 +55,8 @@ async function verify(browser) {
         .getByRole("button", { name: "Show QR code", exact: true })
         .click();
       await stage(next, "show");
+      await next.click("#qr-sign-in [data-qr-scan]");
+      await stage(next, "camera");
       await next.click("#qr-sign-in [data-qr-close]");
       assert.equal(
         await next.locator("#qr-sign-in canvas").evaluate((el) => el.width),
@@ -68,6 +73,7 @@ async function verify(browser) {
         .getByRole("button", { name: "Show QR code", exact: true })
         .click();
       await stage(show, "show");
+      assert.equal(await show.locator("#qr-sign-in video").isVisible(), false);
       const src = await show
         .locator("#qr-sign-in canvas")
         .evaluate((el) => el.toDataURL());
@@ -75,6 +81,20 @@ async function verify(browser) {
         .getByRole("button", { name: "Scan QR code", exact: true })
         .click();
       await scan.waitForFunction(() => window.testStream?.active);
+      const lens = scan.locator("#qr-sign-in video");
+      const bounds = await lens.boundingBox();
+      const viewport = scan.viewportSize();
+      assert.ok(bounds.width >= viewport.width - 1 && bounds.height >= viewport.height - 1);
+      const frame = await scan.locator("#qr-sign-in .qr-frame").boundingBox();
+      const instructions = await scan.locator("#qr-sign-in .link-copy").boundingBox();
+      assert.ok(frame.y + frame.height <= instructions.y + 1, "scanner instructions cover code");
+      await scan.click("#qr-sign-in [data-qr-show]");
+      await stage(scan, "show");
+      assert.equal(await scan.evaluate(() => window.testStream.active), false);
+      await scan.keyboard.press("Escape");
+      await stage(scan, "scan");
+      await scan.waitForFunction(() => window.testStream?.active);
+      assert.equal(await scan.locator("#qr-sign-in canvas").evaluate(el => el.width), 0);
       await scan.evaluate((src) => window.showCode(src), src);
       await stage(first, "review");
       await stage(next, "wait");

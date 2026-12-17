@@ -460,34 +460,39 @@ async function checkFirstPaint(page) {
   console.log("ok   deferred script, saved picker choice on the first visible chat frame");
 }
 
-// UX-14. Compare rendered relationships in root lines so locale and text
-// enlargement can change the absolute gaps without changing the grouping.
-async function checkSignIn(page) {
+// UX-14. The QR shortcut belongs beside the heading. Actions may wrap
+// at large type sizes but must stay separate and reachable.
+async function checkSignIn(page, qrEnabled) {
   for (const lang of ["en", "ja"]) {
     await page.goto(base + "/" + lang + "/login");
     await page.waitForSelector("#passkey-login-btn");
     for (const [width, scale] of [[360, 1], [320, 2]]) {
       await page.setViewportSize({width, height: 660});
-      const result = await page.locator(".ac-page").evaluate((card, scale) => {
+      const result = await page.locator("#login-intro").evaluate((card, scale) => {
         const root = document.documentElement;
         root.style.fontSize = scale * 100 + "%";
-        const line = parseFloat(getComputedStyle(root).lineHeight);
-        const blocks = [...card.querySelectorAll("h1, p, button")];
-        const rects = blocks.map(el => el.getBoundingClientRect());
+        const rect = el => el.getBoundingClientRect();
+        const heading = rect(card.querySelector("h1"));
+        const icon = card.querySelector(".qr-heading [data-qr-show]");
+        const buttons = [...card.querySelectorAll("#signin-options button")];
+        const link = card.querySelector("a");
+        const rows = [heading, ...buttons.map(rect)];
+        if (link) rows.push(rect(link));
         return {
-          gaps: rects.slice(1).map((r, i) => (r.top - rects[i].bottom) / line),
+          actions: buttons.map(el => el.hasAttribute("data-qr-scan") ? "scan" : el.id),
+          paired: !!icon && rect(icon).left >= heading.right &&
+            rect(icon).top < heading.bottom && rect(icon).bottom > heading.top,
+          ordered: rows.every((row, i) => !i || row.top > rows[i - 1].bottom),
           fits: root.scrollWidth <= root.clientWidth &&
-            blocks.every(el => el.scrollWidth <= el.clientWidth + 1),
+            [...buttons, icon].filter(Boolean).every(el =>
+              rect(el).height >= 44 && rect(el).width >= 44 &&
+              el.scrollWidth <= el.clientWidth + 1),
         };
       }, scale);
       const label = lang + " sign-in at " + width + " × " + scale;
-      assert.ok(result.fits, label + " overflow");
-      // Public registration adds a setup link under the help text.
-      const expected = result.gaps.length === 5 ? [0.25, 1, 0.25, 1, 0.25] : [0.25, 1, 0.25, 1];
-      assert.equal(result.gaps.length, expected.length, label);
-      result.gaps.forEach((gap, i) => {
-        assert.ok(Math.abs(gap - expected[i]) < 0.05, label + " gaps " + result.gaps);
-      });
+      assert.deepEqual(result.actions, qrEnabled ? ["passkey-login-btn", "scan"] : ["passkey-login-btn"], label);
+      assert.equal(result.paired, qrEnabled, label + " QR placement");
+      assert.ok(result.ordered && result.fits, label + " overlap, small target or overflow");
     }
   }
 }
@@ -734,9 +739,8 @@ async function check(browser) {
   if (numbers) {
     await next.setViewportSize({ width: 1180, height: 780 });
     await fresh.useTestPhone(first);
-    const nearby = next.getByRole("button", { name: "Use a nearby phone" });
-    await nearby.click();
-    await next.locator("#signin-options [role=alert]").getByText(/Bluetooth/).waitFor();
+    await next.getByRole("button", { name: "Sign in", exact: true }).click();
+    await next.locator("#signin-options [role=alert]").getByText(/cancelled/).waitFor();
     assert.equal(await next.locator("#message-input").count(), 0);
     assert.equal(await first.locator("#review-device:visible").count(), 0);
     assert.equal(await fresh.passkeyCount(), 0);
@@ -753,7 +757,7 @@ async function check(browser) {
   await next.route(endpoint, hold);
   const requested = next.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/me/key_packages"));
   const refusal = next.waitForResponse(r => r.url().endsWith("/me/key_packages") && r.status() === 409);
-  await next.click(numbers ? "#phone-login-btn" : clipboard ? "#link-passkey" : "#passkey-login-btn");
+  await next.click(clipboard ? "#link-passkey" : "#passkey-login-btn");
   await requested;
   const chatControls = next.locator(".ac-chat-header:visible, #messages-list:visible, #message-input:visible");
   const exposed = await chatControls.count();
@@ -928,10 +932,10 @@ async function check(browser) {
     console.log("ok   the later request stayed unapproved across a reload");
   }
   console.log("ok   new messages only, three browsers agree after restart");
-  if (clipboard) {
-    await checkTypography(next);
+  if (clipboard) await checkTypography(next);
+  if (clipboard || numbers) {
     const guest = await browser.newPage();
-    await checkSignIn(guest);
+    await checkSignIn(guest, numbers);
     await guest.close();
     console.log("ok   sign-in groups in English and Japanese up to 200%");
   }

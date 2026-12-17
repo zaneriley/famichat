@@ -15,7 +15,6 @@ defmodule FamichatWeb.AuthLive.LoginLive do
       {:ok,
        socket
        |> assign(:error, nil)
-       |> assign(:phone, false)
        |> assign(:loading, false)
        |> assign(:error_count, 0)}
     end
@@ -60,9 +59,8 @@ defmodule FamichatWeb.AuthLive.LoginLive do
   end
 
   @impl true
-  def handle_event("passkey-loading", params, socket) do
-    {:noreply,
-     assign(socket, phone: params["phone"] == true, loading: true, error: nil)}
+  def handle_event("passkey-loading", _params, socket) do
+    {:noreply, assign(socket, loading: true, error: nil)}
   end
 
   # Checked in order; the first substring found in the raw error wins.

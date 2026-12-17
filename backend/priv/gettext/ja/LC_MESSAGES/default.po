@@ -2159,3 +2159,6 @@ msgstr "もう一方の端末でプロフィールを開き、「別の端末で
 
 msgid "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
 msgstr "もう一方の端末のプロフィールで「別の端末でサインイン」から「別の方法を使う」を選び、リクエストを貼り付けてください。"
+
+msgid "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
+msgstr "サインイン済みの端末でプロフィールから「別の端末でサインイン」を選び、QRアイコンをタップしてください。"

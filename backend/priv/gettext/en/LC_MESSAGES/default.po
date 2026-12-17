@@ -1915,3 +1915,6 @@ msgstr "On your other device, open your profile, choose “Sign in on another de
 
 msgid "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
 msgstr "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
+
+msgid "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
+msgstr "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
