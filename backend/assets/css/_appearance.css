@@ -872,6 +872,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   translate: -50% -50%;
   inline-size: min(24rem, 94vi);
   max-inline-size: 94vi;
+
   /* Older WebKit resolves the native fit-content height to the limit. */
   block-size: auto;
   max-block-size: 88dvh;
