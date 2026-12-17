@@ -8,6 +8,7 @@ defmodule FamichatWeb.ChatComponents do
   use FamichatWeb, :html
 
   alias Famichat.Chat.Appearance
+  alias Famichat.Chat.DeviceLink
 
   attr :title, :string, required: true
   attr :type, :string, required: true
@@ -458,7 +459,7 @@ defmodule FamichatWeb.ChatComponents do
   attr :me, :string, required: true
 
   defp device_link(assigns) do
-    assigns = assign(assigns, :qr_login, Famichat.Chat.DeviceLink.enabled?())
+    assigns = assign(assigns, :qr_login, DeviceLink.enabled?())
 
     ~H"""
     <.qr_sign_in :if={@qr_login} me={@me} />

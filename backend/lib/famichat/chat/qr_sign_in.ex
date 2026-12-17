@@ -37,9 +37,7 @@ defmodule Famichat.Chat.QrSignIn do
           map() | {:signed_in, Accounts.User.t(), map()}
   def exchange(device, csrf, body) do
     with true <- DeviceLink.enabled?(),
-         cap when is_binary(cap) and byte_size(cap) == 44 <- body["cap"],
-         owner = :crypto.hash(:sha256, [csrf, cap]),
-         {:ok, role, actor} <- actor(device, owner),
+         {:ok, role, actor} <- bind_tab(device, csrf, body["cap"]),
          true <- body["role"] == Atom.to_string(role),
          {:ok, action} <- action(role, actor, body) do
       case GenServer.call(__MODULE__, {role, actor, action}) do
@@ -50,6 +48,12 @@ defmodule Famichat.Chat.QrSignIn do
       _ -> %{status: :closed}
     end
   end
+
+  defp bind_tab(device, csrf, cap)
+       when is_binary(cap) and byte_size(cap) == 44,
+       do: actor(device, :crypto.hash(:sha256, [csrf, cap]))
+
+  defp bind_tab(_, _, _), do: :error
 
   defp actor(:signed_out, owner), do: {:ok, :new, owner}
 
@@ -197,14 +201,14 @@ defmodule Famichat.Chat.QrSignIn do
   end
 
   defp step(slots, id, %{trusted: t, reveal: nil} = s, :new, "reveal", value)
-       when not is_nil(t),
+       when is_map(t),
        do: update(slots, id, %{s | reveal: value}, %{status: :waiting})
 
   defp step(slots, id, %{reveal: r, grant: nil} = s, :trusted, "grant", value)
-       when not is_nil(r),
+       when is_binary(r),
        do: update(slots, id, %{s | grant: value}, %{status: :released})
 
-  defp step(slots, id, %{grant: g} = s, :new, "finish", _) when not is_nil(g),
+  defp step(slots, id, %{grant: g} = s, :new, "finish", _) when is_binary(g),
     do: {:reply, {:redeem, s}, Map.delete(slots, id)}
 
   defp step(slots, _, _, _, _, _), do: closed(slots)
@@ -212,47 +216,57 @@ defmodule Famichat.Chat.QrSignIn do
   # Consume once before doing any database or OpenMLS work. Recheck the exact
   # approving login under lock. KeyPackages verifies its Ed25519 signature
   # over the account, both devices and both keys, and validates the MLS bytes.
-  defp redeem(%{trusted: t, target: id} = s, body) do
-    with %{"by" => by} = approval when by == t.id <- body["approval"],
-         {:ok, ordinary} <- package(body["package"]),
-         {:ok, last} <- package(body["last"]),
-         {:ok, user} <- Identity.fetch_user(t.user),
+  defp redeem(
+         %{trusted: %{id: by, user: uid}} = s,
+         %{
+           "approval" => %{"by" => by} = approval,
+           "package" => encoded,
+           "last" => fallback
+         }
+       ) do
+    with {:ok, ordinary} <- package(encoded),
+         {:ok, last} <- package(fallback),
+         {:ok, user} <- Identity.fetch_user(uid),
          {:ok, issued} <-
-           Repo.transact(fn ->
-             issuer =
-               Enum.find(
-                 Accounts.lock_active_devices(t.user),
-                 &(&1.device_id == t.id)
-               )
-
-             with true <-
-                    issuer != nil and issuer.refresh_token_hash == t.session and
-                      issuer.mls_signature_key == t.key,
-                  true <- Sessions.lock_active_device?(t.user, t.id),
-                  {:ok, session} <-
-                    Sessions.start_session(user, %{id: id},
-                      remember_device?: true
-                    ),
-                  {:ok, _} <-
-                    KeyPackages.publish(
-                      %{user_id: t.user, device_id: id},
-                      [ordinary],
-                      last,
-                      approval
-                    ),
-                  true <- now() < s.until do
-               {:ok, session}
-             else
-               _ -> {:error, :closed}
-             end
-           end) do
+           Repo.transact(fn -> enroll(s, user, ordinary, last, approval) end) do
       {:signed_in, user, issued}
     else
       _ -> %{status: :closed}
     end
   end
 
-  defp package(value) when is_binary(value) and byte_size(value) <= 21848,
+  defp redeem(_, _), do: %{status: :closed}
+
+  defp enroll(
+         %{trusted: t, target: id, until: deadline},
+         user,
+         ordinary,
+         last,
+         approval
+       ) do
+    sender = %{user_id: t.user, device_id: id}
+
+    with true <- current_issuer?(t),
+         {:ok, session} <-
+           Sessions.start_session(user, %{id: id}, remember_device?: true),
+         {:ok, _} <- KeyPackages.publish(sender, [ordinary], last, approval),
+         true <- now() < deadline do
+      {:ok, session}
+    else
+      _ -> {:error, :closed}
+    end
+  end
+
+  defp current_issuer?(%{user: user, id: id, session: session, key: key}) do
+    issuer =
+      Enum.find(Accounts.lock_active_devices(user), &(&1.device_id == id))
+
+    match?(%{refresh_token_hash: ^session, mls_signature_key: ^key}, issuer) and
+      Sessions.lock_active_device?(user, id)
+  end
+
+  # Base64 of one 16 KiB KeyPackage.
+  defp package(value) when is_binary(value) and byte_size(value) <= 21_848,
     do: Base.decode64(value)
 
   defp package(_), do: :error
