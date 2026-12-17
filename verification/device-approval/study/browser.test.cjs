@@ -33,7 +33,9 @@ for (const engine of [chromium, webkit]) {
     await page.clock.install();
     await page.goto(origin);
     const button = (name) => page.getByRole("button", { name, exact: true });
-    const click = (name) => button(name).click();
+    // The simulated clock also replaces animation frames. Keyboard activation
+    // avoids waiting on WebKit layout frames during the expiry jumps.
+    const click = (name) => button(name).press("Enter");
     const title = async (expected) =>
       page.getByRole("heading", { level: 1, name: expected, exact: true }).waitFor();
     const code = page.locator(".code");

@@ -1834,3 +1834,84 @@ msgstr "Paste the approval from your other browser."
 
 msgid "Mark as read"
 msgstr "Mark as read"
+
+msgid "Sign-in QR code"
+msgstr "Sign-in QR code"
+
+msgid "Getting ready…"
+msgstr "Getting ready…"
+
+msgid "Approve this sign-in?"
+msgstr "Approve this sign-in?"
+
+msgid "Sign in as %{name}?"
+msgstr "Sign in as %{name}?"
+
+msgid "Use a new sign-in code"
+msgstr "Use a new sign-in code"
+
+msgid "Both devices are signed in"
+msgstr "Both devices are signed in"
+
+msgid "Both devices are signed out"
+msgstr "Both devices are signed out"
+
+msgid "Code expired"
+msgstr "Code expired"
+
+msgid "Sign-in stopped"
+msgstr "Sign-in stopped"
+
+msgid "Couldn’t finish signing in"
+msgstr "Couldn’t finish signing in"
+
+msgid "On the new device, choose “Scan QR code” on the sign-in screen."
+msgstr "On the new device, choose “Scan QR code” on the sign-in screen."
+
+msgid "On your signed-in device, open your profile, then “Sign in on another device”."
+msgstr "On your signed-in device, open your profile, then “Sign in on another device”."
+
+msgid "Tap the QR icon on the other sign-in screen, then scan the code here."
+msgstr "Tap the QR icon on the other sign-in screen, then scan the code here."
+
+msgid "Open your profile on the other device. Choose “Sign in on another device” and tap the QR icon."
+msgstr "Open your profile on the other device. Choose “Sign in on another device” and tap the QR icon."
+
+msgid "Only approve if you see this number on your own device. It will receive future messages."
+msgstr "Only approve if you see this number on your own device. It will receive future messages."
+
+msgid "Check that the numbers match, then approve on your other device."
+msgstr "Check that the numbers match, then approve on your other device."
+
+msgid "Finish signing in on your other device."
+msgstr "Finish signing in on your other device."
+
+msgid "Continue only if this is you."
+msgstr "Continue only if this is you."
+
+msgid "Tap the QR icon to show a code for your other device."
+msgstr "Tap the QR icon to show a code for your other device."
+
+msgid "Start on a signed-out screen."
+msgstr "Start on a signed-out screen."
+
+msgid "Use a device where you already chat."
+msgstr "Use a device where you already chat."
+
+msgid "Check your connection and try again."
+msgstr "Check your connection and try again."
+
+msgid "Approve"
+msgstr "Approve"
+
+msgid "Deny"
+msgstr "Deny"
+
+msgid "Back to chat"
+msgstr "Back to chat"
+
+msgid "On your other device, open your profile, choose “Sign in on another device”, then “Other methods”."
+msgstr "On your other device, open your profile, choose “Sign in on another device”, then “Other methods”."
+
+msgid "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
+msgstr "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."

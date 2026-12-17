@@ -1,5 +1,6 @@
 import { numberLink } from "./number_link";
 import { draw, readPhoto, scanCamera } from "./qr";
+import { qrSignIn } from "./qr_sign_in";
 
 // Only the return screen can survive a reload. Rebuild the actual request from
 // the enrolled local identity. Never save clipboard contents or grant access
@@ -279,6 +280,18 @@ export function deviceLink(root, approve, refresh, send, me) {
     if (numbers) pending ? numbers.start(pending.request) : numbers.seek();
     else show(pending ? "request" : "guide");
   }
+  const qr = qrSignIn(root, {
+    me,
+    approve,
+    refresh,
+    start() {
+      numbers?.stop();
+      dialog.close();
+    },
+    back() {
+      if (!gone) avatar.focus({ preventScroll: true });
+    },
+  });
   avatar.onclick = () => menu.showModal();
   find("[data-manual-request]").onclick = () => {
     numbers?.stop();
@@ -602,6 +615,7 @@ export function deviceLink(root, approve, refresh, send, me) {
     },
     destroy: () => {
       gone = true;
+      qr?.destroy();
       numbers?.destroy();
       clearTimeout(helpTimer);
       clearInput();

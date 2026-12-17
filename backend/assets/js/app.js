@@ -10,6 +10,7 @@ import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
 import PasskeyRegisterHook from "./hooks/passkey_register_hook";
 import SessionResumeHook from "./hooks/session_resume_hook";
+import { QrSignInHook } from "./qr_sign_in";
 import { readStorage } from "./safe_storage";
 
 trackFocusInput(document);
@@ -51,6 +52,7 @@ const Hooks = {
   Appearance: AppearanceHook,
   ChatScroll: ChatScrollHook,
   MessageChannel: MessageChannelHook,
+  QrSignIn: QrSignInHook,
   PasskeyLogin: PasskeyLoginHook,
   PasskeyRegister: PasskeyRegisterHook,
   PasskeyAdminSetup: PasskeyAdminSetupHook,

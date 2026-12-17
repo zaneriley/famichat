@@ -16,7 +16,7 @@ function check(ok) {
 }
 const curve = { name: "ECDH", namedCurve: "P-256" };
 
-async function ephemeral(me) {
+export async function ephemeral(me) {
   const { publicKey, privateKey } = await crypto.subtle.generateKey(
     curve,
     false,
@@ -46,7 +46,7 @@ function readScan(text, id, expected) {
   return secret;
 }
 
-async function establish(id, local, remote, joining, secret) {
+export async function establish(id, local, remote, joining, secret) {
   const [peer, key] = remote;
   const other = [identity(peer), key];
   const [me] = local.data;
@@ -89,7 +89,7 @@ async function establish(id, local, remote, joining, secret) {
     info: bytes([version, purpose]),
   });
   let digits;
-  if (!secret) {
+  if (!secret || id.startsWith("signin-v1/")) {
     const random = new DataView(
       await api.deriveBits(derive("display"), material, 256),
     );

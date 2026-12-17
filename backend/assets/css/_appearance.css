@@ -56,7 +56,8 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 }
 
-/* Meadow uses the same woven check in the menu and its swatch. */
+/* The sign-in art and Meadow share the woven check. */
+#login-intro #qr-sign-in,
 .ac-chat[data-appearance="meadow"],
 .appearance-options [data-style="meadow"] {
   --cloth: #72cbb4;

@@ -171,6 +171,7 @@ defmodule FamichatWeb.Router do
   scope "/", FamichatWeb do
     pipe_through :browser
     get "/", RootRedirectController, :index
+    post "/session/qr", AuthController, :qr_sign_in
     post "/session/resume", SessionController, :resume
     get "/up", UpController, :index
     get "/up/databases", UpController, :databases

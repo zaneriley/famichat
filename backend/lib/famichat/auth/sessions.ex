@@ -37,7 +37,8 @@ defmodule Famichat.Auth.Sessions do
   Starts a session on the device named by `device_info.id`.
 
   The caller chooses the device id, so this is for server-side callers only
-  (seed tasks, QA tools, tests). A sign-in over HTTP must go through
+  (seed tasks, QA tools, tests). QR sign-in reserves a fresh id server-side
+  before key generation. Other browser sign-ins go through
   `start_session_for_browser/4`, which never takes a device id from the
   client.
 
@@ -230,6 +231,28 @@ defmodule Famichat.Auth.Sessions do
     with :ok <- renewable(device) do
       RefreshRotation.verify_and_rotate(device, raw, &issue_session_tokens/2)
     end
+  end
+
+  @doc "Resolve a browser cookie without rotating it or trusting a client-supplied identity."
+  @spec browser_device(binary() | nil, binary() | nil, binary() | nil) ::
+          {:ok, UserDevice.t()} | :signed_out
+  def browser_device(access, id, refresh) when is_binary(id) do
+    with {:ok, device} <- DeviceStore.fetch(id),
+         true <- valid_browser?(device, access, refresh) do
+      {:ok, device}
+    else
+      _ -> :signed_out
+    end
+  end
+
+  def browser_device(_, _, _), do: :signed_out
+
+  defp valid_browser?(device, access, refresh) do
+    id = device.device_id
+
+    match?({:ok, %{device_id: ^id}}, verify_access_token(access)) or
+      (is_binary(refresh) and renewable(device) == :ok and
+         RefreshRotation.match_token(device, refresh) == :current)
   end
 
   # An interrupted HTTP response may have spent the cookie already. Check

@@ -7,6 +7,7 @@ const checkHomeScreen = require("./home-screen");
 const base = process.argv[2] || "http://localhost:8101";
 
 const open = require("./passkey");
+const cameraStream = require("./camera");
 
 async function openProfile(page) {
   await page.getByRole("button", { name: "My profile" }).click();
@@ -17,7 +18,7 @@ async function openProfile(page) {
 
 async function openReader(page) {
   await openProfile(page);
-  await page.getByRole("button", { name: "I have a FamiChat linking code" }).click();
+  await page.locator("[data-manual-request]").click();
 }
 
 // A valid code can occupy only part of a phone photo. Exercise the actual
@@ -140,36 +141,6 @@ async function checkNotice(page) {
 
 // Use the real video element and worker without granting the test runner
 // access to a physical camera. Only the synthetic request crosses contexts.
-async function cameraStream(to) {
-  await to.evaluate(() => {
-    if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", {value:{}, configurable:true});
-    const camera = document.createElement("canvas");
-    camera.width = 960;
-    camera.height = 720;
-    const ctx = camera.getContext("2d");
-    navigator.mediaDevices.getUserMedia = async ({audio, video}) => {
-      if (audio || !video) throw new Error("expected video only");
-      window.testStream = camera.captureStream(10);
-      ctx.fillStyle = "#344";
-      ctx.fillRect(0, 0, 960, 720);
-      return window.testStream;
-    };
-    window.showCode = async src => {
-      const photo = new Image();
-      photo.src = src;
-      await photo.decode();
-      const stream = window.testStream;
-      // Paint each new frame until the scanner releases the track.
-      function paint() {
-        if (!stream.active) return;
-        ctx.drawImage(photo, 250, 130, 460, 460);
-        requestAnimationFrame(paint);
-      }
-      paint();
-    };
-  });
-}
-
 async function scanLive(from, to) {
   const button = to.locator("#device-link [data-camera]");
   const heading = to.locator("#link-title");

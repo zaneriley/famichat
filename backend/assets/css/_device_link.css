@@ -1,6 +1,6 @@
 /* The dialog inherits the conversation palette and its measured keyboard
    viewport. Only the body scrolls, so Back and Close stay reachable. */
-#device-link {
+:is(#device-link, #qr-sign-in) {
   --link-paper: var(--surface-primary);
   --link-ink: var(--text-base);
   --link-wash: color-mix(in srgb, var(--text-base) 7%, transparent);
@@ -97,7 +97,7 @@
     outline: none;
   }
 
-  & #link-title {
+  & :is(#link-title, #qr-title) {
     font-weight: 720;
     text-wrap: balance;
   }
@@ -280,7 +280,7 @@
   }
 }
 
-[data-appearance="meadow"] #device-link {
+:is([data-appearance="meadow"], .qr-login) :is(#device-link, #qr-sign-in) {
   --link-ink: #816343;
   --link-screen: var(--weave), var(--cloth);
   --link-heart: url("/images/link-meadow.svg");
@@ -303,7 +303,7 @@
   }
 }
 
-[data-appearance="homelab"] #device-link {
+[data-appearance="homelab"] :is(#device-link, #qr-sign-in) {
   --link-heart: url("/images/heart-homelab.svg");
   --link-ink: #9adcff;
   --link-screen: linear-gradient(145deg, #10bfff, #154ab0 60%, #001946);
@@ -323,7 +323,7 @@
   }
 }
 
-[data-appearance="cutout"] #device-link {
+[data-appearance="cutout"] :is(#device-link, #qr-sign-in) {
   --link-ink: #fff;
   --link-screen: var(--banner);
   --link-button: var(--banner);
@@ -343,7 +343,7 @@
 }
 
 @media (width <= 30rem) {
-  #device-link .link-shell {
+  :is(#device-link, #qr-sign-in) .link-shell {
     block-size: 100%;
     inline-size: 100%;
     border-radius: 0;
@@ -351,7 +351,7 @@
 }
 
 @container linking (width < 18rem) {
-  #device-link header {
+  :is(#device-link, #qr-sign-in) header {
     --ac-control-size: min(2.75rem, 17cqi);
 
     gap: var(--space-3xs);
@@ -360,21 +360,21 @@
 }
 
 @container linking (height < 32rem) {
-  #device-link .link-art {
+  :is(#device-link, #qr-sign-in) .link-art {
     display: none;
   }
 
-  #device-link [data-link-code] {
+  :is(#device-link, #qr-sign-in) [data-link-code] {
     block-size: var(--ac-control-size);
   }
 
-  #device-link .link-body {
+  :is(#device-link, #qr-sign-in) .link-body {
     gap: var(--space-1xs);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-pointer-input] #device-link {
+  :root[data-pointer-input] :is(#device-link, #qr-sign-in) {
     & button {
       transition: scale var(--press-time) var(--settle);
 
@@ -383,6 +383,7 @@
       }
     }
 
+    & #qr-title > :not([hidden]),
     & #link-title > :not([hidden]),
     & #link-guide [data-link-step]:not([hidden]) {
       display: block;
@@ -488,14 +489,14 @@
   }
 }
 
-[dir="rtl"] #device-link [data-link-back] .ac-icon {
+[dir="rtl"] :is(#device-link, #qr-sign-in) [data-link-back] .ac-icon {
   scale: -1 1;
 }
 
 /* The server always starts in checking. No chat surface participates in
    focus, layout or paint until this browser has a usable identity. */
 .ac-chat[data-entry]:not([data-entry="ready"])
-  > :not(#device-entry, #device-link),
+  > :not(#device-entry, :is(#device-link, #qr-sign-in)),
 .ac-chat[data-entry="ready"] > #device-entry,
 .ac-chat:not([data-entry="missing"]) :is(#entry-intro, #link-new),
 .ac-chat[data-entry="link"] #device-entry [role="status"],
@@ -522,7 +523,31 @@
 
 /* Keep the artwork in the upper field. The comparison stays level, with
    the two groups sharing a single surface, including on a narrow phone. */
-#device-link[data-comparison] {
+#qr-sign-in {
+  & .link-copy {
+    justify-items: center;
+    inline-size: min(100%, 22rem);
+  }
+
+  &:not(
+      [data-stage="wait"],
+      [data-stage="review"],
+      [data-stage="approved"],
+      [data-stage="confirm"]
+    )
+    .link-art {
+    display: none;
+  }
+
+  & :is(canvas, video) {
+    flex: none;
+    inline-size: min(100%, 48cqb, 18rem);
+    min-inline-size: min(100%, 11rem);
+    aspect-ratio: 1;
+  }
+}
+
+:is(#device-link, #qr-sign-in)[data-comparison] {
   & .link-shell {
     background: var(--link-paper);
   }
@@ -542,7 +567,7 @@
     text-wrap: balance;
   }
 
-  & #link-title {
+  & :is(#link-title, #qr-title) {
     font-size: min(1.7rem, 7.2cqi);
     line-height: var(--leading-label);
     letter-spacing: -0.025em;
@@ -572,7 +597,13 @@
     color: var(--text-base);
   }
 
-  & :is([data-number-no], [data-number-decline], [data-number-other]) {
+  &
+    :is(
+      [data-number-no],
+      [data-number-decline],
+      [data-number-other],
+      [data-qr-deny]
+    ) {
     background: var(--link-wash);
     box-shadow: inset 0 0 0 0.08rem
       color-mix(in srgb, currentcolor 30%, transparent);
@@ -599,7 +630,8 @@
   }
 }
 
-[data-appearance="meadow"] #device-link[data-comparison] {
+:is([data-appearance="meadow"], .qr-login)
+  :is(#device-link, #qr-sign-in)[data-comparison] {
   & .link-shell {
     background:
       linear-gradient(transparent, var(--link-paper) 49%),
@@ -636,7 +668,7 @@
   }
 }
 
-[data-appearance="cutout"] #device-link[data-comparison] {
+[data-appearance="cutout"] :is(#device-link, #qr-sign-in)[data-comparison] {
   & .link-shell {
     background:
       linear-gradient(transparent, var(--link-paper) 44%),
@@ -664,7 +696,7 @@
     );
   }
 
-  & #link-title {
+  & :is(#link-title, #qr-title) {
     font-style: italic;
     font-weight: 900;
     letter-spacing: -0.04em;
@@ -708,7 +740,7 @@
   }
 }
 
-[data-appearance="homelab"] #device-link[data-comparison] {
+[data-appearance="homelab"] :is(#device-link, #qr-sign-in)[data-comparison] {
   & .link-shell {
     background:
       radial-gradient(ellipse 90% 43% at 60% 0%, #0bf4, transparent),
@@ -757,13 +789,13 @@
 }
 
 @container linking (height < 34rem) {
-  #device-link[data-comparison] .link-body {
+  :is(#device-link, #qr-sign-in)[data-comparison] .link-body {
     gap: var(--space-1xs);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #device-link[data-comparison] {
+  :is(#device-link, #qr-sign-in)[data-comparison] {
     & .link-art {
       animation: link-arrive 290ms var(--enter);
     }
@@ -791,11 +823,11 @@
   }
 }
 
-#device-link [data-manual-request] {
+:is(#device-link, #qr-sign-in) [data-manual-request] {
   background: var(--link-wash);
 }
 
-#device-link:is(
+:is(#device-link, #qr-sign-in):is(
   [data-stage="starting"],
   [data-stage="occupied"],
   [data-stage="limited"],
@@ -809,6 +841,61 @@
   }
 }
 
-#device-link [data-number-review] {
+:is(#device-link, #qr-sign-in) [data-number-review] {
   background: var(--link-wash);
+}
+
+#login-intro > [data-qr-scan] {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-1xs);
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+
+  & svg {
+    flex: none;
+    inline-size: 1.2rem;
+    block-size: 1.2rem;
+  }
+}
+
+#login-intro #qr-sign-in {
+  --link-paper: var(--canvas-base);
+  --plate: 1.5rem;
+  --well: light-dark(#ffebad, #344c44);
+}
+
+.qr-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1xs);
+  overflow-wrap: anywhere;
+}
+
+:is(#login-intro, #qr-sign-in, #device-link)
+  :is([data-qr-show], [data-qr-close]):not([hidden]) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: max(2.75rem, var(--ac-control-size, 2.75rem));
+  min-block-size: max(2.75rem, var(--ac-control-size, 2.75rem));
+  cursor: pointer;
+  border-radius: var(--plate, 50%);
+  color: inherit;
+  background: color-mix(in srgb, currentcolor 8%, transparent);
+
+  & svg {
+    inline-size: 1.45rem;
+    block-size: 1.45rem;
+  }
+}
+
+#device-link[data-stage="guide"]:has([data-qr-show]) [data-link-close] {
+  grid-area: 1 / 1;
+}
+
+#qr-sign-in .link-actions:not(:has(button:not([hidden]))) {
+  display: none;
 }

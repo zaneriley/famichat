@@ -45,8 +45,25 @@ preview it. See the [integration tasks](https://linear.app/famichat/issue/FAM-11
 
 A new family member opens an invitation, chooses a name and sets up a
 passkey. The invitation opens the shared conversation.
-To add a browser for yourself, keep the original browser signed in.
-Sign in with your passkey in the new browser. **Link this device** appears
+
+**QR sign-in in the private experiment.** Use a test profile. Keep the
+browser where you already chat open. Tap your initial and **Sign in on
+another device**. Open the sign-in page on the new screen. On either
+screen, tap the QR icon. Choose **Scan QR code** on the other screen.
+Only scan a screen you control.
+
+Check that the six digits match. Choose **Approve** where you already
+chat or **Deny** to stop. Confirm your name on the new screen with
+**Sign in**. This adds a fresh device for future messages. For an
+existing browser with saved history, use its passkey instead.
+
+The [QR sign-in test](../verification/device-approval/browser/qr_sign_in.js)
+covers both directions with camera frames from a canvas. The request
+expires after two minutes. Signing out the approver before the new
+device finishes stops the sign-in. This experiment needs independent
+review and a physical phone check before release.
+
+**Passkey sign-in.** Sign in with your passkey in the new browser. **Link this device** appears
 there only if approval is needed. If both already show chat, neither needs
 a QR code. Two tabs sharing one browser profile count as one device.
 
@@ -101,7 +118,7 @@ passkey verification. Keep the original browser signed in for approval.
 
 These are FamiChat linking codes for a browser that has already signed in.
 On the original device, tap your initial, **Sign in on another device**,
-then **I have a FamiChat linking code**. Keep both codes private.
+then **Other methods**. Keep both codes private.
 
 **On one phone** you can switch between the Home Screen app and the
 browser where you already chat. Use the phone clipboard directly.

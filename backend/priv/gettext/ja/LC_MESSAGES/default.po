@@ -2032,7 +2032,7 @@ msgid "Use your passkey here or on a phone nearby."
 msgstr "この端末または近くのスマートフォンでパスキーを使えます。"
 
 msgid "Use a nearby phone"
-msgstr "近くのスマートフォンを使う"
+msgstr "近くのスマホを使う"
 
 msgid "On the new screen, choose “Use a nearby phone”. If a code appears, scan it with your phone’s camera, then come back here."
 msgstr "新しい端末で「近くのスマートフォンを使う」を選びます。コードが表示されたら、スマートフォンのカメラで読み取ってからここに戻ってください。"
@@ -2078,3 +2078,84 @@ msgstr "新しい端末で「代わりに数字を照合」をタップしてく
 
 msgid "Checking the code…"
 msgstr "コードを確認しています…"
+
+msgid "Sign-in QR code"
+msgstr "サインイン用QRコード"
+
+msgid "Getting ready…"
+msgstr "準備しています…"
+
+msgid "Approve this sign-in?"
+msgstr "このサインインを承認しますか？"
+
+msgid "Sign in as %{name}?"
+msgstr "%{name} さんとしてサインインしますか？"
+
+msgid "Use a new sign-in code"
+msgstr "新しいサインイン用QRコードを使ってください"
+
+msgid "Both devices are signed in"
+msgstr "両方の端末でサインイン済みです"
+
+msgid "Both devices are signed out"
+msgstr "どちらの端末でもサインインしていません"
+
+msgid "Code expired"
+msgstr "コードの有効期限が切れました"
+
+msgid "Sign-in stopped"
+msgstr "サインインを中止しました"
+
+msgid "Couldn’t finish signing in"
+msgstr "サインインできませんでした"
+
+msgid "On the new device, choose “Scan QR code” on the sign-in screen."
+msgstr "新しい端末のサインイン画面で「QRコードを読み取る」を選んでください。"
+
+msgid "On your signed-in device, open your profile, then “Sign in on another device”."
+msgstr "サインイン済みの端末でプロフィールを開き、「別の端末でサインイン」を選んでください。"
+
+msgid "Tap the QR icon on the other sign-in screen, then scan the code here."
+msgstr "もう一方の端末のサインイン画面でQRアイコンをタップし、ここでコードを読み取ってください。"
+
+msgid "Open your profile on the other device. Choose “Sign in on another device” and tap the QR icon."
+msgstr "もう一方の端末でプロフィールを開き、「別の端末でサインイン」を選んでQRアイコンをタップしてください。"
+
+msgid "Only approve if you see this number on your own device. It will receive future messages."
+msgstr "自分の端末に同じ番号が表示されている場合だけ承認してください。その端末で今後のメッセージを受け取れるようになります。"
+
+msgid "Check that the numbers match, then approve on your other device."
+msgstr "番号が同じことを確認して、もう一方の端末で承認してください。"
+
+msgid "Finish signing in on your other device."
+msgstr "もう一方の端末でサインインを完了してください。"
+
+msgid "Continue only if this is you."
+msgstr "ご本人の場合のみ続けてください。"
+
+msgid "Tap the QR icon to show a code for your other device."
+msgstr "QRアイコンをタップすると、もう一方の端末で読み取るコードを表示できます。"
+
+msgid "Start on a signed-out screen."
+msgstr "サインインしていない端末から始めてください。"
+
+msgid "Use a device where you already chat."
+msgstr "すでにチャットを使っている端末で操作してください。"
+
+msgid "Check your connection and try again."
+msgstr "接続を確認して、もう一度お試しください。"
+
+msgid "Approve"
+msgstr "承認する"
+
+msgid "Deny"
+msgstr "拒否する"
+
+msgid "Back to chat"
+msgstr "チャットに戻る"
+
+msgid "On your other device, open your profile, choose “Sign in on another device”, then “Other methods”."
+msgstr "もう一方の端末でプロフィールを開き、「別の端末でサインイン」から「別の方法を使う」を選んでください。"
+
+msgid "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
+msgstr "もう一方の端末のプロフィールで「別の端末でサインイン」から「別の方法を使う」を選び、リクエストを貼り付けてください。"

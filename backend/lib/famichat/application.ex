@@ -25,6 +25,7 @@ defmodule Famichat.Application do
       {Phoenix.PubSub, name: Famichat.PubSub},
       {Task.Supervisor, name: Famichat.TaskSupervisor},
       Famichat.Chat.DeviceLink,
+      Famichat.Chat.QrSignIn,
       Famichat.Chat.MessageRateLimiter,
       Famichat.Auth.PendingUserReaper,
       Famichat.Auth.TokenReaper,

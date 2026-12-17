@@ -288,10 +288,180 @@ defmodule FamichatWeb.ChatComponents do
     """
   end
 
+  defp link_art(assigns) do
+    ~H"""
+    <div class="link-art" aria-hidden="true">
+      <div class="link-laptop"><i></i></div>
+      <div class="link-phone"><i></i></div>
+      <div class="link-heart"></div>
+    </div>
+    """
+  end
+
+  attr :step, :string, default: nil
+  @spec qr_shortcut(map()) :: Phoenix.LiveView.Rendered.t()
+  def qr_shortcut(assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="ac-icon-button"
+      data-qr-show
+      data-link-step={@step}
+      aria-label={gettext("Show QR code")}
+      title={gettext("Show QR code")}
+    >
+      <Heroicons.qr_code class="ac-icon" aria-hidden="true" />
+    </button>
+    """
+  end
+
+  attr :me, :string, default: nil
+  attr :home, :string, default: nil
+  @spec qr_sign_in(map()) :: Phoenix.LiveView.Rendered.t()
+  def qr_sign_in(assigns) do
+    ~H"""
+    <dialog
+      id="qr-sign-in"
+      data-comparison
+      phx-update="ignore"
+      data-home={@home}
+      aria-labelledby="qr-title"
+    >
+      <div class="link-shell">
+        <header>
+          <button
+            type="button"
+            class="ac-icon-button"
+            aria-label={gettext("Close")}
+            data-qr-close
+          >
+            <Heroicons.x_mark class="ac-icon" aria-hidden="true" />
+          </button>
+          <bdi>{@me || gettext("Sign in")}</bdi>
+          <.qr_shortcut />
+        </header>
+        <div class="link-body">
+          <.link_art />
+          <video hidden playsinline muted aria-hidden="true"></video>
+          <canvas hidden role="img" aria-label={gettext("Sign-in QR code")}></canvas>
+          <div class="link-copy ac-text-group" aria-live="polite" aria-atomic="true">
+            <.typography tag="h2" id="qr-title" size="1xl" color="main">
+              <span hidden data-when="opening">{gettext("Getting ready…")}</span>
+              <span hidden data-when="show">{gettext("Scan with FamiChat")}</span>
+              <span hidden data-when="scan">{gettext("Scan QR code")}</span>
+              <span hidden data-when="pair">{gettext("Checking the code…")}</span>
+              <span hidden data-when="wait">{gettext("Waiting for approval")}</span>
+              <span hidden data-when="review">{gettext("Approve this sign-in?")}</span>
+              <span hidden data-when="approved">{gettext("Device approved")}</span>
+              <span hidden data-when="confirm" data-qr-name>{gettext(
+                "Sign in as %{name}?",
+                name: "{name}"
+              )}</span>
+              <span hidden data-when="finish">{gettext("Signing you in…")}</span>
+              <span hidden data-when="camera">{gettext("Camera unavailable")}</span>
+              <span hidden data-when="invalid">{gettext("Use a new sign-in code")}</span>
+              <span hidden data-when="same">{if @me,
+                do: gettext("Both devices are signed in"),
+                else: gettext("Both devices are signed out")}</span>
+              <span hidden data-when="expired">{gettext("Code expired")}</span>
+              <span hidden data-when="closed">{gettext("Sign-in stopped")}</span>
+              <span hidden data-when="failed">{gettext("Couldn’t finish signing in")}</span>
+            </.typography>
+            <strong
+              hidden
+              data-when="review wait"
+              data-qr-digits
+              data-digits
+              dir="ltr"
+              role="img"
+            ></strong>
+            <.typography size="md" color="deemphasized">
+              <span hidden data-when="show">{if @me,
+                do:
+                  gettext(
+                    "On the new device, choose “Scan QR code” on the sign-in screen."
+                  ),
+                else:
+                  gettext(
+                    "On your signed-in device, open your profile, then “Sign in on another device”."
+                  )}</span>
+              <span hidden data-when="scan">{if @me,
+                do:
+                  gettext(
+                    "Tap the QR icon on the other sign-in screen, then scan the code here."
+                  ),
+                else:
+                  gettext(
+                    "Open your profile on the other device. Choose “Sign in on another device” and tap the QR icon."
+                  )}</span>
+              <span hidden data-when="review">{gettext(
+                "Only approve if you see this number on your own device. It will receive future messages."
+              )}</span>
+              <span hidden data-when="wait">{gettext(
+                "Check that the numbers match, then approve on your other device."
+              )}</span>
+              <span hidden data-when="approved">{gettext(
+                "Finish signing in on your other device."
+              )}</span>
+              <span hidden data-when="confirm">{gettext(
+                "Continue only if this is you."
+              )}</span>
+              <span hidden data-when="camera">{gettext(
+                "Tap the QR icon to show a code for your other device."
+              )}</span>
+              <span hidden data-when="same">{if @me,
+                do: gettext("Start on a signed-out screen."),
+                else: gettext("Use a device where you already chat.")}</span>
+              <span hidden data-when="failed">{gettext(
+                "Check your connection and try again."
+              )}</span>
+            </.typography>
+          </div>
+          <div class="link-actions">
+            <button
+              hidden
+              data-when="show camera invalid expired failed closed"
+              type="button"
+              data-qr-scan
+              class="link-primary"
+            >
+              <Heroicons.camera class="ac-icon" aria-hidden="true" />
+              {gettext("Scan QR code")}
+            </button>
+            <button
+              hidden
+              data-when="review"
+              type="button"
+              data-qr-approve
+              class="link-primary"
+            >{gettext("Approve")}</button>
+            <button
+              hidden
+              data-when="confirm"
+              type="button"
+              data-qr-confirm
+              class="link-primary"
+            >{gettext("Sign in")}</button>
+            <button hidden data-when="review" type="button" data-qr-deny>{gettext(
+              "Deny"
+            )}</button>
+            <button hidden data-when="approved" type="button" data-qr-done>{gettext(
+              "Back to chat"
+            )}</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    """
+  end
+
   attr :me, :string, required: true
 
   defp device_link(assigns) do
+    assigns = assign(assigns, :qr_login, Famichat.Chat.DeviceLink.enabled?())
+
     ~H"""
+    <.qr_sign_in :if={@qr_login} me={@me} />
     <dialog
       id="device-link"
       phx-update="ignore"
@@ -310,6 +480,7 @@ defmodule FamichatWeb.ChatComponents do
             <Heroicons.chevron_left class="ac-icon" />
           </button>
           <bdi>{@me}</bdi>
+          <.qr_shortcut :if={@qr_login} step="guide" />
           <button
             type="button"
             class="ac-icon-button"
@@ -320,11 +491,7 @@ defmodule FamichatWeb.ChatComponents do
           </button>
         </header>
         <div class="link-body">
-          <div class="link-art" aria-hidden="true">
-            <div class="link-laptop"><i></i></div>
-            <div class="link-phone"><i></i></div>
-            <div class="link-heart"></div>
-          </div>
+          <.link_art />
           <video data-link-step="scan" playsinline muted aria-hidden="true" hidden></video>
           <div data-link-output hidden>
             <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
@@ -435,22 +602,24 @@ defmodule FamichatWeb.ChatComponents do
                     "Center the code on the other screen in the frame."
                   )}</span>
                   <span data-link-step="qr">{gettext(
-                    "On your other device, open your profile, choose “Sign in on another device”, then “I have a FamiChat linking code”."
+                    "On your other device, open your profile, choose “Sign in on another device”, then “Other methods”."
                   )}</span>
                   <span data-link-step="request">{gettext(
                     "On your other device, open your profile and choose “Sign in on another device”."
                   )}</span>
                   <span data-link-step="return">
                     <span data-return-guide="clipboard" hidden>{gettext(
-                      "In your other profile menu, choose “Sign in on another device”, then “I have a FamiChat linking code”. Paste the request there."
+                      "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
                     )}</span>
                     <span data-return-guide="qr">{gettext(
                       "Scan the approval on your original device, choose its image or paste the approval here."
                     )}</span>
                   </span>
-                  <span data-link-step="guide">{gettext(
-                    "On the new screen, choose “Use a nearby phone”. If a code appears, scan it with your phone’s camera, then come back here."
-                  )}</span>
+                  <span :if={@qr_login} data-link-step="guide">
+                    {gettext(
+                      "Tap the QR icon on the other sign-in screen, then scan the code here."
+                    )}
+                  </span>
                   <span data-link-step="approve">{gettext(
                     "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
                   )}</span>
@@ -598,9 +767,18 @@ defmodule FamichatWeb.ChatComponents do
               )}</span>
               <span data-link-step="response">{gettext("Copy approval")}</span>
             </button>
+            <button
+              :if={@qr_login}
+              class="link-primary"
+              type="button"
+              data-link-step="guide"
+              data-qr-scan
+            >
+              <Heroicons.camera class="ac-icon" aria-hidden="true" />
+              {gettext("Scan QR code")}
+            </button>
             <button type="button" data-link-step="guide" data-manual-request>
-              <Heroicons.qr_code class="ac-icon" aria-hidden="true" />
-              {gettext("I have a FamiChat linking code")}
+              {gettext("Other methods")}
             </button>
             <button
               type="button"

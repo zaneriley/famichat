@@ -259,6 +259,11 @@ jobs:
           FAMICHAT_NUMBER_LINK=1 "$RESET"
           node verification/device-approval/browser/link.js http://localhost:8101 --numbers --scan
 
+      - name: Sign in by QR in both directions without a passkey on the new device
+        run: |
+          FAMICHAT_NUMBER_LINK=1 "$RESET"
+          node verification/device-approval/browser/qr_sign_in.js http://localhost:8101
+
       - name: Resume an open conversation after a Phoenix restart
         run: |
           "$RESET"

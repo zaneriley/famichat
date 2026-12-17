@@ -21,6 +21,7 @@ defmodule Famichat.Chat do
       Blobs,
       ConversationLog,
       DeviceLink,
+      QrSignIn,
       KeyPackages,
       MlsHeader,
       Roster,

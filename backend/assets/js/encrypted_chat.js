@@ -1136,7 +1136,7 @@ const CORE_WASM = "/js/core/famichat_mls_core_bg.wasm";
 
 let loading = null;
 
-function loadCore() {
+export function loadCore() {
   loading ??= (async () => {
     const core = await import("../wasm/core/famichat_mls_core.js");
     await core.default({ module_or_path: CORE_WASM });
