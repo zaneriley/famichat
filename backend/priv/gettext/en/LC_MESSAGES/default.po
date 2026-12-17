@@ -1732,6 +1732,9 @@ msgstr "Continue after approval"
 msgid "Choose a QR image"
 msgstr "Choose a QR image"
 
+msgid "Another FamiChat tab isn’t responding. Close that tab to continue here."
+msgstr "Another FamiChat tab isn’t responding. Close that tab to continue here."
+
 msgid "Checking this device…"
 msgstr "Checking this device…"
 

@@ -499,7 +499,9 @@
 .ac-chat[data-entry="ready"] > #device-entry,
 .ac-chat:not([data-entry="missing"]) :is(#entry-intro, #link-new),
 .ac-chat[data-entry="link"] #device-entry [role="status"],
-.ac-chat[data-entry="missing"] #entry-actions a:last-child,
+.ac-chat:is([data-entry="checking"], [data-entry="missing"])
+  #entry-actions
+  a:last-child,
 .ac-chat:not([data-entry="link"]) #link-needed,
 .ac-chat:not([data-entry="checking"]) #entry-check,
 .ac-chat[data-entry="waiting"] :is(#entry-actions, #entry-prompt),

@@ -1721,6 +1721,9 @@ msgstr "承認後に進む"
 msgid "Choose a QR image"
 msgstr "QRコードの画像を選択"
 
+msgid "Another FamiChat tab isn’t responding. Close that tab to continue here."
+msgstr "別のFamiChatタブから応答がありません。そのタブを閉じると、ここで続けられます。"
+
 msgid "Checking this device…"
 msgstr "この端末を確認しています…"
 

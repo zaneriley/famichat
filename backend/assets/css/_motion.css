@@ -22,7 +22,9 @@
 
     /* The hit area stays still. Both the picker and the composer press
        the artwork inside it. RTL mirroring stays on the SVG transform. */
-    & :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest) .ac-icon,
+    &
+      :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest)
+      .ac-icon,
     & .appearance-actions button > span,
     & .appearance-options label::before {
       transition:
@@ -43,7 +45,14 @@
     }
 
     :root[data-pointer-input] & {
-      & :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest):active .ac-icon,
+      &
+        :is(
+          .ac-icon-button,
+          .ac-attach-button,
+          .ac-send-button,
+          #chat-latest
+        ):active
+        .ac-icon,
       & .appearance-actions button:enabled:active > span,
       & .appearance-options label:active::before {
         scale: 0.9;

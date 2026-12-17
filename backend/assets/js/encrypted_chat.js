@@ -161,13 +161,18 @@ export function deviceApi(
   fetchFn = globalThis.fetch.bind(globalThis),
 ) {
   let token = null;
-  // A body of bytes goes as it is; `{ bytes: true }` reads the answer as
-  // bytes (a blob segment). Everything else is JSON.
-  const call = async (method, path, body, { bytes = false } = {}) => {
-    if (!token) token = await askToken();
+  const enrollment = "/api/v1/me/key_packages";
+  const request = async (
+    method,
+    path,
+    body,
+    { bytes = false } = {},
+    signal,
+  ) => {
     const raw = body instanceof Uint8Array;
     const response = await fetchFn(path, {
       method,
+      signal,
       headers: {
         accept: bytes ? "application/octet-stream" : "application/json",
         authorization: `Bearer ${token}`,
@@ -189,6 +194,25 @@ export function deviceApi(
       };
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  // A hung enrollment request holds the device lock across tabs. Bound
+  // the response body too. Leave media and message delivery alone.
+  const call = async (method, path, body, options) => {
+    if (!token) token = await askToken();
+    const check = path === enrollment && method === "GET";
+    const timeout = check ? 6000 : 15000;
+    if (path !== enrollment && !path.endsWith("/roster"))
+      return request(method, path, body, options);
+
+    const signal = AbortSignal.timeout(timeout);
+    try {
+      return await request(method, path, body, options, signal);
+    } catch (error) {
+      // WebKit and Chromium may report different errors for an aborted read.
+      // Never repeat a timed-out publication. It may already have succeeded.
+      if (!check || !signal.aborted) throw error;
+      return request(method, path, body, options, AbortSignal.timeout(timeout));
+    }
   };
   return async (method, path, body, options) => {
     const reply = await call(method, path, body, options);
@@ -571,7 +595,19 @@ export async function startEncryptedChat(page) {
     console.error("[core]", error);
   };
   if (globalThis.navigator?.locks) {
-    navigator.locks.request(name, lead).catch(startupFailed);
+    // The owner may be suspended. Never steal the lock or start a second
+    // writer. A queued tab continues as soon as the current owner exits.
+    const hint = setTimeout(() => page.waitingForOwner?.(true), 4000);
+    navigator.locks
+      .request(name, () => {
+        clearTimeout(hint);
+        page.waitingForOwner?.(false);
+        return lead();
+      })
+      .catch((error) => {
+        clearTimeout(hint);
+        startupFailed(error);
+      });
   } else {
     // No Web Locks (an old browser): this tab runs the core.
     lead().catch(startupFailed);

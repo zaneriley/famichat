@@ -121,6 +121,9 @@ defmodule FamichatWeb.HomeLive do
         <div role="status">
           <.typography id="entry-check">
             <span data-local-check>{gettext("Checking this device…")}</span>
+            <span data-busy-tab hidden>{gettext(
+              "Another FamiChat tab isn’t responding. Close that tab to continue here."
+            )}</span>
             <span data-other-tab hidden>{gettext(
               "Finish linking in the other FamiChat tab. This tab will open your chat automatically."
             )}</span>

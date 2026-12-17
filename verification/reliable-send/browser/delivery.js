@@ -680,10 +680,58 @@ async function checkDictation(a, b) {
   console.log("ok   denied mic kept the draft and only the edited, explicitly sent message arrived");
 }
 
+// A second tab cannot check the device until the first releases its lock.
+// Stall the real enrollment read, without blocking LiveView or the other tab.
+async function checkDeviceHandoff(page) {
+  const endpoint = "**/me/key_packages";
+  const device = await page.locator("#kitchen-table-chat").getAttribute("data-device-id");
+  let reads = 0;
+  const stall = route => {
+    if (route.request().method() === "GET") reads++;
+    else return route.continue();
+  };
+  const peer = await page.context().newPage();
+  // Hold the next owner's response until we have inspected both screens.
+  // Its verified roster can immediately admit both tabs.
+  const gate = Promise.withResolvers();
+  await peer.route(endpoint, async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  try {
+    await page.route(endpoint, stall);
+    await Promise.all([
+      page.waitForRequest(endpoint),
+      page.reload({ waitUntil: "commit" }),
+    ]);
+    await peer.goto(new URL("/ja/", page.url()).href);
+    await peer.waitForSelector("[data-busy-tab]:visible");
+    for (const tab of [peer, page]) {
+      assert.equal(await tab.locator("#message-input:visible, #entry-actions a[href$='/logout']:visible").count(), 0);
+    }
+    await page.waitForSelector("#entry-error");
+    assert.equal(reads, 2, "retry just the stalled device read once");
+    assert.equal(await peer.locator("#message-input:visible").count(), 0);
+    await page.unroute(endpoint, stall);
+    await page.click("#entry-actions a:first-child");
+    await page.waitForSelector("#entry-check");
+    gate.resolve();
+    await peer.waitForSelector("#message-input");
+    assert.equal(await peer.locator("#kitchen-table-chat").getAttribute("data-device-id"), device);
+    await page.waitForSelector("#message-input");
+    assert.equal(await page.locator("#kitchen-table-chat").getAttribute("data-device-id"), device);
+  } finally {
+    gate.resolve();
+    await page.unroute(endpoint, stall);
+    await peer.close();
+  }
+  console.log("ok   a stalled device check released the other tab and retry kept the same device");
+}
+
 async function run(a, b, sql, checkDelivery) {
   const verifyAlerts = require("../../notifications/browser").observe(a, b);
   await a.addInitScript(faults);
-  await a.reload({ waitUntil: "networkidle" });
+  await checkDeviceHandoff(a);
   for (const page of [a, b]) {
     await page.locator(".phx-connected").first().waitFor({ state: "attached" });
   }

@@ -550,9 +550,18 @@ export function deviceLink(root, approve, refresh, send, me) {
     target?.focus({ preventScroll: true });
   };
   return {
+    waitingForOwner: (waiting) => {
+      if (gone || root.dataset.entry !== "checking") return;
+      const linking = entry.querySelector("[data-other-tab]");
+      if (waiting && !linking.hidden) return;
+      linking.hidden = true;
+      entry.querySelector("[data-local-check]").hidden = waiting;
+      entry.querySelector("[data-busy-tab]").hidden = !waiting;
+    },
     otherTab: () => {
       if (gone || root.dataset.entry !== "checking") return;
       entry.querySelector("[data-local-check]").hidden = true;
+      entry.querySelector("[data-busy-tab]").hidden = true;
       entry.querySelector("[data-other-tab]").hidden = false;
     },
     pair: (identity, finish) =>
