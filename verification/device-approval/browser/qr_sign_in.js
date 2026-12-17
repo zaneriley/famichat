@@ -98,6 +98,11 @@ async function verify(browser) {
         await stage(first, "closed");
         await first.click("#qr-sign-in [data-qr-close]");
       }
+      for (const page of [first, next]) {
+        const cleared = page.locator("#qr-sign-in [data-qr-digits]");
+        assert.equal(await cleared.textContent(), "");
+        assert.equal(await cleared.getAttribute("aria-label"), null);
+      }
       await next.reload({ waitUntil: "networkidle" });
       await next.waitForSelector("#passkey-login-btn");
       console.log("ok   denial or cancellation leaves no session");

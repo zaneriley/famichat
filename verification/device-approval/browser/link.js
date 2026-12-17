@@ -859,7 +859,11 @@ async function check(browser) {
       await first.click("[data-number-no]");
       await next.waitForSelector('#device-link[data-stage="stopped"]');
       assert.equal(await chatControls.count(), 0);
-      assert.equal(await first.locator("[data-digits]").textContent(), "");
+      for (const page of [first, next]) {
+        const cleared = page.locator("#device-link [data-digits]");
+        assert.equal(await cleared.textContent(), "");
+        assert.equal(await cleared.getAttribute("aria-label"), null);
+      }
       await next.click("[data-number-retry]");
       await compareNumbers("[data-number-review]");
       ({ page: other } = await open(browser, await readPasskey()));
