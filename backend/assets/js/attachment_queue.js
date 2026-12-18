@@ -153,7 +153,7 @@ export class AttachmentQueue {
       file.type === "image/gif"
     )
       return;
-    // Reserve the thumbnail footprint. Never decode until the signature
+    // Reserve space for the photo preview. Never decode until the signature
     // and pixel budget pass the same checks used for received media.
     node.setAttribute("data-picture", "");
     const header = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
