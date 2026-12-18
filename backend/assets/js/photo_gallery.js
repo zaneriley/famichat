@@ -315,7 +315,9 @@ export class PhotoGallery {
         item.slot.querySelector("img")
       );
     };
-    viewer.addFilter("thumbEl", (_, item) => activeThumb(item));
+    viewer.addFilter("thumbEl", (_, item) =>
+      item.thumb.closest("[inert]") ? null : activeThumb(item),
+    );
     viewer.addFilter("thumbBounds", (bounds, item) => {
       if (!bounds || item.thumbCropped) return bounds;
       const r = activeThumb(item).getBoundingClientRect();
@@ -386,7 +388,7 @@ export class PhotoGallery {
         button.setAttribute("aria-current", String(i === index));
       if (strip.isConnected)
         buttons[index].scrollIntoView({ block: "nearest", inline: "nearest" });
-      if (item.thumb.closest(".ac-review"))
+      if (item.thumb.closest(".ac-review") && !item.thumb.closest("[inert]"))
         item.thumb.scrollIntoView({ block: "nearest", inline: "nearest" });
       const link = item.slot.querySelector("a[download]");
       save.hidden = !link;
@@ -407,10 +409,12 @@ export class PhotoGallery {
       this.syncViewer = null;
       const item = dataSource[viewer.currIndex];
       const img = activeThumb(item);
-      if (!this.closed)
-        (img?.closest("button,a") ?? selected.closest("button,a"))?.focus({
-          preventScroll: true,
-        });
+      if (!this.closed) {
+        const target = img?.closest("[inert]")
+          ? this.root.querySelector("[data-file-more]")
+          : (img?.closest("button,a") ?? selected.closest("button,a"));
+        target?.focus({ preventScroll: true });
+      }
     });
     viewer.init();
   }

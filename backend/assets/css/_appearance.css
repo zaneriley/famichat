@@ -193,7 +193,6 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 
 @container chat (inline-size < 30rem) {
   .ac-chat-header,
-  .ac-input-area,
   .ac-chat-scroll {
     padding-inline: var(--space-1xs);
   }
@@ -230,8 +229,11 @@ body:has(.ac-chat[data-appearance="homelab"]) {
     padding-inline: var(--space-2xs);
   }
 
-  .ac-chat-header,
   .ac-input-area {
+    --dock-side: var(--space-2xs);
+  }
+
+  .ac-chat-header {
     padding-inline: var(--space-2xs);
   }
 }
@@ -311,8 +313,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 
   .ac-input-area {
-    padding-block: var(--space-2xs)
-      max(var(--space-3xs), env(safe-area-inset-bottom));
+    --dock-inset: var(--space-2xs);
   }
 
   .ac-chat-title {

@@ -458,10 +458,44 @@
           phx-update="ignore"
         >
           <div role="status" aria-live="polite" aria-relevant="additions text">
+            <button
+              type="button"
+              data-file-more
+              inert
+              aria-describedby="file-count"
+              aria-haspopup="dialog"
+              aria-label={gettext("Review attachments")}
+            >
+              <.typography tag="span" size="1xs" color="main">
+                <bdi dir="ltr" id="file-count" data-file-count></bdi>
+              </.typography>
+            </button>
             <div data-file-list role="list"></div>
           </div>
+          <dialog data-file-dialog aria-label={gettext("Review attachments")}>
+            <form method="dialog">
+              <.typography tag="span" size="md" color="main">
+                {gettext("Review attachments")}
+              </.typography>
+              <button
+                type="submit"
+                aria-label={gettext("Close")}
+                class="ac-icon-button"
+              >
+                <Heroicons.x_mark class="ac-icon" />
+              </button>
+            </form>
+          </dialog>
           <template>
             <div class="ac-transfer" role="listitem">
+              <button
+                type="button"
+                data-file-detail
+                aria-haspopup="dialog"
+                aria-label={gettext("Review attachments")}
+              >
+                <Heroicons.document_text class="ac-icon" />
+              </button>
               <div class="ac-file-info">
                 <.typography tag="span" size="1xs" color="main">
                   <bdi data-file-name></bdi>
@@ -536,21 +570,6 @@
           </.recovery>
         </div>
         <form id="message-form" class="ac-composer">
-          <%!-- Each file becomes one message when the person presses Send. --%>
-          <label
-            class="ac-attach-button"
-            phx-update="ignore"
-            id="attach-button"
-          >
-            <Heroicons.paper_clip class="ac-icon" />
-            <input
-              type="file"
-              id="attach-input"
-              multiple
-              class="ac-attach-input"
-              aria-label={gettext("Attach photos or files")}
-            />
-          </label>
           <textarea
             rows="1"
             id="message-input"
@@ -564,6 +583,21 @@
             phx-update="ignore"
           ></textarea>
           <div class="ac-composer-actions">
+            <%!-- Each file becomes one message when the person presses Send. --%>
+            <label
+              class="ac-attach-button"
+              phx-update="ignore"
+              id="attach-button"
+            >
+              <Heroicons.paper_clip class="ac-icon" />
+              <input
+                type="file"
+                id="attach-input"
+                multiple
+                class="ac-attach-input"
+                aria-label={gettext("Attach photos or files")}
+              />
+            </label>
             <div id="dictation" phx-update="ignore">
               <button
                 type="button"

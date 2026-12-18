@@ -2162,3 +2162,6 @@ msgstr "もう一方の端末のプロフィールで「別の端末でサイン
 
 msgid "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
 msgstr "サインイン済みの端末でプロフィールから「別の端末でサインイン」を選び、QRアイコンをタップしてください。"
+
+msgid "Review attachments"
+msgstr "添付ファイルを確認"

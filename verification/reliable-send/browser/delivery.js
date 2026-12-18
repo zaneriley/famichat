@@ -104,7 +104,7 @@ async function checkFocus(page) {
     await page.emulateMedia({ forcedColors: "none" });
   }
   await page.locator("#attach-input").focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   assert.ok(await field.evaluate(el => el === document.activeElement));
   assert.ok(await ring("#message-input"), "Tab needs a visible indicator on touch devices");
   await field.click();
@@ -189,7 +189,7 @@ async function checkSchemes(page) {
           const dialog = getComputedStyle(el.querySelector("#appearance-picker"));
           return {
             gutters: getComputedStyle(document.body).backgroundColor === getComputedStyle(el).backgroundColor,
-            texture: getComputedStyle(el.querySelector(".ac-chat-scroll")).backgroundImage,
+            texture: [el, el.querySelector(".ac-chat-scroll")].map(node => getComputedStyle(node).backgroundImage).join(" "),
             art: getComputedStyle(el.querySelector(".link-heart")).backgroundImage,
             rounded: getComputedStyle(el.querySelector(".ac-composer-input")).fontFamily.includes("ui-rounded"),
             canvas: luminance(getComputedStyle(el).backgroundColor),
@@ -326,7 +326,11 @@ async function checkComposer(page) {
     return {
       edges: [area.left, innerWidth - area.right, innerHeight - area.bottom],
       buttons: [rect("#attach-button").bottom, rect("#send-message-button").bottom],
-      solid: getComputedStyle(document.querySelector(".ac-input-area")).backgroundColor !== "rgba(0, 0, 0, 0)",
+      solid: [".ac-input-area", ".ac-composer"].some(selector => {
+        const el = document.querySelector(selector);
+        return [null, "::after"].some(pseudo =>
+          getComputedStyle(el, pseudo).backgroundColor !== "rgba(0, 0, 0, 0)");
+      }),
     };
   });
   await page.setViewportSize(size);
@@ -390,6 +394,20 @@ async function checkComposer(page) {
     assert.deepEqual(errors, [], width + " at " + scale + ": " + errors.join(", "));
   }
   await page.fill("#message-input", "");
+  await page.setViewportSize({width: 1440, height: 900});
+  const layout = await page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const area = rect(".ac-input-area");
+    const chat = rect(".ac-chat");
+    return {
+      center: (area.left + area.right - chat.left - chat.right) / 2,
+      width: area.width / parseFloat(getComputedStyle(document.documentElement).fontSize),
+      ordered: rect("#message-input").right <= rect("#attach-button").left &&
+        rect("#attach-button").right <= rect("#send-message-button").left,
+    };
+  });
+  assert.ok(Math.abs(layout.center) <= 1 && layout.width <= 40 && layout.ordered,
+    "the desktop draft is centered, capped and followed by Attach and Send");
   await page.setViewportSize(original);
 }
 
@@ -559,11 +577,27 @@ async function checkFlow(a, b) {
   await a.setInputFiles("#attach-input", [1, 2, 3, 4].map(n => ({
     name: "Schedule " + n + ".txt", mimeType: "text/plain", buffer: Buffer.from("plans"),
   })));
+  const more = a.locator("[data-file-more]");
+  await more.waitFor();
+  const count = await a.locator(".ac-transfer:not([inert])").count();
+  assert.ok(count > 0 && count < 4);
+  assert.equal((await more.innerText()).trim(), "+" + (4 - count));
   assert.ok(await a.locator("[data-file-list]").evaluate(list =>
-    list.scrollWidth > list.clientWidth && list.parentElement.parentElement.scrollHeight <=
-    list.parentElement.parentElement.clientHeight + 1), "files should scroll horizontally");
-  assert.equal(await a.locator("[data-file-remove]").count(), 4);
-  while (await a.locator("[data-file-remove]").count()) await a.locator("[data-file-remove]").first().click();
+    list.scrollWidth <= list.clientWidth + 1 && list.scrollHeight <= list.clientHeight + 1),
+    "the draft fits on one row without clipped cards");
+  await more.click();
+  const review = a.locator("[data-file-dialog]");
+  await review.waitFor();
+  assert.deepEqual(await review.locator("[data-file-name]").allTextContents(),
+    [1, 2, 3, 4].map(n => "Schedule " + n + ".txt"));
+  await review.locator("[data-file-remove]").first().click();
+  await a.keyboard.press("Escape");
+  await review.waitFor({state: "hidden"});
+  await a.locator('[role="status"] [data-file-list]').waitFor();
+  assert.equal(await a.locator("[data-file-remove]").count(), 3);
+  assert.equal(await input.inputValue(), "One\nTwo\nThree\nFour\nFive\nSix\nSeven");
+  while (await a.locator("[data-file-remove]").count())
+    await a.locator(".ac-transfer:not([inert]) [data-file-remove]").last().click();
   await a.setViewportSize(original);
   await input.fill("Private draft");
   for (const type of ["family", "direct"]) {

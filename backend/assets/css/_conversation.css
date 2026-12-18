@@ -25,8 +25,36 @@
     --mint-ink: #174838;
     --label: #f8da8a;
 
-    & .ac-chat-scroll {
-      background: url("/images/grass.svg") 50% 0 / 8rem 7.5rem;
+    background-image: url("/images/grass.svg");
+    background-size: 8rem 7.5rem;
+
+    & .ac-input-area {
+      --dock-radius: 1.75rem;
+      --dock-shadow: 0 0.18rem var(--paper-shadow);
+
+      border-start-start-radius: 2rem;
+      border-start-end-radius: 1.75rem;
+    }
+
+    & .ac-attach-status {
+      --tile-radius: 1rem 0.8rem 1rem 0.75rem;
+      --tile-fill: light-dark(#ffedb8, #4c6851);
+    }
+
+    & .ac-transfer[data-picture] img {
+      border: 0.125rem solid light-dark(#fffdf3, #f2dfa4);
+      border-radius: inherit;
+    }
+
+    & [role="status"] .ac-transfer[data-picture][data-state="staged"] {
+      & img {
+        rotate: -2deg;
+        scale: 0.95;
+      }
+
+      &:nth-child(even) img {
+        rotate: 2deg;
+      }
     }
 
     &
@@ -288,7 +316,47 @@
       background: var(--paper);
     }
 
-    /* The cut paper is decorative. Keep the full button hit area. */
+    /* Cut only the paper. The editor, files and hit areas stay level. */
+    & .ac-input-area {
+      background: transparent;
+      box-shadow: none;
+      padding: 0;
+    }
+
+    & .ac-attach-status {
+      --tile-radius: 0.22rem;
+      --tile-fill: var(--surface-primary);
+
+      padding: var(--dock-inset) var(--dock-side) 0;
+    }
+
+    & .ac-transfer,
+    & [data-file-more] {
+      border: thin solid var(--ac-hairline-strong);
+    }
+
+    & .ac-composer {
+      position: relative;
+      isolation: isolate;
+      padding: var(--dock-inset) var(--dock-side) var(--dock-bottom);
+
+      &::before,
+      &::after {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        z-index: -1;
+        inset: 0;
+        background: var(--text-base);
+        clip-path: polygon(0 0.25rem, 22% 0, 19% 0.25rem, 100% 0, calc(100% - 0.25rem) 100%, 0.44rem calc(100% - 0.06rem));
+      }
+
+      &::after {
+        background: var(--surface-primary);
+        clip-path: polygon(0.25rem 0.44rem, 20% 0.25rem, 18% 0.44rem, calc(100% - 0.18rem) 0.13rem, calc(100% - 0.5rem) calc(100% - 0.25rem), 0.69rem calc(100% - 0.38rem));
+      }
+    }
+
     & .ac-send-button {
       position: relative;
       isolation: isolate;
@@ -300,8 +368,31 @@
         position: absolute;
         inset: 0;
         z-index: -1;
-        background: var(--ac-accent);
-        clip-path: polygon(12% 5%, 100% 0, 86% 100%, 0 88%);
+        background: var(--send-paper, #df002e);
+        clip-path: polygon(17% 13%, 100% 0, 87% 100%, 0 85%);
+      }
+    }
+
+    & #send-message-button svg {
+      rotate: -9deg;
+      inline-size: 1.55rem;
+      block-size: 1.55rem;
+    }
+
+    &:dir(rtl) #send-message-button svg {
+      rotate: 9deg;
+    }
+  }
+
+  @container chat (inline-size < 32rem) {
+    .ac-chat[data-appearance="cutout"] .ac-composer {
+      &::before,
+      &::after {
+        clip-path: polygon(0 0.31rem, 35% 0, 31% 0.25rem, 100% 0, 100% 100%, 0 100%);
+      }
+
+      &::after {
+        clip-path: polygon(0 0.5rem, 33% 0.25rem, 29% 0.5rem, 100% 0.19rem, 100% 100%, 0 100%);
       }
     }
   }
@@ -352,12 +443,38 @@
       }
     }
 
+    & .ac-input-area {
+      --dock-shadow: 0 0.2rem 0.8rem #145da32b;
+
+      background-image: linear-gradient(178deg, light-dark(white, #2a4966), light-dark(#d2e7ff, #182c47) 86%);
+    }
+
+    & .ac-attach-status {
+      --tile-fill: light-dark(#f9fdff, #284865);
+    }
+
+    & .ac-transfer {
+      border: thin solid #60afe46e;
+    }
+
     & .ac-send-button {
       border-radius: 0.9rem;
       background: linear-gradient(#2f91d7, #0452b4 52%, #0646aa 55%, #0073c5);
       box-shadow:
         inset 0 0.12rem 0.18rem #b0ffff99,
         0 0.12rem 0.22rem #07386b30;
+    }
+  }
+
+  /* Use native draft state, including dictation and restored captions. */
+  .ac-chat .ac-input-area:has(#message-input:placeholder-shown):not(:has([data-state="staged"])) #send-message-button {
+    --send-paper: color-mix(in srgb, var(--text-base) 10%, transparent);
+
+    color: var(--text-muted);
+    box-shadow: none;
+
+    &:not([data-appearance="cutout"] *) {
+      background: var(--send-paper);
     }
   }
 
