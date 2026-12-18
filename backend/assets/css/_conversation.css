@@ -348,12 +348,26 @@
         z-index: -1;
         inset: 0;
         background: var(--text-base);
-        clip-path: polygon(0 0.25rem, 22% 0, 19% 0.25rem, 100% 0, calc(100% - 0.25rem) 100%, 0.44rem calc(100% - 0.06rem));
+        clip-path: polygon(
+          0 0.25rem,
+          22% 0,
+          19% 0.25rem,
+          100% 0,
+          calc(100% - 0.25rem) 100%,
+          0.44rem calc(100% - 0.06rem)
+        );
       }
 
       &::after {
         background: var(--surface-primary);
-        clip-path: polygon(0.25rem 0.44rem, 20% 0.25rem, 18% 0.44rem, calc(100% - 0.18rem) 0.13rem, calc(100% - 0.5rem) calc(100% - 0.25rem), 0.69rem calc(100% - 0.38rem));
+        clip-path: polygon(
+          0.25rem 0.44rem,
+          20% 0.25rem,
+          18% 0.44rem,
+          calc(100% - 0.18rem) 0.13rem,
+          calc(100% - 0.5rem) calc(100% - 0.25rem),
+          0.69rem calc(100% - 0.38rem)
+        );
       }
     }
 
@@ -388,11 +402,25 @@
     .ac-chat[data-appearance="cutout"] .ac-composer {
       &::before,
       &::after {
-        clip-path: polygon(0 0.31rem, 35% 0, 31% 0.25rem, 100% 0, 100% 100%, 0 100%);
+        clip-path: polygon(
+          0 0.31rem,
+          35% 0,
+          31% 0.25rem,
+          100% 0,
+          100% 100%,
+          0 100%
+        );
       }
 
       &::after {
-        clip-path: polygon(0 0.5rem, 33% 0.25rem, 29% 0.5rem, 100% 0.19rem, 100% 100%, 0 100%);
+        clip-path: polygon(
+          0 0.5rem,
+          33% 0.25rem,
+          29% 0.5rem,
+          100% 0.19rem,
+          100% 100%,
+          0 100%
+        );
       }
     }
   }
@@ -446,7 +474,11 @@
     & .ac-input-area {
       --dock-shadow: 0 0.2rem 0.8rem #145da32b;
 
-      background-image: linear-gradient(178deg, light-dark(white, #2a4966), light-dark(#d2e7ff, #182c47) 86%);
+      background-image: linear-gradient(
+        178deg,
+        light-dark(white, #2a4966),
+        light-dark(#d2e7ff, #182c47) 86%
+      );
     }
 
     & .ac-attach-status {
@@ -467,7 +499,11 @@
   }
 
   /* Use native draft state, including dictation and restored captions. */
-  .ac-chat .ac-input-area:has(#message-input:placeholder-shown):not(:has([data-state="staged"])) #send-message-button {
+  .ac-chat
+    .ac-input-area:has(#message-input:placeholder-shown):not(
+      :has([data-state="staged"])
+    )
+    #send-message-button {
     --send-paper: color-mix(in srgb, var(--text-base) 10%, transparent);
 
     color: var(--text-muted);

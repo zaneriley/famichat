@@ -1,7 +1,7 @@
 /* The conversation owns the palette. Neither the reader nor a shared
    setting can supply CSS, an image URL, or change the message layout.
-   The visible canvas includes the space outside the 48rem chat pane.
-   Only the canvas travels to the page. Art and type stay in the pane. */
+   The page behind the keyboard shares the canvas color. Art and type
+   stay in the conversation. */
 body:has(.ac-chat) {
   color-scheme: light dark;
   background: var(--canvas-base);

@@ -61,7 +61,8 @@ body > a[href="#main-content"]:focus-visible {
 }
 
 @media (forced-colors: none) {
-  .ac-chat:not([data-appearance="cutout"]) .ac-input-area:has(.ac-composer-input:focus) {
+  .ac-chat:not([data-appearance="cutout"])
+    .ac-input-area:has(.ac-composer-input:focus) {
     background-color: color-mix(
       in srgb,
       var(--ac-accent) 6%,

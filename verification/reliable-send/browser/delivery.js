@@ -394,20 +394,33 @@ async function checkComposer(page) {
     assert.deepEqual(errors, [], width + " at " + scale + ": " + errors.join(", "));
   }
   await page.fill("#message-input", "");
-  await page.setViewportSize({width: 1440, height: 900});
-  const layout = await page.evaluate(() => {
-    const rect = selector => document.querySelector(selector).getBoundingClientRect();
-    const area = rect(".ac-input-area");
-    const chat = rect(".ac-chat");
-    return {
-      center: (area.left + area.right - chat.left - chat.right) / 2,
-      width: area.width / parseFloat(getComputedStyle(document.documentElement).fontSize),
-      ordered: rect("#message-input").right <= rect("#attach-button").left &&
-        rect("#attach-button").right <= rect("#send-message-button").left,
-    };
-  });
-  assert.ok(Math.abs(layout.center) <= 1 && layout.width <= 40 && layout.ordered,
-    "the desktop draft is centered, capped and followed by Attach and Send");
+  let previous;
+  for (const width of [1024, 1440, 1920]) {
+    await page.setViewportSize({width, height: 900});
+    const layout = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const area = rect(".ac-input-area");
+      const pane = document.querySelector(".ac-chat-scroll");
+      const style = getComputedStyle(pane);
+      return {
+        edges: [".ac-chat", ".ac-chat-header", ".ac-chat-scroll"].flatMap(selector =>
+          [rect(selector).left, innerWidth - rect(selector).right]),
+        content: pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        center: (area.left + area.right - innerWidth) / 2,
+        width: area.width / parseFloat(getComputedStyle(document.documentElement).fontSize),
+        ordered: rect("#message-input").right <= rect("#attach-button").left &&
+          rect("#attach-button").right <= rect("#send-message-button").left,
+      };
+    });
+    assert.ok(layout.edges.every(gap => Math.abs(gap) <= 1), "chat fills the window at " + width);
+    assert.ok(Math.abs(layout.center) <= 1 && layout.width <= 40 && layout.ordered,
+      "the desktop draft is centered, capped and followed by Attach and Send");
+    if (previous) {
+      assert.ok(layout.content > previous.content, "the conversation grows with the window");
+      assert.equal(layout.width, previous.width, "the composer stays at its cap");
+    }
+    previous = layout;
+  }
   await page.setViewportSize(original);
 }
 

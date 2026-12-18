@@ -337,7 +337,9 @@
 }
 
 @container chat (inline-size < 24rem) {
-  .ac-attach-status > [role="status"] .ac-transfer[data-state="staged"]:not([data-picture]) {
+  .ac-attach-status
+    > [role="status"]
+    .ac-transfer[data-state="staged"]:not([data-picture]) {
     inline-size: clamp(min(7rem, 70cqi), 34cqi, 11rem);
     padding-inline-start: var(--space-2xs);
 
@@ -533,7 +535,10 @@
 /* stylelint-enable selector-class-pattern */
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-pointer-input] .ac-chat:not([data-appearance="plain"]) [role="status"] .ac-transfer:not([inert]) {
+  :root[data-pointer-input]
+    .ac-chat:not([data-appearance="plain"])
+    [role="status"]
+    .ac-transfer:not([inert]) {
     animation: file-in var(--picker-time) var(--enter);
   }
 

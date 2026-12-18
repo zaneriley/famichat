@@ -20,22 +20,13 @@ body:has(.ac-chat) nav[role="banner"] {
 .ac-chat {
   display: flex;
   flex-direction: column;
-  width: 100%;
-  max-width: 48rem;
 
   /* The keyboard can pan the visible area without resizing the page. */
   position: fixed;
   inset-inline: 0;
   inset-block-start: var(--chat-top, 0);
   height: var(--chat-height, 100dvh);
-  margin-inline: auto;
   overflow: hidden;
-}
-
-@media (width >= 48rem) {
-  .ac-chat {
-    border-inline: 1px solid var(--ac-hairline);
-  }
 }
 
 /* -- Header ---------------------------------------------------------------- */
@@ -160,6 +151,10 @@ body:has(.ac-chat) nav[role="banner"] {
   gap: var(--space-3xs);
   min-height: 0;
   padding: var(--space-md);
+
+  /* Keep the scrollbar at the window edge. On wide screens give half
+     the extra width to the conversation and split the rest between sides. */
+  padding-inline: max(var(--space-md), 25cqi - 11rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
@@ -646,8 +641,6 @@ body:has(.ac-chat) nav[role="banner"] {
   overflow: auto;
   text-align: center;
 }
-
-
 
 /* A quiet centre for a new conversation. The first date takes its place
    once there are messages. Later dates keep their regular treatment. */
