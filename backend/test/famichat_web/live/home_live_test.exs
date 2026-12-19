@@ -8,6 +8,7 @@ defmodule FamichatWeb.HomeLiveTest do
   alias Famichat.Auth.Onboarding
   alias Famichat.Auth.Sessions
   alias Famichat.ChatFixtures
+  alias Famichat.TestSupport.TelemetryHelpers
   alias FamichatWeb.SessionKeys
 
   setup do
@@ -153,7 +154,11 @@ defmodule FamichatWeb.HomeLiveTest do
       "family_id" => Ecto.UUID.generate()
     }
 
-    joined = post(conn, "/ja/families/join", params)
+    joined =
+      TelemetryHelpers.await_invite_chat(admin.id, fn ->
+        post(conn, "/ja/families/join", params)
+      end)
+
     assert redirected_to(joined) == "/ja/?chat=family"
     assert get_session(joined, SessionKeys.active_family_id()) == family.id
     assert {:ok, :member} = FamilyMembers.member_role(family.id, user.id)

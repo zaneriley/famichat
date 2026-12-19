@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import Appearance, { resolveAppearance } from "../../js/hooks/appearance_hook";
+import Appearance, {
+  resolveAppearance,
+  sourceOf,
+} from "../../js/hooks/appearance_hook";
 
 it("keeps a reader's Plain choice above chat and shared settings", () => {
   const styles = ["meadow", "cutout", "homelab", "plain"];
@@ -22,32 +25,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("identifies the actual ancestor even when several choices look the same", () => {
+  const all = { group: "cutout", family: "cutout", community: "cutout" };
+  expect(
+    ["local", "group", "family", "community"].map((scope) =>
+      sourceOf(all, scope),
+    ),
+  ).toEqual(["group", "family", "community", "app"]);
+  expect(sourceOf({ ...all, family: null }, "group")).toBe("community");
+  expect(sourceOf({}, "local")).toBe("app");
+});
+
 function mount(motion = true) {
-  vi.stubGlobal("matchMedia", () => ({ matches: motion }));
+  const media = Object.assign(new EventTarget(), { matches: motion });
+  vi.stubGlobal("matchMedia", () => media);
   document.body.innerHTML = `
-    <div data-appearance="meadow" data-conversation-id="chat" data-user-id="test">
-      <header class="ac-chat-header">
-        <div data-inherited-styles='{"family":"cutout"}' data-choices='{"family":"meadow"}'>
-          <button></button>
-          <dialog><form>
-            <bdi data-scope-name></bdi><select name="scope"><option value="local">Here</option><option value="family">Family</option></select>
-            <label data-style="meadow"><input type="radio" name="style" value="meadow">Meadow</label>
-            <label data-style="cutout"><input type="radio" name="style" value="cutout">Cutout</label>
-            <label data-style="homelab"><input type="radio" name="style" value="homelab">Homelab</label>
-            <label data-style=""><input type="radio" name="style" value=""><bdi data-inherited></bdi></label>
-            <input name="plain" type="checkbox">
-            <div data-shared-hint hidden></div>
-            <div role="alert" data-failed="Try again" data-partial="Theme saved" hidden><span data-feedback></span></div>
-            <button data-cancel type="button"></button>
-            <button type="submit"></button>
-          </form></dialog>
-        </div>
-      </header>
-    </div>`;
+  <div data-appearance="meadow" data-conversation-id="chat" data-user-id="test">
+    <header class="ac-chat-header">
+      <div data-shared="meadow" data-choices='{"family":"meadow","community":"cutout"}'
+        data-inherited-styles='{"family":"cutout"}'
+        data-style-names='{"meadow":"Meadow","cutout":"Cutout","homelab":"Homelab","plain":"Plain"}'
+        data-sources='{"family":"Family","community":"Community"}' data-title="Chat theme">
+        <button></button>
+        <dialog><form>
+          <h2></h2><button type="button" data-cancel></button>
+          <div data-plain-only><input name="plain" type="checkbox"></div>
+          <fieldset>
+            <label><input type="radio" name="style" value=""><span class="pref-label"></span><span class="pref-detail"></span></label>
+            ${["cutout", "meadow", "homelab", "plain"].map((id) => `<label><input type="radio" name="style" value="${id}"></label>`).join("")}
+          </fieldset>
+          <div data-shared-hint></div><div role="alert" hidden></div>
+          <div><button type="submit"></button></div>
+        </form></dialog>
+      </div>
+    </header>
+    <div id="profile-plain"><input type="checkbox" name="plain"><div role="alert" hidden></div></div>
+    <button data-edit-appearance="family">Family theme</button>
+  </div>`;
   const el = document.querySelector("[data-choices]");
   const chat = el.closest("[data-appearance]");
   const dialog = el.querySelector("dialog");
-  const form = el.querySelector("form");
   dialog.showModal = () => {
     dialog.open = true;
   };
@@ -56,172 +73,164 @@ function mount(motion = true) {
   };
   const hook = { ...Appearance, el, pushEvent: vi.fn() };
   hook.mounted();
-  const open = (detail = 1) =>
-    el
-      .querySelector("button")
-      .dispatchEvent(new MouseEvent("click", { detail }));
-  const save = (style) => {
-    form.elements.style.value = style;
-    return form.onsubmit(new Event("submit"));
+  const open = () => el.querySelector("button").click();
+  const family = () => chat.querySelector("[data-edit-appearance]").click();
+  const pick = (id) => dialog.querySelector(`input[value="${id}"]`).click();
+  const apply = dialog.querySelector('[type="submit"]');
+  const plain = chat.querySelector("#profile-plain input");
+  const selected = () => dialog.querySelector("fieldset :checked").value;
+  return {
+    hook,
+    chat,
+    open,
+    family,
+    pick,
+    apply,
+    plain,
+    selected,
+    dialog,
+    media,
   };
-  return { chat, dialog, form, hook, open, save };
 }
 
-it.each([
-  [true, 1, "cutout"],
-  [true, 0, undefined],
-  [false, 1, undefined],
-])(
-  "commits immediately even without motion (motion %s, click detail %s)",
-  async (motion, detail, effect) => {
-    const { chat, dialog, hook, open, save } = mount(motion);
-    expect(hook.header.dataset.reveal).toBeUndefined();
-    open(detail);
-    await save("cutout");
-    expect(dialog.open).toBe(false);
-    expect(chat.dataset.appearance).toBe("cutout");
-    expect(hook.header.dataset.reveal).toBe(effect);
-    expect(hook.pushEvent).not.toHaveBeenCalled();
-    hook.destroyed();
-  },
-);
-
-it("a previous cancellation cannot clear a new reveal or animate Plain", async () => {
-  const { chat, form, hook, open, save } = mount();
+it("changes only this chat immediately, restores its saved value and follows a reset", () => {
+  const { hook, chat, open, pick, apply, selected, dialog } = mount();
   open();
-  await save("cutout");
-  open();
-  await save("homelab");
-  hook.header.dispatchEvent(
-    Object.assign(new Event("animationcancel"), {
-      animationName: "scene-cutout",
-    }),
-  );
-  expect(hook.header.dataset.reveal).toBe("homelab");
-  hook.header.dispatchEvent(
-    Object.assign(new Event("animationend"), {
-      animationName: "scene-homelab",
-    }),
-  );
-  expect(hook.header.dataset.reveal).toBeUndefined();
-  open();
-  form.elements.plain.checked = true;
-  await save("cutout");
-  expect(chat.dataset.appearance).toBe("plain");
-  expect(hook.header.dataset.reveal).toBeUndefined();
-  hook.destroyed();
-});
-
-it("a delayed shared save leaves a reopened picker in place", async () => {
-  const { dialog, form, hook, open, save } = mount();
-  const { promise, resolve } = Promise.withResolvers();
-  hook.pushEvent.mockReturnValueOnce(promise);
-  open();
-  form.elements.scope.value = "family";
-  form.elements.scope.dispatchEvent(new Event("change"));
-  expect(form.querySelector("[data-scope-name]").textContent).toBe("Family");
-  const pending = save("cutout");
+  expect(apply.parentElement.hidden).toBe(true);
+  expect(dialog.querySelector(".pref-label").textContent).toBe("Family");
+  pick("cutout");
+  expect(chat.dataset.appearance).toBe("cutout");
+  expect(dialog.open).toBe(true);
   dialog.close();
   open();
+  expect(selected()).toBe("cutout");
+  pick("");
+  expect(chat.dataset.appearance).toBe("meadow");
+  expect(hook.pushEvent).not.toHaveBeenCalled();
+});
+
+it("a browser override replaces the available choices and preserves the chat preference", () => {
+  const { hook, chat, open, pick, plain, selected, dialog } = mount();
+  open();
+  pick("homelab");
+  dialog.close();
+  plain.click();
+  open();
+  expect(chat.dataset.appearance).toBe("plain");
+  expect(dialog.querySelector("fieldset").hidden).toBe(true);
+  dialog.querySelector("[name=plain]").click();
+  expect(plain.checked).toBe(false);
+  expect(selected()).toBe("homelab");
+  expect(chat.dataset.appearance).toBe("homelab");
+  expect(hook.pushEvent).not.toHaveBeenCalled();
+});
+
+it("restores the saved radio and switch when a local write fails", () => {
+  const { chat, open, pick, dialog, plain, selected } = mount();
+  open();
+  pick("homelab");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  pick("cutout");
+  expect(selected()).toBe("homelab");
+  expect(dialog.querySelector("[role=alert]").hidden).toBe(false);
+  dialog.close();
+  plain.click();
+  expect(plain.checked).toBe(false);
+  expect(chat.dataset.appearance).toBe("homelab");
+  expect(chat.querySelector("#profile-plain [role=alert]").hidden).toBe(false);
+});
+
+it("requires explicit confirmation for shared settings, cancels cleanly and retries a failure", async () => {
+  const { hook, chat, family, pick, apply, dialog, selected } = mount();
+  family();
+  expect(dialog.querySelector(".pref-detail").textContent).toBe("Cutout");
+  expect(dialog.querySelector(".pref-label").textContent).toBe("Community");
+  expect(apply.disabled).toBe(true);
+  pick("homelab");
+  expect(chat.dataset.appearance).toBe("meadow");
+  dialog.querySelector("[data-cancel]").click();
+  expect(hook.pushEvent).not.toHaveBeenCalled();
+  family();
+  expect(selected()).toBe("meadow");
+  pick("homelab");
+  hook.pushEvent.mockResolvedValueOnce({ error: true });
+  apply.click();
+  await Promise.resolve();
+  expect(dialog.open).toBe(true);
+  expect(apply.disabled).toBe(false);
+  expect(dialog.querySelector("[role=alert]").hidden).toBe(false);
+  hook.pushEvent.mockResolvedValueOnce({
+    choices: { family: "homelab" },
+    inherited: { family: "cutout" },
+    shared: "homelab",
+  });
+  apply.click();
+  apply.click();
+  await Promise.resolve();
+  expect(hook.pushEvent).toHaveBeenCalledTimes(2);
+  expect(hook.pushEvent).toHaveBeenCalledWith("save-appearance", {
+    scope: "family",
+    style: "homelab",
+  });
+  expect(chat.dataset.appearance).toBe("homelab");
+  expect(dialog.open).toBe(false);
+  expect(localStorage.length).toBe(0);
+});
+
+it("a late shared save neither closes a reopened picker nor overwrites a personal choice", async () => {
+  const { hook, chat, family, open, pick, apply, dialog, selected } = mount();
+  const { promise, resolve } = Promise.withResolvers();
+  hook.pushEvent.mockReturnValueOnce(promise);
+  family();
+  pick("cutout");
+  apply.click();
+  dialog.close();
+  open();
+  pick("homelab");
   resolve({
     choices: { family: "cutout" },
     shared: "cutout",
     inherited: { family: "meadow" },
   });
-  await pending;
+  await promise;
   expect(dialog.open).toBe(true);
-  expect(form.querySelector("[data-inherited]").textContent).toContain(
-    "Cutout",
-  );
-  expect(hook.header.dataset.reveal).toBeUndefined();
-  hook.destroyed();
-});
-
-it("drops a reveal if the motion preference changes mid-gesture", async () => {
-  const { hook, open, save } = mount();
-  open();
-  await save("homelab");
-  expect(hook.header.dataset.reveal).toBe("homelab");
-  hook.motion.onchange();
-  expect(hook.header.dataset.reveal).toBeUndefined();
-  hook.destroyed();
-  expect(hook.motion.onchange).toBeNull();
-});
-
-function chooseFamily(form) {
-  form.elements.scope.value = "family";
-  form.elements.scope.dispatchEvent(new Event("change"));
-}
-
-it("shows the parent supplied by the server before and after a shared save", async () => {
-  const { form, open, save, hook } = mount();
-  const preview = form.querySelector("[data-inherited]");
-  open();
-  expect(preview.textContent).toContain("Meadow");
-  chooseFamily(form);
-  expect(preview.textContent).toContain("Cutout");
-  hook.pushEvent.mockResolvedValueOnce({
-    shared: "homelab",
-    choices: { family: "homelab" },
-    inherited: { family: "meadow" },
-  });
-  await save("homelab");
-  open();
-  expect(preview.textContent).toContain("Homelab");
-  chooseFamily(form);
-  expect(preview.textContent).toContain("Meadow");
-  hook.destroyed();
-});
-
-it("a failed Plain preference retries only the local change after a family save", async () => {
-  const { chat, dialog, form, open, save, hook } = mount();
-  const alert = form.querySelector('[role="alert"]');
-  hook.pushEvent.mockResolvedValueOnce({
-    shared: "homelab",
-    choices: { family: "homelab" },
-    inherited: { family: "meadow" },
-  });
-  open();
-  chooseFamily(form);
-  form.elements.plain.checked = true;
-  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-    throw new Error("storage blocked");
-  });
-  await save("homelab");
-  expect(dialog.open).toBe(true);
+  expect(selected()).toBe("homelab");
   expect(chat.dataset.appearance).toBe("homelab");
-  expect(alert.hidden).toBe(false);
-  expect(alert.textContent).toBe("Theme saved");
-  expect(hook.pushEvent).toHaveBeenCalledWith("save-appearance", {
-    scope: "family",
-    style: "homelab",
-  });
-  await save("homelab");
-  expect(hook.pushEvent).toHaveBeenCalledTimes(1);
-  expect(dialog.open).toBe(false);
-  expect(chat.dataset.appearance).toBe("plain");
-  expect(localStorage.getItem("famichat:appearance:test")).toBe("plain");
-  hook.destroyed();
+  expect(dialog.querySelector(".pref-detail").textContent).toBe("Cutout");
 });
 
-it("a denied family change leaves both settings intact and allows retry", async () => {
-  const { chat, dialog, form, open, save, hook } = mount();
-  hook.pushEvent.mockResolvedValueOnce({ error: true });
-  open();
-  chooseFamily(form);
-  form.elements.plain.checked = true;
-  await save("cutout");
-  expect(form.querySelector('[role="alert"]').textContent).toBe("Try again");
-  expect(localStorage.length).toBe(0);
-  expect(chat.dataset.appearance).toBe("meadow");
-  expect(dialog.open).toBe(true);
-  hook.pushEvent.mockResolvedValueOnce({
-    shared: "cutout",
-    choices: { family: "cutout" },
-    inherited: { family: "meadow" },
-  });
-  await save("cutout");
-  expect(hook.pushEvent).toHaveBeenCalledTimes(2);
-  expect(chat.dataset.appearance).toBe("plain");
-  hook.destroyed();
-});
+it.each([
+  [true, true, "cutout"],
+  [false, true, undefined],
+  [true, false, undefined],
+])(
+  "motion %s, pointer %s respects immediate keyboard and reduced-motion choices",
+  (motion, pointer, expected) => {
+    const { hook, open, pick, media, chat, plain } = mount(motion);
+    const header = chat.querySelector("header");
+    document.documentElement.toggleAttribute("data-pointer-input", pointer);
+    open();
+    pick("cutout");
+    expect(header.dataset.reveal).toBe(expected);
+    pick("homelab");
+    header.dispatchEvent(
+      Object.assign(new Event("animationcancel"), {
+        animationName: "scene-cutout",
+      }),
+    );
+    expect(header.dataset.reveal).toBe(expected ? "homelab" : undefined);
+    media.dispatchEvent(new Event("change"));
+    expect(header.dataset.reveal).toBeUndefined();
+    plain.click();
+    expect(chat.dataset.appearance).toBe("plain");
+    plain.click();
+    expect(chat.dataset.appearance).toBe("homelab");
+    expect(header.dataset.reveal).toBeUndefined();
+    pick("plain");
+    expect(header.dataset.reveal).toBeUndefined();
+    hook.destroyed();
+    document.documentElement.removeAttribute("data-pointer-input");
+  },
+);

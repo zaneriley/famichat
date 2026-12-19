@@ -147,33 +147,104 @@
   pointer-events: none;
 }
 
-/* Files and photos share one horizontal strip. Keep errors in the same tray. */
-.ac-attach-status [data-file-list]:has(.ac-transfer) {
-  display: flex;
-  overflow-x: auto;
-  scroll-snap-type: inline proximity;
-  overscroll-behavior-inline: contain;
-  padding: var(--space-3xs);
+/* The compact strip owns drafts only. Pending transfers keep their status,
+   captions and recovery controls in a scrollable row. */
+.ac-attach-status {
+  --rail-height: max(var(--ac-control-size), min(4.25rem, 20cqb));
+  --tile-radius: var(--curve, 0.75rem);
+  --tile-fill: var(--well);
+  --rail-gap: var(--space-2xs);
+
+  overflow-wrap: anywhere;
 }
 
-.ac-transfer:has(.ac-review) {
-  display: grid;
-  padding: 0;
+.ac-attach-status:not(:has(.ac-transfer)),
+.ac-transfer [hidden],
+.ac-file-info > :has([data-file-caption]:empty),
+.ac-transfer [data-file-detail] {
+  display: none;
+}
+
+.ac-attach-status > [role="status"],
+.ac-attach-status [data-file-list] {
+  display: flex;
+  min-inline-size: 0;
+  gap: var(--rail-gap);
+}
+
+.ac-attach-status > [role="status"] {
+  position: relative;
+  justify-content: end;
+  padding-block: var(--space-3xs) var(--space-1xs);
+}
+
+.ac-attach-status [data-file-list] {
+  max-block-size: max(var(--rail-height), 30cqb);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: inline proximity;
+}
+
+.ac-transfer,
+[data-file-more] {
+  flex: none;
+  background: var(--tile-fill);
+  border-radius: var(--tile-radius);
+}
+
+.ac-transfer {
+  display: flex;
   position: relative;
   isolation: isolate;
-  border-radius: var(--ac-bubble-radius);
-  overflow: clip;
-}
-
-[data-file-list] .ac-transfer {
-  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
   inline-size: min(85%, 14rem);
+  padding: var(--space-2xs);
   scroll-snap-align: start;
 }
 
+.ac-file-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 6rem;
+  min-inline-size: 0;
+}
+
+.ac-transfer button,
+[data-file-more] {
+  display: grid;
+  cursor: pointer;
+  place-items: center;
+  min-block-size: var(--ac-control-size);
+  min-inline-size: var(--ac-control-size);
+}
+
+[data-file-more] {
+  inline-size: var(--ac-control-size);
+  font-weight: 700;
+}
+
+/* Measure the real card widths even while an earlier file is folded away. */
+[data-file-more][inert],
+.ac-transfer[inert] {
+  position: absolute;
+  visibility: hidden;
+  inset-inline-start: 0;
+}
+
+.ac-attach-status:has(dialog[open]) > [role="status"]::after {
+  content: "";
+  block-size: var(--rail-height);
+}
+
+.ac-transfer [data-file-retry] {
+  text-decoration: underline;
+}
+
 .ac-transfer .ac-review {
-  padding: 0;
-  block-size: clamp(3rem, 18cqb, 8rem);
+  inline-size: var(--ac-control-size);
+  block-size: var(--ac-control-size);
 }
 
 .ac-transfer .ac-review img {
@@ -182,65 +253,148 @@
   object-fit: cover;
 }
 
-.ac-transfer [data-file-remove]:not([hidden]) {
-  display: grid;
-  place-items: center;
-  inline-size: 2.75rem;
-  border-radius: 100%;
+.ac-attach-status > [role="status"] .ac-transfer[data-state="staged"] {
+  --remove-size: var(--ac-control-size);
+
+  inline-size: min(11rem, 45cqi);
+  block-size: var(--rail-height);
+  padding: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+  overflow: clip;
+
+  & .ac-file-info {
+    padding-inline-end: var(--remove-size);
+    pointer-events: none;
+  }
+
+  & :is([data-file-name], [data-file-size]) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & [data-file-name] {
+    font-weight: 650;
+  }
+
+  & [data-file-detail] {
+    display: grid;
+    color: var(--text-muted);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+  }
+
+  & [data-file-remove] {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    inline-size: var(--remove-size);
+    block-size: var(--remove-size);
+    color: var(--text-base);
+  }
+
+  & [data-file-remove] svg {
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    padding: 0.2rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, currentcolor 10%, transparent);
+    stroke-width: 2.5;
+  }
+
+  &[data-picture] {
+    inline-size: max(5.75rem, 2 * var(--remove-size));
+    background: var(--surface-primary);
+  }
+
+  &[data-picture] [data-file-detail] {
+    display: none;
+  }
+
+  &[data-picture] .ac-file-info {
+    position: absolute;
+    inline-size: 1%;
+    block-size: 1%;
+    clip-path: inset(50%);
+  }
+
+  & .ac-review {
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: inherit;
+  }
+
+  &:has(.ac-review) [data-file-remove] svg {
+    background: #101619d9;
+    color: white;
+  }
+}
+
+@container chat (inline-size < 24rem) {
+  .ac-attach-status
+    > [role="status"]
+    .ac-transfer[data-state="staged"]:not([data-picture]) {
+    inline-size: clamp(min(7rem, 70cqi), 34cqi, 11rem);
+    padding-inline-start: var(--space-2xs);
+
+    & .ac-file-info {
+      padding-inline-end: 0;
+    }
+
+    & [data-file-name] {
+      padding-inline-end: var(--remove-size);
+    }
+
+    & [data-file-detail] {
+      position: absolute;
+      inset: 0;
+      justify-items: start;
+    }
+
+    & [data-file-detail] svg {
+      display: none;
+    }
+  }
+}
+
+.ac-attach-status [data-file-dialog] {
+  inline-size: min(24rem, 92vi);
+  max-block-size: min(80dvb, 90cqb);
+  background: var(--surface-primary);
   color: var(--text-base);
-}
+  border-radius: var(--plate);
+  padding: var(--space-1xs);
+  place-self: center;
+  inset: 0;
+  overflow: auto;
 
-.ac-transfer:has(.ac-review) [data-file-remove] {
-  position: absolute;
-  inset-block-start: var(--space-3xs);
-  inset-inline-end: var(--space-3xs);
-  color: white;
-  background: #101619c9;
-}
+  &::backdrop {
+    background: #09182888;
+  }
 
-.ac-transfer:has(.ac-review) .ac-file-info {
-  padding: var(--space-2xs) var(--space-1xs);
-}
+  & form {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1xs);
+    padding-block-end: var(--space-2xs);
+  }
 
-.ac-transfer:is(
-    [data-state="staged"],
-    [data-state="queued"],
-    [data-state="sending"]
-  ):has(.ac-review)
-  .ac-file-info {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
-  background: linear-gradient(transparent, #000d);
-  pointer-events: none;
-}
+  & [data-file-list] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-block-size: none;
+    overflow: visible;
+  }
 
-.ac-transfer:has(.ac-review):is(
-    [data-state="staged"],
-    [data-state="queued"],
-    [data-state="sending"]
-  )
-  .ac-file-info
-  :is(.text-main, .text-deemphasized) {
-  color: white;
-}
-
-.ac-transfer [data-file-name] {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@container chat (block-size < 26rem) {
-  .ac-transfer:has(.ac-review):is(
-      [data-state="staged"],
-      [data-state="queued"],
-      [data-state="sending"]
-    )
-    .ac-file-info {
-    position: static;
-    background: #101619;
+  & .ac-transfer {
+    inline-size: 100%;
   }
 }
 
@@ -381,7 +535,10 @@
 /* stylelint-enable selector-class-pattern */
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .ac-chat:not([data-appearance="plain"]) .ac-transfer {
+  :root[data-pointer-input]
+    .ac-chat:not([data-appearance="plain"])
+    [role="status"]
+    .ac-transfer:not([inert]) {
     animation: file-in var(--picker-time) var(--enter);
   }
 
@@ -420,7 +577,7 @@
   @keyframes file-in {
     from {
       opacity: 0;
-      transform: translateY(0.45rem) scale(0.96);
+      transform: scale(0.96);
     }
   }
 }

@@ -1,0 +1,787 @@
+/* A panel owns its bounds. Only its list scrolls. The same content also
+   renders inline in the component workbench. */
+#appearance-picker {
+  inset-block: calc(var(--chat-top, 0rem) + var(--preview-row, 0rem) + 5.5rem)
+    auto;
+  inset-inline: auto var(--space-md);
+  inline-size: min(24rem, 94vi);
+  max-inline-size: 100vi;
+  block-size: auto;
+  max-block-size: none;
+  background: var(--surface-primary);
+  color: var(--text-base);
+  border-radius: var(--plate);
+  box-shadow: 0 0.5rem 2rem #00132629;
+  overflow: clip;
+}
+
+#appearance-picker[data-start] {
+  inset-inline: var(--space-md) auto;
+}
+
+#appearance-picker::backdrop {
+  background: #07132426;
+}
+
+@media (width <= 36rem), (height <= 32rem) {
+  #appearance-picker:dir(ltr),
+  #appearance-picker:dir(rtl) {
+    inset: auto 0 0;
+    inline-size: min(100vi, 36rem);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+}
+
+.pref-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1xs);
+  background-color: var(--surface-primary);
+  border-radius: var(--plate);
+  color: var(--text-base);
+  padding: var(--space-1xs) min(5%, var(--space-md)) var(--space-md);
+  overflow-wrap: anywhere;
+  container: preferences / inline-size;
+}
+
+.appearance-form .pref-panel {
+  max-block-size: min(
+    calc(100dvh - var(--preview-row, 0rem) - 6.5rem),
+    var(--chat-height, 100dvh)
+  );
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding-block-end: max(var(--space-md), env(safe-area-inset-bottom));
+}
+
+@media (width <= 36rem), (height <= 32rem) {
+  .appearance-form .pref-panel {
+    max-block-size: min(92dvh, var(--chat-height, 100dvh));
+  }
+}
+
+.pref-heading,
+.pref-row,
+.appearance-actions:not([hidden]) {
+  display: flex;
+  gap: var(--space-1xs);
+  align-items: center;
+  text-align: start;
+}
+
+.pref-heading {
+  justify-content: space-between;
+  min-block-size: var(--ac-control-size);
+  padding-inline-start: var(--space-2xs);
+}
+
+.pref-heading h2 {
+  font-weight: 750;
+  line-height: var(--leading-label);
+}
+
+.pref-heading button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+}
+
+.appearance-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-1xs);
+}
+
+.appearance-body :is([role="alert"], [data-shared-hint]) {
+  padding: var(--space-1xs);
+}
+
+.pref-group:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background-color: var(--well);
+  padding: var(--space-2xs);
+  border-radius: var(--plate);
+  min-inline-size: 0;
+}
+
+.pref-group button,
+.pref-choice {
+  cursor: pointer;
+  text-align: start;
+  min-inline-size: 0;
+}
+
+.pref-choice {
+  position: relative;
+  display: block;
+
+  --focus-offset: -0.125rem;
+}
+
+.pref-choice input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.pref-row {
+  position: relative;
+  isolation: isolate;
+  min-block-size: max(3rem, 1lh + var(--space-1xs));
+  inline-size: 100%;
+  padding: var(--space-2xs) var(--space-1xs);
+  overflow-wrap: anywhere;
+}
+
+.pref-row > :not(.pref-copy) {
+  flex: none;
+}
+
+.pref-copy {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.pref-copy > :first-child {
+  font-weight: 620;
+}
+
+.pref-choice input:disabled {
+  cursor: not-allowed;
+}
+
+.pref-choice input:disabled + .pref-row {
+  color: var(--text-muted);
+
+  --text-base: var(--text-muted);
+
+  & :is(.pref-switch, .pref-box) {
+    opacity: 0.48;
+  }
+}
+
+.pref-row .pref-check {
+  visibility: hidden;
+  scale: var(--mark-start, 0.8);
+  transition-property: none;
+  stroke-width: 3;
+}
+
+.pref-choice input:checked + .pref-row .pref-check {
+  scale: 1;
+  visibility: visible;
+}
+
+/* Keep the selection surface in place when the checked row changes. */
+.pref-choice input[type="radio"] + .pref-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--plate);
+  background: var(--selection, var(--ac-accent));
+  visibility: hidden;
+}
+
+.pref-choice input[type="radio"]:checked + .pref-row {
+  --text-base: var(--selection-ink, white);
+  --text-muted: var(--text-base);
+
+  color: var(--text-base);
+
+  &::before {
+    visibility: visible;
+  }
+}
+
+.pref-source,
+.pref-swatch {
+  display: grid;
+  place-items: center;
+  inline-size: min(2.8rem, 17cqi);
+  block-size: 1.85rem;
+}
+
+.pref-swatch {
+  border-radius: 0.45rem;
+  box-shadow: inset 0 0 0 0.06rem #0002;
+  background: #cbd8e3;
+  position: relative;
+
+  --sample: #314b64;
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inline-size: 50%;
+    block-size: 23%;
+    inset: 20% auto auto 10%;
+    background: white;
+    border-radius: 0.5rem;
+  }
+
+  &::after {
+    inset: 55% 10% auto auto;
+    background: var(--sample);
+  }
+
+  &[data-style="meadow"] {
+    background: var(--weave), var(--cloth);
+    background-size: 0.75rem 0.75rem;
+
+    --sample: #10674c;
+  }
+
+  &[data-style="cutout"] {
+    background: linear-gradient(
+      148deg,
+      #e40829 22%,
+      #080913 23% 61%,
+      #e40829 62% 79%,
+      #09091a 80%
+    );
+
+    --sample: #f90838;
+
+    &::before,
+    &::after {
+      border-radius: 0;
+      transform: skewX(-15deg) rotate(-6deg);
+    }
+  }
+
+  &[data-style="homelab"] {
+    background: linear-gradient(145deg, #012f6a, #168edc 62%, #00e9ef);
+
+    --sample: linear-gradient(#8afcff, #1677d5 50%, #08266a 54%, #3883e8);
+  }
+}
+
+.pref-box,
+.pref-switch {
+  /* Keep the stacking context when a dependent control becomes disabled. */
+  isolation: isolate;
+  transition-property: none;
+  box-shadow: inset 0 0 0 0.075rem var(--text-muted);
+}
+
+.pref-box {
+  display: grid;
+  place-items: center;
+  position: relative;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 0.375rem;
+  background: var(--surface-primary);
+
+  & .pref-mark,
+  &::after {
+    grid-area: 1 / 1;
+    transition-property: none;
+
+    /* The dash and tick must never overlap, even during a reversal. */
+    visibility: hidden;
+    opacity: 0;
+    scale: var(--mark-start, 0.82);
+    translate: var(--mark-offset, 0);
+  }
+
+  & .pref-mark {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    stroke-width: 3.5;
+  }
+
+  &::after {
+    content: "";
+    inline-size: 0.875rem;
+    block-size: 0.1875rem;
+    border-radius: 1rem;
+    background: currentcolor;
+  }
+}
+
+.pref-choice input:is(:checked, :indeterminate) + .pref-row .pref-box {
+  color: white;
+  background: var(--selection-switch, var(--ac-accent));
+  box-shadow: var(--box-relief, inset 0 0 0 0.075rem var(--text-muted));
+}
+
+.pref-choice input:checked:not(:indeterminate) + .pref-row .pref-box .pref-mark,
+.pref-choice input:indeterminate + .pref-row .pref-box::after {
+  visibility: visible;
+  opacity: 1;
+  scale: 1;
+  translate: 0;
+}
+
+.pref-switch {
+  display: flex;
+
+  --rail-length: 3rem;
+  --knob: 1.375rem;
+  --gutter: 0.1875rem;
+
+  padding: var(--gutter);
+  inline-size: var(--rail-length);
+  background: var(--track, #465b6d);
+  border-radius: 2rem;
+
+  &::before {
+    content: "";
+
+    /* Cancel a running WebKit slide when input changes to keyboard. */
+    transition-property: none;
+    translate: 0;
+    inline-size: var(--knob);
+    block-size: var(--knob);
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 0.06rem 0.18rem #0003;
+  }
+}
+
+.pref-choice input:checked + .pref-row .pref-switch {
+  background: var(--selection-switch, var(--ac-accent));
+  box-shadow: var(--track-relief, inset 0 0 0 0.06rem currentcolor);
+
+  &::before {
+    translate: calc(
+      var(--inline-sign, 1) *
+      (var(--rail-length) - var(--knob) - 2 * var(--gutter))
+    );
+  }
+}
+
+/* A native picker owns opening, cancellation, typeahead and selection.
+   Only its surface and arrow move. Its accessible name remains the label. */
+.pref-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+  padding-inline: min(3%, var(--space-1xs));
+  cursor: pointer;
+}
+
+.pref-field {
+  position: relative;
+  display: grid;
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  isolation: isolate;
+  border-radius: var(--plate);
+}
+
+.pref-field::before {
+  content: "";
+  position: absolute;
+  inset: 0.2rem 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.075rem var(--text-muted);
+}
+
+.pref-field select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 2.875rem;
+  border: none;
+  border-radius: inherit;
+  padding-inline: 0.875rem 2.5rem;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  font-weight: 650;
+  cursor: inherit;
+  appearance: none;
+
+  --focus-offset: 0;
+}
+
+.pref-field option {
+  color: CanvasText;
+  background: Canvas;
+}
+
+.pref-arrow {
+  pointer-events: none;
+  position: absolute;
+  align-self: center;
+  inset-inline-end: 0.55rem;
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+  stroke-width: 3;
+}
+
+.pref-field select:open + .pref-arrow {
+  rotate: 180deg;
+}
+
+.pref-select:has(:disabled) {
+  cursor: not-allowed;
+
+  --text-base: var(--text-muted);
+
+  & .pref-field {
+    opacity: 0.57;
+  }
+
+  & select {
+    opacity: 1;
+  }
+}
+
+@container preferences (inline-size < 15rem) {
+  .pref-select {
+    padding-inline: 0;
+  }
+
+  .pref-field {
+    flex: 1 1 100%;
+  }
+
+  .pref-field select {
+    padding-inline: 0.45rem 1.875rem;
+  }
+
+  .pref-arrow {
+    inset-inline-end: 0.25rem;
+  }
+}
+
+#personal-menu nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1xs);
+}
+
+#personal-menu nav a {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--ac-control-size);
+  padding-inline: var(--space-1xs);
+}
+
+#personal-menu nav [aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.appearance-actions:not([hidden]) {
+  flex-wrap: wrap;
+}
+
+.appearance-actions button,
+.pref-panel .pref-primary {
+  flex: 1 1 max-content;
+  min-inline-size: min(100%, var(--ac-control-size));
+  max-inline-size: 100%;
+  padding-inline: var(--space-1xs);
+  overflow-wrap: anywhere;
+  min-block-size: var(--ac-control-size);
+  cursor: pointer;
+  font-weight: 700;
+  border-radius: var(--plate);
+  color: white;
+  background: var(--selection-switch, var(--ac-accent));
+  box-shadow: var(--relief, none);
+}
+
+.appearance-actions button:disabled {
+  opacity: 0.65;
+}
+
+@media (forced-colors: none) {
+  [data-appearance="meadow"] {
+    --selection: #ffce61;
+    --selection-ink: #493017;
+    --track: light-dark(#937549, #766047);
+
+    & .pref-field {
+      border-radius: 1.6rem 1.35rem 1.5rem 1.2rem / 60% 50% 55%;
+    }
+
+    & .pref-field::before {
+      background: var(--well);
+      box-shadow: inset 0 -0.13rem #80502e33;
+    }
+
+    & .pref-field select {
+      font-family: var(--rounded-face);
+    }
+
+    & .pref-arrow {
+      color: #493017;
+      background: var(--selection);
+      border-radius: 50% 45% 53% 47%;
+      padding: 0.14rem;
+    }
+
+    --track-relief:
+      inset 0 0.13rem 0.1rem #30251047,
+      inset 0 0 0 0.06rem light-dark(#0b543f, #99d7aa);
+    --box-relief:
+      0 0.115rem #36270e42, inset 0 0 0 0.08rem light-dark(#16644e, #98d4ab);
+
+    & .pref-switch {
+      box-shadow:
+        inset 0 0.12rem #36270e47,
+        inset 0 0 0 0.06rem light-dark(#765b3d, #e9c598);
+    }
+
+    & .pref-switch::before {
+      background: #fff9e1;
+      box-shadow:
+        inset 0 -0.15rem #f4dca9,
+        0 0.1rem 0.08rem #33210c45;
+      border-radius: 48% 55% 50% 54%;
+    }
+
+    & .pref-box {
+      border-radius: 34% 43% 38% 41%;
+      rotate: -4deg;
+      box-shadow:
+        inset 0 0 0 0.11rem var(--text-muted),
+        inset 0 0.17rem #80502e20;
+    }
+
+    & .pref-box .pref-mark {
+      rotate: -6deg;
+    }
+
+    &
+      :is(.pref-row, .pref-heading, .pref-select)
+      :is(.font-gt-flexa, .font-noto-sans-jp) {
+      font-family: var(--rounded-face);
+    }
+
+    & .pref-choice input[type="radio"] + .pref-row::before {
+      border-radius: 10% 17% 12% 13% / 45% 60% 50% 58%;
+      transform: rotate(-0.6deg);
+      inset: 0.125rem 0.1rem;
+    }
+  }
+
+  [data-appearance="cutout"] {
+    & .pref-heading h2 {
+      text-transform: uppercase;
+      font-style: italic;
+      letter-spacing: -0.035em;
+      font-weight: 850;
+      rotate: -1deg;
+    }
+
+    & .pref-panel {
+      border-block-start: 0.22rem solid var(--text-base);
+    }
+
+    & .pref-choice input[type="radio"] + .pref-row::before {
+      clip-path: polygon(0 5%, 98% 0, 100% 94%, 2% 100%);
+    }
+
+    --track: light-dark(#18171c, #44434e);
+
+    & .pref-field::before {
+      background: var(--text-base);
+      clip-path: polygon(3% 7%, 100% 0, 96% 94%, 0 100%);
+    }
+
+    & .pref-field select {
+      color: var(--surface-primary);
+      font-style: italic;
+      font-weight: 850;
+    }
+
+    & .pref-arrow {
+      background: light-dark(#ff344b, #bf0722);
+      color: transparent;
+      clip-path: polygon(0 24%, 96% 16%, 36% 86%);
+    }
+
+    --box-relief: 0.125rem 0.125rem var(--text-base);
+    --track-relief:
+      inset 0 0 0 0.075rem var(--text-base), 0.11rem 0.11rem var(--text-base);
+
+    & .pref-switch,
+    & .pref-box {
+      border-radius: 0;
+      transform: skewX(-8deg);
+    }
+
+    & .pref-switch::before {
+      border-radius: 0;
+      clip-path: polygon(9% 7%, 100% 0, 94% 92%, 0 100%);
+      background: linear-gradient(
+        108deg,
+        white 68%,
+        #c9c9cf 68% 77%,
+        white 77%
+      );
+    }
+
+    & .pref-box .pref-mark {
+      transform: rotate(6deg) scale(1.22);
+      stroke-linecap: square;
+      stroke-linejoin: miter;
+      stroke-width: 4;
+    }
+  }
+
+  [data-appearance="homelab"] {
+    --selection: linear-gradient(
+      #6edaff,
+      #016ccd 14%,
+      #004991 49%,
+      #003c85 51%,
+      #0050a2 88%,
+      #1282d4
+    );
+    --selection-switch: var(--selection);
+    --track: linear-gradient(#152f50, #607693);
+
+    & .pref-field {
+      border-radius: 2rem;
+    }
+
+    & .pref-field::before {
+      background: linear-gradient(var(--well), var(--surface-primary));
+      box-shadow:
+        inset 0 0.115rem 0.25rem #08294a57,
+        inset 0 0 0 0.07rem var(--text-muted);
+    }
+
+    & .pref-arrow {
+      background: var(--selection);
+      color: white;
+      border-radius: 50%;
+      padding: 0.16rem;
+      inline-size: 1.55rem;
+      block-size: 1.55rem;
+      box-shadow:
+        inset 0 0 0 0.07rem #81e0ff,
+        0 0.1rem 0.14rem #00173057;
+    }
+
+    --track-relief:
+      inset 0 0 0 0.075rem light-dark(#1159a5, #8fdfff),
+      inset 0 0.125rem 0.2rem #00193d61;
+    --box-relief:
+      inset 0 0 0 0.075rem light-dark(#0663ac, #a7eaff),
+      inset 0 0.1rem 0.22rem #abeaff;
+
+    & .pref-box {
+      border-radius: 0.52rem;
+      background: linear-gradient(170deg, var(--surface-primary), var(--well));
+      box-shadow:
+        inset 0 0 0 0.075rem var(--text-muted),
+        inset 0 0.125rem 0.25rem #0019303d;
+    }
+
+    & .pref-switch {
+      box-shadow:
+        inset 0 0.12rem 0.22rem #00112a7a,
+        inset 0 0 0 0.06rem var(--text-muted);
+    }
+
+    & .pref-panel {
+      box-shadow: inset 0 0.1rem #72d5ff;
+    }
+
+    & .pref-group {
+      box-shadow:
+        inset 0 0.12rem 0.3rem #00143440,
+        inset 0 -0.06rem #93dfff59;
+    }
+
+    & .pref-choice input[type="radio"] + .pref-row::before {
+      box-shadow: inset 0 0 0 0.075rem #9adaff;
+    }
+
+    & .pref-switch::before {
+      background:
+        radial-gradient(
+          ellipse 45% 25% at 45% 23%,
+          #fff 5%,
+          #fffe 65%,
+          transparent 80%
+        ),
+        radial-gradient(circle at 50% 98%, #d4ffff 3%, transparent 65%),
+        linear-gradient(#c5ebff, #edf8ff 46%, #5c9edc 55%, #fff);
+      box-shadow:
+        inset 0 0 0 0.06rem #e6fdff,
+        0 0.08rem 0.2rem #00132f80;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .pref-field select {
+    appearance: auto;
+    border: 1px solid ButtonText;
+    padding-inline: 0.25rem;
+  }
+
+  .pref-arrow {
+    display: none;
+  }
+
+  .pref-choice input:checked + .pref-row,
+  .pref-switch,
+  .pref-box {
+    outline: 0.0625rem solid ButtonText;
+    outline-offset: -0.1rem;
+  }
+
+  .pref-switch::before,
+  .pref-box::after {
+    background: ButtonText;
+  }
+}
+
+/* Profile and the picker share the bottom edge on compact screens. */
+@media (width <= 36rem) {
+  #personal-menu {
+    inset: auto 0 0;
+    translate: none;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    padding-block-end: max(var(--space-md), env(safe-area-inset-bottom));
+  }
+}
+
+/* The chat header shrinks its own icons using cqi. Dialog controls use
+   their own target, independent of the header's available width. */
+:is(#appearance-picker, #personal-menu) {
+  --ac-control-size: 2.75rem;
+}
+
+@container preferences (inline-size < 15rem) {
+  .pref-source,
+  .pref-swatch {
+    display: none;
+  }
+
+  .pref-heading h2 {
+    font-size: 1rem;
+  }
+
+  .pref-row,
+  .pref-heading {
+    gap: var(--space-2xs);
+    padding-inline: var(--space-2xs);
+  }
+}

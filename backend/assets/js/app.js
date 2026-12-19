@@ -5,11 +5,13 @@ import { trackFocusInput } from "./focus";
 import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
 import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
+import DownloadExampleHook from "./hooks/download_example";
 import MessageChannelHook from "./hooks/message_channel_hook";
 import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
 import PasskeyRegisterHook from "./hooks/passkey_register_hook";
 import SessionResumeHook from "./hooks/session_resume_hook";
+import { QrSignInHook } from "./qr_sign_in";
 import { readStorage } from "./safe_storage";
 
 trackFocusInput(document);
@@ -47,10 +49,12 @@ window.addEventListener("error", (event) => {
 
 // Define hooks before using them
 const Hooks = {
+  DownloadExample: DownloadExampleHook,
   SessionResume: SessionResumeHook,
   Appearance: AppearanceHook,
   ChatScroll: ChatScrollHook,
   MessageChannel: MessageChannelHook,
+  QrSignIn: QrSignInHook,
   PasskeyLogin: PasskeyLoginHook,
   PasskeyRegister: PasskeyRegisterHook,
   PasskeyAdminSetup: PasskeyAdminSetupHook,

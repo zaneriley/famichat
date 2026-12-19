@@ -1,10 +1,24 @@
 /* Theme changes animate the illustrated layer.
    Live message entrances are handled by message_motion.js. */
-.ac-chat {
-  --press-time: 90ms;
+.ac-chat,
+.pref-sample {
+  --press-time: calc(90ms * var(--time-factor, 1));
   --picker-time: 155ms;
+  --switch-time: calc(155ms * var(--time-factor, 1));
+  --mark-time: calc(110ms * var(--time-factor, 1));
   --settle: cubic-bezier(0.2, 0, 0, 1);
   --enter: cubic-bezier(0, 0, 0, 1);
+  --response: var(--control-curve, var(--settle));
+}
+
+.ac-chat:dir(rtl),
+.pref-sample:dir(rtl) {
+  --inline-sign: -1;
+}
+
+/* Mirroring the workbench changes the origin of travel, not the value. */
+.lab-controls:focus-within + .lab-grid .pref-sample {
+  --switch-time: 0s;
 }
 
 /* A closing top layer must never intercept the next tap. */
@@ -15,27 +29,114 @@
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .ac-chat:not([data-appearance="plain"]) {
+  :is(.ac-chat, .pref-sample):not([data-appearance="plain"]) {
     & #chat-latest {
       transition: opacity var(--press-time) var(--settle);
     }
 
-    /* Keep the hit area still and independent of the mirrored send icon. */
+    /* The hit area stays still. Both the picker and the composer press
+       the artwork inside it. RTL mirroring stays on the SVG transform. */
     &
       :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest)
-      .ac-icon {
-      transition: scale var(--press-time) var(--settle);
+      .ac-icon,
+    & .appearance-actions button > span,
+    & .pref-swatch {
+      transition:
+        scale var(--press-time) var(--settle),
+        translate var(--press-time) var(--settle);
     }
 
-    &
-      :is(
-        .ac-icon-button,
-        .ac-attach-button,
-        .ac-send-button,
-        #chat-latest
-      ):active:not(:focus-visible)
-      .ac-icon {
-      scale: 0.88;
+    &:where([data-appearance="meadow"]) {
+      --press-offset: 0 0.1rem;
+      --thumb-press: 1.12 0.86;
+      --mark-start: 1.26;
+      --mark-offset: 0 -0.08rem;
+      --box-press: 0.96 0.88;
+      --control-curve: cubic-bezier(0.24, 0.75, 0.35, 1);
+    }
+
+    &:where([data-appearance="cutout"]) {
+      --press-offset: calc(var(--inline-sign, 1) * 0.1rem) -0.06rem;
+      --switch-time: calc(110ms * var(--time-factor, 1));
+      --mark-time: var(--press-time);
+      --thumb-press: 0.76 1;
+      --box-press: 0.94;
+      --mark-start: 0.66 0.94;
+      --mark-offset: calc(-0.3rem * var(--inline-sign, 1)) 0.14rem;
+      --control-curve: cubic-bezier(0.12, 0.8, 0.22, 1);
+    }
+
+    &:where([data-appearance="homelab"]) {
+      --thumb-press: 0.82;
+      --box-press: 0.88;
+      --control-curve: cubic-bezier(0.28, 0, 0.12, 1);
+      --mark-start: 0.72;
+    }
+
+    :root[data-pointer-input] & {
+      & .pref-field:has(select:enabled)::before {
+        transition: scale var(--press-time) var(--response);
+      }
+
+      & .pref-field select:enabled + .pref-arrow {
+        transition:
+          rotate var(--mark-time) var(--response),
+          scale var(--press-time) var(--response);
+      }
+
+      & .pref-field:has(select:enabled:active)::before,
+      & .pref-field select:enabled:active + .pref-arrow {
+        scale: 0.95;
+      }
+
+      /* Plain changes the whole theme and settles immediately in both directions. */
+      & .pref-choice input:enabled:not([name="plain"]) + .pref-row {
+        & .pref-switch::before {
+          transition:
+            translate var(--switch-time) var(--response),
+            scale var(--press-time) var(--response);
+        }
+
+        & .pref-box {
+          transition:
+            scale var(--press-time) var(--response),
+            translate var(--press-time) var(--response);
+        }
+
+        & .pref-check,
+        & .pref-box .pref-mark,
+        & .pref-box::after {
+          transition:
+            scale var(--mark-time) var(--response),
+            translate var(--mark-time) var(--response),
+            opacity var(--mark-time) var(--response);
+        }
+      }
+
+      & .pref-choice input:enabled:not([name="plain"]):active + .pref-row {
+        & .pref-switch::before {
+          scale: var(--thumb-press, 0.9);
+        }
+
+        & .pref-box {
+          scale: var(--box-press, 0.92);
+          translate: var(--press-offset, 0);
+        }
+      }
+
+      &
+        :is(
+          .ac-icon-button,
+          .ac-attach-button,
+          .ac-send-button,
+          #chat-latest
+        ):active
+        .ac-icon,
+      & .appearance-actions button:enabled:active > span,
+      & .pref-choice input:enabled:active + .pref-row .pref-swatch {
+        scale: 0.9;
+        translate: var(--press-offset, none);
+      }
     }
 
     /* Fading the native top layer avoids repeated dialog layout on scale. */
@@ -75,10 +176,6 @@
 
     & [data-reveal]::before {
       animation: var(--scene-name) var(--scene-time) var(--scene-curve);
-    }
-
-    & .appearance-options [data-reveal]::before {
-      animation-duration: var(--picker-time);
     }
 
     & .ac-chat-header[data-reveal="homelab"]::after {

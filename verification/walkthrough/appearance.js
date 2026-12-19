@@ -1,6 +1,6 @@
 // Run on an open test conversation:
 // playwright-cli -s=A run-code --filename=verification/walkthrough/appearance.js
-// Cancel every preview. Leave the test account's preferences and draft alone.
+// Run on a disposable test account. Restore the original selection after each pass.
 async (page) => {
   const chat = page.locator("#kitchen-table-chat");
   const trigger = chat.locator("[aria-controls=appearance-picker]");
@@ -45,6 +45,7 @@ async (page) => {
           const rows = [...body.querySelectorAll(".appearance-options label")];
           const positions = () => rows.map(row => row.getBoundingClientRect().top);
           const before = positions();
+          const original = body.querySelector(".appearance-options input:checked");
           for (const row of rows) {
             const radio = row.querySelector("input");
             radio.click();
@@ -53,7 +54,8 @@ async (page) => {
             if (positions().some((top, i) => Math.abs(top - before[i]) > 1)) failures.push("choice moved");
             if (row.scrollWidth > row.clientWidth + 1) failures.push("choice overflow");
           }
-          for (const button of el.querySelectorAll(".appearance-actions button")) {
+          original.click();
+          for (const button of el.querySelectorAll(".pref-heading button")) {
             if (!contains(dialog, button.getBoundingClientRect())) failures.push(button.type);
           }
           if (el.querySelector("#appearance-picker").getAnimations({subtree: true}).length) failures.push("keyboard motion");

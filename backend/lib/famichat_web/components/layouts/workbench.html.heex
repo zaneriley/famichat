@@ -1,0 +1,13 @@
+<main id="main-content" class="pref-lab ac-canvas">
+  <header>
+    <.typography tag="h1" size="1xl" color="main">
+      {gettext("Settings workbench")}
+    </.typography>
+    <FamichatWeb.Navigation.language_switcher
+      current_path={FamichatWeb.LiveHelpers.locale_path(assigns, "/components")}
+      user_locale={@user_locale}
+      native_names
+    />
+  </header>
+  {@inner_content}
+</main>

@@ -20,22 +20,13 @@ body:has(.ac-chat) nav[role="banner"] {
 .ac-chat {
   display: flex;
   flex-direction: column;
-  width: 100%;
-  max-width: 48rem;
 
   /* The keyboard can pan the visible area without resizing the page. */
   position: fixed;
   inset-inline: 0;
   inset-block-start: var(--chat-top, 0);
   height: var(--chat-height, 100dvh);
-  margin-inline: auto;
   overflow: hidden;
-}
-
-@media (width >= 48rem) {
-  .ac-chat {
-    border-inline: 1px solid var(--ac-hairline);
-  }
 }
 
 /* -- Header ---------------------------------------------------------------- */
@@ -90,6 +81,11 @@ body:has(.ac-chat) nav[role="banner"] {
 .ac-icon {
   width: 1.25rem;
   height: 1.25rem;
+}
+
+.ac-composer-actions .ac-icon {
+  max-inline-size: 60%;
+  max-block-size: 60%;
 }
 
 /* -- Notices and developer tools, between the header and the messages ------ */
@@ -155,6 +151,10 @@ body:has(.ac-chat) nav[role="banner"] {
   gap: var(--space-3xs);
   min-height: 0;
   padding: var(--space-md);
+
+  /* Keep the scrollbar at the window edge. On wide screens give half
+     the extra width to the conversation and split the rest between sides. */
+  padding-inline: max(var(--space-md), 25cqi - 11rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
@@ -440,16 +440,33 @@ body:has(.ac-chat) nav[role="banner"] {
 
 /* -- Text box -------------------------------------------------------------- */
 
-/* One continuous surface from the transcript to the keyboard or home
-   indicator. Only the controls are inset, including when files are queued. */
+/* A bottom dock on phones. Wider chats give writing its own measure. */
 .ac-input-area {
+  --dock-radius: var(--radius-xl);
+  --dock-side: var(--space-1xs);
+  --dock-inset: var(--space-1xs);
+  --dock-bottom: max(var(--dock-inset), env(safe-area-inset-bottom));
+
   position: relative;
   flex: none;
-  background-color: var(--surface-primary);
-  border-start-start-radius: var(--radius-xl);
-  border-start-end-radius: var(--radius-xl);
-  padding: var(--space-2xs) var(--space-md)
-    max(var(--space-2xs), env(safe-area-inset-bottom));
+  align-self: center;
+  inline-size: 100%;
+  background: var(--surface-primary);
+  border-radius: var(--dock-radius) var(--dock-radius) 0 0;
+  padding: var(--dock-inset) var(--dock-side) var(--dock-bottom);
+}
+
+@container chat (inline-size >= 32rem) {
+  .ac-input-area {
+    inline-size: min(40rem, 100% - 2 * var(--space-md));
+    border-radius: var(--dock-radius);
+    box-shadow: var(--dock-shadow, var(--relief));
+  }
+
+  .ac-chat::after {
+    content: "";
+    flex: 0 0 var(--space-md);
+  }
 }
 
 .ac-composer {
@@ -458,8 +475,19 @@ body:has(.ac-chat) nav[role="banner"] {
   gap: var(--space-2xs);
 }
 
+/* One trailing group keeps Send on the last line. Secondary actions
+   wrap inside the group before they can squeeze the editor to zero. */
+.ac-composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: end;
+  gap: inherit;
+  min-inline-size: 0;
+}
+
 .ac-composer-input {
-  flex: 1;
+  flex: 1 0 min(7em, 35%);
   field-sizing: content;
   min-block-size: max(1lh, var(--ac-control-size));
   max-block-size: max(2lh, min(6lh, 22cqb));
@@ -469,10 +497,28 @@ body:has(.ac-chat) nav[role="banner"] {
 
   /* Center one line beside the buttons. Additional lines grow upward. */
   padding-block: max(0rem, (var(--ac-control-size) - 1lh) / 2);
-  padding-inline: var(--space-3xs);
+  padding-inline: var(--space-1xs) var(--space-3xs);
   border: none;
   background: transparent;
   color: var(--text-base);
+}
+
+/* Reserve a line for writing when text is enlarged or the pane narrows.
+   Keep this decision independent of draft length and microphone discovery. */
+@container chat (inline-size < 20rem) {
+  .ac-composer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-3xs);
+  }
+
+  .ac-composer > .ac-composer-input {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    inline-size: 100%;
+    min-block-size: 1lh;
+    padding-block: 0;
+  }
 }
 
 .ac-composer-input::placeholder {
@@ -501,8 +547,11 @@ body:has(.ac-chat) nav[role="banner"] {
   cursor: pointer;
 }
 
-.ac-attach-button:hover {
-  filter: brightness(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .ac-attach-button:hover,
+  .ac-send-button:hover {
+    filter: brightness(1.08);
+  }
 }
 
 /* Hidden from sight, not from the keyboard: the label shows the focus. */
@@ -513,72 +562,6 @@ body:has(.ac-chat) nav[role="banner"] {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* The file tray has its own scroll area. Even a long list of files
-   leaves room for the message and the send control. */
-.ac-attach-status {
-  max-block-size: 30cqb;
-  overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-}
-
-.ac-attach-status:not(:has(.ac-transfer)),
-.ac-transfer [hidden],
-.ac-file-info > :has([data-file-caption]:empty) {
-  display: none;
-}
-
-.ac-transfer {
-  display: flex;
-  gap: var(--space-2xs);
-  align-items: center;
-  flex-wrap: wrap;
-  padding: var(--space-2xs) var(--space-1xs);
-  background-color: var(--surface-primary);
-  border-radius: var(--ac-bubble-radius);
-}
-
-.ac-transfer img {
-  inline-size: min(3rem, 14cqi);
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: var(--ac-bubble-tail-radius);
-}
-
-.ac-file-info {
-  display: grid;
-  flex: 1 1 6rem;
-  min-inline-size: 0;
-}
-
-.ac-transfer button {
-  min-block-size: 2.75rem;
-  padding-inline: var(--space-2xs);
-  text-decoration: underline;
-}
-
-.ac-attach-status > [role="status"],
-.ac-attach-status [data-file-list] {
-  display: grid;
-  gap: var(--space-3xs);
-  min-inline-size: 0;
-}
-
-.ac-attach-status > [role="status"] {
-  grid-template-columns: minmax(0, 1fr);
-  padding: var(--space-3xs);
-}
-
-@container chat (block-size < 24rem) {
-  .ac-attach-status {
-    max-block-size: 28cqb;
-  }
-
-  .ac-attach-status .ac-transfer[data-state="staged"] {
-    padding-block: 0;
-  }
 }
 
 /* A caption gets its own line and direction, even with a long file name.
@@ -657,10 +640,6 @@ body:has(.ac-chat) nav[role="banner"] {
   place-items: center;
   overflow: auto;
   text-align: center;
-}
-
-.ac-send-button:hover {
-  filter: brightness(1.08);
 }
 
 /* A quiet centre for a new conversation. The first date takes its place

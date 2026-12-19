@@ -1,12 +1,7 @@
 /* An invisible native control delegates its indicator to one visible target.
    Keep the browser's focus heuristics as the default, including without JS. */
 :where(.ac-canvas, nav[role="banner"], .pswp) :focus-visible,
-:is(
-  .ac-attach-button,
-  .appearance-target,
-  .appearance-options label,
-  [data-scan]
-):has(> :focus-visible),
+:is(.ac-attach-button, .pref-choice, [data-scan]):has(> :focus-visible),
 body > a[href="#main-content"]:focus-visible {
   outline: 0.125rem solid var(--focus-color, var(--text-base));
   outline-offset: var(--focus-offset, 0.125rem);
@@ -22,13 +17,7 @@ body > a[href="#main-content"]:focus-visible {
   }
 }
 
-:is(
-    .ac-attach-button,
-    .appearance-target,
-    .appearance-options label,
-    [data-scan]
-  )
-  > :focus-visible {
+:is(.ac-attach-button, .pref-choice, [data-scan]) > :focus-visible {
   outline: none;
 }
 
@@ -61,7 +50,8 @@ body > a[href="#main-content"]:focus-visible {
 }
 
 @media (forced-colors: none) {
-  .ac-chat .ac-input-area:has(.ac-composer-input:focus) {
+  .ac-chat:not([data-appearance="cutout"])
+    .ac-input-area:has(.ac-composer-input:focus) {
     background-color: color-mix(
       in srgb,
       var(--ac-accent) 6%,

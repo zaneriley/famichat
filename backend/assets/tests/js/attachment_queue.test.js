@@ -57,6 +57,14 @@ function build(send, pending = new Map()) {
 }
 
 describe("attachment composer", () => {
+  it("keeps the file type visible when a long draft name is clipped", () => {
+    const { pick, first } = build(vi.fn());
+    pick("日曜日のハイキングとバスの時刻表・改訂版.pdf");
+    expect(first().querySelector("[data-file-size]").textContent).toBe(
+      "PDF · 5 B",
+    );
+  });
+
   it.each(["", "words"])(
     "hands both files to delivery once with caption '%s' if rendering fails",
     async (caption) => {

@@ -101,7 +101,11 @@ const MessageChannelHook = {
       this.el,
       async (code) => (await this.secure).approve(code),
       () => this.refreshLink(),
+      (message) =>
+        new Promise((resolve) => this.tell("device-link", message, resolve)),
+      async () => (await this.secure).linkIdentity(),
     );
+    this.handleEvent("device-link-changed", () => this.linking?.changed?.());
     this.waiting = [];
     this.outboxFailed = false;
     ready.then(
@@ -260,6 +264,8 @@ const MessageChannelHook = {
       deviceId: this.deviceId,
       userId: this.userId,
       pair: this.linking?.pair,
+      otherTab: this.linking?.otherTab,
+      waitingForOwner: this.linking?.waitingForOwner,
       missingKeys: this.linking?.missingKeys,
       waiting: this.linking?.waiting,
       enrolled: this.linking?.enrolled,
@@ -278,14 +284,13 @@ const MessageChannelHook = {
       },
       admitted: () => this.linking?.admitted(),
       unverified: () => this.linking?.warn(),
-      askToken: () =>
-        new Promise((resolve, reject) => {
-          this.tell("api-token", {}, (reply) =>
-            reply?.access_token
-              ? resolve(reply.access_token)
-              : reject(new Error("no access token")),
-          );
-        }),
+      // Unlike fire-and-forget notifications, the core needs a rejection
+      // on disconnect. A lost callback would block every tab's queue.
+      askToken: async () => {
+        const reply = await this.pushEvent("api-token", {});
+        if (!reply?.access_token) throw new Error("no access token");
+        return reply.access_token;
+      },
       fill: (seq, text) => {
         if (this.secure !== secure) return;
         this.progress?.refresh();
@@ -1149,7 +1154,12 @@ const MessageChannelHook = {
     }
   },
 
+  reconnected() {
+    this.linking?.changed?.();
+  },
+
   disconnected() {
+    this.linking?.disconnected?.();
     this.draft?.save();
   },
 

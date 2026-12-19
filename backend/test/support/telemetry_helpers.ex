@@ -21,6 +21,27 @@ defmodule Famichat.TestSupport.TelemetryHelpers do
     end
   end
 
+  # Registration returns before the invitation's direct chat is created.
+  # Keep the SQL sandbox open until that specific inviter's task commits.
+  @spec await_invite_chat(String.t(), (-> result)) :: result when result: term()
+  def await_invite_chat(inviter_id, register) do
+    event = [:famichat, :auth, :onboarding, :direct_conversation_created]
+    handler = make_ref()
+    :ok = :telemetry.attach(handler, event, &__MODULE__.forward/4, self())
+
+    try do
+      result = register.()
+
+      receive do
+        {:telemetry_event, ^event, _, %{inviter_id: ^inviter_id}} -> result
+      after
+        5_000 -> raise "Expected a direct chat after joining the family"
+      end
+    after
+      :telemetry.detach(handler)
+    end
+  end
+
   def forward(event, measurements, metadata, pid),
     do: send(pid, {:telemetry_event, event, measurements, metadata})
 

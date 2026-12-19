@@ -11,7 +11,7 @@ function requireTrust(ok) {
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-function identity({ device_id, user_id, signature_key }) {
+export function identity({ device_id, user_id, signature_key }) {
   requireTrust(
     typeof device_id === "string" &&
       typeof user_id === "string" &&
@@ -50,7 +50,7 @@ function verifies(device, signer, target, signature) {
 }
 
 // Only call in response to a local user gesture on the approving device.
-// Do not accept requests over the network or the chat BroadcastChannel.
+// Never sign on network receipt or a chat BroadcastChannel message.
 export function approveRequest(device, request) {
   const target = identity(JSON.parse(request));
   const signer = JSON.parse(device.identity());
@@ -200,7 +200,7 @@ export async function deviceTrust(store, me) {
   }
 
   return {
-    // The response is read directly from the other screen. Never take
+    // The response requires direct transfer or a locally compared link. Never take
     // the parent's identity from a server assertion on this new device.
     async accept(device, response, enroll) {
       const { signer, signature } = JSON.parse(response);

@@ -20,6 +20,8 @@ defmodule Famichat.Chat do
       # The MLS delivery service (ADR 013)
       Blobs,
       ConversationLog,
+      DeviceLink,
+      QrSignIn,
       KeyPackages,
       MlsHeader,
       Roster,

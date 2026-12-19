@@ -1,7 +1,7 @@
 /* The conversation owns the palette. Neither the reader nor a shared
    setting can supply CSS, an image URL, or change the message layout.
-   The visible canvas includes the space outside the 48rem chat pane.
-   Only the canvas travels to the page. Art and type stay in the pane. */
+   The page behind the keyboard shares the canvas color. Art and type
+   stay in the conversation. */
 body:has(.ac-chat) {
   color-scheme: light dark;
   background: var(--canvas-base);
@@ -23,7 +23,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   --canvas-base: light-dark(#edf4fa, #101928);
 }
 
-.ac-chat[data-appearance] {
+:is(.ac-chat, .pref-sample)[data-appearance] {
   --ac-control-size: 2.75rem;
   --ac-hairline: var(--text-muted);
   --ac-hairline-strong: color-mix(in srgb, var(--text-base) 32%, transparent);
@@ -34,11 +34,11 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   --ac-bubble-radius: 1.3rem;
   --plate: 1.25rem;
   --scene: none;
-  --surface-primary: #eef1f4;
-  --well: #dce1e4;
-  --text-base: #132332;
-  --text-muted: #394b5a;
-  --ac-accent: #193751;
+  --surface-primary: light-dark(#eef1f4, #27313c);
+  --well: light-dark(#dce1e4, #333d48);
+  --text-base: light-dark(#132332, #fff);
+  --text-muted: light-dark(#394b5a, #cdd6df);
+  --ac-accent: light-dark(#193751, #24528e);
 
   /* The site shell defaults to dark. The conversation and its native
      controls follow the device, independently of the shared style. */
@@ -46,56 +46,39 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   container: chat / size;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ac-chat[data-appearance="plain"] {
-    --surface-primary: #27313c;
-    --well: #333d48;
-    --text-base: #fff;
-    --text-muted: #cdd6df;
-    --ac-accent: #24528e;
-  }
-}
-
-/* Meadow uses the same woven check in the menu and its swatch. */
-.ac-chat[data-appearance="meadow"],
-.appearance-options [data-style="meadow"] {
+/* The sign-in art and Meadow share the woven check. */
+#login-intro #qr-sign-in,
+:is(.ac-chat, .pref-sample)[data-appearance="meadow"],
+.pref-swatch[data-style="meadow"] {
   --cloth: #72cbb4;
   --weave:
     linear-gradient(90deg, #fff2 50%, transparent 50%),
     linear-gradient(#fff2 50%, transparent 50%);
 }
 
-.ac-chat[data-appearance="meadow"] {
+:is(.ac-chat, .pref-sample)[data-appearance="meadow"] {
   --rounded-face:
     ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", system-ui,
     sans-serif;
-  --surface-primary: #fffcf0;
-  --well: #ffebad;
-  --text-base: #382e20;
-  --text-muted: #756142;
-  --ac-accent: #176d5a;
+  --surface-primary: light-dark(#fffcf0, #30463d);
+  --well: light-dark(#ffebad, #223b33);
+  --text-base: light-dark(#382e20, #fffcec);
+  --text-muted: light-dark(#756142, #d5ddbc);
+  --ac-accent: light-dark(#176d5a, #176547);
   --plate: 1.6rem 2rem 1.7rem 1.35rem;
   --relief: 0 0.14rem #795c282e;
-
-  @media (prefers-color-scheme: dark) {
-    --surface-primary: #30463d;
-    --well: #223b33;
-    --text-base: #fffcec;
-    --text-muted: #d5ddbc;
-    --ac-accent: #176547;
-  }
 }
 
-.ac-chat[data-appearance="cutout"] {
+:is(.ac-chat, .pref-sample)[data-appearance="cutout"] {
   --scene: url("/images/cutout.svg");
   --banner: #ed1831;
   --radius-xl: 0.2rem;
   --radius-pill: var(--plate);
   --badge-shadow: 0.24rem 0.18rem #100f12, 0.4rem 0.32rem #fff;
-  --surface-primary: #fff;
-  --well: #e7e7eb;
-  --text-base: #100f12;
-  --text-muted: #514d56;
+  --surface-primary: light-dark(#fff, #100f12);
+  --well: light-dark(#e7e7eb, #25242a);
+  --text-base: light-dark(#100f12, #fff);
+  --text-muted: light-dark(#514d56, #c3bcc1);
   --ac-accent: #c10e28;
   --plate: 0.2rem;
   --ac-bubble-radius: 0.2rem;
@@ -104,32 +87,21 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 
   @media (prefers-color-scheme: dark) {
     --badge-shadow: 0.24rem 0.18rem #fff, 0.4rem 0.32rem #100f12;
-    --surface-primary: #100f12;
-    --well: #25242a;
-    --text-base: #fff;
-    --text-muted: #c3bcc1;
   }
 }
 
-.ac-chat[data-appearance="homelab"] {
+:is(.ac-chat, .pref-sample)[data-appearance="homelab"] {
   --scene: url("/images/homelab.svg");
   --banner: linear-gradient(#04124b, #005cba 54%, #00caee);
   --badge-shadow: 0 0 0 0.08rem #c7faff, inset 0 0.12rem 0.25rem #55cdff55;
-  --surface-primary: white;
-  --well: #dceaf7;
-  --text-base: #132846;
-  --text-muted: #475f7c;
+  --surface-primary: light-dark(white, #1c3049);
+  --well: light-dark(#dceaf7, #091e37);
+  --text-base: light-dark(#132846, #f1fbff);
+  --text-muted: light-dark(#475f7c, #acc6dd);
   --ac-accent: #004eb4;
   --glass: linear-gradient(#0065c3, #003b9d 68%, #005cbe);
   --plate: 1.6rem 0.9rem;
   --relief: 0 0.15rem 0.4rem #0048920c;
-
-  @media (prefers-color-scheme: dark) {
-    --surface-primary: #1c3049;
-    --well: #091e37;
-    --text-base: #f1fbff;
-    --text-muted: #acc6dd;
-  }
 }
 
 .ac-chat-header {
@@ -192,7 +164,6 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 
 @container chat (inline-size < 30rem) {
   .ac-chat-header,
-  .ac-input-area,
   .ac-chat-scroll {
     padding-inline: var(--space-1xs);
   }
@@ -229,8 +200,11 @@ body:has(.ac-chat[data-appearance="homelab"]) {
     padding-inline: var(--space-2xs);
   }
 
-  .ac-chat-header,
   .ac-input-area {
+    --dock-side: var(--space-2xs);
+  }
+
+  .ac-chat-header {
     padding-inline: var(--space-2xs);
   }
 }
@@ -310,8 +284,7 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 
   .ac-input-area {
-    padding-block: var(--space-3xs)
-      max(var(--space-3xs), env(safe-area-inset-bottom));
+    --dock-inset: var(--space-2xs);
   }
 
   .ac-chat-title {
@@ -329,10 +302,10 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 }
 
-@container chat (block-size < 24rem) and (inline-size >= 16rem) {
+@container chat (block-size < 24rem) {
   .ac-chat-identity,
   .ac-input-area {
-    --ac-control-size: min(2.75rem, 12cqi);
+    --ac-control-size: min(2.75rem, 14cqi);
   }
 }
 
@@ -341,396 +314,6 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   .ac-chat .ac-send-button {
     border: 1px solid ButtonText;
     clip-path: none;
-  }
-}
-
-/* The active conversation paints the picker. Each swatch previews its
-   candidate. Only the native radio determines which row is selected. */
-#appearance-picker {
-  --selection-surface: var(--ac-accent);
-  --selection-text: white;
-  --edge: color-mix(in srgb, var(--text-base) 35%, var(--surface-primary));
-  --limit: min(92dvh, var(--chat-height, 100dvh));
-
-  inset: 50% auto auto 50%;
-  translate: -50% -50%;
-  inline-size: min(26rem, 94vi);
-  max-inline-size: 100vi;
-  max-block-size: var(--limit);
-  container: picker / inline-size;
-  overflow: hidden;
-  border-radius: var(--plate);
-  background: var(--surface-primary);
-  color: var(--text-base);
-  overscroll-behavior: contain;
-}
-
-#appearance-picker::backdrop {
-  background: #09182899;
-}
-
-@media (width <= 30rem) {
-  #appearance-picker {
-    inset: auto 0 0;
-    translate: none;
-    inline-size: 100%;
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-  }
-}
-
-.appearance-form {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  max-block-size: var(--limit);
-  accent-color: var(--ac-accent);
-  overflow-wrap: anywhere;
-}
-
-.appearance-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  padding: var(--space-md);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scroll-padding-block: var(--space-1xs);
-}
-
-.appearance-body > * {
-  flex: none;
-}
-
-.appearance-body [role="alert"] {
-  border-inline-start: 0.2rem solid currentcolor;
-  padding-inline: var(--space-1xs);
-}
-
-.appearance-target {
-  /* Keep WebKit's single-line select inside its wrapping visible label. */
-  position: relative;
-  overflow: clip;
-  border-radius: var(--plate);
-}
-
-.appearance-target-label,
-.appearance-reader,
-.appearance-actions,
-.appearance-options label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1xs);
-  min-block-size: 2.75rem;
-}
-
-.appearance-target-label {
-  justify-content: space-between;
-  padding-inline: var(--space-1xs);
-  background: var(--well);
-  border: 1px solid var(--edge);
-  border-radius: var(--plate);
-}
-
-.appearance-target-label > :last-child {
-  flex: none;
-}
-
-.appearance-target select,
-.appearance-options input {
-  position: absolute;
-  inset: 0;
-  min-inline-size: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.appearance-options {
-  min-inline-size: 0;
-  padding: var(--space-3xs);
-  border-radius: var(--plate);
-  background: var(--well);
-}
-
-.appearance-options label {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  isolation: isolate;
-  padding: var(--space-2xs) var(--space-1xs);
-  border-radius: var(--plate);
-  cursor: pointer;
-  min-block-size: 3rem;
-}
-
-.appearance-options label[data-style=""] {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.appearance-options label > span {
-  justify-self: start;
-  min-inline-size: 0;
-  font-weight: 650;
-  text-wrap: balance;
-}
-
-.appearance-options input {
-  z-index: 1;
-}
-
-.appearance-check {
-  visibility: hidden;
-  flex: none;
-  inline-size: 1.15rem;
-  stroke-width: 3;
-}
-
-.appearance-options input:checked ~ .appearance-check {
-  visibility: visible;
-}
-
-.appearance-options label:has(:checked) {
-  --text-base: var(--selection-text);
-
-  background: var(--selection-surface);
-  color: var(--selection-text);
-}
-
-.appearance-options label:not([data-style=""])::before {
-  content: "";
-  flex: none;
-  inline-size: min(3.25rem, 16cqi);
-  block-size: 1.75rem;
-  border-radius: 0.6rem;
-  background:
-    var(--preview-base, #e6eaef) var(--preview, none) 100% 50% / cover;
-  box-shadow: inset 0 0 0 0.06rem #0002;
-}
-
-.appearance-options label[data-style="meadow"]::before {
-  background-color: var(--cloth);
-  background-image: var(--weave);
-  background-size: 1rem 1rem;
-}
-
-.appearance-options [data-style="cutout"] {
-  --preview: url("/images/cutout.svg");
-  --preview-base: #ed1831;
-}
-
-.appearance-options [data-style="homelab"] {
-  --preview: url("/images/homelab.svg");
-}
-
-.appearance-options [data-style="plain"] {
-  --preview: linear-gradient(120deg, #eee 50%, #26394b 50%);
-}
-
-.appearance-reader {
-  cursor: pointer;
-}
-
-.appearance-reader input {
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  flex: none;
-}
-
-#appearance-picker nav ul {
-  flex-wrap: wrap;
-  gap: var(--space-1xs);
-}
-
-#appearance-picker nav a {
-  display: grid;
-  place-items: center;
-  min-block-size: 2.75rem;
-  padding-inline: var(--space-1xs);
-}
-
-#appearance-picker nav [aria-current="page"] {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
-
-.appearance-actions {
-  padding: var(--space-1xs) var(--space-md);
-  padding-block-end: max(var(--space-1xs), env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--edge);
-}
-
-.appearance-actions button {
-  flex: 1;
-  min-inline-size: 0;
-  min-block-size: 2.75rem;
-  cursor: pointer;
-  font-weight: 700;
-  border-radius: var(--plate);
-}
-
-.appearance-actions button[type="submit"] {
-  background: var(--ac-accent);
-  box-shadow: var(--relief, none);
-}
-
-.appearance-actions button:disabled {
-  opacity: 0.65;
-}
-
-@container picker (inline-size < 18rem) {
-  .appearance-body,
-  .appearance-options label,
-  .appearance-actions {
-    gap: var(--space-2xs);
-    padding-inline: var(--space-2xs);
-  }
-}
-
-@media (forced-colors: none) {
-  .ac-chat:not([data-appearance="plain"]) .appearance-reader input {
-    appearance: none;
-    inline-size: 2.75rem;
-    block-size: 1.65rem;
-    border-radius: var(--plate);
-    background: var(--text-muted);
-    display: grid;
-    align-items: center;
-    padding-inline: 0.2rem;
-    cursor: pointer;
-
-    &::before {
-      content: "";
-      inline-size: 1.25rem;
-      block-size: 1.25rem;
-      border-radius: var(--plate);
-      background: var(--surface-primary);
-    }
-
-    &:checked {
-      background: var(--ac-accent);
-      box-shadow: inset 0 0 0 0.08rem currentcolor;
-    }
-
-    &:checked::before {
-      justify-self: end;
-      background: white;
-    }
-  }
-
-  [data-appearance="cutout"] #appearance-picker {
-    --selection-text: var(--surface-primary);
-    --selection-surface: var(--text-base);
-
-    border-block-start: 0.3rem solid var(--banner);
-
-    & .appearance-options label:has(:checked) {
-      background: none;
-    }
-
-    & .appearance-options label:has(:checked)::after {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: 0;
-      background: var(--selection-surface);
-      border-inline-end: 0.26rem solid var(--banner);
-      clip-path: polygon(2% 5%, 100% 0, 98% 95%, 0 100%);
-    }
-
-    & .appearance-options label > span {
-      font-style: italic;
-      font-weight: 800;
-    }
-  }
-
-  [data-appearance="meadow"] #appearance-picker {
-    --selection-surface: #ffce61;
-    --selection-text: #493017;
-
-    & :is(.font-gt-flexa, .font-noto-sans-jp) {
-      font-family: var(--rounded-face);
-    }
-
-    & #appearance-title {
-      align-self: start;
-      background: var(--ac-accent);
-      border-radius: 42% 54% 45% 46% / 59% 46% 52% 44%;
-      color: white;
-      padding: var(--space-2xs) var(--space-md);
-      font-weight: 800;
-      rotate: -2deg;
-      box-shadow: var(--relief);
-    }
-
-    & .appearance-options label:has(:checked) {
-      --text-base: inherit;
-
-      background: none;
-      color: var(--text-base);
-    }
-
-    & .appearance-options input:checked + span {
-      position: relative;
-      isolation: isolate;
-      color: var(--selection-text);
-    }
-
-    & .appearance-options input:checked + span::before {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: 0 calc(-1 * var(--space-2xs));
-      background: var(--selection-surface);
-      border-radius: 1em 1.35em 1em 0.9em / 0.7em;
-      rotate: -1deg;
-    }
-  }
-
-  [data-appearance="homelab"] #appearance-picker {
-    --selection-surface: linear-gradient(
-      #6edaff,
-      #016ccd 14%,
-      #004991 49%,
-      #003c85 51%,
-      #0050a2 88%,
-      #1282d4
-    );
-
-    border-block-start: 0.18rem solid #72d5ff;
-
-    & .appearance-options,
-    & .appearance-target-label {
-      box-shadow:
-        inset 0 0.12rem 0.3rem #00143440,
-        inset 0 -0.06rem #93dfff59;
-    }
-
-    & .appearance-options label:has(:checked),
-    & .appearance-actions button[type="submit"] {
-      background: var(--selection-surface);
-      box-shadow: inset 0 0 0 0.075rem #9adaff;
-    }
-  }
-}
-
-@container picker (inline-size < 14rem) {
-  #appearance-picker #appearance-title {
-    font-size: 1rem;
-    padding-inline: var(--space-2xs);
-    rotate: none;
-  }
-
-  .appearance-reader input {
-    max-inline-size: max(1.75rem, 20cqi);
-  }
-}
-
-@media (forced-colors: active) {
-  .appearance-options label:has(:checked),
-  .appearance-actions button {
-    outline: 0.0625rem solid ButtonText;
-    outline-offset: -0.1rem;
   }
 }
 
@@ -823,6 +406,11 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   box-shadow: var(--relief, none);
 }
 
+:where(#open-profile) .ac-monogram {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+}
+
 .ac-speaker,
 #chat-details :is(form, li, button) {
   display: flex;
@@ -864,12 +452,17 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   }
 }
 
-#chat-details,
-#contact-check {
+/* Compact dialogs follow their contents. Only long lists or wrapped
+   text should use the scroll limit. The picker and device-link screen
+   have their own layouts with persistent controls. */
+.ac-compact-dialog {
   inset: 50% auto auto 50%;
   translate: -50% -50%;
   inline-size: min(24rem, 94vi);
   max-inline-size: 94vi;
+
+  /* Older WebKit resolves the native fit-content height to the limit. */
+  block-size: auto;
   max-block-size: 88dvh;
   overflow: auto;
   overscroll-behavior: contain;
@@ -877,11 +470,22 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   border-radius: var(--plate);
   background: var(--surface-primary);
   color: var(--text-base);
-}
+  overflow-wrap: anywhere;
 
-#chat-details::backdrop,
-#contact-check::backdrop {
-  background: #09182888;
+  &[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+
+  & .ac-icon-button {
+    flex: none;
+    justify-content: center;
+  }
+
+  &::backdrop {
+    background: #09182888;
+  }
 }
 
 #chat-details :is(form, li, button) {
@@ -905,18 +509,9 @@ body:has(.ac-chat[data-appearance="homelab"]) {
   text-underline-offset: 0.2em;
 }
 
-#chat-details .ac-icon-button {
-  justify-content: center;
-  flex: none;
-}
-
 /* The conversation switch is optional. Let the dialog separate the
    groups so the divider clears either the switch or the member list. */
 #chat-details[open] {
-  /* WebKit stretches the grid to the dialog's height limit with fit-content. */
-  block-size: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
 
@@ -1005,17 +600,17 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 
   .ac-chat .ac-chat-actions {
     flex: none;
+  }
+}
+
+/* Reserve the height for the draft when the keyboard opens. */
+@container chat (inline-size < 18rem) and (block-size >= 24rem) {
+  .ac-chat .ac-chat-actions {
     flex-direction: column;
   }
 }
 
-/* Landscape keyboards and large text can leave only a few lines.
-   Scroll a long draft inside the field and keep both header actions on one row. */
 @container chat (block-size < 14rem) {
-  .ac-chat .ac-chat-actions {
-    flex-direction: row;
-  }
-
   .ac-chat-title {
     padding-block: 0;
   }
@@ -1084,10 +679,6 @@ body:has(.ac-chat[data-appearance="homelab"]) {
     overflow-wrap: anywhere;
   }
 
-  & [data-dismiss] {
-    flex: none;
-  }
-
   & [data-scan] {
     position: relative;
     place-items: center;
@@ -1138,9 +729,35 @@ body:has(.ac-chat[data-appearance="homelab"]) {
 #chat-details [data-check-person],
 #contact-warning button,
 #chat-mark-read,
-#link-device,
 #link-needed button {
   min-block-size: 2.75rem;
   cursor: pointer;
   text-decoration: underline;
+}
+
+#personal-menu[open] {
+  gap: var(--space-1xs);
+  text-align: start;
+
+  & :is(form, button) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1xs);
+    min-block-size: var(--ac-control-size);
+    text-align: start;
+  }
+
+  & button {
+    cursor: pointer;
+  }
+
+  & form {
+    padding-block-end: var(--space-1xs);
+    border-block-end: var(--hairline, 0.0625rem) solid var(--ac-hairline);
+  }
+
+  & :is(h2, button > span) {
+    flex: 1;
+    min-inline-size: 0;
+  }
 }

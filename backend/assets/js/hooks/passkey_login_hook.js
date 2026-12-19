@@ -30,11 +30,15 @@ const PasskeyLoginHook = {
 
     // The linking button also mounts during silent session recovery.
     if (!this.el.hasAttribute("data-link-new")) clearChatDrafts();
-    this.el.addEventListener("click", () => this._startFlow());
+    this.onSignIn = () => {
+      if (!this.inFlight) this._startFlow();
+    };
+    this.el.addEventListener("click", this.onSignIn);
   },
 
   destroyed() {
-    // Nothing to clean up — the click listener is on `this.el` which is gone.
+    this.el.removeEventListener("click", this.onSignIn);
+    this.attempt?.abort();
   },
 
   // ── Error helpers ──────────────────────────────────────────────────────────
@@ -88,6 +92,8 @@ const PasskeyLoginHook = {
       return;
     }
 
+    this.inFlight = true;
+    this.attempt = new AbortController();
     this._report("passkey-loading", {});
 
     try {
@@ -115,7 +121,9 @@ const PasskeyLoginHook = {
       }
 
       // Step 2: decode binary fields for the WebAuthn API
+      // The OS owns the nearby authenticator transport, including any QR.
       const getOptions = {
+        signal: this.attempt.signal,
         publicKey: {
           ...publicKeyOptions,
           // challenge must be an ArrayBuffer
@@ -196,6 +204,9 @@ const PasskeyLoginHook = {
     } catch (err) {
       DEBUG && console.error("[PasskeyLogin] Error during flow:", err);
       this._report("passkey-error", this._errorPayload(err));
+    } finally {
+      this.attempt.abort();
+      this.inFlight = false;
     }
   },
 
@@ -205,6 +216,7 @@ const PasskeyLoginHook = {
     return fetch("/api/v1/auth/passkeys/assert/challenge", {
       method: "POST",
       credentials: "include",
+      signal: this.attempt.signal,
       headers: {
         "Content-Type": "application/json",
         "x-csrf-token": getCsrfToken(),
@@ -218,6 +230,7 @@ const PasskeyLoginHook = {
     return fetch("/api/v1/auth/passkeys/assert", {
       method: "POST",
       credentials: "include",
+      signal: this.attempt.signal,
       headers: {
         "Content-Type": "application/json",
         "x-csrf-token": getCsrfToken(),

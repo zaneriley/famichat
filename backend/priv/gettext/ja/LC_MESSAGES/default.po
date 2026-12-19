@@ -540,11 +540,6 @@ msgstr "お使いのブラウザはパスキーに対応していません。Chr
 msgid "Your device will ask to confirm it's you — it takes about 2 seconds."
 msgstr "デバイスが本人確認を求めます。約2秒で完了します。"
 
-#: lib/famichat_web/live/auth/login_live.html.heex:10
-#, elixir-autogen, elixir-format
-msgid "Your device will ask to confirm it's you — the same way it unlocks your phone."
-msgstr "デバイスがあなた本人か確認します。スマホのロック解除と同じ方法です。"
-
 #: lib/famichat_web/live/admin/setup_live.html.heex:108
 #, elixir-autogen, elixir-format
 msgid "Your device will ask to confirm it’s you. Follow the prompt and you’re done."
@@ -1390,11 +1385,6 @@ msgstr "メッセージの時刻の表示を切り替える"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Link another device"
-msgstr "別の端末を連携"
-
-#: lib/famichat_web/components/chat_components.ex
-#, elixir-autogen, elixir-format
 msgid "Device linking code"
 msgstr "端末連携コード"
 
@@ -1578,8 +1568,6 @@ msgstr "もう一方の端末が使えませんか？"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
-msgstr "もう一方の端末でチャット名をタップし、「別の端末を連携」を選んで読み取ってください。コードは他の人に見せないでください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1588,8 +1576,6 @@ msgstr "ご自身のリクエストだけを承認してください。新しい
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
-msgstr "新しいブラウザで承認コードを貼り付けるか読み取ってください。他の人に見せず、チャットが開くまでオンラインにしておいてください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1703,18 +1689,12 @@ msgstr "もう一方の画面のQRコードを枠の中央に合わせてくだ�
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
-msgstr "このスマホの別のブラウザでチャット中なら、リクエストをコピーしてそちらに切り替えてください。画面が2つある場合はQRコードを表示します。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
-msgstr "いつものチャットでチャット名をタップし、「別のデバイスをリンク」を選びます。承認したら、ここで承認コードを使ってください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
-msgstr "新しいブラウザで「QRコードを表示」または「リクエストをコピー」を選び、こちらで読み取ってください。"
 
 #: lib/famichat_web/components/chat_components.ex
 #, elixir-autogen, elixir-format
@@ -1740,6 +1720,9 @@ msgstr "承認後に進む"
 #, elixir-autogen, elixir-format
 msgid "Choose a QR image"
 msgstr "QRコードの画像を選択"
+
+msgid "Another FamiChat tab isn’t responding. Close that tab to continue here."
+msgstr "別のFamiChatタブから応答がありません。そのタブを閉じると、ここで続けられます。"
 
 msgid "Checking this device…"
 msgstr "この端末を確認しています…"
@@ -1936,3 +1919,375 @@ msgstr "家族に参加できませんでした。サインインして、もう
 
 msgid "Already use Famichat?"
 msgstr "すでにFamichatをお使いですか？"
+
+msgid "New sign-in · Review device"
+msgstr "新しいログイン · 端末を確認"
+
+msgid "Did you just sign in?"
+msgstr "今ログインしましたか？"
+
+msgid "Check the new screen"
+msgstr "新しい端末を確認"
+
+msgid "Do the numbers match?"
+msgstr "6桁すべて同じですか？"
+
+msgid "Approve on your other device"
+msgstr "いつもの端末で承認"
+
+msgid "Linking stopped"
+msgstr "リンクを中止しました"
+
+msgid "Open FamiChat on the new device to get the number. Then come back here."
+msgstr "新しい端末でFamiChatを開き、番号を確認してここに戻ってください。"
+
+msgid "Check the number on your other screen. Only continue if you see the same six digits."
+msgstr "もう一方の画面と見比べて、6桁すべてが同じときだけ進んでください。"
+
+msgid "Check the other screen. The new device will receive future messages only."
+msgstr "新しい画面と見比べてください。承認すると今後のメッセージのみ共有されます。"
+
+msgid "Keep this screen open until you approve the matching number where you already chat."
+msgstr "いつもの端末で同じ番号を確認して承認するまで、この画面を開いたままにしてください。"
+
+msgid "Compare numbers"
+msgstr "番号を比べる"
+
+msgid "All six digits match"
+msgstr "6桁すべて同じです"
+
+msgid "Match and approve"
+msgstr "一致したので承認"
+
+msgid "Stop linking"
+msgstr "リンクを中止"
+
+msgid "Not me"
+msgstr "私ではありません"
+
+msgid "Go back to the new device. Keep this chat open until the chat opens there."
+msgstr "新しい端末に戻ってください。そちらでチャットが開くまで、この画面を閉じないでください。"
+
+msgid "Scan the approval on your original device, choose its image or paste the approval here."
+msgstr "いつもの端末の承認コードをスキャンするか、画像を選ぶか、ここに貼り付けてください。"
+
+msgid "Start again to compare a fresh number."
+msgstr "新しい番号でやり直してください。"
+
+msgid "Review new sign-in"
+msgstr "新しいログインを確認"
+
+msgid "Link this device"
+msgstr "この端末をリンク"
+
+msgid "Another request is open"
+msgstr "別のリクエストがあります"
+
+msgid "Finish or close the other request first. If that screen is gone, wait up to three minutes, or use QR or paste below."
+msgstr "先にもう一方のリクエストを完了するか閉じてください。画面がない場合は最長3分待つか、下の方法をお使いください。"
+
+msgid "Number comparison is paused"
+msgstr "番号の照合を一時停止中"
+
+msgid "On the new device, tap “Continue after approval” if its QR code is still visible. Scan or paste this approval there. Keep it private."
+msgstr "新しい端末にQRコードが表示されている場合は「承認後に進む」をタップし、この承認コードをスキャンするか貼り付けてください。他の人に見せないでください。"
+
+msgid "Too many requests. You can still show a QR code or copy your request. “Try again” will appear within three minutes."
+msgstr "リクエスト回数が上限に達しました。QRコードまたはコピーは使えます。最長3分で再試行できます。"
+
+msgid "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
+msgstr "新しい端末のQRコードをスキャンするか、リクエストをここに貼り付けてください。閉じた場合は、新しい端末でもう一度開いてください。"
+
+msgid "Finish linking in the other FamiChat tab. This tab will open your chat automatically."
+msgstr "別のタブでFamiChatのリンクを完了してください。このタブでも自動的にチャットが開きます。"
+
+msgid "Open FamiChat where you already chat. Tap “Review device”, then “Compare numbers”."
+msgstr "いつもの端末でFamiChatを開き、「端末を確認」から「番号を比べる」を選んでください。"
+
+msgid "Only continue if you just signed in on another device you control."
+msgstr "ご自分の別の端末で今サインインした場合のみ続けてください。"
+
+msgid "On your other device, open your profile, choose “Sign in on another device”, then “I have a FamiChat linking code”."
+msgstr "いつもの端末でプロフィールを開き、「別の端末でサインイン」から「FamiChatの連携コードがある」を選んでください。"
+
+msgid "On your other device, open your profile and choose “Sign in on another device”."
+msgstr "いつもの端末でプロフィールを開き、「別の端末でサインイン」を選んでください。"
+
+msgid "In your other profile menu, choose “Sign in on another device”, then “I have a FamiChat linking code”. Paste the request there."
+msgstr "いつもの端末のプロフィールで「別の端末でサインイン」から「FamiChatの連携コードがある」を選び、リクエストを貼り付けてください。"
+
+msgid "My profile"
+msgstr "マイプロフィール"
+
+msgid "Sign in on another device"
+msgstr "別の端末でサインイン"
+
+msgid "Read a linking code"
+msgstr "連携コードを読み取る"
+
+msgid "I have a FamiChat linking code"
+msgstr "FamiChatの連携コードがある"
+
+msgid "Use your passkey here or on a phone nearby."
+msgstr "この端末または近くのスマートフォンでパスキーを使えます。"
+
+msgid "Use a nearby phone"
+msgstr "近くのスマホを使う"
+
+msgid "On the new screen, choose “Use a nearby phone”. If a code appears, scan it with your phone’s camera, then come back here."
+msgstr "新しい端末で「近くのスマートフォンを使う」を選びます。コードが表示されたら、スマートフォンのカメラで読み取ってからここに戻ってください。"
+
+msgid "Choose your phone in the browser. If a QR code appears, scan it with your phone’s camera."
+msgstr "ブラウザでスマートフォンを選びます。QRコードが表示されたら、スマートフォンのカメラで読み取ってください。"
+
+msgid "Keep your phone nearby with Bluetooth on. If your browser has no phone option, use a passkey on this device."
+msgstr "スマートフォンを近くに置き、Bluetoothをオンにしてください。スマートフォンを選べない場合は、この端末のパスキーをお使いください。"
+
+msgid "Scan with FamiChat"
+msgstr "FamiChatで読み取る"
+
+msgid "Is the new screen yours?"
+msgstr "ご自分の端末ですか？"
+
+msgid "Allow this device?"
+msgstr "この端末を許可しますか？"
+
+msgid "Waiting for approval"
+msgstr "承認を待っています"
+
+msgid "On your other device, open FamiChat and tap “Review device”, then “Scan QR code”. Keep this code private."
+msgstr "もう一方の端末でFamiChatを開き、「端末を確認」→「QRコードを読み取る」の順にタップします。このコードは他の人に見せないでください。"
+
+msgid "Scan only the FamiChat code on your own screen. Never scan a code someone sent you."
+msgstr "ご自分の端末に表示されたFamiChatのコードだけを読み取ってください。人から送られたコードは使わないでください。"
+
+msgid "Only approve if you scanned your own screen. This device will receive future messages only."
+msgstr "ご自分の端末の画面を読み取った場合のみ承認してください。新しい端末には今後のメッセージだけが届きます。"
+
+msgid "Approve on the device you used to scan the code. This screen will open your chat automatically."
+msgstr "コードを読み取った端末で承認してください。承認後、ここにチャットが自動で開きます。"
+
+msgid "Compare numbers instead"
+msgstr "代わりに数字を照合"
+
+msgid "Use a saved image instead"
+msgstr "代わりに画像を使う"
+
+msgid "On the new device, tap “Compare numbers instead”."
+msgstr "新しい端末で「代わりに数字を照合」をタップしてください。"
+
+msgid "Checking the code…"
+msgstr "コードを確認しています…"
+
+msgid "Sign-in QR code"
+msgstr "サインイン用QRコード"
+
+msgid "Getting ready…"
+msgstr "準備しています…"
+
+msgid "Approve this sign-in?"
+msgstr "このサインインを承認しますか？"
+
+msgid "Sign in as %{name}?"
+msgstr "%{name} さんとしてサインインしますか？"
+
+msgid "Use a new sign-in code"
+msgstr "新しいサインイン用QRコードを使ってください"
+
+msgid "Both devices are signed in"
+msgstr "両方の端末でサインイン済みです"
+
+msgid "Both devices are signed out"
+msgstr "どちらの端末でもサインインしていません"
+
+msgid "Code expired"
+msgstr "コードの有効期限が切れました"
+
+msgid "Sign-in stopped"
+msgstr "サインインを中止しました"
+
+msgid "Couldn’t finish signing in"
+msgstr "サインインできませんでした"
+
+msgid "On the new device, choose “Scan QR code” on the sign-in screen."
+msgstr "新しい端末のサインイン画面で「QRコードを読み取る」を選んでください。"
+
+msgid "On your signed-in device, open your profile, then “Sign in on another device”."
+msgstr "サインイン済みの端末でプロフィールを開き、「別の端末でサインイン」を選んでください。"
+
+msgid "Tap the QR icon on the other sign-in screen, then scan the code here."
+msgstr "もう一方の端末のサインイン画面でQRアイコンをタップし、ここでコードを読み取ってください。"
+
+msgid "Open your profile on the other device. Choose “Sign in on another device” and tap the QR icon."
+msgstr "もう一方の端末でプロフィールを開き、「別の端末でサインイン」を選んでQRアイコンをタップしてください。"
+
+msgid "Only approve if you see this number on your own device. It will receive future messages."
+msgstr "自分の端末に同じ番号が表示されている場合だけ承認してください。その端末で今後のメッセージを受け取れるようになります。"
+
+msgid "Check that the numbers match, then approve on your other device."
+msgstr "番号が同じことを確認して、もう一方の端末で承認してください。"
+
+msgid "Finish signing in on your other device."
+msgstr "もう一方の端末でサインインを完了してください。"
+
+msgid "Continue only if this is you."
+msgstr "ご本人の場合のみ続けてください。"
+
+msgid "Tap the QR icon to show a code for your other device."
+msgstr "QRアイコンをタップすると、もう一方の端末で読み取るコードを表示できます。"
+
+msgid "Start on a signed-out screen."
+msgstr "サインインしていない端末から始めてください。"
+
+msgid "Use a device where you already chat."
+msgstr "すでにチャットを使っている端末で操作してください。"
+
+msgid "Check your connection and try again."
+msgstr "接続を確認して、もう一度お試しください。"
+
+msgid "Approve"
+msgstr "承認する"
+
+msgid "Deny"
+msgstr "拒否する"
+
+msgid "Back to chat"
+msgstr "チャットに戻る"
+
+msgid "On your other device, open your profile, choose “Sign in on another device”, then “Other methods”."
+msgstr "もう一方の端末でプロフィールを開き、「別の端末でサインイン」から「別の方法を使う」を選んでください。"
+
+msgid "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
+msgstr "もう一方の端末のプロフィールで「別の端末でサインイン」から「別の方法を使う」を選び、リクエストを貼り付けてください。"
+
+msgid "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
+msgstr "サインイン済みの端末でプロフィールから「別の端末でサインイン」を選び、QRアイコンをタップしてください。"
+
+msgid "Review attachments"
+msgstr "添付ファイルを確認"
+
+msgid "Always use Plain"
+msgstr "常にシンプル表示"
+
+msgid "All chats in this browser"
+msgstr "このブラウザのすべてのチャット"
+
+msgid "Chat theme"
+msgstr "チャットのテーマ"
+
+msgid "Group default"
+msgstr "グループの設定に合わせる"
+
+msgid "Family default"
+msgstr "家族の設定に合わせる"
+
+msgid "Community default"
+msgstr "コミュニティの設定に合わせる"
+
+msgid "App default"
+msgstr "アプリの標準設定"
+
+msgid "Group theme"
+msgstr "グループのテーマ"
+
+msgid "Family theme"
+msgstr "家族のテーマ"
+
+msgid "Community theme"
+msgstr "コミュニティのテーマ"
+
+msgid "Settings workbench"
+msgstr "設定の表示テスト"
+
+msgid "All themes"
+msgstr "すべてのテーマ"
+
+msgid "Display"
+msgstr "表示モード"
+
+msgid "Width"
+msgstr "幅"
+
+msgid "Fit"
+msgstr "自動"
+
+msgid "Direction"
+msgstr "文字の方向"
+
+msgid "Left to right"
+msgstr "左から右"
+
+msgid "Right to left"
+msgstr "右から左"
+
+msgid "Labels"
+msgstr "デバイスのラベル"
+
+msgid "Standard"
+msgstr "標準"
+
+msgid "Short"
+msgstr "短い"
+
+msgid "Long"
+msgstr "長い"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "All messages"
+msgstr "すべてのメッセージ"
+
+msgid "Mentions only"
+msgstr "メンションのみ"
+
+msgid "Off"
+msgstr "オフ"
+
+msgid "Show previews"
+msgstr "プレビューを表示"
+
+msgid "Profile"
+msgstr "プロフィール"
+
+msgid "Devices"
+msgstr "デバイス"
+
+msgid "Sign in on another device with a QR code or passkey"
+msgstr "QRコードまたはパスキーを使って別のデバイスでサインイン"
+
+msgid "Reset"
+msgstr "リセット"
+
+msgid "Media downloads"
+msgstr "メディアのダウンロード"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Mobile data"
+msgstr "モバイルデータ通信"
+
+msgid "Roaming"
+msgstr "ローミング中"
+
+msgid "Select all"
+msgstr "すべて選択"
+
+msgid "Videos"
+msgstr "動画"
+
+msgid "Files"
+msgstr "ファイル"
+
+msgid "Photo quality"
+msgstr "写真の画質"
+
+msgid "Compact"
+msgstr "低容量"
+
+msgid "Original"
+msgstr "元の画質"
+
+msgid "Motion"
+msgstr "動き"

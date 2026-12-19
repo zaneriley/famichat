@@ -171,6 +171,7 @@ defmodule FamichatWeb.Router do
   scope "/", FamichatWeb do
     pipe_through :browser
     get "/", RootRedirectController, :index
+    post "/session/qr", AuthController, :qr_sign_in
     post "/session/resume", SessionController, :resume
     get "/up", UpController, :index
     get "/up/databases", UpController, :databases
@@ -186,6 +187,18 @@ defmodule FamichatWeb.Router do
 
   pipeline :validate_family_setup do
     plug FamichatWeb.Plugs.ValidateFamilySetupToken
+  end
+
+  if Application.compile_env(:famichat, :environment) in [:dev, :test] do
+    scope "/:locale", FamichatWeb do
+      pipe_through [:browser, :locale]
+
+      live_session :components,
+        on_mount: FamichatWeb.LiveHelpers,
+        layout: {FamichatWeb.Layouts, :workbench} do
+        live "/components", ComponentsLive, :index
+      end
+    end
   end
 
   # Invite route — validated at HTTP layer before LiveView mounts.

@@ -116,8 +116,21 @@
   }
 }
 
-#message-form:has([data-listening]:not([hidden])) > :not(#dictation) {
-  display: none;
+#message-form:has([data-listening]:not([hidden])) {
+  display: flex;
+
+  & > :not(.ac-composer-actions),
+  & .ac-composer-actions > :not(#dictation) {
+    display: none;
+  }
+
+  & .ac-composer-actions {
+    flex: 1;
+  }
+
+  & [data-preview] {
+    flex: 1;
+  }
 }
 
 #dictation-status .ac-recovery:has(button:not([hidden])) {

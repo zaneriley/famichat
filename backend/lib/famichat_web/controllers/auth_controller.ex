@@ -15,6 +15,8 @@ defmodule FamichatWeb.AuthController do
     Tokens
   }
 
+  alias Famichat.Chat.DeviceLink
+  alias Famichat.Chat.QrSignIn
   alias FamichatWeb.ConnHelpers
   alias FamichatWeb.DeviceCookie
   alias FamichatWeb.LogReason
@@ -584,6 +586,49 @@ defmodule FamichatWeb.AuthController do
       Sessions.start_session_for_browser(user, device_id, device_info, opts)
     end
   end
+
+  @spec qr_sign_in(Plug.Conn.t(), map()) :: Plug.Conn.t()
+  def qr_sign_in(conn, _params) do
+    conn = put_resp_header(conn, "cache-control", "no-store")
+
+    case qr_exchange(conn, conn.body_params["body"], get_session(conn)) do
+      {:signed_in, user, issued} ->
+        conn
+        |> clear_session()
+        |> configure_session(renew: true)
+        |> put_signed_in(user, issued)
+        |> json(%{status: :signed_in})
+
+      %{status: _} = reply ->
+        conn |> configure_session(ignore: true) |> json(reply)
+
+      _ ->
+        conn |> configure_session(ignore: true) |> json(%{status: :closed})
+    end
+  end
+
+  defp qr_exchange(conn, body, cookie) when is_map(body) do
+    with true <- DeviceLink.enabled?(),
+         :ok <- qr_limit(conn, body["op"]),
+         csrf when is_binary(csrf) <- cookie["_csrf_token"] do
+      device =
+        Sessions.browser_device(
+          cookie["access_token"],
+          cookie["device_id"],
+          cookie["refresh_token"]
+        )
+
+      QrSignIn.exchange(device, csrf, body)
+    end
+  end
+
+  defp qr_exchange(_, _, _), do: :error
+
+  defp qr_limit(conn, op) when op in ["show", "scan"],
+    do: RateLimit.check(:qr_start, maybe_ip(conn), limit: 40, interval: 60)
+
+  defp qr_limit(conn, _),
+    do: RateLimit.check(:qr_exchange, maybe_ip(conn), limit: 1200, interval: 60)
 
   defp put_signed_in(conn, user, session) do
     conn

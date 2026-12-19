@@ -24,6 +24,8 @@ defmodule Famichat.Application do
        query: Application.get_env(:famichat, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Famichat.PubSub},
       {Task.Supervisor, name: Famichat.TaskSupervisor},
+      Famichat.Chat.DeviceLink,
+      Famichat.Chat.QrSignIn,
       Famichat.Chat.MessageRateLimiter,
       Famichat.Auth.PendingUserReaper,
       Famichat.Auth.TokenReaper,

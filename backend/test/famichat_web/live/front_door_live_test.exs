@@ -6,6 +6,7 @@ defmodule FamichatWeb.FrontDoorLiveTest do
   alias Famichat.Accounts.FirstRun
   alias Famichat.Auth.{Onboarding, Sessions}
   alias Famichat.ChatFixtures
+  alias Famichat.TestSupport.TelemetryHelpers
   alias FamichatWeb.SessionKeys
 
   setup do
@@ -42,8 +43,20 @@ defmodule FamichatWeb.FrontDoorLiveTest do
 
       {:ok, view, _html} = live(conn, "/en/login")
 
-      assert has_element?(view, "#passkey-login-btn")
-      assert render(view) =~ "Sign in with passkey"
+      assert has_element?(view, "#passkey-login-btn", "Sign in")
+      refute has_element?(view, "#phone-login-btn")
+
+      render_hook(view, "passkey-loading", %{})
+      assert has_element?(view, "#passkey-login-btn[disabled][aria-busy=true]")
+
+      render_hook(view, "passkey-error", %{"code" => "NotAllowedError"})
+      assert has_element?(view, "#signin-options [role=alert]", "cancelled")
+      refute has_element?(view, "#signin-options button[disabled]")
+
+      render_hook(view, "passkey-loading", %{})
+      assert has_element?(view, "#passkey-login-btn[aria-busy=true]")
+      refute has_element?(view, "#signin-options [role=status]")
+      refute has_element?(view, "#signin-options [role=alert]")
     end
 
     test "redirects authenticated users away from /login", %{conn: conn} do
@@ -218,9 +231,11 @@ defmodule FamichatWeb.FrontDoorLiveTest do
         Onboarding.accept_invite(invite_token)
 
       assert {:ok, %{user: user, passkey_register_token: _token}} =
-               Onboarding.complete_registration(registration_token, %{
-                 "username" => "invite_reuse_member"
-               })
+               TelemetryHelpers.await_invite_chat(admin.id, fn ->
+                 Onboarding.complete_registration(registration_token, %{
+                   "username" => "invite_reuse_member"
+                 })
+               end)
 
       user
       |> Ecto.Changeset.change(

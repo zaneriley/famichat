@@ -161,13 +161,18 @@ export function deviceApi(
   fetchFn = globalThis.fetch.bind(globalThis),
 ) {
   let token = null;
-  // A body of bytes goes as it is; `{ bytes: true }` reads the answer as
-  // bytes (a blob segment). Everything else is JSON.
-  const call = async (method, path, body, { bytes = false } = {}) => {
-    if (!token) token = await askToken();
+  const enrollment = "/api/v1/me/key_packages";
+  const request = async (
+    method,
+    path,
+    body,
+    { bytes = false } = {},
+    signal,
+  ) => {
     const raw = body instanceof Uint8Array;
     const response = await fetchFn(path, {
       method,
+      signal,
       headers: {
         accept: bytes ? "application/octet-stream" : "application/json",
         authorization: `Bearer ${token}`,
@@ -189,6 +194,25 @@ export function deviceApi(
       };
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  // A hung enrollment request holds the device lock across tabs. Bound
+  // the response body too. Leave media and message delivery alone.
+  const call = async (method, path, body, options) => {
+    if (!token) token = await askToken();
+    const check = path === enrollment && method === "GET";
+    const timeout = check ? 6000 : 15000;
+    if (path !== enrollment && !path.endsWith("/roster"))
+      return request(method, path, body, options);
+
+    const signal = AbortSignal.timeout(timeout);
+    try {
+      return await request(method, path, body, options, signal);
+    } catch (error) {
+      // WebKit and Chromium may report different errors for an aborted read.
+      // Never repeat a timed-out publication. It may already have succeeded.
+      if (!check || !signal.aborted) throw error;
+      return request(method, path, body, options, AbortSignal.timeout(timeout));
+    }
   };
   return async (method, path, body, options) => {
     const reply = await call(method, path, body, options);
@@ -335,6 +359,10 @@ export async function startEncryptedChat(page) {
     markReady = resolve;
   });
   const hear = (message) => {
+    if (message.type === "link_in_another_tab") {
+      page.otherTab?.();
+      return;
+    }
     if (message.type === "leader_ready") {
       for (const pending of transfers.values()) pending.post();
       return;
@@ -376,7 +404,21 @@ export async function startEncryptedChat(page) {
       deviceId: page.deviceId,
       userId: page.userId,
       on: {
-        pair: page.pair,
+        // Only the lock owner can link. Other tabs get a presentation
+        // hint, never a request, a comparison value or an approval.
+        pair:
+          page.pair &&
+          (async (...args) => {
+            const hint = () => tell({ type: "link_in_another_tab" });
+            self.addEventListener("message", hint);
+            try {
+              const pending = page.pair(...args);
+              hint();
+              await pending;
+            } finally {
+              self.removeEventListener("message", hint);
+            }
+          }),
         conversationId: id,
         missingKeys: page.missingKeys,
         waiting: page.waiting,
@@ -553,12 +595,40 @@ export async function startEncryptedChat(page) {
     console.error("[core]", error);
   };
   if (globalThis.navigator?.locks) {
-    navigator.locks.request(name, lead).catch(startupFailed);
+    // The owner may be suspended. Never steal the lock or start a second
+    // writer. A queued tab continues as soon as the current owner exits.
+    const hint = setTimeout(() => page.waitingForOwner?.(true), 4000);
+    navigator.locks
+      .request(name, () => {
+        clearTimeout(hint);
+        page.waitingForOwner?.(false);
+        return lead();
+      })
+      .catch((error) => {
+        clearTimeout(hint);
+        startupFailed(error);
+      });
   } else {
     // No Web Locks (an old browser): this tab runs the core.
     lead().catch(startupFailed);
   }
   ask({ type: "tick" });
+
+  // Always read this tab's own snapshot. No signing request travels over the bus.
+  async function withLocalDevice(read) {
+    const core = await loadCore();
+    const device = core.Core.load(
+      await store.get(`famichat:core:${page.deviceId}`),
+    );
+    try {
+      const me = JSON.parse(device.identity());
+      if (me.user_id !== page.userId || me.device_id !== page.deviceId)
+        throw new Error("Device changed");
+      return await read(device, me);
+    } finally {
+      device.free();
+    }
+  }
 
   return {
     async compare(user) {
@@ -576,14 +646,7 @@ export async function startEncryptedChat(page) {
       } finally {
         clearTimeout(timer);
       }
-      const core = await loadCore();
-      const device = core.Core.load(
-        await store.get(`famichat:core:${page.deviceId}`),
-      );
-      try {
-        const me = JSON.parse(device.identity());
-        if (me.device_id !== page.deviceId || me.user_id !== page.userId)
-          throw new Error("Device changed");
+      return withLocalDevice(async (_device, me) => {
         return await contactCheck(store, me, user, async () => {
           const reply = await tabApi()(
             "GET",
@@ -592,22 +655,11 @@ export async function startEncryptedChat(page) {
           if (reply.status !== 200) throw new Error("Roster unavailable");
           return reply.body.data;
         });
-      } finally {
-        device.free();
-      }
+      });
     },
-    // Read a snapshot in this tab. No signing request travels over the bus.
-    approve: async (code) => {
-      const core = await loadCore();
-      const device = core.Core.load(
-        await store.get(`famichat:core:${page.deviceId}`),
-      );
-      try {
-        return approveRequest(device, code);
-      } finally {
-        device.free();
-      }
-    },
+    linkIdentity: () => withLocalDevice((_device, me) => me),
+    approve: (code) =>
+      withLocalDevice((device) => approveRequest(device, code)),
     pendingFiles: () => store.pending(pendingKey),
     pendingFile: (cid) => store.getFile(pendingKey + cid),
     savePending: async (entry, updateOnly) => {
@@ -1084,7 +1136,7 @@ const CORE_WASM = "/js/core/famichat_mls_core_bg.wasm";
 
 let loading = null;
 
-function loadCore() {
+export function loadCore() {
   loading ??= (async () => {
     const core = await import("../wasm/core/famichat_mls_core.js");
     await core.default({ module_or_path: CORE_WASM });

@@ -8,6 +8,8 @@ defmodule FamichatWeb.ChatComponents do
   use FamichatWeb, :html
 
   alias Famichat.Chat.Appearance
+  alias Famichat.Chat.DeviceLink
+  alias FamichatWeb.Preferences
 
   attr :title, :string, required: true
   attr :type, :string, required: true
@@ -70,6 +72,7 @@ defmodule FamichatWeb.ChatComponents do
     ~H"""
     <dialog
       id="chat-details"
+      class="ac-compact-dialog"
       aria-labelledby="chat-details-title"
       phx-mounted={JS.ignore_attributes("open")}
     >
@@ -139,19 +142,14 @@ defmodule FamichatWeb.ChatComponents do
             {gettext("Mark as read")}
           </.typography>
         </button>
-        <button
-          id="link-device"
-          type="button"
-          aria-haspopup="dialog"
-          aria-controls="device-link"
-        >
-          <.typography tag="span" size="1xs" color="main">
-            {gettext("Link another device")}
-          </.typography>
-        </button>
       </div>
     </dialog>
-    <dialog id="contact-check" phx-update="ignore" aria-labelledby="contact-title">
+    <dialog
+      id="contact-check"
+      class="ac-compact-dialog"
+      phx-update="ignore"
+      aria-labelledby="contact-title"
+    >
       <div>
         <div data-contact-heading>
           <.typography tag="h2" id="contact-title" size="1xl" color="main">
@@ -292,10 +290,184 @@ defmodule FamichatWeb.ChatComponents do
     """
   end
 
+  defp link_art(assigns) do
+    ~H"""
+    <div class="link-art" aria-hidden="true">
+      <div class="link-laptop"><i></i></div>
+      <div class="link-phone"><i></i></div>
+      <div class="link-heart"></div>
+    </div>
+    """
+  end
+
+  attr :step, :string, default: nil
+  attr :disabled, :boolean, default: false
+  @spec qr_shortcut(map()) :: Phoenix.LiveView.Rendered.t()
+  def qr_shortcut(assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="ac-icon-button"
+      data-qr-show
+      disabled={@disabled}
+      data-link-step={@step}
+      aria-label={gettext("Show QR code")}
+      title={gettext("Show QR code")}
+    >
+      <Heroicons.qr_code class="ac-icon" aria-hidden="true" />
+    </button>
+    """
+  end
+
+  attr :me, :string, default: nil
+  attr :home, :string, default: nil
+  @spec qr_sign_in(map()) :: Phoenix.LiveView.Rendered.t()
+  def qr_sign_in(assigns) do
+    ~H"""
+    <dialog
+      id="qr-sign-in"
+      data-comparison
+      phx-update="ignore"
+      data-home={@home}
+      aria-labelledby="qr-title"
+    >
+      <div class="qr-lens" hidden aria-hidden="true">
+        <video playsinline muted></video>
+        <div class="qr-frame"></div>
+      </div>
+      <div class="link-shell">
+        <header>
+          <button
+            type="button"
+            class="ac-icon-button"
+            aria-label={gettext("Close")}
+            data-qr-close
+          >
+            <Heroicons.x_mark class="ac-icon" aria-hidden="true" />
+          </button>
+          <bdi>{@me || gettext("Sign in")}</bdi>
+          <.qr_shortcut />
+        </header>
+        <div class="link-body">
+          <.link_art />
+          <canvas hidden role="img" aria-label={gettext("Sign-in QR code")}></canvas>
+          <div class="link-copy ac-text-group" aria-live="polite" aria-atomic="true">
+            <.typography tag="h2" id="qr-title" size="1xl" color="main">
+              <span hidden data-when="show">{gettext("Scan with FamiChat")}</span>
+              <span hidden data-when="scan">{gettext("Scan QR code")}</span>
+              <span hidden data-when="pair">{gettext("Checking the code…")}</span>
+              <span hidden data-when="wait">{gettext("Waiting for approval")}</span>
+              <span hidden data-when="review">{gettext("Approve this sign-in?")}</span>
+              <span hidden data-when="approved">{gettext("Device approved")}</span>
+              <span hidden data-when="confirm" data-qr-name>{gettext(
+                "Sign in as %{name}?",
+                name: "{name}"
+              )}</span>
+              <span hidden data-when="finish">{gettext("Signing you in…")}</span>
+              <span hidden data-when="camera">{gettext("Camera unavailable")}</span>
+              <span hidden data-when="invalid">{gettext("Use a new sign-in code")}</span>
+              <span hidden data-when="same">{if @me,
+                do: gettext("Both devices are signed in"),
+                else: gettext("Both devices are signed out")}</span>
+              <span hidden data-when="expired">{gettext("Code expired")}</span>
+              <span hidden data-when="closed">{gettext("Sign-in stopped")}</span>
+              <span hidden data-when="failed">{gettext("Couldn’t finish signing in")}</span>
+            </.typography>
+            <strong
+              hidden
+              data-when="review wait"
+              data-qr-digits
+              data-digits
+              dir="ltr"
+              role="img"
+            ></strong>
+            <.typography size="md" color="deemphasized">
+              <span hidden data-when="show">{if @me,
+                do:
+                  gettext(
+                    "On the new device, choose “Scan QR code” on the sign-in screen."
+                  ),
+                else:
+                  gettext(
+                    "On your signed-in device, open your profile, then “Sign in on another device”."
+                  )}</span>
+              <span hidden data-when="scan">{if @me,
+                do:
+                  gettext(
+                    "Tap the QR icon on the other sign-in screen, then scan the code here."
+                  ),
+                else:
+                  gettext(
+                    "On your signed-in device, open your profile, choose “Sign in on another device”, then tap the QR icon."
+                  )}</span>
+              <span hidden data-when="review">{gettext(
+                "Only approve if you see this number on your own device. It will receive future messages."
+              )}</span>
+              <span hidden data-when="wait">{gettext(
+                "Check that the numbers match, then approve on your other device."
+              )}</span>
+              <span hidden data-when="approved">{gettext(
+                "Finish signing in on your other device."
+              )}</span>
+              <span hidden data-when="confirm">{gettext(
+                "Continue only if this is you."
+              )}</span>
+              <span hidden data-when="camera">{gettext(
+                "Tap the QR icon to show a code for your other device."
+              )}</span>
+              <span hidden data-when="same">{if @me,
+                do: gettext("Start on a signed-out screen."),
+                else: gettext("Use a device where you already chat.")}</span>
+              <span hidden data-when="failed">{gettext(
+                "Check your connection and try again."
+              )}</span>
+            </.typography>
+          </div>
+          <div class="link-actions">
+            <button
+              hidden
+              data-when="show camera invalid expired failed closed"
+              type="button"
+              data-qr-scan
+              class="link-primary"
+            >
+              <Heroicons.camera class="ac-icon" aria-hidden="true" />
+              {gettext("Scan QR code")}
+            </button>
+            <button
+              hidden
+              data-when="review"
+              type="button"
+              data-qr-approve
+              class="link-primary"
+            >{gettext("Approve")}</button>
+            <button
+              hidden
+              data-when="confirm"
+              type="button"
+              data-qr-confirm
+              class="link-primary"
+            >{gettext("Sign in")}</button>
+            <button hidden data-when="review" type="button" data-qr-deny>{gettext(
+              "Deny"
+            )}</button>
+            <button hidden data-when="approved" type="button" data-qr-done>{gettext(
+              "Back to chat"
+            )}</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    """
+  end
+
   attr :me, :string, required: true
 
   defp device_link(assigns) do
+    assigns = assign(assigns, :qr_login, DeviceLink.enabled?())
+
     ~H"""
+    <.qr_sign_in :if={@qr_login} me={@me} />
     <dialog
       id="device-link"
       phx-update="ignore"
@@ -314,6 +486,7 @@ defmodule FamichatWeb.ChatComponents do
             <Heroicons.chevron_left class="ac-icon" />
           </button>
           <bdi>{@me}</bdi>
+          <.qr_shortcut :if={@qr_login} step="guide" />
           <button
             type="button"
             class="ac-icon-button"
@@ -324,11 +497,7 @@ defmodule FamichatWeb.ChatComponents do
           </button>
         </header>
         <div class="link-body">
-          <div class="link-art" aria-hidden="true">
-            <div class="link-laptop"><i></i></div>
-            <div class="link-phone"><i></i></div>
-            <div class="link-heart"></div>
-          </div>
+          <.link_art />
           <video data-link-step="scan" playsinline muted aria-hidden="true" hidden></video>
           <div data-link-output hidden>
             <canvas aria-label={gettext("Device linking code")} role="img"></canvas>
@@ -341,11 +510,44 @@ defmodule FamichatWeb.ChatComponents do
             aria-describedby="link-guide"
           >
             <.typography tag="h2" id="link-title" size="1xl" color="main">
+              <span data-link-step="scan-check" hidden>{gettext(
+                "Checking the code…"
+              )}</span>
+              <span data-link-step="live-qr" hidden>{gettext("Scan with FamiChat")}</span>
+              <span data-link-step="camera-found" hidden>{gettext(
+                "Is the new screen yours?"
+              )}</span>
+              <span data-link-step="scan-review" hidden>{gettext(
+                "Allow this device?"
+              )}</span>
+              <span data-link-step="scan-wait" hidden>{gettext(
+                "Waiting for approval"
+              )}</span>
+              <span data-link-step="starting" hidden>{gettext("Link this device")}</span>
+              <span data-link-step="found" hidden>{gettext("Did you just sign in?")}</span>
+              <span data-link-step="answering" hidden>{gettext(
+                "Check the new screen"
+              )}</span>
+              <span data-link-step="compare-new compare-trusted" hidden>{gettext(
+                "Do the numbers match?"
+              )}</span>
+              <span data-link-step="confirmed" hidden>{gettext(
+                "Approve on your other device"
+              )}</span>
+              <span data-link-step="approved" hidden>{gettext("Device approved")}</span>
+              <span data-link-step="occupied" hidden>{gettext(
+                "Another request is open"
+              )}</span>
+              <span data-link-step="limited" hidden>{gettext(
+                "Number comparison is paused"
+              )}</span>
+              <span data-link-step="stopped" hidden>{gettext("Linking stopped")}</span>
               <span data-link-step="scan">{gettext("Scan QR code")}</span>
               <span data-link-step="request">{gettext("Link this browser")}</span>
               <span data-link-step="qr">{gettext("Scan on your other device")}</span>
               <span data-link-step="return">{gettext("Finish linking")}</span>
-              <span data-link-step="approve">{gettext("Link another device")}</span>
+              <span data-link-step="guide">{gettext("Sign in on another device")}</span>
+              <span data-link-step="approve">{gettext("Read a linking code")}</span>
               <span data-link-step="review">{gettext("Add the new browser?")}</span>
               <span data-link-step="response">{gettext("Return to the new browser")}</span>
               <span data-link-step="help">{gettext("Can’t use your other device?")}</span>
@@ -359,26 +561,79 @@ defmodule FamichatWeb.ChatComponents do
                   "Paste the approval from your other browser."
                 )}</span>
                 <span data-instructions>
+                  <span data-link-step="live-qr" hidden>{gettext(
+                    "On your other device, open FamiChat and tap “Review device”, then “Scan QR code”. Keep this code private."
+                  )}</span>
+                  <span data-link-step="camera-found" hidden>{gettext(
+                    "Scan only the FamiChat code on your own screen. Never scan a code someone sent you."
+                  )}</span>
+                  <span data-link-step="scan-review" hidden>{gettext(
+                    "Only approve if you scanned your own screen. This device will receive future messages only."
+                  )}</span>
+                  <span data-link-step="scan-wait" hidden>{gettext(
+                    "Approve on the device you used to scan the code. This screen will open your chat automatically."
+                  )}</span>
+                  <span data-link-step="limited">{gettext(
+                    "Too many requests. You can still show a QR code or copy your request. “Try again” will appear within three minutes."
+                  )}</span>
+                  <span data-link-step="occupied" hidden>{gettext(
+                    "Finish or close the other request first. If that screen is gone, wait up to three minutes, or use QR or paste below."
+                  )}</span>
+                  <span data-link-step="starting">{gettext(
+                    "Open FamiChat where you already chat. Tap “Review device”, then “Compare numbers”."
+                  )}</span>
+                  <span data-link-step="found">{gettext(
+                    "Only continue if you just signed in on another device you control."
+                  )}</span>
+                  <span data-link-step="answering" hidden>{gettext(
+                    "Open FamiChat on the new device to get the number. Then come back here."
+                  )}</span>
+                  <span data-link-step="compare-new" hidden>{gettext(
+                    "Check the number on your other screen. Only continue if you see the same six digits."
+                  )}</span>
+                  <span data-link-step="compare-trusted" hidden>{gettext(
+                    "Check the other screen. The new device will receive future messages only."
+                  )}</span>
+                  <span data-link-step="confirmed" hidden>{gettext(
+                    "Keep this screen open until you approve the matching number where you already chat."
+                  )}</span>
+                  <span data-link-step="approved">{gettext(
+                    "Go back to the new device. Keep this chat open until the chat opens there."
+                  )}</span>
+                  <span data-link-step="stopped">{gettext(
+                    "Start again to compare a fresh number."
+                  )}</span>
+
                   <span data-link-step="scan">{gettext(
                     "Center the code on the other screen in the frame."
                   )}</span>
                   <span data-link-step="qr">{gettext(
-                    "Tap the chat name on your other device. Choose “Link another device” and scan this code. Keep the code private."
+                    "On your other device, open your profile, choose “Sign in on another device”, then “Other methods”."
                   )}</span>
                   <span data-link-step="request">{gettext(
-                    "Already chatting in another browser on this phone? Copy the request and switch there. For two screens, show a QR code."
+                    "On your other device, open your profile and choose “Sign in on another device”."
                   )}</span>
-                  <span data-link-step="return">{gettext(
-                    "Where you already chat, tap the chat name and choose “Link another device”. Approve there, then bring the approval here."
-                  )}</span>
+                  <span data-link-step="return">
+                    <span data-return-guide="clipboard" hidden>{gettext(
+                      "In your other profile menu, choose “Sign in on another device”, then “Other methods”. Paste the request there."
+                    )}</span>
+                    <span data-return-guide="qr">{gettext(
+                      "Scan the approval on your original device, choose its image or paste the approval here."
+                    )}</span>
+                  </span>
+                  <span :if={@qr_login} data-link-step="guide">
+                    {gettext(
+                      "Tap the QR icon on the other sign-in screen, then scan the code here."
+                    )}
+                  </span>
                   <span data-link-step="approve">{gettext(
-                    "In the new browser, choose “Show QR code” or “Copy request”. Read that request here."
+                    "Scan the new device’s QR code or paste its request here. If you closed the request, open it again on the new device."
                   )}</span>
                   <span data-link-step="review">{gettext(
                     "Only approve a request you made yourself. The new browser will receive future messages, not your history."
                   )}</span>
                   <span data-link-step="response">{gettext(
-                    "Paste or scan this approval in the new browser. Keep it private and stay online until the chat opens."
+                    "On the new device, tap “Continue after approval” if its QR code is still visible. Scan or paste this approval there. Keep it private."
                   )}</span>
                   <span data-link-step="help">{gettext(
                     "If you added FamiChat to your Home Screen, try the browser you used before. Without a browser that still has your chat, you can’t approve this one yet."
@@ -386,6 +641,14 @@ defmodule FamichatWeb.ChatComponents do
                 </span>
               </.typography>
             </div>
+          </div>
+          <div
+            data-digits
+            dir="ltr"
+            role="img"
+            data-link-step="compare-new compare-trusted confirmed approved"
+            hidden
+          >
           </div>
           <div data-manual hidden>
             <.typography id="link-hint" size="1xs" color="deemphasized">
@@ -404,12 +667,66 @@ defmodule FamichatWeb.ChatComponents do
             <button type="button" data-other-methods>{gettext("Other methods")}</button>
           </div>
           <div class="link-actions">
+            <button
+              type="button"
+              class="link-primary"
+              data-number-found
+              data-link-step="found"
+              hidden
+            >{gettext("Compare numbers")}</button>
+            <button
+              type="button"
+              data-number-decline
+              data-link-step="found camera-found"
+              hidden
+            >{gettext("Not me")}</button>
+            <button
+              type="button"
+              class="link-primary"
+              data-number-match
+              data-link-step="compare-new compare-trusted scan-review"
+              hidden
+            >
+              <span data-link-step="scan-review" hidden>{gettext("Approve device")}</span>
+              <span data-link-step="compare-new" hidden>{gettext(
+                "All six digits match"
+              )}</span>
+              <span data-link-step="compare-trusted" hidden>{gettext(
+                "Match and approve"
+              )}</span>
+            </button>
+            <button
+              type="button"
+              data-number-no
+              data-link-step="answering compare-new compare-trusted confirmed scan-check scan-review scan-wait"
+              hidden
+            >{gettext("Stop linking")}</button>
+            <button
+              type="button"
+              class="link-primary"
+              data-number-done
+              data-link-step="approved"
+              hidden
+            >{gettext("Done")}</button>
+            <button
+              type="button"
+              class="link-primary"
+              data-number-retry
+              data-link-step="stopped occupied limited"
+              hidden
+            >{gettext("Try again")}</button>
+            <button type="button" data-number-review hidden>{gettext(
+              "Review new sign-in"
+            )}</button>
             <div id="link-problem">
               <.recovery>
                 <:problem name="photo" icon={:photo}>
                   {gettext(
                     "Choose a clearer photo with all four corners of the QR code."
                   )}
+                </:problem>
+                <:problem name="no-scan" icon={:camera_off}>
+                  {gettext("On the new device, tap “Compare numbers instead”.")}
                 </:problem>
                 <:problem name="missing" icon={:camera_off}>
                   {gettext("No camera found")}
@@ -438,13 +755,36 @@ defmodule FamichatWeb.ChatComponents do
             </div>
             <button
               type="button"
+              data-link-step="request response starting occupied limited stopped"
+              data-show-qr
+            >
+              <Heroicons.qr_code class="ac-icon" />
+              {gettext("Show QR code")}
+            </button>
+            <button
+              type="button"
               class="link-primary"
               data-link-copy
-              data-link-step="request response"
+              data-link-step="request response starting occupied limited stopped"
             >
               <Heroicons.document_duplicate class="ac-icon" />
-              <span data-link-step="request">{gettext("Copy request")}</span>
+              <span data-link-step="request starting occupied limited stopped">{gettext(
+                "Copy request"
+              )}</span>
               <span data-link-step="response">{gettext("Copy approval")}</span>
+            </button>
+            <button
+              :if={@qr_login}
+              class="link-primary"
+              type="button"
+              data-link-step="guide"
+              data-qr-scan
+            >
+              <Heroicons.camera class="ac-icon" aria-hidden="true" />
+              {gettext("Scan QR code")}
+            </button>
+            <button type="button" data-link-step="guide" data-manual-request>
+              {gettext("Other methods")}
             </button>
             <button
               type="button"
@@ -465,14 +805,15 @@ defmodule FamichatWeb.ChatComponents do
               <span data-sign>{gettext("Approve device")}</span>
               <span data-sign-copy>{gettext("Approve and copy")}</span>
             </button>
-            <button type="button" data-link-step="request response" data-show-qr>
-              <Heroicons.qr_code class="ac-icon" />
-              {gettext("Show QR code")}
-            </button>
             <button type="button" data-link-step="request qr" data-have-approval>
               {gettext("Continue after approval")}
             </button>
-            <button type="button" data-link-step="approve return" data-camera hidden>
+            <button
+              type="button"
+              data-link-step="approve return camera-found"
+              data-camera
+              hidden
+            >
               <Heroicons.camera class="ac-icon" />
               <span data-scan-label>{gettext("Scan QR code")}</span>
               <span data-retry-label hidden>{gettext("Try camera again")}</span>
@@ -483,7 +824,11 @@ defmodule FamichatWeb.ChatComponents do
               <span data-image-retry hidden>{gettext("Choose another image")}</span>
             </button>
             <input type="file" accept="image/*" hidden />
-            <button type="button" data-link-step="request" data-help>
+            <button
+              type="button"
+              data-link-step="request starting occupied limited stopped"
+              data-help
+            >
               {gettext("Can’t use your other device?")}
             </button>
             <button type="button" data-link-step="response" data-done>{gettext(
@@ -491,6 +836,12 @@ defmodule FamichatWeb.ChatComponents do
             )}</button>
             <button type="button" data-link-step="help" data-resume>{gettext(
               "Back to linking"
+            )}</button>
+            <button type="button" data-link-step="live-qr" data-use-numbers hidden>{gettext(
+              "Compare numbers instead"
+            )}</button>
+            <button type="button" data-link-step="live-qr" data-saved-image hidden>{gettext(
+              "Use a saved image instead"
             )}</button>
             <button type="button" data-save-qr hidden>
               <Heroicons.arrow_down_tray class="ac-icon" />
@@ -509,6 +860,80 @@ defmodule FamichatWeb.ChatComponents do
     """
   end
 
+  attr :me, :string, required: true
+
+  attr :current_path, :string, required: true
+  attr :user_locale, :string, required: true
+
+  @spec personal_menu(map()) :: Phoenix.LiveView.Rendered.t()
+  def personal_menu(assigns) do
+    ~H"""
+    <button
+      id="open-profile"
+      type="button"
+      class="ac-icon-button"
+      aria-label={gettext("My profile")}
+      aria-controls="personal-menu"
+      aria-haspopup="dialog"
+    >
+      <.monogram name={@me} />
+    </button>
+    <dialog
+      id="personal-menu"
+      class="ac-compact-dialog"
+      aria-labelledby="profile-name"
+      phx-mounted={JS.ignore_attributes("open")}
+    >
+      <form method="dialog">
+        <.monogram name={@me} />
+        <.typography tag="h2" id="profile-name" size="1xl" color="main">
+          <bdi>{@me}</bdi>
+        </.typography>
+        <button type="submit" class="ac-icon-button" aria-label={gettext("Close")}>
+          <Heroicons.x_mark class="ac-icon" />
+        </button>
+      </form>
+      <button
+        id="link-device"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="device-link"
+      >
+        <Preferences.row label={gettext("Sign in on another device")}>
+          <:leading>
+            <Heroicons.computer_desktop class="ac-icon" aria-hidden="true" />
+          </:leading>
+          <:trailing>
+            <Heroicons.chevron_right class="ac-icon" aria-hidden="true" />
+          </:trailing>
+        </Preferences.row>
+      </button>
+      <div class="pref-group" id="profile-plain" phx-update="ignore">
+        <Preferences.plain_switch />
+        <div role="alert" hidden>
+          <.typography tag="p" size="1xs" color="main">
+            {gettext("Couldn’t save this theme. Try again.")}
+          </.typography>
+        </div>
+      </div>
+      <FamichatWeb.Navigation.language_switcher
+        current_path={@current_path}
+        user_locale={@user_locale}
+        native_names
+      />
+      <button type="button" phx-click="sign-out">
+        <Heroicons.arrow_right_start_on_rectangle
+          class="ac-icon"
+          aria-hidden="true"
+        />
+        <.typography tag="span" size="md" color="main">
+          {gettext("Sign out")}
+        </.typography>
+      </button>
+    </dialog>
+    """
+  end
+
   attr :name, :string, required: true
 
   defp monogram(assigns) do
@@ -523,18 +948,10 @@ defmodule FamichatWeb.ChatComponents do
   end
 
   attr :choices, :map, required: true
-  attr :family_admin, :boolean, required: true
-  attr :community_admin, :boolean, required: true
-  attr :group_admin, :boolean, required: true
   attr :conversation_id, :string, required: true
-
-  attr :current_path, :string, required: true
-  attr :user_locale, :string, required: true
 
   @spec appearance_picker(map()) :: Phoenix.LiveView.Rendered.t()
   def appearance_picker(assigns) do
-    assigns = assign(assigns, :styles, Appearance.styles() ++ [""])
-
     ~H"""
     <div
       id={"appearance-#{@conversation_id}"}
@@ -542,6 +959,21 @@ defmodule FamichatWeb.ChatComponents do
       phx-update="ignore"
       data-choices={Jason.encode!(@choices)}
       data-inherited-styles={Jason.encode!(Appearance.inherited(@choices))}
+      data-shared={Appearance.resolve(@choices)}
+      data-title={gettext("Chat theme")}
+      data-style-names={
+        Jason.encode!(
+          Map.new(Appearance.styles(), &{&1, Preferences.style_name(&1)})
+        )
+      }
+      data-sources={
+        Jason.encode!(%{
+          group: gettext("Group default"),
+          family: gettext("Family default"),
+          community: gettext("Community default"),
+          app: gettext("App default")
+        })
+      }
     >
       <button
         type="button"
@@ -555,99 +987,81 @@ defmodule FamichatWeb.ChatComponents do
       </button>
       <dialog id="appearance-picker" aria-labelledby="appearance-title">
         <form class="appearance-form">
-          <div class="appearance-body">
-            <.typography tag="h2" id="appearance-title" size="1xl" color="main">
-              {gettext("Appearance")}
-            </.typography>
-            <label for="appearance-scope">
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Change the theme for")}
-              </.typography>
-            </label>
-            <div class="appearance-target">
-              <div class="appearance-target-label" aria-hidden="true">
-                <.typography tag="span" size="1xs" color="main">
-                  <bdi data-scope-name></bdi>
+          <Preferences.panel
+            title={gettext("Chat theme")}
+            heading_id="appearance-title"
+          >
+            <:action>
+              <button
+                type="button"
+                class="ac-icon-button"
+                data-cancel
+                aria-label={gettext("Close")}
+              >
+                <Heroicons.x_mark class="ac-icon" />
+              </button>
+            </:action>
+            <div class="appearance-body">
+              <div data-plain-only hidden><Preferences.plain_switch /></div>
+              <Preferences.theme_choices
+                parent={Appearance.resolve(@choices)}
+                source={gettext("App default")}
+              />
+              <div data-shared-hint hidden>
+                <.typography tag="p" size="2xs" color="deemphasized">
+                  {gettext("Others see changes when they reopen the chat.")}
                 </.typography>
-                <Heroicons.chevron_down class="ac-icon" />
               </div>
-              <select id="appearance-scope" name="scope">
-                <option value="local">{gettext("This chat on this device")}</option>
-                <option :if={@group_admin} value="group">
-                  {gettext("Everyone in this group")}
-                </option>
-                <option :if={@family_admin} value="family">
-                  {gettext("Everyone in this family")}
-                </option>
-                <option :if={@community_admin} value="community">
-                  {gettext("Everyone in this community")}
-                </option>
-              </select>
+              <div role="alert" hidden>
+                <.typography tag="p" size="1xs" color="main">
+                  {gettext("Couldn’t save this theme. Try again.")}
+                </.typography>
+              </div>
             </div>
-            <div>
-              <fieldset class="appearance-options">
-                <legend class="sr-only">{gettext("Theme")}</legend>
-                <label :for={id <- @styles} data-style={id}>
-                  <input type="radio" name="style" value={id} required />
-                  <.typography tag="span" size="1xs" color="main">
-                    {style_name(id)}<bdi :if={id == ""} data-inherited></bdi>
-                  </.typography>
-                  <Heroicons.check class="appearance-check" aria-hidden="true" />
-                </label>
-              </fieldset>
+            <div class="appearance-actions" hidden>
+              <button type="submit" disabled>
+                <.typography tag="span" size="1xs" color="callout">
+                  {gettext("Apply")}
+                </.typography>
+              </button>
             </div>
-            <div data-shared-hint hidden>
-              <.typography tag="p" size="2xs" color="deemphasized">
-                {gettext("Others see changes when they reopen the chat.")}
-              </.typography>
-            </div>
-            <label class="appearance-reader">
-              <input name="plain" type="checkbox" />
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Always use Plain on this device")}
-              </.typography>
-            </label>
-            <FamichatWeb.Navigation.language_switcher
-              current_path={@current_path}
-              user_locale={@user_locale}
-              native_names
-            />
-            <div
-              role="alert"
-              hidden
-              data-failed={gettext("Couldn’t save this theme. Try again.")}
-              data-partial={
-                gettext("Theme saved. This device couldn’t save the Plain setting.")
-              }
-            >
-              <.typography tag="p" size="1xs" color="main">
-                <span data-feedback></span>
-              </.typography>
-            </div>
-          </div>
-          <div class="appearance-actions">
-            <button type="button" data-cancel>
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Cancel")}
-              </.typography>
-            </button>
-            <button type="submit">
-              <.typography tag="span" size="1xs" color="callout">
-                {gettext("Apply")}
-              </.typography>
-            </button>
-          </div>
+          </Preferences.panel>
         </form>
       </dialog>
     </div>
     """
   end
 
-  defp style_name("meadow"), do: gettext("Meadow")
-  defp style_name("cutout"), do: gettext("Cutout")
-  defp style_name("homelab"), do: gettext("Homelab")
-  defp style_name("plain"), do: gettext("Plain")
-  defp style_name(""), do: gettext("Inherit")
+  attr :group_admin, :boolean, required: true
+  attr :family_admin, :boolean, required: true
+  attr :community_admin, :boolean, required: true
+
+  @spec shared_themes(map()) :: Phoenix.LiveView.Rendered.t()
+  def shared_themes(assigns) do
+    ~H"""
+    <div :if={@group_admin or @family_admin or @community_admin} class="pref-group">
+      <button
+        :for={
+          {allowed, scope, label} <- [
+            {@group_admin, "group", gettext("Group theme")},
+            {@family_admin, "family", gettext("Family theme")},
+            {@community_admin, "community", gettext("Community theme")}
+          ]
+        }
+        :if={allowed}
+        type="button"
+        data-edit-appearance={scope}
+        aria-haspopup="dialog"
+      >
+        <Preferences.row label={label}>
+          <:trailing>
+            <Heroicons.chevron_right class="ac-icon" aria-hidden="true" />
+          </:trailing>
+        </Preferences.row>
+      </button>
+    </div>
+    """
+  end
 
   @doc """
   One message: the sender's name (optional), the bubble, and a status line.

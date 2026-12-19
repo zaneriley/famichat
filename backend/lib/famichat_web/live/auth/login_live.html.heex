@@ -1,38 +1,44 @@
-<div class="ac-canvas ac-page">
-  <div class="ac-text-group">
+<% qr_login = Famichat.Chat.DeviceLink.enabled?() %>
+<div
+  class="ac-canvas ac-page qr-login"
+  id="login-intro"
+  phx-hook={if qr_login, do: "QrSignIn"}
+>
+  <div class="qr-heading">
     <.typography tag="h1" size="2xl" color="main">
       {gettext("Sign in to %{app_name}", app_name: app_name())}
     </.typography>
-    <.typography tag="p" size="md" color="deemphasized">
-      {gettext(
-        "Your device will ask to confirm it's you — the same way it unlocks your phone."
-      )}
-    </.typography>
+    <FamichatWeb.ChatComponents.qr_shortcut :if={qr_login} disabled={@loading} />
   </div>
 
-  <div class="ac-text-group">
+  <div id="signin-options">
     <button
       id="passkey-login-btn"
-      phx-hook="PasskeyLogin"
       type="button"
+      phx-hook="PasskeyLogin"
       aria-busy={to_string(@loading)}
       disabled={@loading}
-      class="ac-primary-button w-full"
+      class="ac-primary-button"
     >
-      <%= if @loading do %>
-        <.typography tag="span" size="md" color="main">
-          {gettext("Signing you in…")}
-        </.typography>
-      <% else %>
-        <.typography tag="span" size="md" color="main">
-          {gettext("Sign in with passkey")}
-        </.typography>
-      <% end %>
+      <.typography tag="span" size="md" color="main">
+        {if @loading, do: gettext("Signing you in…"), else: gettext("Sign in")}
+      </.typography>
     </button>
-
+    <button
+      :if={qr_login}
+      type="button"
+      data-qr-scan
+      class="ac-secondary-button"
+      disabled={@loading}
+    >
+      <Heroicons.camera class="ac-icon" aria-hidden="true" />
+      <.typography tag="span" size="md" color="main">
+        {gettext("Scan QR code")}
+      </.typography>
+    </button>
     <%= if @error do %>
       <div role="alert" class="ac-text-group">
-        <.typography tag="p" size="2xs" color="callout">
+        <.typography tag="p" size="2xs" color="main">
           {error_message(@error)}
         </.typography>
         <%= if @error_count >= 3 do %>
@@ -47,20 +53,16 @@
     <% end %>
   </div>
 
-  <div class="ac-text-group">
-    <.typography tag="p" size="1xs" color="deemphasized">
-      {gettext(
-        "Getting started? Ask the person who told you about %{app_name} to send you an invite link.",
-        app_name: app_name()
-      )}
-    </.typography>
-
-    <%= if Application.get_env(:famichat, :registration_open, false) do %>
-      <.typography tag="p" size="2xs" color="deemphasized">
-        <a href={locale_path(assigns, "/families/new")}>
-          {gettext("Add a new family")}
-        </a>
-      </.typography>
-    <% end %>
-  </div>
+  <.typography
+    :if={Application.get_env(:famichat, :registration_open, false)}
+    tag="p"
+    size="1xs"
+    color="deemphasized"
+  >
+    <a href={locale_path(assigns, "/families/new")}>{gettext("Add a new family")}</a>
+  </.typography>
+  <FamichatWeb.ChatComponents.qr_sign_in
+    :if={qr_login}
+    home={locale_path(assigns, "/")}
+  />
 </div>

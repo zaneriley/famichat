@@ -106,7 +106,7 @@ defmodule FamichatWeb.AdminLive.SetupLiveTest do
 
       # Must not show "sign in" or redirect to login — that was the P0 symptom.
       refute html =~ "already set up"
-      refute html =~ "Sign in with passkey"
+      refute html =~ "passkey-login-btn"
     end
 
     test "button is not missing after passkey completes", %{} do
