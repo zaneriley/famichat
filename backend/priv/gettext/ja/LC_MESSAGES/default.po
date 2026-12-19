@@ -2165,3 +2165,96 @@ msgstr "サインイン済みの端末でプロフィールから「別の端末
 
 msgid "Review attachments"
 msgstr "添付ファイルを確認"
+
+msgid "Always use Plain"
+msgstr "常にシンプル表示"
+
+msgid "All chats in this browser"
+msgstr "このブラウザのすべてのチャット"
+
+msgid "Chat theme"
+msgstr "チャットのテーマ"
+
+msgid "Group default"
+msgstr "グループの設定に合わせる"
+
+msgid "Family default"
+msgstr "家族の設定に合わせる"
+
+msgid "Community default"
+msgstr "コミュニティの設定に合わせる"
+
+msgid "App default"
+msgstr "アプリの標準設定"
+
+msgid "Group theme"
+msgstr "グループのテーマ"
+
+msgid "Family theme"
+msgstr "家族のテーマ"
+
+msgid "Community theme"
+msgstr "コミュニティのテーマ"
+
+msgid "Settings workbench"
+msgstr "設定の表示テスト"
+
+msgid "All themes"
+msgstr "すべてのテーマ"
+
+msgid "Display"
+msgstr "表示モード"
+
+msgid "Width"
+msgstr "幅"
+
+msgid "Fit"
+msgstr "自動"
+
+msgid "Direction"
+msgstr "文字の方向"
+
+msgid "Left to right"
+msgstr "左から右"
+
+msgid "Right to left"
+msgstr "右から左"
+
+msgid "Labels"
+msgstr "デバイスのラベル"
+
+msgid "Standard"
+msgstr "標準"
+
+msgid "Short"
+msgstr "短い"
+
+msgid "Long"
+msgstr "長い"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "All messages"
+msgstr "すべてのメッセージ"
+
+msgid "Mentions only"
+msgstr "メンションのみ"
+
+msgid "Off"
+msgstr "オフ"
+
+msgid "Show previews"
+msgstr "プレビューを表示"
+
+msgid "Profile"
+msgstr "プロフィール"
+
+msgid "Devices"
+msgstr "デバイス"
+
+msgid "Sign in on another device with a QR code or passkey"
+msgstr "QRコードまたはパスキーを使って別のデバイスでサインイン"
+
+msgid "Reset"
+msgstr "リセット"

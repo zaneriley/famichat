@@ -27,154 +27,181 @@ function read(key) {
   }
 }
 
+// The first explicitly set ancestor is also the name of the reset action.
+// Keep two identical looking themes distinct when one follows its parent.
+export function sourceOf(choices, scope) {
+  const chain = ["local", "group", "family", "community"];
+  return (
+    chain.slice(chain.indexOf(scope) + 1).find((key) => choices[key]) || "app"
+  );
+}
+
 const Appearance = {
   mounted() {
     const chat = this.el.closest("[data-conversation-id]");
     const dialog = this.el.querySelector("dialog");
     const form = dialog.querySelector("form");
-    const { scope, style, plain } = form.elements;
+    const group = form.querySelector("fieldset");
+    const radios = Array.from(group.querySelectorAll("input"));
+    const styles = radios.map((input) => input.value);
+    const names = JSON.parse(this.el.dataset.styleNames);
+    const reset = group.querySelector('input[value=""]').closest("label");
+    const sources = JSON.parse(this.el.dataset.sources);
     const error = form.querySelector('[role="alert"]');
     const save = form.querySelector('[type="submit"]');
-    const styles = Array.from(style, (item) => item.value);
+    const close = form.querySelector("[data-cancel]");
+    const profile = chat.querySelector("#profile-plain");
+    const plain = profile.querySelector("input");
+    const profileError = profile.querySelector('[role="alert"]');
     const key = `famichat:appearance:${chat.dataset.userId}`;
     const localKey = `${key}:${chat.dataset.conversationId}`;
-    const local = read(localKey);
     let choices = JSON.parse(this.el.dataset.choices);
     let inherited = JSON.parse(this.el.dataset.inheritedStyles);
-    let shared = chat.dataset.appearance;
+    let shared = this.el.dataset.shared;
+    const local = read(localKey);
     let personal = styles.includes(local) ? local : "";
     let simple = read(key) === "plain";
-
+    let scope = "local";
+    let pending = false;
+    let opening = 0;
     const header = chat.querySelector(".ac-chat-header");
-    header.addEventListener("animationend", finishReveal);
-    header.addEventListener("animationcancel", finishReveal);
-    this.header = header;
     const motion = window.matchMedia(
       "(prefers-reduced-motion: no-preference) and (forced-colors: none)",
     );
-    // A pseudo-element removed mid-transition may never dispatch cancel.
-    // Do not replay a stale gesture when motion is enabled again.
-    this.motion = motion;
-    const clearPreviews = () => {
-      for (const item of dialog.querySelectorAll("[data-reveal]")) {
-        delete item.dataset.reveal;
-      }
-    };
-    motion.onchange = () => {
+    const events = new AbortController();
+    this.events = events;
+    const on = (el, name, fn) =>
+      el.addEventListener(name, fn, { signal: events.signal });
+    on(header, "animationend", finishReveal);
+    on(header, "animationcancel", finishReveal);
+    on(motion, "change", () => {
       delete header.dataset.reveal;
-      clearPreviews();
-    };
-    const apply = (pointer = false) => {
+    });
+    const apply = (animate = true) => {
+      plain.checked = simple;
       const next = resolveAppearance(shared, personal, simple, styles);
       if (next === chat.dataset.appearance) return;
       chat.dataset.appearance = next;
       delete header.dataset.reveal;
-      if (pointer && motion.matches) reveal(header, next);
-    };
-    apply();
-
-    const showParent = () => {
-      const parent = scope.value === "local" ? shared : inherited[scope.value];
-      const label = form.querySelector(`[data-style="${parent}"]`);
-      form.querySelector("[data-inherited]").textContent =
-        ` · ${label.textContent.trim()}`;
-    };
-    const select = () => {
-      const value =
-        scope.value === "local" ? personal : choices[scope.value] || "";
-      for (const item of style) item.checked = item.value === value;
-      // The native select clips long translations. Its visible label wraps.
-      form.querySelector("[data-scope-name]").textContent =
-        scope.selectedOptions[0].textContent.trim();
-      form.querySelector("[data-shared-hint]").hidden = scope.value === "local";
-      showParent();
-      error.hidden = true;
-    };
-    // Keyboard activation, Escape and assistive clicks are immediate.
-    dialog.onkeydown = dialog.oncancel = () => {
-      delete dialog.dataset.pointer;
-    };
-    dialog.onpointerdown = () => {
-      dialog.dataset.pointer = "";
-    };
-    // A late shared save can finish after the reader reopens the picker.
-    let opening = 0;
-    this.el.querySelector("button").onclick = (event) => {
-      opening++;
-      // Closing mid-preview can leave a swatch marked for replay.
-      clearPreviews();
-      dialog.toggleAttribute("data-pointer", event.detail > 0);
-      scope.value = "local";
-      plain.checked = simple;
-      select();
-      dialog.showModal();
-    };
-    scope.onchange = select;
-    form.onchange = ({ target }) => {
       if (
-        target.name === "style" &&
-        dialog.hasAttribute("data-pointer") &&
-        motion.matches &&
-        chat.dataset.appearance !== "plain" &&
-        !plain.checked
-      ) {
-        reveal(target.closest("label"), target.value);
-      }
+        animate &&
+        document.documentElement.hasAttribute("data-pointer-input") &&
+        motion.matches
+      )
+        reveal(header, next);
     };
-    form.querySelector("[data-cancel]").onclick = () => dialog.close();
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (save.disabled) return;
+    const selectSaved = () => {
+      const here = scope === "local";
+      const value = here ? personal : choices[scope] || "";
+      const locked = here && simple;
+      group.hidden = locked;
+      group.disabled = pending && !here;
+      form.querySelector("[data-plain-only]").hidden = !locked;
+      form.elements.plain.checked = simple;
+      reset.querySelector(".pref-label").textContent =
+        sources[sourceOf(choices, scope)];
+      reset.querySelector(".pref-detail").textContent =
+        names[here ? shared : inherited[scope]];
+      for (const radio of radios) radio.checked = radio.value === value;
+      form.querySelector("[data-shared-hint]").hidden = here;
+      save.parentElement.hidden = here;
       save.disabled = true;
-      error.hidden = true;
-      const submitted = opening;
-      const pointer = dialog.hasAttribute("data-pointer");
-      const target = scope.value;
-      const selected = style.value;
-      const reader = plain.checked;
-      let saved = false;
-      try {
-        // A retry after a blocked device write must not repeat a shared edit.
-        if (target !== "local" && selected !== (choices[target] || "")) {
-          const reply = await this.pushEvent("save-appearance", {
-            scope: target,
-            style: selected,
-          });
-          if (reply.error) throw new Error("appearance");
-          choices = reply.choices;
-          shared = reply.shared;
-          inherited = reply.inherited;
-          saved = true;
-          showParent();
-        } else if (target === "local" && personal !== selected) {
-          localStorage.setItem(localKey, selected);
-          personal = selected;
-          saved = true;
-        }
-        if (simple !== reader) {
-          localStorage.setItem(key, reader ? "plain" : "");
-          simple = reader;
-        }
-        apply(pointer && dialog.open && submitted === opening);
-        if (submitted === opening) dialog.close();
-      } catch {
-        apply();
-        if (submitted === opening && dialog.open) {
-          error.querySelector("[data-feedback]").textContent = saved
-            ? error.dataset.partial
-            : error.dataset.failed;
-          error.hidden = false;
-          error.scrollIntoView?.({ block: "nearest" });
-        }
-      } finally {
-        save.disabled = false;
-      }
     };
+
+    // A local preference commits immediately. Storage failure restores both
+    // the native control and the rendered chat to their last saved state.
+    const writeLocal = (input, alert) => {
+      alert.hidden = true;
+      const isPlain = input.name === "plain";
+      try {
+        if (isPlain) {
+          localStorage.setItem(key, input.checked ? "plain" : "");
+          simple = input.checked;
+        } else {
+          localStorage.setItem(localKey, input.value);
+          personal = input.value;
+        }
+      } catch {
+        alert.hidden = false;
+      }
+      apply();
+      selectSaved();
+      if (isPlain && !simple && dialog.open)
+        group.querySelector(":checked").focus();
+      if (!alert.hidden) alert.scrollIntoView?.({ block: "nearest" });
+    };
+
+    const open = (trigger, event) => {
+      // The header can move across the window as themes change. Anchor to
+      // its opening side once so the panel stays under the pointer.
+      const left = trigger.getBoundingClientRect().left < window.innerWidth / 2;
+      dialog.toggleAttribute(
+        "data-start",
+        left !== trigger.matches(":dir(rtl)"),
+      );
+      opening++;
+      scope = trigger.dataset.editAppearance || "local";
+      dialog.querySelector("h2").textContent =
+        scope === "local" ? this.el.dataset.title : trigger.textContent.trim();
+      dialog.toggleAttribute("data-pointer", event.detail > 0);
+      error.hidden = true;
+      selectSaved();
+      dialog.showModal();
+      (group.hidden
+        ? form.elements.plain
+        : group.querySelector(":checked")
+      ).focus({ preventScroll: true });
+    };
+    apply(false);
+    on(plain, "change", () => writeLocal(plain, profileError));
+    const button = this.el.querySelector("button");
+    on(button, "click", (event) => open(button, event));
+    on(chat, "click", (event) => {
+      const edit = event.target.closest("[data-edit-appearance]");
+      if (edit) open(edit, event);
+    });
+    on(close, "click", () => dialog.close());
+
+    on(dialog, "keydown", () => {
+      delete dialog.dataset.pointer;
+    });
+    on(form, "change", ({ target }) => {
+      if (scope === "local") return writeLocal(target, error);
+      error.hidden = true;
+      save.disabled = target.value === (choices[scope] || "");
+    });
+    on(form, "submit", async (event) => {
+      event.preventDefault();
+      if (scope === "local" || pending || save.disabled) return;
+      const submitted = opening;
+      pending = true;
+      group.disabled = save.disabled = true;
+      error.hidden = true;
+      try {
+        const reply = await this.pushEvent("save-appearance", {
+          scope,
+          style: group.querySelector(":checked").value,
+        });
+        if (reply.error) throw new Error("appearance");
+        choices = reply.choices;
+        inherited = reply.inherited;
+        shared = reply.shared;
+        apply(submitted === opening && dialog.open);
+        if (submitted === opening) dialog.close();
+        else selectSaved();
+      } catch {
+        if (submitted !== opening) return;
+        save.disabled = false;
+        error.hidden = false;
+        error.scrollIntoView?.({ block: "nearest" });
+      } finally {
+        pending = false;
+        group.disabled = false;
+      }
+    });
   },
   destroyed() {
-    this.motion.onchange = null;
-    this.header.removeEventListener("animationend", finishReveal);
-    this.header.removeEventListener("animationcancel", finishReveal);
+    this.events.abort();
   },
 };
 export default Appearance;

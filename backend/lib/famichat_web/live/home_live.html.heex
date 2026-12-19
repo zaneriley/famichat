@@ -181,14 +181,13 @@
           <div class="ac-chat-actions">
             <.appearance_picker
               choices={@appearance}
-              family_admin={@is_admin}
-              community_admin={@current_user.community_admin}
-              group_admin={@group_admin}
               conversation_id={@conversation_id}
+            />
+            <.personal_menu
+              me={@family_names[@current_user.id]}
               current_path={@current_path}
               user_locale={@user_locale}
             />
-            <.personal_menu me={@family_names[@current_user.id]} />
           </div>
         </div>
       </header>
@@ -219,6 +218,11 @@
         >
           {gettext("Open direct chat")}
         </.pill_button>
+        <.shared_themes
+          family_admin={@is_admin}
+          community_admin={@current_user.community_admin}
+          group_admin={@group_admin}
+        />
         <.family_navigation
           memberships={@all_memberships}
           active={@active_family_id}

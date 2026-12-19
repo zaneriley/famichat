@@ -26,7 +26,7 @@
       :is(.ac-icon-button, .ac-attach-button, .ac-send-button, #chat-latest)
       .ac-icon,
     & .appearance-actions button > span,
-    & .appearance-options label::before {
+    & .pref-swatch {
       transition:
         scale var(--press-time) var(--settle),
         translate var(--press-time) var(--settle);
@@ -54,7 +54,7 @@
         ):active
         .ac-icon,
       & .appearance-actions button:enabled:active > span,
-      & .appearance-options label:active::before {
+      & .pref-choice:active .pref-swatch {
         scale: 0.9;
         translate: var(--press-offset, none);
       }
@@ -97,10 +97,6 @@
 
     & [data-reveal]::before {
       animation: var(--scene-name) var(--scene-time) var(--scene-curve);
-    }
-
-    & .appearance-options [data-reveal]::before {
-      animation-duration: var(--picker-time);
     }
 
     & .ac-chat-header[data-reveal="homelab"]::after {

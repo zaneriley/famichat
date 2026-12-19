@@ -427,7 +427,7 @@ async function checkFirstPaint(page) {
   const theme = await chat.getAttribute("data-appearance") === "cutout" ? "meadow" : "cutout";
   await page.click('[aria-controls="appearance-picker"]');
   await page.locator('#appearance-picker input[name=style][value="' + theme + '"]').check();
-  await page.click('#appearance-picker button[type="submit"]');
+  await page.keyboard.press("Escape");
   assert.equal(await chat.getAttribute("data-appearance"), theme);
   let release;
   const ready = new Promise(resolve => { release = resolve; });

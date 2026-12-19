@@ -113,12 +113,12 @@ async function checkFocus(page) {
   const trigger = page.locator('[aria-controls="appearance-picker"]');
   await trigger.tap();
   await page.locator("#appearance-picker[open]").waitFor();
-  assert.ok(!await ring(".appearance-target"), "opening by touch highlighted the selector");
+  assert.ok(!await ring("#appearance-picker .pref-choice:has(:checked)"), "opening by touch highlighted the selector");
   await page.keyboard.press("Escape");
   await trigger.press("Enter");
   await page.locator("#appearance-picker[open]").waitFor();
-  assert.ok(await ring(".appearance-target"), "keyboard focus must reach the visible selector");
-  assert.ok(!await ring("#appearance-scope"), "the hidden control drew a second ring");
+  assert.ok(await ring("#appearance-picker .pref-choice:has(:checked)"), "keyboard focus must reach the visible selector");
+  assert.ok(!await ring("#appearance-picker .appearance-options input:checked"), "the hidden control drew a second ring");
   await page.keyboard.press("Escape");
   console.log("ok   touch, keyboard and mouse focus in the composer and appearance dialog");
 }
@@ -132,7 +132,9 @@ async function checkSchemes(page) {
   const selected = picker.locator("input[name=style]:checked");
   const apply = async theme => {
     await picker.locator('input[name=style][value="' + theme + '"]').check();
-    await picker.locator('button[type="submit"]').press("Enter");
+    assert.equal(await chat.getAttribute("data-appearance"), theme || await chat.locator("[data-shared]").getAttribute("data-shared"));
+    assert.equal(await picker.locator(".appearance-actions").isVisible(), false);
+    await page.keyboard.press("Escape");
     await picker.waitFor({state: "detached"});
   };
   await trigger.press("Enter");
@@ -147,27 +149,26 @@ async function checkSchemes(page) {
       assert.equal(await chat.getAttribute("data-appearance"), theme);
       await trigger.press("Enter");
       assert.equal(await selected.inputValue(), theme, "picker differs from the active chat");
-      // A third, longer action can take another row. The panel has to
-      // budget for its themed borders as well as the pinned footer.
+      // Large text may scroll the list, but every row must remain reachable
+      // without moving the close control out of the panel.
       await page.setViewportSize({width: 320, height: 420});
       const fits = await picker.evaluate(dialog => {
         const root = document.documentElement;
         const saved = root.style.fontSize;
-        const actions = dialog.querySelector(".appearance-actions");
-        const extra = document.createElement("button");
-        extra.type = "button";
-        extra.textContent = "Apply everywhere";
         try {
           root.style.fontSize = "200%";
-          actions.prepend(extra);
-          const box = dialog.getBoundingClientRect();
-          return actions.getBoundingClientRect().bottom <= box.bottom + 1 &&
-            actions.scrollWidth <= actions.clientWidth + 1 &&
-            dialog.querySelector(".appearance-body").clientHeight >= 44 &&
-            Array.from(actions.querySelectorAll("button")).every(button =>
-              button.offsetHeight >= 44 && button.scrollWidth <= button.clientWidth + 1);
+          const body = dialog.querySelector(".appearance-body");
+          const close = dialog.querySelector("[data-cancel]");
+          const reachable = node => {
+            node.scrollIntoView({block: "center", behavior: "instant"});
+            const rect = node.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return rect.height >= 44 && rect.width >= 44 && node.contains(hit);
+          };
+          return body.scrollWidth <= body.clientWidth + 1 &&
+            Array.from(body.querySelectorAll(".appearance-options label")).every(reachable) &&
+            reachable(close);
         } finally {
-          extra.remove();
           root.style.fontSize = saved;
         }
       });

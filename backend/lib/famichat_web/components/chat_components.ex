@@ -9,6 +9,7 @@ defmodule FamichatWeb.ChatComponents do
 
   alias Famichat.Chat.Appearance
   alias Famichat.Chat.DeviceLink
+  alias FamichatWeb.Preferences
 
   attr :title, :string, required: true
   attr :type, :string, required: true
@@ -861,6 +862,9 @@ defmodule FamichatWeb.ChatComponents do
 
   attr :me, :string, required: true
 
+  attr :current_path, :string, required: true
+  attr :user_locale, :string, required: true
+
   @spec personal_menu(map()) :: Phoenix.LiveView.Rendered.t()
   def personal_menu(assigns) do
     ~H"""
@@ -895,12 +899,28 @@ defmodule FamichatWeb.ChatComponents do
         aria-haspopup="dialog"
         aria-controls="device-link"
       >
-        <Heroicons.computer_desktop class="ac-icon" aria-hidden="true" />
-        <.typography tag="span" size="md" color="main">
-          {gettext("Sign in on another device")}
-        </.typography>
-        <Heroicons.chevron_right class="ac-icon" aria-hidden="true" />
+        <Preferences.row label={gettext("Sign in on another device")}>
+          <:leading>
+            <Heroicons.computer_desktop class="ac-icon" aria-hidden="true" />
+          </:leading>
+          <:trailing>
+            <Heroicons.chevron_right class="ac-icon" aria-hidden="true" />
+          </:trailing>
+        </Preferences.row>
       </button>
+      <div class="pref-group" id="profile-plain" phx-update="ignore">
+        <Preferences.plain_switch />
+        <div role="alert" hidden>
+          <.typography tag="p" size="1xs" color="main">
+            {gettext("Couldn’t save this theme. Try again.")}
+          </.typography>
+        </div>
+      </div>
+      <FamichatWeb.Navigation.language_switcher
+        current_path={@current_path}
+        user_locale={@user_locale}
+        native_names
+      />
       <button type="button" phx-click="sign-out">
         <Heroicons.arrow_right_start_on_rectangle
           class="ac-icon"
@@ -928,18 +948,10 @@ defmodule FamichatWeb.ChatComponents do
   end
 
   attr :choices, :map, required: true
-  attr :family_admin, :boolean, required: true
-  attr :community_admin, :boolean, required: true
-  attr :group_admin, :boolean, required: true
   attr :conversation_id, :string, required: true
-
-  attr :current_path, :string, required: true
-  attr :user_locale, :string, required: true
 
   @spec appearance_picker(map()) :: Phoenix.LiveView.Rendered.t()
   def appearance_picker(assigns) do
-    assigns = assign(assigns, :styles, Appearance.styles() ++ [""])
-
     ~H"""
     <div
       id={"appearance-#{@conversation_id}"}
@@ -947,6 +959,21 @@ defmodule FamichatWeb.ChatComponents do
       phx-update="ignore"
       data-choices={Jason.encode!(@choices)}
       data-inherited-styles={Jason.encode!(Appearance.inherited(@choices))}
+      data-shared={Appearance.resolve(@choices)}
+      data-title={gettext("Chat theme")}
+      data-style-names={
+        Jason.encode!(
+          Map.new(Appearance.styles(), &{&1, Preferences.style_name(&1)})
+        )
+      }
+      data-sources={
+        Jason.encode!(%{
+          group: gettext("Group default"),
+          family: gettext("Family default"),
+          community: gettext("Community default"),
+          app: gettext("App default")
+        })
+      }
     >
       <button
         type="button"
@@ -960,99 +987,81 @@ defmodule FamichatWeb.ChatComponents do
       </button>
       <dialog id="appearance-picker" aria-labelledby="appearance-title">
         <form class="appearance-form">
-          <div class="appearance-body">
-            <.typography tag="h2" id="appearance-title" size="1xl" color="main">
-              {gettext("Appearance")}
-            </.typography>
-            <label for="appearance-scope">
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Change the theme for")}
-              </.typography>
-            </label>
-            <div class="appearance-target">
-              <div class="appearance-target-label" aria-hidden="true">
-                <.typography tag="span" size="1xs" color="main">
-                  <bdi data-scope-name></bdi>
+          <Preferences.panel
+            title={gettext("Chat theme")}
+            heading_id="appearance-title"
+          >
+            <:action>
+              <button
+                type="button"
+                class="ac-icon-button"
+                data-cancel
+                aria-label={gettext("Close")}
+              >
+                <Heroicons.x_mark class="ac-icon" />
+              </button>
+            </:action>
+            <div class="appearance-body">
+              <div data-plain-only hidden><Preferences.plain_switch /></div>
+              <Preferences.theme_choices
+                parent={Appearance.resolve(@choices)}
+                source={gettext("App default")}
+              />
+              <div data-shared-hint hidden>
+                <.typography tag="p" size="2xs" color="deemphasized">
+                  {gettext("Others see changes when they reopen the chat.")}
                 </.typography>
-                <Heroicons.chevron_down class="ac-icon" />
               </div>
-              <select id="appearance-scope" name="scope">
-                <option value="local">{gettext("This chat on this device")}</option>
-                <option :if={@group_admin} value="group">
-                  {gettext("Everyone in this group")}
-                </option>
-                <option :if={@family_admin} value="family">
-                  {gettext("Everyone in this family")}
-                </option>
-                <option :if={@community_admin} value="community">
-                  {gettext("Everyone in this community")}
-                </option>
-              </select>
+              <div role="alert" hidden>
+                <.typography tag="p" size="1xs" color="main">
+                  {gettext("Couldn’t save this theme. Try again.")}
+                </.typography>
+              </div>
             </div>
-            <div>
-              <fieldset class="appearance-options">
-                <legend class="sr-only">{gettext("Theme")}</legend>
-                <label :for={id <- @styles} data-style={id}>
-                  <input type="radio" name="style" value={id} required />
-                  <.typography tag="span" size="1xs" color="main">
-                    {style_name(id)}<bdi :if={id == ""} data-inherited></bdi>
-                  </.typography>
-                  <Heroicons.check class="appearance-check" aria-hidden="true" />
-                </label>
-              </fieldset>
+            <div class="appearance-actions" hidden>
+              <button type="submit" disabled>
+                <.typography tag="span" size="1xs" color="callout">
+                  {gettext("Apply")}
+                </.typography>
+              </button>
             </div>
-            <div data-shared-hint hidden>
-              <.typography tag="p" size="2xs" color="deemphasized">
-                {gettext("Others see changes when they reopen the chat.")}
-              </.typography>
-            </div>
-            <label class="appearance-reader">
-              <input name="plain" type="checkbox" />
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Always use Plain on this device")}
-              </.typography>
-            </label>
-            <FamichatWeb.Navigation.language_switcher
-              current_path={@current_path}
-              user_locale={@user_locale}
-              native_names
-            />
-            <div
-              role="alert"
-              hidden
-              data-failed={gettext("Couldn’t save this theme. Try again.")}
-              data-partial={
-                gettext("Theme saved. This device couldn’t save the Plain setting.")
-              }
-            >
-              <.typography tag="p" size="1xs" color="main">
-                <span data-feedback></span>
-              </.typography>
-            </div>
-          </div>
-          <div class="appearance-actions">
-            <button type="button" data-cancel>
-              <.typography tag="span" size="1xs" color="main">
-                {gettext("Cancel")}
-              </.typography>
-            </button>
-            <button type="submit">
-              <.typography tag="span" size="1xs" color="callout">
-                {gettext("Apply")}
-              </.typography>
-            </button>
-          </div>
+          </Preferences.panel>
         </form>
       </dialog>
     </div>
     """
   end
 
-  defp style_name("meadow"), do: gettext("Meadow")
-  defp style_name("cutout"), do: gettext("Cutout")
-  defp style_name("homelab"), do: gettext("Homelab")
-  defp style_name("plain"), do: gettext("Plain")
-  defp style_name(""), do: gettext("Inherit")
+  attr :group_admin, :boolean, required: true
+  attr :family_admin, :boolean, required: true
+  attr :community_admin, :boolean, required: true
+
+  @spec shared_themes(map()) :: Phoenix.LiveView.Rendered.t()
+  def shared_themes(assigns) do
+    ~H"""
+    <div :if={@group_admin or @family_admin or @community_admin} class="pref-group">
+      <button
+        :for={
+          {allowed, scope, label} <- [
+            {@group_admin, "group", gettext("Group theme")},
+            {@family_admin, "family", gettext("Family theme")},
+            {@community_admin, "community", gettext("Community theme")}
+          ]
+        }
+        :if={allowed}
+        type="button"
+        data-edit-appearance={scope}
+        aria-haspopup="dialog"
+      >
+        <Preferences.row label={label}>
+          <:trailing>
+            <Heroicons.chevron_right class="ac-icon" aria-hidden="true" />
+          </:trailing>
+        </Preferences.row>
+      </button>
+    </div>
+    """
+  end
 
   @doc """
   One message: the sender's name (optional), the bubble, and a status line.

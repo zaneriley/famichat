@@ -134,19 +134,42 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
     end)
   end
 
-  test "language links use native names inside Appearance only", ctx do
+  test "the workbench renders isolated native choices in both languages", ctx do
+    for {locale, title} <- [{"en", "Chat theme"}, {"ja", "チャットのテーマ"}] do
+      {:ok, view, _html} = live(ctx.conn, "/#{locale}/components")
+      refute has_element?(view, "[phx-hook=Appearance]")
+      refute has_element?(view, "[data-user-id]")
+      refute has_element?(view, ".pref-sample[phx-submit]")
+
+      for style <- Appearance.styles() do
+        sample = "form.pref-sample[data-appearance=#{style}]"
+        assert has_element?(view, "#{sample} #theme-#{style}", title)
+
+        assert has_element?(
+                 view,
+                 "#{sample} input[name=style][value=#{style}][checked]"
+               )
+
+        assert has_element?(view, "#{sample} input[name=notify][checked]")
+        assert has_element?(view, "#{sample} input[name=plain][role=switch]")
+        assert has_element?(view, "#{sample} button[type=reset]")
+      end
+    end
+  end
+
+  test "language links use native names inside Profile only", ctx do
     view = open_chat(ctx.conn, nil)
     assert texts(doc(view), ".ac-chat-actions a") == ["English", "日本語"]
 
     assert has_element?(
              view,
-             "#appearance-picker a[lang=en][aria-current=page]",
+             "#personal-menu a[lang=en][aria-current=page]",
              "English"
            )
 
     assert has_element?(
              view,
-             "#appearance-picker a[lang=ja][hreflang=ja]",
+             "#personal-menu a[lang=ja][hreflang=ja]",
              "日本語"
            )
 
@@ -156,15 +179,22 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
   test "the chat title and theme editor follow the selected audience", ctx do
     family = open_chat(ctx.conn, nil)
     assert has_element?(family, ".ac-chat-name", ctx.family.name)
-    refute has_element?(family, "#appearance-scope option[value=family]")
-    assert has_element?(family, "#appearance-scope option[value=local]")
+    refute has_element?(family, "[data-edit-appearance=family]")
+    refute has_element?(family, "#appearance-picker select")
+    assert has_element?(family, "#profile-plain input[role=switch]")
+
+    assert has_element?(
+             family,
+             "#appearance-picker .appearance-actions[hidden]"
+           )
+
     assert has_element?(family, "#message-input[dir=auto]")
     assert has_element?(family, "[data-appearance=meadow]")
 
     assert family
            |> doc()
            |> LazyHTML.query("#appearance-picker input[name=style]")
-           |> LazyHTML.attribute("value") == Appearance.styles() ++ [""]
+           |> LazyHTML.attribute("value") == [""] ++ Appearance.styles()
 
     assert has_element?(family, "[data-inherited-styles]")
 
@@ -186,7 +216,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
              ctx.other.username
            )
 
-    refute has_element?(direct, "#appearance-scope option[value=group]")
+    refute has_element?(direct, "[data-edit-appearance=group]")
     assert has_element?(direct, "#chat-details a[href='/en/?chat=family']")
     {:ok, shared, _} = live(ctx.conn, "/en/?chat=family")
 
@@ -210,7 +240,7 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
 
     view = open_chat(ctx.conn, nil)
     assert has_element?(view, ".ac-chat-name", "Weekend plans")
-    assert has_element?(view, "#appearance-scope option[value=group]")
+    assert has_element?(view, "[data-edit-appearance=group]")
     render_hook(view, "save-appearance", %{scope: "family", style: "cutout"})
     assert_reply view, %{error: true}
     assert has_element?(view, "[data-appearance=meadow]")

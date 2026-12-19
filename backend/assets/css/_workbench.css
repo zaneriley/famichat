@@ -1,0 +1,121 @@
+/* The workbench changes the surroundings of actual components. */
+.pref-lab {
+  --text-base: light-dark(#202728, #edf3f5);
+  --text-muted: light-dark(#475456, #c4cbce);
+  --canvas-base: light-dark(#f2f4f5, #15191d);
+  --surface-primary: light-dark(#fff, #24292e);
+
+  color-scheme: light dark;
+  min-block-size: 100dvh;
+  padding: var(--space-md);
+  display: grid;
+  align-content: start;
+  gap: var(--space-md);
+
+  & header,
+  & .lab-controls,
+  & nav ul {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1xs);
+  }
+
+  & header {
+    justify-content: space-between;
+  }
+
+  & nav a {
+    display: grid;
+    place-items: center;
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
+
+  & nav [aria-current="page"] {
+    text-decoration: underline;
+  }
+
+  & .lab-controls label {
+    display: grid;
+    gap: var(--space-3xs);
+    max-inline-size: 100%;
+    flex: 1 1 7rem;
+  }
+
+  & select {
+    color: var(--text-base);
+    background: var(--surface-primary);
+    border: 0.0625rem solid var(--ac-hairline);
+    border-radius: 0.6rem;
+    padding-inline: var(--space-1xs);
+    min-block-size: 2.75rem;
+    font-size: 1rem;
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+
+  & .lab-grid {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fit,
+        minmax(min(100%, var(--measure, 18rem)), 1fr)
+      );
+    gap: var(--space-md);
+    align-items: start;
+  }
+
+  & .pref-sample {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1xs);
+    inline-size: min(100%, var(--measure, 30rem));
+    justify-self: center;
+    container: specimen / inline-size;
+  }
+
+  & .pref-sample > h2 {
+    color: var(--text-base);
+    padding: var(--space-1xs) var(--space-md);
+    border-radius: var(--plate);
+    background: var(--surface-primary);
+  }
+
+  &:has([name="scheme"] [value="light"]:checked) .pref-sample {
+    color-scheme: light;
+  }
+
+  &:has([name="scheme"] [value="dark"]:checked) .pref-sample {
+    color-scheme: dark;
+  }
+
+  &:has([value="small"]:checked) {
+    --measure: 20rem;
+  }
+
+  &:has([value="medium"]:checked) {
+    --measure: 24.375rem;
+  }
+
+  &:has([value="large"]:checked) {
+    --measure: 30rem;
+  }
+
+  &:has([name="direction"] [value="rtl"]:checked) .pref-sample {
+    direction: rtl;
+  }
+
+  &:has([name="theme"] [value="meadow"]:checked)
+    .pref-sample:not([data-appearance="meadow"]),
+  &:has([name="theme"] [value="homelab"]:checked)
+    .pref-sample:not([data-appearance="homelab"]),
+  &:has([name="theme"] [value="cutout"]:checked)
+    .pref-sample:not([data-appearance="cutout"]),
+  &:has([name="theme"] [value="plain"]:checked)
+    .pref-sample:not([data-appearance="plain"]),
+  &:has([value="short"]:checked) [data-length]:not([data-length="short"]),
+  &:has([value="normal"]:checked) [data-length]:not([data-length="normal"]),
+  &:has([value="long"]:checked) [data-length]:not([data-length="long"]) {
+    display: none;
+  }
+}
