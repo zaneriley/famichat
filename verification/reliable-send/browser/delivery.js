@@ -80,6 +80,49 @@ function compare(stored, visible, texts) {
   assert.deepEqual(visible, stored.map((row, i) => ({ ...row, text: texts[i] })));
 }
 
+// Inspect the end positions, not frame counts or a particular easing curve.
+// A CSS-only RTL preview can look mirrored while the thumb travels off-track.
+async function checkSettingsMotion(chat) {
+  const page = await chat.context().newPage();
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(new URL("/ja/components", chat.url()).href);
+    const switches = page.locator(".pref-sample input[name=preview]");
+    await switches.first().waitFor();
+    for (const direction of ["ltr", "rtl"]) {
+      await page.selectOption('select[name="direction"]', direction);
+      const correct = await switches.evaluateAll((inputs, dir) => inputs.length > 0 && inputs.every(input => {
+        const track = input.nextElementSibling.querySelector(".pref-switch");
+        const style = getComputedStyle(track);
+        const thumb = getComputedStyle(track, "::before");
+        const travel = track.clientWidth - parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight) - parseFloat(thumb.width);
+        const offset = parseFloat(thumb.translate);
+        return input.checked && style.direction === dir && travel > 0 &&
+          thumb.transitionDuration === "0s" && Math.abs(offset -
+            (dir === "rtl" ? -travel : travel)) <= 1;
+      }), direction);
+      assert.ok(correct, direction + " switch should settle inside the track without motion");
+    }
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const first = switches.first();
+    await first.tap();
+    assert.ok(!await first.isChecked());
+    await first.press("Space");
+    assert.ok(await first.isChecked());
+    // Let WebKit commit the input change before checking the first paint.
+    const settled = await first.evaluate(async input => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const thumb = input.nextElementSibling.querySelector(".pref-switch");
+      return getComputedStyle(thumb, "::before").transitionDuration === "0s" &&
+        !thumb.getAnimations({ subtree: true }).length;
+    });
+    assert.ok(settled, "Space must interrupt a pointer transition");
+  } finally {
+    await page.close();
+  }
+}
+
 // Use the same touch-capable browser for taps, mouse clicks and Tab.
 // A textarea can match :focus-visible for all three.
 async function checkFocus(page) {
@@ -777,6 +820,7 @@ async function checkDeviceHandoff(page) {
 }
 
 async function run(a, b, sql, checkDelivery) {
+  await checkSettingsMotion(a);
   const verifyAlerts = require("../../notifications/browser").observe(a, b);
   await a.addInitScript(faults);
   await checkDeviceHandoff(a);

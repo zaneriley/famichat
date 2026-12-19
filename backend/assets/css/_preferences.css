@@ -162,6 +162,17 @@
   visibility: visible;
 }
 
+/* Keep the selection surface in place when the checked row changes. */
+.pref-choice input[type="radio"] + .pref-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--plate);
+  background: var(--selection, var(--ac-accent));
+  visibility: hidden;
+}
+
 .pref-choice input[type="radio"]:checked + .pref-row {
   --text-base: var(--selection-ink, white);
   --text-muted: var(--text-base);
@@ -169,12 +180,7 @@
   color: var(--text-base);
 
   &::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: var(--plate);
-    background: var(--selection, var(--ac-accent));
+    visibility: visible;
   }
 }
 
@@ -251,6 +257,10 @@
 
   &::before {
     content: "";
+
+    /* Cancel a running WebKit slide when input changes to keyboard. */
+    transition-property: none;
+    translate: 0;
     inline-size: 1.25rem;
     block-size: 1.25rem;
     border-radius: 50%;
@@ -264,19 +274,7 @@
   box-shadow: inset 0 0 0 0.06rem currentcolor;
 
   &::before {
-    translate: 1.125rem;
-  }
-
-  &:dir(rtl)::before {
-    translate: -1.125rem;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-pointer-input]
-    [data-appearance]:not([data-appearance="plain"])
-    .pref-switch::before {
-    transition: translate 155ms cubic-bezier(0.2, 0, 0, 1);
+    translate: calc(var(--inline-sign, 1) * 1.125rem);
   }
 }
 
@@ -331,10 +329,10 @@
       font-family: var(--rounded-face);
     }
 
-    & .pref-choice input:checked + .pref-row::before {
+    & .pref-choice input[type="radio"] + .pref-row::before {
       border-radius: 10% 17% 12% 13% / 45% 60% 50% 58%;
       transform: rotate(-0.6deg);
-      inset: 0.125rem 0;
+      inset: 0.125rem 0.1rem;
     }
   }
 
@@ -351,7 +349,7 @@
       border-block-start: 0.22rem solid var(--text-base);
     }
 
-    & .pref-choice input:checked + .pref-row::before {
+    & .pref-choice input[type="radio"] + .pref-row::before {
       clip-path: polygon(0 5%, 98% 0, 100% 94%, 2% 100%);
     }
 
@@ -383,7 +381,7 @@
         inset 0 -0.06rem #93dfff59;
     }
 
-    & .pref-choice input:checked + .pref-row::before {
+    & .pref-choice input[type="radio"] + .pref-row::before {
       box-shadow: inset 0 0 0 0.075rem #9adaff;
     }
 

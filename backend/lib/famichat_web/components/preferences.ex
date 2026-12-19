@@ -3,7 +3,9 @@ defmodule FamichatWeb.Preferences do
   Shared settings controls. The native input owns selection and focus.
   The caller owns the value, its lifetime and the audience for a change.
   """
-  use FamichatWeb, :html
+  use Phoenix.Component
+  use Gettext, backend: FamichatWeb.Gettext
+  import FamichatWeb.Components.Typography
 
   alias Famichat.Chat.Appearance
 

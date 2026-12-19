@@ -161,14 +161,6 @@ defmodule FamichatWeb.Router do
   # Conditional block for development-only routes
   # We're defining these first as to not trigger the :locale redirection pipeline.
   if Application.compile_env(:famichat, :environment) in [:dev, :test] do
-    scope "/:locale", FamichatWeb do
-      pipe_through [:browser, :locale]
-
-      live_session :components, on_mount: FamichatWeb.LiveHelpers do
-        live "/components", ComponentsLive, :index
-      end
-    end
-
     scope "/admin", FamichatWeb do
       pipe_through [:admin]
 
@@ -195,6 +187,18 @@ defmodule FamichatWeb.Router do
 
   pipeline :validate_family_setup do
     plug FamichatWeb.Plugs.ValidateFamilySetupToken
+  end
+
+  if Application.compile_env(:famichat, :environment) in [:dev, :test] do
+    scope "/:locale", FamichatWeb do
+      pipe_through [:browser, :locale]
+
+      live_session :components,
+        on_mount: FamichatWeb.LiveHelpers,
+        layout: {FamichatWeb.Layouts, :workbench} do
+        live "/components", ComponentsLive, :index
+      end
+    end
   end
 
   # Invite route — validated at HTTP layer before LiveView mounts.

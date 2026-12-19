@@ -81,41 +81,70 @@
     background: var(--surface-primary);
   }
 
-  &:has([name="scheme"] [value="light"]:checked) .pref-sample {
+  &
+    .lab-controls:has([name="scheme"] [value="light"]:checked)
+    + .lab-grid
+    .pref-sample {
     color-scheme: light;
   }
 
-  &:has([name="scheme"] [value="dark"]:checked) .pref-sample {
+  &
+    .lab-controls:has([name="scheme"] [value="dark"]:checked)
+    + .lab-grid
+    .pref-sample {
     color-scheme: dark;
   }
 
-  &:has([value="small"]:checked) {
+  & .lab-controls:has([value="small"]:checked) + .lab-grid {
     --measure: 20rem;
   }
 
-  &:has([value="medium"]:checked) {
+  & .lab-controls:has([value="medium"]:checked) + .lab-grid {
     --measure: 24.375rem;
   }
 
-  &:has([value="large"]:checked) {
+  & .lab-controls:has([value="large"]:checked) + .lab-grid {
     --measure: 30rem;
   }
 
-  &:has([name="direction"] [value="rtl"]:checked) .pref-sample {
+  &
+    .lab-controls:has([name="direction"] [value="rtl"]:checked)
+    + .lab-grid
+    .pref-sample {
+    /* CSS direction does not change the HTML :dir() pseudo-class. */
     direction: rtl;
+
+    --inline-sign: -1;
   }
 
-  &:has([name="theme"] [value="meadow"]:checked)
+  &
+    .lab-controls:has([name="theme"] [value="meadow"]:checked)
+    + .lab-grid
     .pref-sample:not([data-appearance="meadow"]),
-  &:has([name="theme"] [value="homelab"]:checked)
+  &
+    .lab-controls:has([name="theme"] [value="homelab"]:checked)
+    + .lab-grid
     .pref-sample:not([data-appearance="homelab"]),
-  &:has([name="theme"] [value="cutout"]:checked)
+  &
+    .lab-controls:has([name="theme"] [value="cutout"]:checked)
+    + .lab-grid
     .pref-sample:not([data-appearance="cutout"]),
-  &:has([name="theme"] [value="plain"]:checked)
+  &
+    .lab-controls:has([name="theme"] [value="plain"]:checked)
+    + .lab-grid
     .pref-sample:not([data-appearance="plain"]),
-  &:has([value="short"]:checked) [data-length]:not([data-length="short"]),
-  &:has([value="normal"]:checked) [data-length]:not([data-length="normal"]),
-  &:has([value="long"]:checked) [data-length]:not([data-length="long"]) {
+  &
+    .lab-controls:has([value="short"]:checked)
+    + .lab-grid
+    [data-length]:not([data-length="short"]),
+  &
+    .lab-controls:has([value="normal"]:checked)
+    + .lab-grid
+    [data-length]:not([data-length="normal"]),
+  &
+    .lab-controls:has([value="long"]:checked)
+    + .lab-grid
+    [data-length]:not([data-length="long"]) {
     display: none;
   }
 }

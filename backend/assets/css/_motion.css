@@ -1,10 +1,17 @@
 /* Theme changes animate the illustrated layer.
    Live message entrances are handled by message_motion.js. */
-.ac-chat {
+.ac-chat,
+.pref-sample {
   --press-time: 90ms;
   --picker-time: 155ms;
+  --switch-time: 155ms;
   --settle: cubic-bezier(0.2, 0, 0, 1);
   --enter: cubic-bezier(0, 0, 0, 1);
+}
+
+.ac-chat:dir(rtl),
+.pref-sample:dir(rtl) {
+  --inline-sign: -1;
 }
 
 /* A closing top layer must never intercept the next tap. */
@@ -15,7 +22,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .ac-chat:not([data-appearance="plain"]) {
+  :is(.ac-chat, .pref-sample):not([data-appearance="plain"]) {
     & #chat-latest {
       transition: opacity var(--press-time) var(--settle);
     }
@@ -37,14 +44,14 @@
     }
 
     &:where([data-appearance="cutout"]) {
-      --press-offset: 0.1rem -0.06rem;
-    }
-
-    &:where([data-appearance="cutout"]):dir(rtl) {
-      --press-offset: -0.1rem -0.06rem;
+      --press-offset: calc(var(--inline-sign, 1) * 0.1rem) -0.06rem;
     }
 
     :root[data-pointer-input] & {
+      & .pref-switch::before {
+        transition: translate var(--switch-time) var(--settle);
+      }
+
       &
         :is(
           .ac-icon-button,

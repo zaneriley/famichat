@@ -30,7 +30,11 @@ for (const engine of [chromium, webkit]) {
         window.policyErrors.push(e.violatedDirective),
       );
     });
-    await page.clock.install();
+    // Only the explicit jumps below should advance the 1.15s review states.
+    // A busy runner can otherwise skip one between the jump and the assertion.
+    const start = Date.UTC(2026, 0, 1);
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(start + 1000);
     await page.goto(origin);
     const button = (name) => page.getByRole("button", { name, exact: true });
     // The simulated clock also replaces animation frames. Keyboard activation
