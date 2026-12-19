@@ -3,12 +3,22 @@
 export default {
   mounted() {
     const form = this.el;
-    const { wifi, mobile, roaming, media, all, photos, videos, files } =
-      form.elements;
+    const {
+      wifi,
+      mobile,
+      roaming,
+      media,
+      all,
+      photos,
+      videos,
+      files,
+      quality,
+    } = form.elements;
     const items = [photos, videos, files];
     const sync = (state = "checked") => {
       roaming.disabled = !mobile[state];
       media.disabled = !wifi[state] && !mobile[state];
+      quality.disabled = media.disabled || !photos[state];
       const count = items.filter((item) => item[state]).length;
       all.checked = count === items.length;
       all.indeterminate = count > 0 && count < items.length;

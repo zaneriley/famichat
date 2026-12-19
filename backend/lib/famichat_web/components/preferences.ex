@@ -97,6 +97,29 @@ defmodule FamichatWeb.Preferences do
     """
   end
 
+  attr :label, :string, required: true
+  attr :name, :string, required: true
+  attr :options, :list, required: true
+  attr :value, :string, required: true
+  attr :disabled, :boolean, default: false
+
+  @spec select(map()) :: Phoenix.LiveView.Rendered.t()
+  def select(assigns) do
+    ~H"""
+    <label class="pref-select">
+      <.typography tag="span" size="1xs" color="main">{@label}</.typography>
+      <span class="pref-field">
+        <select name={@name} disabled={@disabled}>
+          <option :for={{id, text} <- @options} value={id} selected={id == @value}>
+            {text}
+          </option>
+        </select>
+        <Heroicons.chevron_down class="pref-arrow" aria-hidden="true" />
+      </span>
+    </label>
+    """
+  end
+
   attr :selected, :string, default: ""
   attr :parent, :string, required: true
   attr :source, :string, required: true

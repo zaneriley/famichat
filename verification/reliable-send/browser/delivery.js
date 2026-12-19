@@ -111,13 +111,20 @@ async function checkSettingsMotion(chat) {
     const mixed = () => input("all").evaluate(el => el.indeterminate);
     await page.locator(".phx-connected").first().waitFor({ state: "attached" });
     assert.ok(await mixed());
+    const quality = form.locator("select[name=quality]");
+    await quality.selectOption("original");
     await input("all").tap();
     assert.equal(await form.locator("fieldset[name=media] input:checked").count(), 4);
     assert.ok(!await mixed());
     assert.equal(await page.locator(".pref-sample input[name=all]:not(:indeterminate)").count(), 1);
     await input("all").press("Space");
     assert.equal(await form.locator("fieldset[name=media] input:checked").count(), 0);
+    assert.ok(await quality.isDisabled());
+    await input("photos").tap();
+    assert.ok(await quality.isEnabled());
+    assert.equal(await quality.inputValue(), "original");
     await input("wifi").tap();
+    assert.ok(await quality.isDisabled());
     assert.ok(await input("photos").isDisabled());
     await input("mobile").tap();
     assert.ok(await input("roaming").isEnabled());
@@ -127,6 +134,7 @@ async function checkSettingsMotion(chat) {
     assert.ok(await input("photos").isChecked());
     assert.ok(await input("roaming").isDisabled());
     assert.ok(await input("wifi").isChecked());
+    assert.equal(await quality.inputValue(), "standard");
 
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const first = switches.first();
@@ -142,6 +150,22 @@ async function checkSettingsMotion(chat) {
         !thumb.getAnimations({ subtree: true }).length;
     });
     assert.ok(settled, "Space must interrupt a pointer transition");
+
+    // A native select can silently truncate its value without overflowing its row.
+    await page.setViewportSize({ width: 320, height: 680 });
+    const fits = await page.evaluate(async () => {
+      document.documentElement.style.fontSize = "200%";
+      await document.fonts.ready;
+      const context = document.createElement("canvas").getContext("2d");
+      const fields = [...document.querySelectorAll(".pref-field select")];
+      return fields.length > 0 && fields.every(field => {
+        const style = getComputedStyle(field);
+        context.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+        const space = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return [...field.options].every(option => context.measureText(option.text).width <= space + 1);
+      });
+    });
+    assert.ok(fits, "Japanese select values need room beside the arrow at large text sizes");
   } finally {
     await page.close();
   }

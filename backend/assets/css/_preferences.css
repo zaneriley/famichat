@@ -169,10 +169,13 @@
 
 .pref-row .pref-check {
   visibility: hidden;
+  scale: var(--mark-start, 0.8);
+  transition-property: none;
   stroke-width: 3;
 }
 
 .pref-choice input:checked + .pref-row .pref-check {
+  scale: 1;
   visibility: visible;
 }
 
@@ -283,8 +286,12 @@
   &::after {
     grid-area: 1 / 1;
     transition-property: none;
+
+    /* The dash and tick must never overlap, even during a reversal. */
+    visibility: hidden;
     opacity: 0;
-    scale: 0.82;
+    scale: var(--mark-start, 0.82);
+    translate: var(--mark-offset, 0);
   }
 
   & .pref-mark {
@@ -310,14 +317,21 @@
 
 .pref-choice input:checked:not(:indeterminate) + .pref-row .pref-box .pref-mark,
 .pref-choice input:indeterminate + .pref-row .pref-box::after {
+  visibility: visible;
   opacity: 1;
   scale: 1;
+  translate: 0;
 }
 
 .pref-switch {
   display: flex;
-  padding: 0.1875rem;
-  inline-size: 2.75rem;
+
+  --rail-length: 3rem;
+  --knob: 1.375rem;
+  --gutter: 0.1875rem;
+
+  padding: var(--gutter);
+  inline-size: var(--rail-length);
   background: var(--track, #465b6d);
   border-radius: 2rem;
 
@@ -327,8 +341,8 @@
     /* Cancel a running WebKit slide when input changes to keyboard. */
     transition-property: none;
     translate: 0;
-    inline-size: 1.25rem;
-    block-size: 1.25rem;
+    inline-size: var(--knob);
+    block-size: var(--knob);
     border-radius: 50%;
     background: white;
     box-shadow: 0 0.06rem 0.18rem #0003;
@@ -340,7 +354,110 @@
   box-shadow: var(--track-relief, inset 0 0 0 0.06rem currentcolor);
 
   &::before {
-    translate: calc(var(--inline-sign, 1) * 1.125rem);
+    translate: calc(
+      var(--inline-sign, 1) *
+      (var(--rail-length) - var(--knob) - 2 * var(--gutter))
+    );
+  }
+}
+
+/* A native picker owns opening, cancellation, typeahead and selection.
+   Only its surface and arrow move. Its accessible name remains the label. */
+.pref-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+  padding-inline: min(3%, var(--space-1xs));
+  cursor: pointer;
+}
+
+.pref-field {
+  position: relative;
+  display: grid;
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  isolation: isolate;
+  border-radius: var(--plate);
+}
+
+.pref-field::before {
+  content: "";
+  position: absolute;
+  inset: 0.2rem 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.075rem var(--text-muted);
+}
+
+.pref-field select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 2.875rem;
+  border: none;
+  border-radius: inherit;
+  padding-inline: 0.875rem 2.5rem;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  font-weight: 650;
+  cursor: inherit;
+  appearance: none;
+
+  --focus-offset: 0;
+}
+
+.pref-field option {
+  color: CanvasText;
+  background: Canvas;
+}
+
+.pref-arrow {
+  pointer-events: none;
+  position: absolute;
+  align-self: center;
+  inset-inline-end: 0.55rem;
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+  stroke-width: 3;
+}
+
+.pref-field select:open + .pref-arrow {
+  rotate: 180deg;
+}
+
+.pref-select:has(:disabled) {
+  cursor: not-allowed;
+
+  --text-base: var(--text-muted);
+
+  & .pref-field {
+    opacity: 0.57;
+  }
+
+  & select {
+    opacity: 1;
+  }
+}
+
+@container preferences (inline-size < 15rem) {
+  .pref-select {
+    padding-inline: 0;
+  }
+
+  .pref-field {
+    flex: 1 1 100%;
+  }
+
+  .pref-field select {
+    padding-inline: 0.45rem 1.875rem;
+  }
+
+  .pref-arrow {
+    inset-inline-end: 0.25rem;
   }
 }
 
@@ -390,7 +507,28 @@
   [data-appearance="meadow"] {
     --selection: #ffce61;
     --selection-ink: #493017;
-    --track: light-dark(#8c704d, #78644c);
+    --track: light-dark(#937549, #766047);
+
+    & .pref-field {
+      border-radius: 1.6rem 1.35rem 1.5rem 1.2rem / 60% 50% 55%;
+    }
+
+    & .pref-field::before {
+      background: var(--well);
+      box-shadow: inset 0 -0.13rem #80502e33;
+    }
+
+    & .pref-field select {
+      font-family: var(--rounded-face);
+    }
+
+    & .pref-arrow {
+      color: #493017;
+      background: var(--selection);
+      border-radius: 50% 45% 53% 47%;
+      padding: 0.14rem;
+    }
+
     --track-relief:
       inset 0 0.13rem 0.1rem #30251047,
       inset 0 0 0 0.06rem light-dark(#0b543f, #99d7aa);
@@ -404,21 +542,28 @@
     }
 
     & .pref-switch::before {
-      background: #fff8dc;
-      box-shadow: 0 0.1rem 0.08rem #33210c45;
+      background: #fff9e1;
+      box-shadow:
+        inset 0 -0.15rem #f4dca9,
+        0 0.1rem 0.08rem #33210c45;
       border-radius: 48% 55% 50% 54%;
     }
 
     & .pref-box {
       border-radius: 34% 43% 38% 41%;
-      rotate: -3deg;
+      rotate: -4deg;
+      box-shadow:
+        inset 0 0 0 0.11rem var(--text-muted),
+        inset 0 0.17rem #80502e20;
     }
 
     & .pref-box .pref-mark {
       rotate: -6deg;
     }
 
-    & :is(.pref-row, .pref-heading) :is(.font-gt-flexa, .font-noto-sans-jp) {
+    &
+      :is(.pref-row, .pref-heading, .pref-select)
+      :is(.font-gt-flexa, .font-noto-sans-jp) {
       font-family: var(--rounded-face);
     }
 
@@ -446,7 +591,25 @@
       clip-path: polygon(0 5%, 98% 0, 100% 94%, 2% 100%);
     }
 
-    --track: light-dark(#36353c, #46454e);
+    --track: light-dark(#18171c, #44434e);
+
+    & .pref-field::before {
+      background: var(--text-base);
+      clip-path: polygon(3% 7%, 100% 0, 96% 94%, 0 100%);
+    }
+
+    & .pref-field select {
+      color: var(--surface-primary);
+      font-style: italic;
+      font-weight: 850;
+    }
+
+    & .pref-arrow {
+      background: light-dark(#ff344b, #bf0722);
+      color: transparent;
+      clip-path: polygon(0 24%, 96% 16%, 36% 86%);
+    }
+
     --box-relief: 0.125rem 0.125rem var(--text-base);
     --track-relief:
       inset 0 0 0 0.075rem var(--text-base), 0.11rem 0.11rem var(--text-base);
@@ -459,10 +622,17 @@
 
     & .pref-switch::before {
       border-radius: 0;
-      clip-path: polygon(0 9%, 100% 0, 94% 94%, 3% 100%);
+      clip-path: polygon(9% 7%, 100% 0, 94% 92%, 0 100%);
+      background: linear-gradient(
+        108deg,
+        white 68%,
+        #c9c9cf 68% 77%,
+        white 77%
+      );
     }
 
     & .pref-box .pref-mark {
+      transform: rotate(6deg) scale(1.22);
       stroke-linecap: square;
       stroke-linejoin: miter;
       stroke-width: 4;
@@ -479,7 +649,31 @@
       #1282d4
     );
     --selection-switch: var(--selection);
-    --track: linear-gradient(#314157, #627189);
+    --track: linear-gradient(#152f50, #607693);
+
+    & .pref-field {
+      border-radius: 2rem;
+    }
+
+    & .pref-field::before {
+      background: linear-gradient(var(--well), var(--surface-primary));
+      box-shadow:
+        inset 0 0.115rem 0.25rem #08294a57,
+        inset 0 0 0 0.07rem var(--text-muted);
+    }
+
+    & .pref-arrow {
+      background: var(--selection);
+      color: white;
+      border-radius: 50%;
+      padding: 0.16rem;
+      inline-size: 1.55rem;
+      block-size: 1.55rem;
+      box-shadow:
+        inset 0 0 0 0.07rem #81e0ff,
+        0 0.1rem 0.14rem #00173057;
+    }
+
     --track-relief:
       inset 0 0 0 0.075rem light-dark(#1159a5, #8fdfff),
       inset 0 0.125rem 0.2rem #00193d61;
@@ -523,7 +717,8 @@
           #fffe 65%,
           transparent 80%
         ),
-        linear-gradient(#c5ebff, #edf8ff 46%, #96c8f8 55%, #fff);
+        radial-gradient(circle at 50% 98%, #d4ffff 3%, transparent 65%),
+        linear-gradient(#c5ebff, #edf8ff 46%, #5c9edc 55%, #fff);
       box-shadow:
         inset 0 0 0 0.06rem #e6fdff,
         0 0.08rem 0.2rem #00132f80;
@@ -532,6 +727,16 @@
 }
 
 @media (forced-colors: active) {
+  .pref-field select {
+    appearance: auto;
+    border: 1px solid ButtonText;
+    padding-inline: 0.25rem;
+  }
+
+  .pref-arrow {
+    display: none;
+  }
+
   .pref-choice input:checked + .pref-row,
   .pref-switch,
   .pref-box {

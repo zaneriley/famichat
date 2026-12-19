@@ -43,7 +43,7 @@
     flex: 1 1 7rem;
   }
 
-  & select {
+  & .lab-controls select {
     color: var(--text-base);
     background: var(--surface-primary);
     border: 0.0625rem solid var(--ac-hairline);
@@ -93,6 +93,12 @@
     + .lab-grid
     .pref-sample {
     color-scheme: dark;
+  }
+
+  /* Inspection speed affects only the samples. Input and value changes
+     remain immediate and the reduced-motion guard still wins. */
+  & .lab-controls:has([value="slow"]:checked) + .lab-grid {
+    --time-factor: 4;
   }
 
   & .lab-controls:has([value="small"]:checked) + .lab-grid {

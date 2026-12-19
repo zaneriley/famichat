@@ -159,6 +159,11 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
 
         assert has_element?(
                  view,
+                 "#{sample} select[name=quality] option[value=standard][selected]"
+               )
+
+        assert has_element?(
+                 view,
                  "#{sample} fieldset[name=media] input[name=all][type=checkbox]"
                )
 

@@ -66,6 +66,11 @@ defmodule FamichatWeb.ComponentsLive do
           {"long", gettext("Long")}
         ]}
       />
+      <.picker
+        name="motion"
+        label={gettext("Motion")}
+        options={[{"realtime", "1×"}, {"slow", "0.25×"}]}
+      />
     </div>
     <div class="lab-grid">
       <form
@@ -126,6 +131,16 @@ defmodule FamichatWeb.ComponentsLive do
               label={gettext("Files")}
             />
           </fieldset>
+          <Preferences.select
+            name="quality"
+            label={gettext("Photo quality")}
+            value="standard"
+            options={[
+              {"compact", gettext("Compact")},
+              {"standard", gettext("Standard")},
+              {"original", gettext("Original")}
+            ]}
+          />
         </Preferences.panel>
         <Preferences.panel
           title={gettext("Chat theme")}

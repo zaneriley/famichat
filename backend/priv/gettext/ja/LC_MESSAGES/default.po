@@ -2279,3 +2279,15 @@ msgstr "動画"
 
 msgid "Files"
 msgstr "ファイル"
+
+msgid "Photo quality"
+msgstr "写真の画質"
+
+msgid "Compact"
+msgstr "低容量"
+
+msgid "Original"
+msgstr "元の画質"
+
+msgid "Motion"
+msgstr "動き"
