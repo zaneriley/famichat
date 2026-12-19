@@ -5,6 +5,7 @@
   --press-time: 90ms;
   --picker-time: 155ms;
   --switch-time: 155ms;
+  --mark-time: 110ms;
   --settle: cubic-bezier(0.2, 0, 0, 1);
   --enter: cubic-bezier(0, 0, 0, 1);
 }
@@ -12,6 +13,11 @@
 .ac-chat:dir(rtl),
 .pref-sample:dir(rtl) {
   --inline-sign: -1;
+}
+
+/* Mirroring the workbench changes the origin of travel, not the value. */
+.lab-controls:focus-within + .lab-grid .pref-sample {
+  --switch-time: 0s;
 }
 
 /* A closing top layer must never intercept the next tap. */
@@ -41,15 +47,51 @@
 
     &:where([data-appearance="meadow"]) {
       --press-offset: 0 0.1rem;
+      --thumb-press: 1.07 0.9;
+      --control-curve: cubic-bezier(0.24, 0.75, 0.35, 1);
     }
 
     &:where([data-appearance="cutout"]) {
       --press-offset: calc(var(--inline-sign, 1) * 0.1rem) -0.06rem;
+      --switch-time: 110ms;
+      --mark-time: 90ms;
+      --control-curve: cubic-bezier(0.12, 0.8, 0.22, 1);
     }
 
     :root[data-pointer-input] & {
-      & .pref-switch::before {
-        transition: translate var(--switch-time) var(--settle);
+      /* Plain changes the whole theme and settles immediately in both directions. */
+      & .pref-choice input:enabled:not([name="plain"]) + .pref-row {
+        --response: var(--control-curve, var(--settle));
+
+        & .pref-switch::before {
+          transition:
+            translate var(--switch-time) var(--response),
+            scale var(--press-time) var(--response);
+        }
+
+        & .pref-box {
+          transition:
+            scale var(--press-time) var(--response),
+            translate var(--press-time) var(--response);
+        }
+
+        & .pref-box .pref-mark,
+        & .pref-box::after {
+          transition:
+            scale var(--mark-time) var(--response),
+            opacity var(--mark-time) var(--response);
+        }
+      }
+
+      & .pref-choice input:enabled:not([name="plain"]):active + .pref-row {
+        & .pref-switch::before {
+          scale: var(--thumb-press, 0.9);
+        }
+
+        & .pref-box {
+          scale: 0.92;
+          translate: var(--press-offset, 0);
+        }
       }
 
       &

@@ -124,7 +124,7 @@ const Appearance = {
       } catch {
         alert.hidden = false;
       }
-      apply();
+      apply(!isPlain);
       selectSaved();
       if (isPlain && !simple && dialog.open)
         group.querySelector(":checked").focus();

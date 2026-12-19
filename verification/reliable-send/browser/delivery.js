@@ -104,6 +104,30 @@ async function checkSettingsMotion(chat) {
       }), direction);
       assert.ok(correct, direction + " switch should settle inside the track without motion");
     }
+    // Each example is its own form. Changing the parent must neither leak to
+    // other themes nor turn a mixed selection into a saved switch value.
+    const form = page.locator(".pref-sample").first();
+    const input = name => form.locator('input[name="' + name + '"]');
+    const mixed = () => input("all").evaluate(el => el.indeterminate);
+    await page.locator(".phx-connected").first().waitFor({ state: "attached" });
+    assert.ok(await mixed());
+    await input("all").tap();
+    assert.equal(await form.locator("fieldset[name=media] input:checked").count(), 4);
+    assert.ok(!await mixed());
+    assert.equal(await page.locator(".pref-sample input[name=all]:not(:indeterminate)").count(), 1);
+    await input("all").press("Space");
+    assert.equal(await form.locator("fieldset[name=media] input:checked").count(), 0);
+    await input("wifi").tap();
+    assert.ok(await input("photos").isDisabled());
+    await input("mobile").tap();
+    assert.ok(await input("roaming").isEnabled());
+    assert.ok(await input("photos").isEnabled());
+    await form.locator("button[type=reset]").tap();
+    assert.ok(await mixed());
+    assert.ok(await input("photos").isChecked());
+    assert.ok(await input("roaming").isDisabled());
+    assert.ok(await input("wifi").isChecked());
+
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const first = switches.first();
     await first.tap();

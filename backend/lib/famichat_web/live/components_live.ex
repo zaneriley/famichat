@@ -71,12 +71,62 @@ defmodule FamichatWeb.ComponentsLive do
       <form
         :for={style <- @styles}
         :key={style}
+        id={"sample-#{style}"}
+        phx-hook="DownloadExample"
         class="pref-sample"
         data-appearance={style}
       >
         <.typography tag="h2" size="md" color="main">
           {Preferences.style_name(style)}
         </.typography>
+        <Preferences.panel
+          title={gettext("Media downloads")}
+          heading_id={"downloads-#{style}"}
+        >
+          <div class="pref-group">
+            <Preferences.choice
+              kind={:switch}
+              name="wifi"
+              label={gettext("Wi-Fi")}
+              checked
+            />
+            <Preferences.choice
+              kind={:switch}
+              name="mobile"
+              label={gettext("Mobile data")}
+            />
+            <Preferences.choice
+              kind={:switch}
+              name="roaming"
+              label={gettext("Roaming")}
+              disabled
+            />
+          </div>
+          <fieldset class="pref-group" name="media">
+            <legend class="sr-only">{gettext("Media downloads")}</legend>
+            <Preferences.choice
+              kind={:checkbox}
+              name="all"
+              label={gettext("Select all")}
+            />
+            <Preferences.choice
+              kind={:checkbox}
+              name="photos"
+              label={gettext("Photos")}
+              checked
+            />
+            <Preferences.choice
+              kind={:checkbox}
+              name="videos"
+              label={gettext("Videos")}
+            />
+            <Preferences.choice
+              kind={:checkbox}
+              name="files"
+              label={gettext("Files")}
+            />
+          </fieldset>
+        </Preferences.panel>
         <Preferences.panel
           title={gettext("Chat theme")}
           heading_id={"theme-#{style}"}
@@ -107,6 +157,7 @@ defmodule FamichatWeb.ComponentsLive do
             <Preferences.choice name="notify" value="off" label={gettext("Off")} />
           </fieldset>
           <Preferences.choice
+            kind={:switch}
             name="preview"
             label={gettext("Show previews")}
             checked

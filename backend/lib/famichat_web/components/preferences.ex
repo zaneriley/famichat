@@ -59,6 +59,8 @@ defmodule FamichatWeb.Preferences do
   end
 
   attr :name, :string, required: true
+  attr :kind, :atom, values: [:switch, :checkbox, :radio], default: :radio
+  attr :disabled, :boolean, default: false
   attr :value, :string, default: nil
   attr :checked, :boolean, default: false
   attr :label, :string, required: true
@@ -70,8 +72,9 @@ defmodule FamichatWeb.Preferences do
     ~H"""
     <label class="pref-choice">
       <input
-        type={if @value, do: "radio", else: "checkbox"}
-        role={if is_nil(@value), do: "switch"}
+        type={if @kind == :radio, do: "radio", else: "checkbox"}
+        role={if @kind == :switch, do: "switch"}
+        disabled={@disabled}
         name={@name}
         value={@value}
         checked={@checked}
@@ -80,11 +83,14 @@ defmodule FamichatWeb.Preferences do
         <:leading>{render_slot(@leading)}</:leading>
         <:trailing>
           <Heroicons.check
-            :if={@value}
+            :if={@kind == :radio}
             class="ac-icon pref-check"
             aria-hidden="true"
           />
-          <span :if={is_nil(@value)} class="pref-switch" aria-hidden="true"></span>
+          <span :if={@kind == :switch} class="pref-switch" aria-hidden="true"></span>
+          <span :if={@kind == :checkbox} class="pref-box" aria-hidden="true">
+            <Heroicons.check class="pref-mark" />
+          </span>
         </:trailing>
       </.row>
     </label>
@@ -133,6 +139,7 @@ defmodule FamichatWeb.Preferences do
   def plain_switch(assigns) do
     ~H"""
     <.choice
+      kind={:switch}
       name="plain"
       label={gettext("Always use Plain")}
       detail={gettext("All chats in this browser")}

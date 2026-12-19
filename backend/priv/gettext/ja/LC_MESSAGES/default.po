@@ -2258,3 +2258,24 @@ msgstr "QRコードまたはパスキーを使って別のデバイスでサイ�
 
 msgid "Reset"
 msgstr "リセット"
+
+msgid "Media downloads"
+msgstr "メディアのダウンロード"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Mobile data"
+msgstr "モバイルデータ通信"
+
+msgid "Roaming"
+msgstr "ローミング中"
+
+msgid "Select all"
+msgstr "すべて選択"
+
+msgid "Videos"
+msgstr "動画"
+
+msgid "Files"
+msgstr "ファイル"

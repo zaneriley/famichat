@@ -5,6 +5,7 @@ import { trackFocusInput } from "./focus";
 import AppearanceHook from "./hooks/appearance_hook";
 import ChatScrollHook from "./hooks/chat_scroll_hook";
 import CopyToClipboardHook from "./hooks/copy_to_clipboard_hook";
+import DownloadExample from "./hooks/download_example";
 import MessageChannelHook from "./hooks/message_channel_hook";
 import PasskeyAdminSetupHook from "./hooks/passkey_admin_setup_hook";
 import PasskeyLoginHook from "./hooks/passkey_login_hook";
@@ -48,6 +49,7 @@ window.addEventListener("error", (event) => {
 
 // Define hooks before using them
 const Hooks = {
+  DownloadExample,
   SessionResume: SessionResumeHook,
   Appearance: AppearanceHook,
   ChatScroll: ChatScrollHook,

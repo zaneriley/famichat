@@ -208,7 +208,7 @@ it.each([
 ])(
   "motion %s, pointer %s respects immediate keyboard and reduced-motion choices",
   (motion, pointer, expected) => {
-    const { hook, open, pick, media, chat } = mount(motion);
+    const { hook, open, pick, media, chat, plain } = mount(motion);
     const header = chat.querySelector("header");
     document.documentElement.toggleAttribute("data-pointer-input", pointer);
     open();
@@ -222,6 +222,11 @@ it.each([
     );
     expect(header.dataset.reveal).toBe(expected ? "homelab" : undefined);
     media.dispatchEvent(new Event("change"));
+    expect(header.dataset.reveal).toBeUndefined();
+    plain.click();
+    expect(chat.dataset.appearance).toBe("plain");
+    plain.click();
+    expect(chat.dataset.appearance).toBe("homelab");
     expect(header.dataset.reveal).toBeUndefined();
     pick("plain");
     expect(header.dataset.reveal).toBeUndefined();

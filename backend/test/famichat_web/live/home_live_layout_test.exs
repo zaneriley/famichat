@@ -150,6 +150,23 @@ defmodule FamichatWeb.HomeLiveLayoutTest do
                  "#{sample} input[name=style][value=#{style}][checked]"
                )
 
+        assert has_element?(
+                 view,
+                 "#{sample} input[name=wifi][role=switch][checked]"
+               )
+
+        assert has_element?(view, "#{sample} input[name=roaming][disabled]")
+
+        assert has_element?(
+                 view,
+                 "#{sample} fieldset[name=media] input[name=all][type=checkbox]"
+               )
+
+        refute has_element?(
+                 view,
+                 "#{sample} fieldset[name=media] [role=switch]"
+               )
+
         assert has_element?(view, "#{sample} input[name=notify][checked]")
         assert has_element?(view, "#{sample} input[name=plain][role=switch]")
         assert has_element?(view, "#{sample} button[type=reset]")
